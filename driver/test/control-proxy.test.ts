@@ -163,12 +163,13 @@ describe('the run-control proxy', () => {
         const socket = await startProxy(relay);
         expect((await call(socket, 'GET', '/gateway')).status).toBe(201);
         expect(seen).toHaveLength(1);
-        for (const [method, path] of [
-            ['GET', '/gateway?x=1'],
-            ['GET', '/gateway/'],
-            ['POST', '/gateway'],
+        // A GET carries no body: Node would send the bytes without a Content-Length.
+        for (const [method, path, body] of [
+            ['GET', '/gateway?x=1', undefined],
+            ['GET', '/gateway/', undefined],
+            ['POST', '/gateway', '{}'],
         ] as const) {
-            expect((await call(socket, method, path, '{}')).status).toBe(404);
+            expect((await call(socket, method, path, body)).status).toBe(404);
         }
         expect(seen).toHaveLength(1);
     });

@@ -76,7 +76,7 @@ or set up self-hosting.
 
 ## Development
 
-To run Bellows locally, you'll need Node 22+, Docker, and a GitHub App. The server requires
+To run Bellows locally, you'll need Node 24.22+, Docker, and a GitHub App. The server requires
 PostgreSQL and the app credentials (`GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY`) to start.
 See `.env.example` for the available settings.
 

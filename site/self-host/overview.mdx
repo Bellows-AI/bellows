@@ -77,7 +77,7 @@ flowchart LR
 | **A GitHub OAuth App** | For member sign-in. See [GitHub App](/self-host/github-app). |
 | **A model credential** | For example `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY` for Claude Code, held by the [gateway](/self-host/gateway), never by a runner. |
 | **A domain and TLS** | Needed for any shared deployment. Set `PUBLIC_URL` to the public https origin; the session cookie is then `Secure` without further setting. MCP needs an https `PUBLIC_URL`. A local trial can use `http://127.0.0.1`. |
-| **Node.js 22 or newer** | Only to run `npm run secrets:init` and the CLI from a clone. |
+| **Node.js 24.22 or newer** | Only to run `npm run secrets:init` and the CLI from a clone. |
 
 <Warning>
   The Docker executor mounts the Docker socket into the driver. That is root on the host. Read [Security](/self-host/security) before running it anywhere shared.
