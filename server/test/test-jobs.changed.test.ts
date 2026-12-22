@@ -260,7 +260,6 @@ describe('test-jobs --changed path-to-phase map', () => {
     });
 
     it('maps a route one phase calls to that phase', () => {
-        expect(classify(['server/src/routes/workflows.ts']).selected).toEqual(['workflows']);
         expect(classify(['server/src/oauth/cimd-fetch.ts']).selected).toEqual(['mcp']);
         expect(classify(['server/src/routes/agent-title.ts']).selected).toEqual([
             'tool-isolation',

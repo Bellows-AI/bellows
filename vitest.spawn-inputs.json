@@ -753,12 +753,5 @@
         "scripts/lanes/",
         "scripts/lanes/jobs/",
         "scripts/lanes/k8s/"
-    ],
-    "server/test/test-jobs.stub-walk.test.ts": [
-        "core/src/",
-        "docker/skills/",
-        "scripts/*",
-        "server/src/",
-        "server/test/"
     ]
 }

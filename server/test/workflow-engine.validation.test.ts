@@ -19,6 +19,10 @@ describe('validateDefinition', () => {
 
     it('refuses unknown top-level keys, node kinds and bound shapes, each by name', () => {
         expect(validateDefinition({ nodes: [], edges: [] }).ok).toBe(false);
+        expect(validateDefinition({ ...FIX_ISSUE_WORKFLOW.definition, trigger: 'on-push' })).toMatchObject({
+            ok: false,
+            refusal: { code: 'UNKNOWN_KEY' },
+        });
         expect(
             validateDefinition({
                 nodes: [{ name: 'a', kind: 'gate', session: 'resume', prompt: 'x' }],
