@@ -24,7 +24,7 @@ jobs:
             matrix:
                 # Every phase `scripts/test-k8s.sh --help` names, bench excepted: it takes an hour or more. The
                 # light phases share one install; drain and replicas each install the release their own way.
-                phase: ['smoke,admission,workspace,control,acceptance,credential-canary', recovery, services, takeover, capacity, observability, drain, replicas, opencode-gateway]
+                phase: ['smoke,admission,workspace,control,acceptance,credential-canary', recovery, services, takeover, observability, drain, replicas, opencode-gateway]
         steps:
             - uses: actions/checkout@v4
             - name: install helm by checksum

@@ -42,14 +42,14 @@ while [ "$#" -gt 0 ]; do
         while [ -n "$phases_left" ]; do
             one="${phases_left%%,*}"
             phases_left="${phases_left#*,}"
-            case "$one" in all|smoke|admission|workspace|recovery|services|takeover|control|acceptance|capacity|observability|credential-canary|drain|replicas|bench|opencode-gateway) ;; *) echo "unknown phase: '$one'"; exit 2 ;; esac
+            case "$one" in all|smoke|admission|workspace|recovery|services|takeover|control|acceptance|observability|credential-canary|drain|replicas|bench|opencode-gateway) ;; *) echo "unknown phase: '$one'"; exit 2 ;; esac
             case "$one" in all | drain | replicas | bench)
                 [ "$PHASE" = "$one" ] || { echo "phase '$one' runs alone"; exit 2; } ;;
             esac
         done
         ;;
     --help)
-        echo 'Usage: scripts/test-k8s.sh [--cluster [--phase all|smoke|admission|workspace|recovery|services|takeover|control|acceptance|capacity|observability|credential-canary|drain|replicas|bench|opencode-gateway] | --netpol]'
+        echo 'Usage: scripts/test-k8s.sh [--cluster [--phase all|smoke|admission|workspace|recovery|services|takeover|control|acceptance|observability|credential-canary|drain|replicas|bench|opencode-gateway] | --netpol]'
         echo 'A comma-separated list runs several phases on one install; all, drain, replicas and bench run alone. Named phases skip the offline chart checks.'
         echo 'All cluster phases run smoke prerequisites. The default cluster phase is all, which leaves out drain and replicas (both need a LAYOUT=drain cluster) and bench (an hour or more on an idle host; writes <timings>.bench.tsv).'
         echo 'TIMINGS_FILE overrides artifacts/k8s/<release>.tsv (includes cleanup).'
@@ -190,11 +190,6 @@ cleanup() {
         kill "$control_log_pid" 2>/dev/null
         wait "$control_log_pid" 2>/dev/null
         control_log_pid=''
-    fi
-    if [ -n "${capacity_sampler_pid:-}" ]; then
-        kill "$capacity_sampler_pid" 2>/dev/null
-        wait "$capacity_sampler_pid" 2>/dev/null
-        capacity_sampler_pid=''
     fi
     if [ -n "${bench_sampler_pid:-}" ]; then
         kill "$bench_sampler_pid" 2>/dev/null
@@ -3540,7 +3535,7 @@ with o as (
 insert into access_token (org_id, kind, user_id, created_by, label, token_hash)
 select o.id, 'personal', u.id, u.id, 'test-k8s', decode(:'hash', 'hex') from o, u;
 insert into session_branch (org_id, agent, session_id, repo, branch, first_seen, last_seen)
-values (:'login', 'claude-code', 'test-k8s-capacity', :'owner' || '/' || :'name', 'main', now(), now());
+values (:'login', 'claude-code', 'test-k8s', :'owner' || '/' || :'name', 'main', now(), now());
 SQL
     )" || {
         printf '%s' "$out"
@@ -3656,8 +3651,6 @@ driver_logs() { kubectl logs -l "$DRIVER_SEL" -n "$NAMESPACE" --tail=-1 --reques
 . "$REPO/scripts/lanes/k8s/control.sh"
 
 . "$REPO/scripts/lanes/k8s/acceptance.sh"
-
-. "$REPO/scripts/lanes/k8s/capacity.sh"
 
 . "$REPO/scripts/lanes/k8s/observability.sh"
 

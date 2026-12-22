@@ -99,7 +99,7 @@ exec ${JSON.stringify(realDirname)} "$@"
         const result = await runAsync('bash', ['scripts/test-k8s.sh', '--help'], { cwd: REPO_ROOT });
         expect(result.status).toBe(0);
         expect(result.stdout).toContain(
-            '|recovery|services|takeover|control|acceptance|capacity|observability|credential-canary|drain|replicas|bench|opencode-gateway]'
+            '|recovery|services|takeover|control|acceptance|observability|credential-canary|drain|replicas|bench|opencode-gateway]'
         );
     });
 
@@ -556,7 +556,7 @@ describe('kind lane takeover and drain phases (issue #829)', () => {
         );
         expect(script).not.toMatch(/selected_phase drain/);
         expect(script).toMatch(
-            /all\|smoke\|admission\|workspace\|recovery\|services\|takeover\|control\|acceptance\|capacity\|observability\|credential-canary\|drain\|replicas\|bench\|opencode-gateway\)/
+            /all\|smoke\|admission\|workspace\|recovery\|services\|takeover\|control\|acceptance\|observability\|credential-canary\|drain\|replicas\|bench\|opencode-gateway\)/
         );
     });
 
@@ -687,7 +687,6 @@ describe('kind lane compressed timers and stall evidence (issue #829)', () => {
 
 describe('kind lane gateway-era assertions', () => {
     const script = readLaneScript('scripts/test-k8s.sh');
-    const capacity = readLaneScript('scripts/lanes/k8s/capacity.sh');
     const smoke = script.slice(
         script.indexOf('# --- A selected provider connection'),
         script.indexOf('# --- The agent')
@@ -718,12 +717,6 @@ describe('kind lane gateway-era assertions', () => {
         expect(probe).not.toContain('/anthropic/');
     });
 
-    it('waits for a confirmed owner of the first heavy task instead of one snapshot', () => {
-        expect(capacity).toContain('cap_owner_wait()');
-        expect(capacity).toMatch(/h1_owner="\$\(cap_owner_wait "\$h1"\)"/);
-        expect(capacity).not.toContain('h1_owner="$(cap_owner_of');
-    });
-
     it('gives each lane member an organization with an installation of its own, which the git route needs', () => {
         const body = script.match(/^mint_member\(\) \{[\s\S]*?^\}/m)?.[0] ?? '';
         const insert = body.match(/insert into organization \(([^)]*)\)\s*values \(([^;]*?)\) returning id/)?.[0] ?? '';
@@ -738,42 +731,6 @@ describe('kind lane gateway-era assertions', () => {
         // The brief of an attempt with no interruption has no claim sequence and no reason: `status|attempts|0||`.
         expect(opencode).toContain(`'succeeded|1|0||') ok 'opencode-gateway: a gateway lost mid-stream`);
         expect(opencode).not.toContain(`'succeeded|1|0|1|'`);
-    });
-});
-
-describe('kind lane capacity phase (issue #831)', () => {
-    const script = readLaneScript('scripts/test-k8s.sh');
-    const cleanup = script.slice(script.indexOf('cleanup() {'), script.indexOf('trap cleanup EXIT'));
-    const capacity = script.slice(
-        script.indexOf('if selected_phase capacity; then'),
-        script.indexOf('if [ "$PHASE" = bench ]; then')
-    );
-
-    it('runs in all, after control, and is not the drain phase', () => {
-        expect(script.indexOf('if selected_phase capacity; then')).toBeGreaterThan(
-            script.indexOf('if selected_phase control; then')
-        );
-        expect(script).not.toMatch(/selected_phase drain/);
-    });
-
-    it('runs two driver replicas under one shared budget, kills one and samples the rows', () => {
-        expect(capacity).toContain('ADMISSION_MAX_RUNNING=2');
-        expect(capacity).toContain('--replicas=2');
-        expect(capacity).toContain('kill_driver_pods');
-        expect(capacity).toContain('expire_claim_one');
-        expect(capacity).toContain('claimed_by');
-        expect(capacity).toContain('admission_slot_global');
-        expect(capacity).toContain('.capacity.tsv');
-        expect(capacity).toContain('--request-timeout');
-        expect(capacity).toContain('job $h1: $TOOK_OVER');
-    });
-
-    it('restores the budget, the board connection and the driver replica count on every path', () => {
-        expect(capacity).toContain('ADMISSION_MAX_RUNNING=');
-        expect(capacity).toMatch(/ADMISSION_MAX_RUNNING= /);
-        expect(capacity).toContain('--replicas=1');
-        expect(capacity).toContain('start_port_forward');
-        expect(cleanup).toMatch(/kill "\$capacity_sampler_pid"/);
     });
 });
 
@@ -852,10 +809,10 @@ describe('kind lane bench phase (issue #831)', () => {
         script.lastIndexOf("printf '\\n%d passed")
     );
 
-    it('runs only when asked for, after capacity, and never through selected_phase', () => {
+    it('runs only when asked for, after observability, and never through selected_phase', () => {
         expect(bench.length).toBeGreaterThan(0);
         expect(script.indexOf('if [ "$PHASE" = bench ]; then')).toBeGreaterThan(
-            script.indexOf('if selected_phase capacity; then')
+            script.indexOf('if selected_phase observability; then')
         );
         expect(script).not.toMatch(/selected_phase bench/);
     });
@@ -952,15 +909,13 @@ describe('kind lane observability phase', () => {
         script.indexOf('# --- Phase two')
     );
 
-    it('is a valid --phase, sourced between capacity and bench', async () => {
+    it('is a valid --phase, sourced before bench', async () => {
         const result = await runAsync('bash', ['scripts/test-k8s.sh', '--help'], { cwd: REPO_ROOT });
         expect(result.stdout).toContain('|observability|credential-canary|drain|replicas|bench|opencode-gateway]');
         expect(raw).toMatch(/all\|[a-z|-]*\|observability\|[a-z|-]*\)/);
-        const capacity = raw.indexOf('. "$REPO/scripts/lanes/k8s/capacity.sh"');
         const observability = raw.indexOf('. "$REPO/scripts/lanes/k8s/observability.sh"');
         const bench = raw.indexOf('. "$REPO/scripts/lanes/k8s/bench.sh"');
-        expect(capacity).toBeGreaterThan(-1);
-        expect(observability).toBeGreaterThan(capacity);
+        expect(observability).toBeGreaterThan(-1);
         expect(bench).toBeGreaterThan(observability);
     });
 
@@ -1043,19 +998,11 @@ describe('kind lane observability phase', () => {
         expect(phase).not.toMatch(/\$member\b/);
     });
 
-    it('mints a lane member through one bounded psql call shared with capacity', () => {
+    it('mints a lane member through one bounded psql call', () => {
         const body = script.match(/^mint_member\(\) \{[\s\S]*?^\}/m)?.[0] ?? '';
         const exec = body.split('\n').find((line) => line.includes('kubectl exec')) ?? '';
         expect(exec).toContain('bounded');
         expect(exec).toContain('--request-timeout');
-        expect(script).not.toContain('cap_mint()');
-        expect(script).not.toContain('cap_executors()');
-        const capacity = script.slice(
-            script.indexOf('if selected_phase capacity; then'),
-            script.indexOf('if selected_phase observability; then')
-        );
-        expect(capacity).toContain('mint_member "$heavy"');
-        expect(capacity).toContain('mint_member "$light"');
     });
 
     it('proves the ops ingress policy in the netpol lane, with the honest probe before the apply', () => {

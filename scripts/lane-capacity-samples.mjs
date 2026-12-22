@@ -1,4 +1,4 @@
-// What the capacity phases' sampler read.
+// What the capacity phase's sampler read.
 //
 //   node scripts/lane-capacity-samples.mjs <samples> <kill epoch> <takeover epoch> [budget] [end epoch]
 //

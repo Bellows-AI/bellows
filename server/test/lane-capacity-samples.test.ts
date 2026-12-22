@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 /*
- * scripts/lane-capacity-samples.mjs judges the capacity phases' once-a-second reads of the running rows:
+ * scripts/lane-capacity-samples.mjs judges the capacity phase's once-a-second reads of the running rows:
  * the budget held on every readable sample, a failed read is counted apart and is
  * never a zero, and the crash window must hold a readable sample.
  */
