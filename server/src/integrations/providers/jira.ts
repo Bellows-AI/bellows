@@ -1,5 +1,5 @@
 import { CONTENT_TYPE_HEADER, JSON_CONTENT_TYPE } from '@factory-ai/core/contract';
-import { jiraApiBase, jiraScopesFor } from '@factory-ai/core/integrations';
+import { JIRA_API_ORIGIN, jiraApiBase, jiraScopesFor } from '@factory-ai/core/integrations';
 import type { DiscoveredIdentity, ExchangeResult, OAuthProviderHooks } from '../oauth-provider.js';
 import { combineRegistrations, type ProviderRegistration, type ProviderRegistry } from '../provider-registry.js';
 import { answerOf, isRecord, readCapped, sortedScopes } from './oauth-http.js';
@@ -115,7 +115,8 @@ export function jiraProvider(cfg: JiraHooksConfig | null, callbackOrigin: string
         configured: cfg !== null && callbackOrigin !== null,
         hooks: cfg ? createJiraHooks(cfg) : undefined,
         client: cfg ? { clientId: cfg.clientId, scopesFor: jiraScopesFor } : undefined,
-        apiBaseOf: (resource) => (cfg ? jiraApiBase(cfg.apiOrigin, resource) : null),
+        // No OAuth client is needed for the API base: an organization service-account connection uses it too.
+        apiBaseOf: (resource) => jiraApiBase(cfg?.apiOrigin ?? JIRA_API_ORIGIN, resource),
         notConfigured: NOT_CONFIGURED,
     };
 }

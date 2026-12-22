@@ -16,24 +16,26 @@ export interface ConnectionView {
     id: string;
     provider: string;
     credential: ConnectionCredential;
-    /** Every connection belongs to one member. */
-    ownership: 'personal';
-    principal: 'self';
+    /** A personal connection is one member's; an organization connection is the whole organization's. */
+    ownership: 'personal' | 'organization';
+    principal: 'self' | 'organization';
     site: string;
     account: string;
     access: ConnectionAccess;
     status: ConnectionStatus;
-    /** The grant behind it is no longer active (`reconnect_required`): the member has to connect again. */
+    /** The grant is no longer active, or Jira refused the organization connection's token: someone has to connect or rotate again. */
     needsReconnect: boolean;
     createdAt: string;
+    /** Who made an organization connection; absent on a personal one. */
+    createdBy?: { login: string; name: string | null } | null;
 }
 
 export type ConnectionAccess = 'read' | 'write';
-export type ConnectionCredential = 'oauth_grant';
+export type ConnectionCredential = 'oauth_grant' | 'service_account';
 export type ConnectionStatus = 'active' | 'disconnected';
 
 export interface ConnectionStore {
-    /** The caller's active OAuth connections, newest first. */
+    /** The caller's active OAuth connections, newest first, then the organization's connections. */
     list(userId: string): Promise<ConnectionView[]>;
     /** The caller's own active connections for `provider`, newest first: the only default candidates. */
     candidates(userId: string, provider: string): Promise<ConnectionView[]>;
@@ -65,14 +67,16 @@ interface Row {
     status: ConnectionStatus;
     needs_reconnect: boolean;
     created_at: Date;
+    created_by_login?: string | null;
+    created_by_name?: string | null;
 }
 
-const toView = (row: Row): ConnectionView => ({
+export const toView = (row: Row): ConnectionView => ({
     id: row.id,
     provider: row.provider,
     credential: row.credential,
-    ownership: 'personal',
-    principal: 'self',
+    ownership: row.credential === 'service_account' ? 'organization' : 'personal',
+    principal: row.credential === 'service_account' ? 'organization' : 'self',
     site: row.site,
     // An OAuth row's email column carries the account label; the external id is an opaque provider id.
     account: row.email,
@@ -80,6 +84,13 @@ const toView = (row: Row): ConnectionView => ({
     status: row.status,
     needsReconnect: row.needs_reconnect,
     createdAt: row.created_at.toISOString(),
+    ...(row.credential === 'service_account'
+        ? {
+              createdBy: row.created_by_login
+                  ? { login: row.created_by_login, name: row.created_by_name ?? null }
+                  : null,
+          }
+        : {}),
 });
 
 /** Thrown inside the disconnect transaction (rolling it back) when a bind added a root after the roots were locked. */
@@ -140,12 +151,16 @@ export function createConnectionStore({
             await gate();
             const rows = await sql<Row[]>`
                 select c.id, c.provider, c.credential, c.site, c.email, c.access, c.status, c.created_at,
-                       (g.status is distinct from 'active') as needs_reconnect
+                       case when c.credential = 'service_account' then c.rejected_at is not null
+                            else g.status is distinct from 'active' end as needs_reconnect,
+                       u.github_login as created_by_login, u.display_name as created_by_name
                 from connector_connection c
                 left join integration_grant g on g.id = c.grant_id and g.org_id = c.org_id
-                where c.org_id = ${orgId} and c.status = 'active' and c.credential = 'oauth_grant'
-                  and c.principal_user_id = ${userId}
-                order by c.created_at desc
+                left join app_user u on u.id = c.created_by
+                where c.org_id = ${orgId} and c.status = 'active'
+                  and ((c.credential = 'oauth_grant' and c.principal_user_id = ${userId})
+                       or c.credential = 'service_account')
+                order by (c.credential = 'service_account'), c.created_at desc
             `;
             return rows.map(toView);
         },

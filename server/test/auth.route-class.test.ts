@@ -135,6 +135,8 @@ describe('the route classes (what a scoped caller may do)', () => {
                 'GET /api/org/members/removed',
                 'GET /api/agents/:id/tokens',
                 'GET /api/tokens/org',
+                'POST /api/connections/organization',
+                'PUT /api/connections/organization/:id',
                 'POST /api/org/executors',
                 'POST /api/org/executors/:id/scope',
                 'POST /api/org/executors/:id/suspension',

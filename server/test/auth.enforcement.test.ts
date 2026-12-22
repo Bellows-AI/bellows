@@ -347,6 +347,8 @@ const ROUTE_TABLE: readonly (readonly [string, string])[] = [
     // Managing connections is a person's settings act; it falls through to 'user'.
     ['/api/connections', 'user'],
     ['/api/connections/:id', 'user'],
+    ['/api/connections/organization', 'user'],
+    ['/api/connections/organization/:id', 'user'],
     // Starting and finishing an outbound OAuth connect is a person's act in their own browser session.
     ['/api/integrations', 'user'],
     ['/api/integrations/catalog', 'user'],
