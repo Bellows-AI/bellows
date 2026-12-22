@@ -27,6 +27,9 @@ const conn = (id: string, provider: string, site: string) => ({
     access: 'read',
     status: 'active',
     needsReconnect: false,
+    ownership: 'personal',
+    credential: 'oauth_grant',
+    createdBy: null,
     createdAt: '2026-08-01T00:00:00.000Z',
 });
 

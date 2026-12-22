@@ -4,7 +4,7 @@ import { SettingsIntegrationsPage } from '../src/pages/SettingsIntegrationsPage.
 import { SettingsIntegrationsCatalogPage } from '../src/pages/SettingsIntegrationsCatalogPage.js';
 import { SettingsIntegrationDetailPage } from '../src/pages/SettingsIntegrationDetailPage.js';
 import { inSettings, inShell, OPEN_BOARD_SESSION, renderPage, stubFetch, type FetchHandler } from './dom.js';
-import { boardHandler, connection, settingsBoard } from './settings-board.js';
+import { boardHandler, connection, orgConnection, settingsBoard } from './settings-board.js';
 
 const renderPageAt = (path: string) =>
     renderPage(path, [
@@ -169,5 +169,50 @@ describe('the Integrations overview', () => {
 
         expect(await screen.findByRole('link', { name: /acme-example\.atlassian\.net/ })).toBeTruthy();
         await waitFor(() => expect(calls.some((call) => call.url === '/api/connections')).toBe(true));
+    });
+});
+
+describe('the organization connections', () => {
+    it('lists the organization Jira connection in its own section, apart from personal ones', async () => {
+        const mine = connection('acme-example.atlassian.net', { account: 'dev@acme-example.test' });
+        const shared = orgConnection('corp-example.atlassian.net');
+        stubFetch(withConnections({ connections: [mine, shared] }));
+        renderPageAt(PATH);
+
+        const section = await screen.findByRole('region', { name: 'Organization connections' });
+        expect(within(section).getByText('corp-example.atlassian.net')).toBeTruthy();
+        expect(within(section).getByText('svc-bot@example.com')).toBeTruthy();
+        expect(within(section).getByText('Added by Admin A on 2026-09-01')).toBeTruthy();
+        expect(within(section).getByText('Connected')).toBeTruthy();
+        expect(within(section).queryByRole('link')).toBeNull();
+        const personal = screen.getByRole('list', { name: 'Connected integrations' });
+        expect(within(personal).queryByText(/corp-example/)).toBeNull();
+        expect(within(personal).getByRole('link', { name: /acme-example\.atlassian\.net/ })).toBeTruthy();
+    });
+
+    it('says Needs attention for an organization connection whose token Jira rejected', async () => {
+        const shared = orgConnection('corp-example.atlassian.net', { needsReconnect: true });
+        stubFetch(withConnections({ connections: [shared] }));
+        renderPageAt(PATH);
+
+        const section = await screen.findByRole('region', { name: 'Organization connections' });
+        expect(within(section).getByText('Needs attention')).toBeTruthy();
+        expect(within(section).getByText(/^Jira rejected the token\./)).toBeTruthy();
+    });
+
+    it('says only when an organization connection was added once the board no longer knows who added it', async () => {
+        stubFetch(withConnections({ connections: [orgConnection('corp-example.atlassian.net', { createdBy: null })] }));
+        renderPageAt(PATH);
+
+        const section = await screen.findByRole('region', { name: 'Organization connections' });
+        expect(within(section).getByText('Added on 2026-09-01')).toBeTruthy();
+    });
+
+    it('treats a row without ownership as malformed', async () => {
+        const { ownership: _ownership, ...old } = connection('acme-example.atlassian.net');
+        stubFetch(withConnections({ connections: [old] }));
+        renderPageAt(PATH);
+
+        expect((await screen.findByRole('alert')).textContent).toMatch(/unexpected response shape/);
     });
 });
