@@ -538,6 +538,16 @@ describe('kind lane replicas phase', () => {
     });
 });
 
+describe('kind lane phase cleanup', () => {
+    // The lane runs under `set -u`: a job a deleted case no longer queues ends it at the cleanup, after every check passed.
+    it.each(['recovery', 'services'])('deletes the Jobs of tasks the %s phase queued', (phase) => {
+        const text = readRepoFile(`scripts/lanes/k8s/${phase}.sh`);
+        const jobs = [...text.matchAll(/^for job in (.*); do$/gm)].flatMap(([, list]) => list!.split(' '));
+        expect(jobs.length).toBeGreaterThan(0);
+        for (const job of jobs) expect(text, job).toMatch(new RegExp(`^\\s*${job.slice(1)}=`, 'm'));
+    });
+});
+
 describe('kind lane takeover and drain phases (issue #829)', () => {
     const script = readLaneScript('scripts/test-k8s.sh');
     const cleanup = script.slice(script.indexOf('cleanup() {'), script.indexOf('trap cleanup EXIT'));

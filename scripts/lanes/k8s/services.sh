@@ -300,7 +300,7 @@ fi
 
 # The origin carries no plan again: a later phase runs as it always did.
 commit_plan restore '' && ok 'the plan is removed again' || bad 'the plan is removed again' 'the plan pod did not commit'
-for job in $reached $restarted $crashed $ghost $ghost_gate $review_idle $review_task; do
+for job in $reached $restarted $review_idle $review_task; do
     kubectl delete jobs -l "factory.job=$job,app.kubernetes.io/instance=$RELEASE" -n "$NAMESPACE" \
         --ignore-not-found --wait=false >/dev/null 2>&1
 done
