@@ -10,7 +10,7 @@
         "cli"
     ],
     "engines": {
-        "node": ">=22"
+        "node": ">=24.22.0"
     },
     "scripts": {
         "build": "npm run build -w core && npm run build -w server && npm run build -w web && npm run build -w driver && npm run build -w cli",
