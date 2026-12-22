@@ -59,7 +59,9 @@ TypeOK ==
     /\ dTok \in [Drivers -> 0..MaxClaims]
     /\ net \subseteq Msg
 
-\* The driver believes it holds a live lease and may act on the run.
+\* The driver believes it holds a live lease and may act on the run. Belief ends AT the deadline here; the
+\* code's ends when the timer callback runs. In that gap a stalled driver can still act beside a new holder,
+\* and only the board's token guard refuses its writes: no driver-side clock closes it.
 Live(d) == dTok[d] /= NoTok /\ now < due[d]
 
 Outstanding(d) == \E m \in net : m.d = d
@@ -103,6 +105,8 @@ RecvClaimed(m) ==
     /\ net' = net \ {m}
     /\ UNCHANGED <<now, status, tok, seq, exp, attempts>>
 
+\* One message in flight per driver (more explodes the search): a retry follows a Drop, so an old beat
+\* landing after a newer one is not covered.
 SendBeat(d) ==
     /\ Live(d)
     /\ ~Outstanding(d)
@@ -131,6 +135,12 @@ RecvLost(m) ==
     /\ dTok' = IF dTok[m.d] = m.t THEN [dTok EXCEPT ![m.d] = NoTok] ELSE dTok
     /\ net' = net \ {m}
     /\ UNCHANGED <<now, status, tok, seq, exp, attempts, due>>
+
+\* The network loses any message, either way.
+Drop(m) ==
+    /\ m \in net
+    /\ net' = net \ {m}
+    /\ UNCHANGED <<now, status, tok, seq, exp, attempts, dTok, due>>
 
 \* The lease-clock timer fires, possibly late.
 Timer(d) ==
@@ -179,7 +189,7 @@ Next ==
     \/ Tick
     \/ Retire
     \/ \E d \in Drivers : Claim(d) \/ SendBeat(d) \/ Timer(d) \/ Complete(d) \/ Release(d) \/ Crash(d)
-    \/ \E m \in net : RecvClaimed(m) \/ RecvBeat(m) \/ RecvHeld(m) \/ RecvLost(m)
+    \/ \E m \in net : RecvClaimed(m) \/ RecvBeat(m) \/ RecvHeld(m) \/ RecvLost(m) \/ Drop(m)
 
 Spec == Init /\ [][Next]_vars
 
