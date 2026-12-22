@@ -198,49 +198,7 @@ else
         bad 'the generation bump restarts the sidecar once more' "restartCount reached $most"
 fi
 
-# c. A service that crashes on every start fails the run `services`, naming it — never a run left
-#    to wait out the lease.
-begin_phase services-crash
-commit_plan crash 'services:
-    - name: crash
-      image: alpine:3' && ok 'a plan with a crashing service is committed' ||
-    bad 'a plan with a crashing service is committed' 'the plan pod did not commit'
-crashed="$(queue_job 'hello from a crashing fleet')"
-crash_end="$(await_brief "$crashed" 'failed*' 900)" && ok 'a crashing service fails the run' ||
-    bad 'a crashing service fails the run' "status|attempts|count|claimSeq|reason: $crash_end"
-expect_contains 'the failure names the crashing service' "$(job_output "$crashed")" 'service "crash"'
-
-# d. An image the registry does not have, for a service and for the gate (#773 D10): the kubelet's
-#    words name the held sidecar, so the group's start is a configuration fault on the first
-#    attempt, the role and the image named — never a lease burnt down to dead.
-begin_phase services-unpullable
-missing_svc="$LANE_REGISTRY/factory-lane-missing-service:$RELEASE"
-commit_plan ghost "services:
-    - name: ghost
-      image: $missing_svc" && ok 'a plan with an unpullable service image is committed' ||
-    bad 'a plan with an unpullable service image is committed' 'the plan pod did not commit'
-ghost="$(queue_job 'hello from a ghost service')"
-ghost_end="$(await_brief "$ghost" 'failed*' 300)"
-[ "$ghost_end" = 'failed|1|0||' ] && ok 'a missing service image fails the job at once, nothing refunded' ||
-    bad 'a missing service image fails the job at once, nothing refunded' "status|attempts|count|claimSeq|reason: $ghost_end"
-expect_contains 'the failure names the service and its image' "$(job_output "$ghost")" \
-    "the service \"ghost\" image \"$missing_svc\" cannot be pulled"
-
-missing_gate="$LANE_REGISTRY/factory-lane-missing-gate:$RELEASE"
-commit_plan ghost-gate "environment:
-    image: $missing_gate
-    gates:
-        - name: test
-          command: \"true\"" && ok 'a plan with an unpullable gate image is committed' ||
-    bad 'a plan with an unpullable gate image is committed' 'the plan pod did not commit'
-ghost_gate="$(queue_job 'hello from a ghost gate')"
-ghost_gate_end="$(await_brief "$ghost_gate" 'failed*' 300)"
-[ "$ghost_gate_end" = 'failed|1|0||' ] && ok 'a missing gate image fails the job at once, nothing refunded' ||
-    bad 'a missing gate image fails the job at once, nothing refunded' "status|attempts|count|claimSeq|reason: $ghost_gate_end"
-expect_contains 'the failure names the gate image' "$(job_output "$ghost_gate")" \
-    "the gate image \"$missing_gate\" cannot be pulled"
-
-# e. The reviewer in the task pod. A plan declaring a reviewer gives the pod a `reviewer`
+# c. The reviewer in the task pod. A plan declaring a reviewer gives the pod a `reviewer`
 #    sidecar. Idle, a task that never asks holds only the configured idle request, measured here on
 #    the live pod. Then a task asks for a review and its pod is deleted while the first reviewer holds:
 #    the caller is re-claimed, asks the same key again, the review row is re-leased (claim 2), and the

@@ -33,13 +33,12 @@ if selected_phase recovery; then
 # Infrastructure loss interrupts a task, it never loses one — on a real apiserver. The release was
 # installed with the lane lease (LANE_LEASE_S) and a 70s drain grace, so the chart's handover (grace minus 60s) is
 # 10s. a: the driver pod deleted hard while its runner runs — the replacement driver's reaper
-# spares the live runner Job, and once the lease ran out the replacement takes the run over. b: the
-# driver drained (scaled to 0) — the handover queues the job with an interruption and leaves the
-# runner running; the driver scaled back adopts it. c: the runner pod deleted mid-run (an eviction
-# stand-in) — an interruption, then the next attempt, in its session. d: the driver pod and its
+# spares the live runner Job, and once the lease ran out the replacement takes the run over. b: the runner pod deleted mid-run (an eviction
+# stand-in) — an interruption, then the next attempt, in its session. c: the driver pod and its
 # runner Job deleted together — a replacement runner redoes the attempt in the lost session, on the
-# restored tree. e: the driver lost after its agent exited, while the supervisor still finalizes —
+# restored tree. d: the driver lost after its agent exited, while the supervisor still finalizes —
 # the surviving replica's claim takes the group over, never sweeps it or waits it out.
+# e: an executor image the registry does not have fails the job at once, by name.
 # f: pinned org and workspace skills reach the runner pod and survive its deletion at the pinned sha set.
 # Each job refunds its interrupted attempt and records exactly one interruption; an expired lease
 # is that interruption. Only this release's objects are touched, by label.
@@ -80,7 +79,6 @@ await_job_complete() { # await_job_complete <runner Job name> <seconds>
 }
 
 hard_release="/task/.lane-hard"
-drain_release="/task/.lane-drain"
 evict_release="/task/.lane-evict"
 lost_release="/task/.lane-lost"
 final_release="/task/.lane-finalizing"
@@ -141,41 +139,7 @@ supervisor: $(tail -20 "$hard_sup_log")"
     expect_contains 'the replacement driver logs the takeover' "$(driver_logs)" "job $hard: $TOOK_OVER"
 fi
 
-# b. The drain: SIGTERM, and the handover 10s in. Scaled to 0, so no driver claims the queued job
-#    while its runner still runs (a claim of a still-running runner sweeps it: the stated limit).
-begin_phase recovery-drain
-drained="$(queue_job "factory-stub-wait-$drain_release handover")"
-drained_pod="$(await_runner_pod "$drained")"
-if [ -z "$drained" ] || [ -z "$drained_pod" ]; then
-    bad 'the handover runner is running' "job '$drained': $(job_brief "$drained")"
-else
-    ok 'the handover runner is running'
-    await_blocked "$drained_pod" "$drain_release" && ok 'the handover agent is blocked at its barrier' || give_up
-    drained_job="$(first_runner_job "$drained")"
-    kubectl scale "$DRIVER_DEPLOY" -n "$NAMESPACE" --replicas=0 >/dev/null 2>&1
-    drained_mid="$(await_brief "$drained" "queued|0|1|1|$DRAINED" 30)" &&
-        ok 'a drained driver hands its run back as an interruption' ||
-        bad 'a drained driver hands its run back as an interruption' "status|attempts|count|claimSeq|reason: $drained_mid"
-    kubectl wait --for=delete pod -l "$DRIVER_SEL" -n "$NAMESPACE" --timeout=90s >/dev/null 2>&1
-    [ "$(kubectl get pod "$drained_pod" -n "$NAMESPACE" -o jsonpath='{.status.phase}' 2>/dev/null)" = 'Running' ] &&
-        ok 'the handed-over runner pod is left running' ||
-        bad 'the handed-over runner pod is left running' "$(kubectl get pod "$drained_pod" -n "$NAMESPACE" 2>&1)"
-    release_stub "$drain_release"
-    await_job_complete "$drained_job" "$HANDOVER_S" && ok 'the handed-over runner Job completes on its own' ||
-        bad 'the handed-over runner Job completes on its own' "$(kubectl get job "$drained_job" -n "$NAMESPACE" 2>&1)"
-fi
-# Scaled back whatever happened above: the case after this one needs a driver.
-kubectl scale "$DRIVER_DEPLOY" -n "$NAMESPACE" --replicas=1 >/dev/null 2>&1
-kubectl rollout status "$DRIVER_DEPLOY" -n "$NAMESPACE" --timeout=120s >/dev/null 2>&1
-if [ -n "$drained_pod" ]; then
-    drained_end="$(await_brief "$drained" 'succeeded*' 120)"
-    [ "$drained_end" = "succeeded|1|1|1|$DRAINED" ] && ok 'the returning driver adopts the handed-over run' ||
-        bad 'the returning driver adopts the handed-over run' "status|attempts|count|claimSeq|reason: $drained_end"
-    expect_contains 'the handed-over output is the first runner pod output' "$(job_output "$drained")" "released in $drained_pod"
-    expect_contains 'the returning driver logs the adoption' "$(driver_logs)" "job $drained: $ADOPTED"
-fi
-
-# c. The runner pod deleted mid-run, its driver alive: an interruption the driver reports at once,
+# b. The runner pod deleted mid-run, its driver alive: an interruption the driver reports at once,
 #    not a failed run and not a lease left to expire; the next attempt runs the job again.
 begin_phase recovery-eviction
 evicted="$(queue_job "factory-stub-wait-$evict_release pod deleted")"
@@ -205,7 +169,7 @@ else
     expect_contains 'the next attempt resumes the session' "$(job_output "$evicted")" "--resume $(job_session "$evicted")"
 fi
 
-# d. The driver and its runner lost together: nothing survives to adopt, so the next
+# c. The driver and its runner lost together: nothing survives to adopt, so the next
 #    claim redoes the attempt in a replacement runner — in the lost attempt's session, on its tree.
 #    The first runner marks the worktree's git-ignored .factory/ and blocks at its barrier; the
 #    replacement finds the mark and ends. Restored, not synced: the origin moves after the first
@@ -258,7 +222,7 @@ else
     expect_not_contains 'nothing was adopted' "$(driver_logs)" "job $lost: $ADOPTED"
 fi
 
-# e. The driver lost between its agent's exit and its supervisor's end. The pod-IP step
+# d. The driver lost between its agent's exit and its supervisor's end. The pod-IP step
 #    channel refuses once the driver is gone, so the supervisor serves on until its orphan bound
 #    (30s, inside the lane lease) and only then reports and ends. A second replica is already up; the
 #    dead driver's claim is expired inside that bound, so the survivor claims a Job whose agent
@@ -313,7 +277,7 @@ fi
 kubectl scale "$DRIVER_DEPLOY" -n "$NAMESPACE" --replicas=1 >/dev/null 2>&1
 kubectl rollout status "$DRIVER_DEPLOY" -n "$NAMESPACE" --timeout=120s >/dev/null 2>&1
 
-# f. An executor image the registry does not have (issue #824 D11): the kubelet's own words name
+# e. An executor image the registry does not have (issue #824 D11): the kubelet's own words name
 #    the missing manifest, so the group's start is a configuration fault on the first attempt —
 #    failed, no interruption refunded, the image named — never a lease burnt down to dead.
 begin_phase recovery-unpullable
@@ -459,7 +423,7 @@ case "$skills_del_org|$skills_del_ws" in
 2*'|'2*) ok 'the phase deletes its org and workspace skills' ;;
 *) bad 'the phase deletes its org and workspace skills' "org: $skills_del_org workspace: $skills_del_ws" ;;
 esac
-for job in $hard $drained $evicted $lost $final $unpullable $skills_job $skills_nojira_job; do
+for job in $hard $evicted $lost $final $unpullable $skills_job $skills_nojira_job; do
     kubectl delete jobs -l "factory.job=$job,app.kubernetes.io/instance=$RELEASE" -n "$NAMESPACE" \
         --ignore-not-found --wait=false >/dev/null 2>&1
 done

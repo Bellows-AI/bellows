@@ -130,6 +130,7 @@ if drain_place_driver "$WA" && drain_isolate "$WA" "$WB" && lane_cordon "$WA"; t
         [ -f "$work/drain.end" ] && ok "d1: $WA is drained" || bad "d1: $WA is drained" "$(tail -5 "$work/drain.log" 2>/dev/null)"
         tk_touch "$TK_D$n.go" || bad 'd1: the barrier is released' 'the touch failed'
         tk_settled d1 "$d1" "$DRAINED"
+        tk_clean d1 "$d1"
         tk_check 'd1: the agent ran once' "$(tk_final tk_ready "$TK_D$n.go.ready-")" 1
         drain_record D1 "$WA" "$t0" "$held_at" "$tk_settled_at"
     fi
@@ -178,6 +179,7 @@ if drain_place_driver "$WA" && drain_isolate "$WA" "$WB" && lane_cordon "$WA"; t
         [ -f "$work/drain.end" ] && ok "d2: $WB is drained" || bad "d2: $WB is drained" "$(tail -5 "$work/drain.log" 2>/dev/null)"
         tk_touch "$TK_D$n.go" || bad 'd2: the barrier is released' 'the touch failed'
         tk_settled d2 "$d2" "$POD_LOST before it exited"
+        tk_clean d2 "$d2"
         drain_record D2 "$WB" "$t0" "$held_at" "$tk_settled_at"
     fi
 else
