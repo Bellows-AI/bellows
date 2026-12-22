@@ -143,7 +143,6 @@ export const connection = (site: string, overrides: Partial<ConnectionView> = {}
     createdAt: AT,
     ownership: 'personal',
     credential: 'oauth_grant',
-    createdBy: null,
     ...overrides,
 });
 

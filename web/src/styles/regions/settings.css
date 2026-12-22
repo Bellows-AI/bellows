@@ -1617,6 +1617,12 @@
         margin: 0;
     }
 
+    @media (max-width: 900px) {
+        .integration-preview button {
+            min-height: var(--touch);
+        }
+    }
+
     .catalog-filters {
         display: flex;
         flex-wrap: wrap;
