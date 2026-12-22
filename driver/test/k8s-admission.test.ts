@@ -364,7 +364,12 @@ describe('the admission policy admits the privileged dockerd sidecar of a docker
             },
             { id: SESSION, resume: false }
         );
-    type Container = { name: string; restartPolicy?: string; securityContext?: Record<string, unknown> };
+    type Container = {
+        name: string;
+        restartPolicy?: string;
+        securityContext?: Record<string, unknown>;
+        volumeMounts?: unknown[];
+    };
     type Sent = {
         spec: {
             template: {
@@ -384,6 +389,11 @@ describe('the admission policy admits the privileged dockerd sidecar of a docker
         pod.spec.initContainers.find((c) => c.name === DOCKERD_CONTAINER)!;
     const PRIVILEGED =
         "a driver-specced container may not be privileged or add capabilities, but for the launch pair and a docker class's dockerd";
+    const ESCALATION = 'a driver-specced container must set allowPrivilegeEscalation: false';
+    const DROP_ALL = 'a driver-specced container must drop ALL capabilities';
+    const SECCOMP = 'a driver-specced pod must run under the RuntimeDefault seccomp profile';
+    const RESTARTABLE =
+        'a driver-specced pod runs its gate, reviewer, svc- services and dockerd only as restartable init containers';
     const pod = build().spec.template.spec;
     const containers = [...pod.containers, ...(pod.initContainers ?? [])];
 
@@ -405,7 +415,7 @@ describe('the admission policy admits the privileged dockerd sidecar of a docker
             t.metadata.labels[RUNNER_CLASS_LABEL] = 'standard';
             delete t.spec.runtimeClassName;
         });
-        expect(refusedOf(standard)).toContain(PRIVILEGED);
+        expect(refusedOf(standard)).toEqual([PRIVILEGED, ESCALATION, DROP_ALL]);
         const mismatched = sent((t) => {
             t.spec.runtimeClassName = 'other-sandbox';
         });
@@ -420,6 +430,69 @@ describe('the admission policy admits the privileged dockerd sidecar of a docker
             t.spec.containers.push(daemon);
         });
         expect(refusedOf(main)).toContain(PRIVILEGED);
+    });
+
+    it('refuses the privileged dockerd of a class with a RuntimeClass but no daemon, or with a daemon but no RuntimeClass', () => {
+        const refusedUnder = (runtimeClasses: Record<string, string>, dockerClasses: string[], spec: Sent) =>
+            refusals(renderedPods(runtimeClasses, dockerClasses), spec, { kind: { kind: 'Job' } });
+        const plain = sent((t) => {
+            t.metadata.labels[RUNNER_CLASS_LABEL] = 'plain';
+        });
+        expect(refusedUnder({ plain: 'kata', sandbox: 'kata' }, ['sandbox'], plain)).toEqual([
+            PRIVILEGED,
+            ESCALATION,
+            DROP_ALL,
+        ]);
+        const unboxed = sent((t) => {
+            t.spec.runtimeClassName = '';
+        });
+        expect(refusedUnder({ sandbox: '' }, ['sandbox'], unboxed)).toEqual([PRIVILEGED, ESCALATION, DROP_ALL]);
+    });
+
+    it('refuses a dockerd that is no restartable init container, and any other restartable one', () => {
+        const once = sent((t) => {
+            delete daemonOf(t).restartPolicy;
+        });
+        expect(refusedOf(once)).toEqual([PRIVILEGED, ESCALATION, DROP_ALL, RESTARTABLE]);
+        const other = sent((t) => {
+            t.spec.initContainers.push({
+                ...t.spec.initContainers.find((c) => c.name === GATE_CONTAINER)!,
+                name: 'setup',
+                volumeMounts: [],
+            });
+        });
+        expect(refusedOf(other)).toEqual([RESTARTABLE]);
+    });
+
+    it.each(containers.map((c) => c.name).filter((name) => name !== DOCKERD_CONTAINER))(
+        'refuses %s when it keeps its capabilities',
+        (name) => {
+            const kept = sent((t) => {
+                const container = [...t.spec.containers, ...t.spec.initContainers].find((c) => c.name === name)!;
+                (container.securityContext!.capabilities as { drop?: string[] }).drop = [];
+            });
+            expect(refusedOf(kept)).toEqual([DROP_ALL]);
+        }
+    );
+
+    it('refuses a container that overrides the pod seccomp profile, and admits one that repeats it', () => {
+        const overriding = (type: string) =>
+            refusedOf(
+                sent((t) => {
+                    agentOf(t).securityContext!.seccompProfile = { type };
+                })
+            );
+        expect(overriding('Unconfined')).toEqual([
+            'a driver-specced container may not override the pod seccomp profile',
+        ]);
+        expect(overriding('RuntimeDefault')).toEqual([]);
+    });
+
+    it('refuses a pod seccomp profile other than RuntimeDefault', () => {
+        const unconfined = sent((t) => {
+            podContext(t).seccompProfile = { type: 'Unconfined' };
+        });
+        expect(refusedOf(unconfined)).toEqual([SECCOMP]);
     });
 
     it('refuses a capability added to the privileged dockerd', () => {
@@ -834,6 +907,15 @@ describe('the pod policy admits every runner Job the driver builds', () => {
         ]);
     });
 
+    it('refuses a reviewer that mounts the whole task volume read-write', () => {
+        const spec = asSent(runnerJobSpec(config, reviewing('claude-code'), session));
+        const reviewer = spec.spec.template.spec.initContainers!.find((c) => c.name === REVIEWER_CONTAINER)!;
+        reviewer.volumeMounts!.push({ name: 'task' });
+        expect(refusedOf(spec)).toEqual([
+            'a driver-specced reviewer mounts the task volume read-only but for its home, its review mailbox and its telemetry config',
+        ]);
+    });
+
     type Launched = {
         name: string;
         command?: string[];
@@ -965,6 +1047,10 @@ describe('the resize policy, evaluated', () => {
         return refusals(resize, after, { operation: 'UPDATE' }, before);
     };
 
+    it('matches the resize subresource', () => {
+        expect(policy('resize')).toMatch(/operations: \['UPDATE'\]\n\s+resources: \['pods\/resize'\]/);
+    });
+
     it('admits a resize of the gate alone', () => {
         expect(refusedOf(() => {})).toEqual([]);
     });
@@ -1040,5 +1126,36 @@ describe('the objects policy, evaluated', () => {
         ['no labels', (object) => delete object.metadata.labels],
     ])('refuses a task volume claim with %s', (_, edit) => {
         expect(claim(edit)).toEqual(both(NAMED));
+    });
+
+    type Claim = Sent & { spec: { accessModes: string[] } };
+
+    it('refuses to create a ReadWriteMany task volume claim', () => {
+        expect(claim((object) => ((object as Claim).spec.accessModes = ['ReadWriteMany']))).toEqual({
+            create: [
+                'a task volume claim is never ReadWriteMany and names no volume or data source, and takes the chart class',
+            ],
+            delete: [],
+        });
+    });
+
+    /** The refusals of updating the driver's own claim by `edit`. */
+    const claimUpdate = (edit: (object: Claim) => void) => {
+        const stored = sent(taskVolumeSpec(config, job), () => {});
+        const object = structuredClone(stored) as Claim;
+        edit(object);
+        return refusals(objects, object, { operation: 'UPDATE', kind: { kind: 'PersistentVolumeClaim' } }, stored);
+    };
+
+    it('admits a claim update of the unschedulable label', () => {
+        expect(claimUpdate((object) => (object.metadata.labels![TASK_UNSCHEDULABLE_LABEL] = 'true'))).toEqual([]);
+    });
+
+    it.each<[string, (object: Claim) => void]>([
+        ['adds another label', (object) => (object.metadata.labels!.other = 'x')],
+        ['changes another label', (object) => (object.metadata.labels!['app.kubernetes.io/name'] = 'other')],
+        ['changes the spec', (object) => (object.spec.accessModes = ['ReadWriteOncePod', 'ReadWriteOnce'])],
+    ])('refuses a claim update that %s', (_, edit) => {
+        expect(claimUpdate(edit)).toEqual(['the driver changes a task volume claim by its unschedulable label alone']);
     });
 });

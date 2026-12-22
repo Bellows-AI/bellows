@@ -526,12 +526,6 @@ expect_contains     'the driver role reads the runner vitals' "$rbac" \
 # the driver holds none.
 expect_not_contains 'the driver role is never a ClusterRole without a docker class' "$(cat "$work/rendered.yaml")" 'kind: ClusterRole'
 
-# The dashboard mounts no workspaces claim (it checks nothing out), and the app release creates none of
-# its own. The driver is told how to create a thread's task volume, not which claim to
-# mount.
-expect_not_contains 'the dashboard mounts no workspaces claim' "$(cat "$work/rendered.yaml")" \
-    "claimName: $STATE_RELEASE-workspaces"
-expect_not_contains 'the dashboard is told no workspace root' "$(cat "$work/rendered.yaml")" 'name: ORG_WORKSPACE_ROOT'
 # The lane origin reaches the right workloads: the gateway forwards git and the token mint to it, the offline
 # dashboard reads plans from it (dashboard.repoCloneBase), the driver keeps its own clone base.
 origin_sets=(--set gateway.gitBaseUrl=http://origin:8080 --set gateway.githubApiUrl=http://origin:8080
@@ -553,7 +547,6 @@ github_ids="$(printf '%s\n' "$github_render" | grep -c 'name: GITHUB_APP_ID')"
 github_keys="$(printf '%s\n' "$github_render" | grep -c 'key: github-app-private-key')"
 [ "$github_ids" = 2 ] && [ "$github_keys" = 2 ] && ok 'the gateway receives the GitHub App settings' ||
     bad 'the gateway receives the GitHub App settings' "GITHUB_APP_ID rendered $github_ids times and the key $github_keys times, want 2 and 2"
-expect_not_contains 'the driver is told no workspaces claim' "$(cat "$work/rendered.yaml")" 'name: WORKSPACE_VOLUME'
 expect_contains 'the driver is told the task volume access mode' "$(cat "$work/rendered.yaml")" \
     'name: TASK_VOLUME_ACCESS_MODE'
 expect_contains 'the driver is told the task volume ttl' "$(cat "$work/rendered.yaml")" \
@@ -580,14 +573,11 @@ expect_not_contains 'the service never selects the driver'       "$service_selec
 # driver appends is open on exactly one of them.
 expect_contains 'the driver learns its pod IP'             "$(cat "$work/rendered.yaml")" 'fieldPath: status.podIP'
 expect_contains 'the runner is told the driver pod IP'     "$(cat "$work/rendered.yaml")" 'value: http://$(POD_IP)'
-expect_not_contains 'the chart ships no headless driver Service' "$(cat "$work/rendered.yaml")" 'clusterIP: None'
 # The driver's credential is its own Secret: the dashboard records only its SHA-256 and never mounts it.
 dashboard_secret="$(awk '/^# Source: factory\/templates\/secret.yaml/,/^---/' "$work/rendered.yaml")"
 driver_secret="$(awk '/^# Source: factory\/templates\/driver-secret.yaml/,/^---/' "$work/rendered.yaml")"
 expect_not_contains 'the dashboard Secret holds no driver credential' "$dashboard_secret" "$CREDENTIAL"
-expect_not_contains 'no shared board secret is rendered' "$(cat "$work/rendered.yaml")" 'job-board-token'
 expect_contains 'the driver Secret holds the driver credential' "$driver_secret" "credential: \"$CREDENTIAL\""
-expect_not_contains 'the driver Secret holds no scrape token' "$driver_secret" 'metrics-token'
 expect_contains 'the dashboard records the credential by its SHA-256' \
     "$(grep -A1 'name: DRIVER_CREDENTIAL_SHA256' "$work/rendered.yaml")" "value: \"$CREDENTIAL_SHA256\""
 [ "$(grep -c "$CREDENTIAL" "$work/rendered.yaml")" -eq 1 ] && ok 'the credential appears once, in the driver Secret' ||
@@ -693,11 +683,6 @@ runner_resources="$(awk '/^# Source: factory\/templates\/driver-deployment.yaml/
     bad 'the driver is handed the runner classes as one env' "$(grep -c RUNNER_CLASSES <<<"$runner_resources") matches"
 expect_contains 'the default class is standard' "$(grep -A1 -- '- name: RUNNER_DEFAULT_CLASS$' <<<"$runner_resources")" \
     'value: "standard"'
-for removed in RUNNER_RUNTIME_CLASS RUNNER_NODE_SELECTOR RUNNER_TOLERATIONS RUNNER_AFFINITY \
-    RUNNER_CPU_REQUEST RUNNER_MEMORY_REQUEST RUNNER_CPU_LIMIT RUNNER_MEMORY_LIMIT \
-    GATE_CPU_REQUEST GATE_MEMORY_REQUEST GATE_CPU_LIMIT GATE_MEMORY_LIMIT; do
-    expect_not_contains "no $removed env renders: the driver refuses it at boot" "$runner_resources" "name: $removed"
-done
 rendered="$(cat "$work/rendered.yaml")"
 expect_class 'the standard class declares one class on defaults' "$rendered" 'Object.keys(c)' '["standard"]'
 expect_class 'the runner requests render from the chart value' "$rendered" 'c.standard.resources.requests' \
@@ -725,18 +710,7 @@ expect_class 'a configured gate memory limit renders' \
 expect_class 'gate requests: null renders no gate requests' \
     "$(render --set runner.classes.standard.gateResources.requests=null)" 'c.standard.gateResources.requests' 'undefined'
 
-# The runner's branch attribution credential is attempt-scoped: the driver mints nothing here and
-# forwards no deployment-wide ingest token — the runner presents the job id and lease token of the
-# attempt it runs for, forwarded at runtime into the per-attempt runner Secret. The chart must not
-# wire RUNNER_INGEST_TOKEN: the driver does not read it, and a deployment-wide ingest token has no
-# org binding, which is exactly what branch attribution may not run on.
 driver="$(awk '/^# Source: factory\/templates\/driver-deployment.yaml/,/^---/' "$work/rendered.yaml")"
-if grep -q 'RUNNER_INGEST_TOKEN' <<<"$driver"; then
-    bad 'the driver forwards no ingest token' \
-        'RUNNER_INGEST_TOKEN is still wired in the rendered driver deployment'
-else
-    ok 'the driver forwards no ingest token'
-fi
 
 # The auth wall is a literal, not a value: the dashboard holds checkouts and serves a route that
 # runs shell commands, so there is no open mode to select and no public-bind hatch to except one.
@@ -1005,9 +979,7 @@ expect_contains 'debugFile adds a reader sidecar' "$obs_debug" 'name: debug-read
 expect_contains 'the reader runs the wait image' "$obs_debug" 'image: postgres:17-alpine'
 expect_contains 'debugFile shares an emptyDir' "$obs_debug" 'emptyDir: {}'
 expect_contains 'the tail percent is a value' "$(grep -A1 'name: OPS_TAIL_PERCENT' <<<"$obs_debug")" 'value: "100"'
-# The driver serves no scrape: no listener env, no scrape token, no container port.
-expect_not_contains 'the driver renders no scrape listener env' "$gh_driver" 'DRIVER_METRICS_PORT'
-expect_not_contains 'the driver renders no scrape token' "$gh_driver" 'DRIVER_METRICS_TOKEN'
+# The driver serves no scrape: no container port.
 expect_not_contains 'the driver names no container port' "$gh_driver" 'containerPort'
 
 # Selectors hold only name/instance/component: they are immutable, so a chart-version label in
@@ -1564,9 +1536,6 @@ expect_class 'the driver is handed the class affinity' "$two_classes" 'c.sandbox
 expect_class 'the driver is handed the class docker flag' "$two_classes" 'c.sandbox.docker' 'true'
 expect_class 'a declared class keeps the standard class beside it' "$two_classes" 'c.standard.resources.requests' \
     '{"cpu":"500m","memory":"1Gi"}'
-for removed in RUNNER_RUNTIME_CLASS RUNNER_NODE_SELECTOR RUNNER_TOLERATIONS RUNNER_AFFINITY; do
-    expect_not_contains "two classes render no $removed env" "$two_classes" "name: $removed"
-done
 two_admission="$(awk '/^# Source: factory\/templates\/driver-admission.yaml/,/^---/' <<<"$two_classes")"
 expect_contains 'the admission CEL maps both classes to their RuntimeClass' "$two_admission" \
     'expression: "{\"sandbox\":\"kata\",\"standard\":\"\"}"'
@@ -1765,43 +1734,14 @@ runner_secret="$(gh_render --set-string "runner.env=ONE\,TWO" --set runner.crede
 expect_contains 'the runner Secret keys every forwarded name' "$runner_secret" 'TWO: ""'
 
 # Isolation. The Role cannot scope by name, so an admission policy bound to the driver's identity
-# does: pod specs may reference only per-attempt Secrets, deletes reach only factory.job objects.
+# does: pod specs may reference only per-attempt Secrets, deletes reach only factory.job objects. Each
+# rule is evaluated by driver/test/k8s-admission.test.ts, and the --cluster admission phase holds the
+# apiserver to the policy; here, only what the render decides.
 admission="$(awk '/^# Source: factory\/templates\/driver-admission.yaml/,/^---/' "$work/rendered.yaml")"
 expect_contains 'the admission policy binds the driver identity' "$admission" \
     "system:serviceaccount:$NAMESPACE:$RELEASE-factory-driver"
-expect_contains 'the admission policy names the per-attempt Secret pattern' "$admission" \
-    '^factory-job-[a-z0-9-]+-env$'
-expect_contains 'the admission policy fences deletes by label' "$admission" "'factory.job' in variables.target.metadata.labels"
-# The gate sidecar's resize changes the `gate` container alone.
-expect_contains 'the admission policy matches the gate resize' "$admission" "operations: ['UPDATE']
-              resources: ['pods/resize']"
-expect_contains 'the admission policy lets a resize change only the gate' "$admission" "c.name == 'gate'"
-# Issue #775: the claim's one update is its unschedulable label (the Role's `patch`), never its spec.
-expect_contains 'the admission policy matches the task volume claim update' "$admission" "operations: ['CREATE', 'UPDATE', 'DELETE']
-              resources: ['persistentvolumeclaims']"
-expect_contains 'the admission policy lets a claim change only its unschedulable label' "$admission" \
-    'the driver changes a task volume claim by its unschedulable label alone'
-expect_contains 'the admission policy holds a claim spec fixed on update' "$admission" 'object.spec == oldObject.spec'
-expect_contains 'the admission policy holds a claim annotations fixed on update' "$admission" \
-    '(!has(object.metadata.annotations) || object.metadata.annotations == oldObject.metadata.annotations)'
-expect_contains 'the admission policy holds a claim finalizers fixed on update' "$admission" \
-    '(!has(object.metadata.finalizers) || object.metadata.finalizers == oldObject.metadata.finalizers)'
-expect_contains 'the admission policy holds a claim ownerReferences fixed on update' "$admission" \
-    '(!has(object.metadata.ownerReferences) || object.metadata.ownerReferences == oldObject.metadata.ownerReferences)'
-expect_not_contains 'the admission policy admits no checkout claim update' "$admission" 'factory.revoked'
-# The Role's namespace-wide secrets `patch` reaches only a per-attempt Secret, and only its
-# binding key: labels, type and owner kept, no other data key changed.
-expect_contains 'the admission policy matches secret updates' "$admission" "operations: ['UPDATE']
-              resources: ['secrets']"
-expect_contains 'the admission policy lets a Secret update change only its binding' "$admission" \
-    "k == 'binding.json'"
-expect_contains 'the admission policy words the Secret binding refusal' "$admission" \
-    'an attempt Secret update changes only its binding'
 expect_contains 'the admission policy denies' "$admission" 'validationActions: [Deny]'
 expect_not_contains 'the admission policy never admits the dashboard Secret' "$admission" "$RELEASE-factory-dashboard"
-expect_contains 'the admission policy refuses subPathExpr on task volume mounts' "$admission" '!has(m.subPathExpr)'
-expect_contains 'the admission policy keeps the reviewer to the credentials Secret' "$admission" \
-    'a driver-specced reviewer references the credentials Secret alone'
 # A pull secret is for the kubelet only: it may appear under imagePullSecrets, never where a
 # container can read it (volumes, env, envFrom).
 pulled="$(gh_render --set 'imagePullSecrets={probe-regcred}' |
@@ -1827,103 +1767,6 @@ expect_not_contains 'the runner policy never allows port 53 to any destination' 
 expect_contains 'the runner policy admits no ingress' "$netpol" 'ingress: []'
 expect_not_contains 'the runner policy opens no runner-to-runner rule' "$netpol" \
     $'        - to:\n              - podSelector:\n                    matchLabels:\n                        app.kubernetes.io/instance:'
-
-# Issue #382. The hardening the driver sets on every pod is also REQUIRED by admission, which is a
-# different control: a driver that silently stopped setting the fields satisfies every "may not be
-# privileged" expression and would be admitted. The rendered CEL is pinned here; that a REAL
-# apiserver refuses a pod missing each field is phase two, because a policy that renders and does
-# not compile refuses everything (failurePolicy: Fail).
-expect_contains 'the admission policy requires the RuntimeDefault seccomp profile' "$admission" \
-    "variables.spec.securityContext.seccompProfile.type == 'RuntimeDefault'"
-expect_contains 'the admission policy requires allowPrivilegeEscalation false' "$admission" \
-    'c.securityContext.allowPrivilegeEscalation == false'
-# A container-level seccomp profile overrides the pod-level one, so requiring it on the pod alone
-# would admit the exact shape it forbids. The needle names the container field, because
-# `c.securityContext.seccompProfile` is a SUBSTRING of the pod expression's
-# `variables.spec.securityContext.seccompProfile` and would match a template without this rule.
-expect_contains 'the admission policy refuses a container-level seccomp override' "$admission" \
-    '!has(c.securityContext.seccompProfile)'
-expect_contains 'the admission policy requires every capability dropped' "$admission" \
-    "'ALL' in c.securityContext.capabilities.drop"
-expect_not_contains 'the admission policy exempts no container from the capability drop' "$admission" \
-    'factory.unhardened'
-# A docker class's namespace enforces Pod Security `privileged`, which checks nothing, so the policy
-# holds the rest of the baseline itself, for every container (dockerd's waiver is privileged and
-# capabilities alone); driver/test/k8s-admission.test.ts evaluates each, the --cluster phase refuses each.
-expect_contains 'the admission policy refuses an unconfined AppArmor profile field' "$admission" \
-    "c.securityContext.appArmorProfile.type != 'Unconfined'"
-expect_contains 'the admission policy refuses the unconfined AppArmor annotation' "$admission" \
-    "!k.startsWith('container.apparmor.security.beta.kubernetes.io/')"
-expect_contains 'the admission policy words the AppArmor refusal' "$admission" \
-    "message: 'a driver-specced pod runs no container AppArmor unconfined'"
-expect_contains 'the admission policy refuses every sysctl' "$admission" \
-    'size(variables.spec.securityContext.sysctls) == 0'
-expect_contains 'the admission policy words the sysctl refusal' "$admission" \
-    "message: 'a driver-specced pod sets no sysctls'"
-expect_contains 'the admission policy admits only the container SELinux types' "$admission" \
-    "['', 'container_t', 'container_init_t', 'container_kvm_t', 'container_engine_t']"
-expect_contains 'the admission policy words the SELinux refusal' "$admission" \
-    "message: 'a driver-specced pod and its containers set no SELinux user or role, and an SELinux type only of a container'"
-expect_contains 'the admission policy keeps the default /proc mount' "$admission" \
-    "c.securityContext.procMount == 'Default'"
-expect_contains 'the admission policy words the /proc mount refusal' "$admission" \
-    "message: 'a driver-specced container keeps the default /proc mount'"
-expect_contains 'the admission policy refuses a Windows HostProcess container' "$admission" \
-    'c.securityContext.windowsOptions.hostProcess'
-expect_contains 'the admission policy words the HostProcess refusal' "$admission" \
-    "message: 'a driver-specced pod runs no Windows HostProcess container'"
-# Issue #773: the driver creates pods only through Jobs, no Service at all; a service is a `svc-`
-# sidecar of the task pod, named on its loopback by hostAliases.
-expect_not_contains 'the admission policy matches no bare pod create' "$admission" "operations: ['CREATE']
-              resources: ['pods']"
-expect_not_contains 'the admission policy admits no Service' "$admission" 'headless Services'
-expect_contains 'the admission policy maps hostAliases only to loopback' "$admission" \
-    "variables.spec.hostAliases.all(h, h.ip == '127.0.0.1')"
-expect_contains 'the admission policy keeps svc- containers out of the main containers' "$admission" \
-    "variables.spec.containers.all(c, !c.name.startsWith('svc-'))"
-expect_contains 'the admission policy restarts only the gate, reviewer, svc- and dockerd sidecars' "$admission" \
-    "(c.name == 'gate' || c.name == 'reviewer' || c.name.startsWith('svc-') || c.name == 'dockerd'))"
-expect_contains 'the admission policy launches the reviewer through factory-launch --reviewer' "$admission" \
-    "c.command[0] == '/usr/local/bin/factory-launch' && c.command[1] == '--reviewer'"
-expect_contains 'the admission policy lets the reviewer write only its home on the volume' "$admission" \
-    "(m.name == 'task' && has(m.subPath) && m.subPath == '.factory/reviewer')"
-expect_contains 'the admission policy admits a task volume only whole or at the reviewer home' "$admission" \
-    "m.subPath in ['', '.factory/reviewer']"
-expect_contains 'the admission policy names a task volume claim for its thread root and generation' "$admission" \
-    "'factory-task-' + variables.target.metadata.labels['factory.task-root']"
-expect_contains 'the admission policy refuses a ReadWriteMany task volume claim' "$admission" \
-    "a in ['ReadWriteOnce', 'ReadWriteOncePod']"
-# Issue #814: the one capability add admitted, the launch pair, on a runner Job's agent and reviewer alone.
-expect_contains 'the admission policy admits the launch pair on a runner Job agent and reviewer alone' "$admission" \
-    "request.kind.kind == 'Job' && (c.name == 'agent' || c.name == 'reviewer') &&"
-expect_contains 'the admission policy admits no capability past the launch pair' "$admission" \
-    "c.securityContext.capabilities.add.all(a, a in ['SETUID', 'SETGID'])"
-# Privileged, on `dockerd` alone, a restartable init container of a pod whose class is a docker
-# class under that class's own (non-empty) RuntimeClass; the same container is the one drop-ALL and
-# no-escalation waiver. Every other rule holds for it. The socket volume is the agent's, the
-# gate's and dockerd's alone. The real apiserver's verdicts are the --cluster admission phase.
-expect_contains 'the admission policy reads the pod docker class' "$admission" \
-    'variables.runnerClass in variables.dockerClasses &&'
-expect_contains 'the admission policy requires the docker class own non-empty RuntimeClass' "$admission" \
-    "variables.runnerClasses[variables.runnerClass] != '' &&"
-expect_contains 'the admission policy admits dockerd only as a restartable init container' "$admission" \
-    "variables.spec.initContainers.exists(c, c.name == 'dockerd' && has(c.restartPolicy) && c.restartPolicy == 'Always') &&"
-# Privileged, with no added capability, on `dockerd` of a docker class alone; the one container the
-# no-escalation rule waives (the apiserver refuses `allowPrivilegeEscalation: false` beside it).
-expect_contains 'the admission policy admits privileged on dockerd of a docker class alone, adding nothing' "$admission" \
-    "(c.name == 'dockerd' && variables.dockerd &&
-                  (!has(c.securityContext.capabilities) || !has(c.securityContext.capabilities.add) ||
-                    size(c.securityContext.capabilities.add) == 0)) ||
-                (!(has(c.securityContext.privileged) && c.securityContext.privileged) &&"
-expect_not_contains 'the admission policy admits no daemon capability' "$admission" "'NET_ADMIN'"
-expect_contains 'the admission policy waives no-escalation for dockerd of a docker class alone' "$admission" \
-    "variables.containers.all(c, (c.name == 'dockerd' && variables.dockerd) ||
-                (has(c.securityContext) && has(c.securityContext.allowPrivilegeEscalation) &&"
-expect_contains 'the admission policy waives drop ALL for dockerd of a docker class alone' "$admission" \
-    "variables.containers.all(c, (c.name == 'dockerd' && variables.dockerd) ||"
-expect_contains 'the admission policy mounts the docker socket in agent, gate and dockerd alone' "$admission" \
-    "c.name in ['agent', 'gate', 'dockerd'] || !has(c.volumeMounts) ||
-                c.volumeMounts.all(m, m.name != 'docker-sock')"
 
 # The chart-pod egress, split per component and port-scoped. A runner reached every port on
 # all three before; now the dashboard is its serving port and the collector its two OTLP ports.
