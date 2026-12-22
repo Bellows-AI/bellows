@@ -46,6 +46,13 @@ case "$got" in
 *) bad "the CLI is the pinned $VERSION" "got: $got" ;;
 esac
 
+# npm runs on packages the Dockerfile replaced (common/patch-npm-deps.sh).
+got="$(docker run --rm -v "$REPO:/workspace:ro" --entrypoint sh "$IMAGE" /workspace/scripts/npm-image-check.sh 2>&1)"
+case "$got" in
+*npm-ok) ok 'npm works on its replaced packages' ;;
+*) bad 'npm works on its replaced packages' "got: $got" ;;
+esac
+
 # npm resolves two 177MB platform packages and wires up one; the Dockerfile deletes the unreachable
 # baseline build. Asserted here because the saving is invisible from the outside — the image still
 # works with the duplicate present, so nothing else would notice it coming back. The companion
