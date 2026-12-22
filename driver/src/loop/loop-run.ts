@@ -15,7 +15,14 @@ import { drainTranscriptExport, uploadRunTail } from './loop-export.js';
 import { openChain, replayGates, runClaimSeqOf } from './loop-phase-checkpoints.js';
 import { runPostHelpersAndPublish } from './loop-post-run.js';
 import { lostOf, logRefusal, recordEnding, transition, transitionLine } from './loop-phase.js';
-import { heartbeat, newJobState, raceStep, stopIfDraining, watchOutput } from './loop-attempt.js';
+import {
+    applyHeartbeatVerdict,
+    heartbeat,
+    newJobState,
+    raceStep,
+    stopIfDraining,
+    watchOutput,
+} from './loop-attempt.js';
 import { confirmOnProofAtTail, launchConfirmer } from './loop-launch.js';
 import { registerLive } from './loop-handover.js';
 import { attemptQuiesce, abandonOnHandover, end, endIfDown } from './loop-conclusion.js';
@@ -641,7 +648,8 @@ export async function runJob(rt: LoopRuntime, job: BoardJob, claimSentAt: number
     state.trace = (t) => log(transitionLine(job, t));
     // In flight for a drain's handover (`loop.ts`) until it settles.
     const over = registerLive(rt, job, state);
-    armLeaseClock(rt, job, state, claimSentAt);
+    const refused = await armLeaseClock(rt, job, state, claimSentAt);
+    if (refused) await applyHeartbeatVerdict(rt, job, state, refused);
     const beating = heartbeat(rt, job, state);
     // Armed before the run so the runner can hand over tails from its first chunk; the pump's
     // snapshot is the liveness read the timeout note is built from.

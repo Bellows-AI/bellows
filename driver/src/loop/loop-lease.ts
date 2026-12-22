@@ -6,7 +6,8 @@
  */
 
 import { fenced } from '../board/board-retry.js';
-import type { BoardJob } from '../board/board.js';
+import type { BoardJob, HeartbeatVerdict } from '../board/board.js';
+import { heartbeatPeriodMs } from '../supervisor/supervisor-plan.js';
 import type { JobState } from './loop-attempt.js';
 import { recordEnding } from './loop-phase.js';
 import type { LoopRuntime } from './loop-types.js';
@@ -84,11 +85,38 @@ export function leaseClock(leaseMs: number, startedAt: number, onLapse: () => vo
  * its receipt, as a beat's does). At the lapse the board has expired this driver's lease: the attempt
  * stands down as lost WITHOUT a verdict (the next claim adopts what survived) and acts at once — it never
  * waits on a beat that may not return, and it never passes `beyondVerdicts`.
+ *
+ * A claim answered so late that the clock is due before one beat can land has not lapsed on the board
+ * (the board granted it partway through the wait): it is proven first, by one heartbeat sent now, before
+ * anything acts on the run. A held answer re-arms the clock from that beat's SEND time and the attempt goes
+ * on (null); no answer stands it down as a lapse; `lost` or `removed` comes back for the caller to apply.
  */
-export function armLeaseClock(rt: LoopRuntime, job: BoardJob, state: JobState, claimSentAt: number): void {
-    state.leaseExpiry = leaseClock(rt.config.leaseSeconds * MS_PER_SECOND, claimSentAt, () =>
-        lapseLease(rt, job, state)
-    );
+export async function armLeaseClock(
+    rt: LoopRuntime,
+    job: BoardJob,
+    state: JobState,
+    claimSentAt: number
+): Promise<HeartbeatVerdict | null> {
+    const leaseMs = rt.config.leaseSeconds * MS_PER_SECOND;
+    const onLapse = () => lapseLease(rt, job, state);
+    const beatMs = heartbeatPeriodMs(rt.config);
+    if (claimSentAt + leaseMs - Date.now() >= beatMs) {
+        state.leaseExpiry = leaseClock(leaseMs, claimSentAt, onLapse);
+        return null;
+    }
+    // Armed from now: the window is never acted in until the beat answers (the caller awaits this).
+    const clock = leaseClock(leaseMs, Date.now(), onLapse);
+    state.leaseExpiry = clock;
+    try {
+        const verdict = await leasedBeat(clock, () => rt.board.heartbeat(job, AbortSignal.timeout(beatMs)));
+        if (typeof verdict === 'object') return null;
+        return verdict;
+    } catch {
+        // No answer is inconclusive about the board but conclusive about this driver: it cannot show it holds the lease.
+        lapseLease(rt, job, state);
+        clock.stop();
+        return null;
+    }
 }
 
 /** The lease clock lapsed: the lost-lease stand-down, taken by the driver itself. First-wins with a real verdict. */

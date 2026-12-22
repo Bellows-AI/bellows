@@ -23,7 +23,8 @@ type Beat = (n: number) => Promise<HeartbeatVerdict>;
 async function run(
     beat: Beat,
     outcome: () => Promise<RunOutcome>,
-    tweak: (board: BoardStub, runner: ReturnType<typeof stubRunner>) => void = () => {}
+    tweak: (board: BoardStub, runner: ReturnType<typeof stubRunner>) => void = () => {},
+    leaseSeconds = LEASE_SECONDS
 ) {
     const { board, attach } = stubBoard([job(1)]);
     let n = 0;
@@ -37,7 +38,7 @@ async function run(
     const loop = createLoop({
         board,
         runner,
-        config: { ...config(), leaseSeconds: LEASE_SECONDS },
+        config: { ...config(), leaseSeconds },
         sleep,
         log: (line) => logs.push(line),
     });
@@ -207,25 +208,84 @@ describe('a reclaim renewal whose board stays unreachable', () => {
 });
 
 describe('the first lease clock under a slow claim answer', () => {
-    const CLAIM_LATENCY_MS = 400;
     const SLACK_MS = 150;
+    const MIN_BEAT_PERIOD_MS = 1_000;
+    const BEAT_LATENCY_MS = 100;
+    // Under a tenth of the lease late: a later timer reads as a host stall, which the clock already forgives.
+    const JUST_PAST_LEASE_MS = LEASE_MS + 50;
+
+    /** The board grants the claim at once; the answer lands `latencyMs` later. */
+    const slowClaim = (latencyMs: number) => (board: BoardStub) => {
+        const claim = board.claim.bind(board);
+        board.claim = async (...args: Parameters<typeof claim>) => {
+            const granted = await claim(...args);
+            if (granted) await settleFor(latencyMs);
+            return granted;
+        };
+    };
 
     it('runs from the claim request, so it lapses by the board expiry', async () => {
+        // A three-second lease: two seconds are left on arrival, more than one beat period (a second at least).
+        const leaseSeconds = 3;
         const { elapsedMs, logs } = await run(
             () => never<HeartbeatVerdict>(),
             () => never<RunOutcome>(),
-            (board) => {
-                const claim = board.claim.bind(board);
-                // The board commits the claim (its lease starts) and the answer is slow to land.
-                board.claim = async (...args: Parameters<typeof claim>) => {
-                    const granted = await claim(...args);
-                    if (granted) await settleFor(CLAIM_LATENCY_MS);
-                    return granted;
-                };
-            }
+            slowClaim(MIN_BEAT_PERIOD_MS),
+            leaseSeconds
         );
 
         expect(lapsed(logs)).toHaveLength(1);
-        expect(elapsedMs).toBeLessThanOrEqual(LEASE_MS + SLACK_MS);
+        expect(elapsedMs).toBeLessThanOrEqual(leaseSeconds * 1_000 + SLACK_MS);
+    });
+
+    it('an answer past the lease while the board still holds it runs the attempt after one held beat', async () => {
+        const LATENCY_MS = JUST_PAST_LEASE_MS;
+        let started = false;
+        const { logs, elapsedMs, beats } = await run(
+            // The board answers the first beat slowly, as a board recovering from an outage does.
+            (n) => (n === 1 ? settleFor(BEAT_LATENCY_MS).then(() => HELD) : never<HeartbeatVerdict>()),
+            () => {
+                started = true;
+                return never<RunOutcome>();
+            },
+            slowClaim(LATENCY_MS)
+        );
+
+        expect(started).toBe(true);
+        expect(beats()).toBeGreaterThanOrEqual(1);
+        // Re-armed from the beat's send time, one lease after the answer; the old clock would lapse on arrival.
+        expect(elapsedMs).toBeGreaterThanOrEqual(LATENCY_MS + LEASE_MS - SLACK_MS);
+        expect(lapsed(logs)).toHaveLength(1);
+    });
+
+    it('an answer past the board expiry stands down after the beat answers lost, running nothing', async () => {
+        let started = false;
+        const { logs, beats } = await run(
+            () => Promise.resolve('lost'),
+            () => {
+                started = true;
+                return never<RunOutcome>();
+            },
+            slowClaim(JUST_PAST_LEASE_MS)
+        );
+
+        expect(started).toBe(false);
+        expect(beats()).toBe(1);
+        expect(logs.some((line) => line.includes('lease lost'))).toBe(true);
+    });
+
+    it('an answer past the lease with no beat answer stands down, running nothing', async () => {
+        let started = false;
+        const { logs } = await run(
+            () => never<HeartbeatVerdict>(),
+            () => {
+                started = true;
+                return never<RunOutcome>();
+            },
+            slowClaim(JUST_PAST_LEASE_MS)
+        );
+
+        expect(started).toBe(false);
+        expect(lapsed(logs)).toHaveLength(1);
     });
 });
