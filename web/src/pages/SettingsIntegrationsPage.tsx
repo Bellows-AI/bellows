@@ -16,7 +16,7 @@ import {
     ADD_ORG_JIRA_LABEL,
     OrgJiraConnectionDialog,
     type OrgJiraDialogMode,
-} from '../components/OrgJiraConnectionDialog.js';
+} from '../providers/OrgJiraConnectionDialog.js';
 import { PageHeader } from '../components/PageHeader.js';
 import { ProviderMark } from '../components/ProviderMark.js';
 import { StateNote } from '../components/StateNote.js';

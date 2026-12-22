@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { OrgConnectionInput } from '../api/connections.js';
-import { DialogActions, DialogFrame, SaveFailure } from '../providers/DialogFrame.js';
+import { DialogActions, DialogFrame, SaveFailure } from './DialogFrame.js';
 
 export const ADD_ORG_JIRA_LABEL = 'Add organization Jira connection';
 export const TOKEN_HELP =
