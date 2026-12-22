@@ -36,6 +36,7 @@ run() { docker run --rm -v "$REPO:/workspace:ro" "$@"; }
 check 'claude runs'            'Claude Code'      run --entrypoint claude "$IMAGE" --version
 check 'acli installed'         'acli version'     run --entrypoint acli "$IMAGE" --version
 check 'gh installed'           'gh version'       run --entrypoint gh "$IMAGE" --version
+check 'npm works on its replaced packages' 'npm-ok' run --entrypoint sh "$IMAGE" /workspace/scripts/npm-image-check.sh
 # No plugin: context-mode's executions cannot run as the tool uid yet.
 check 'no plugin installed'    'No plugins installed' run --entrypoint claude "$IMAGE" plugin list
 check 'CLAUDE.md present'      'Agent guide'      run --entrypoint head "$IMAGE" -1 /home/node/.claude/CLAUDE.md

@@ -35,21 +35,16 @@ RUN apt-get update \
 # npm stays in this image, so its own bundled dependency tree ships too — and the version node:24
 # pins carries the only fixable findings the release scan still reports here. Same pin and same
 # reasoning as docker/claude-executor/Dockerfile.
-ARG NPM_VERSION=11.21.1
+ARG NPM_VERSION=11.21.3
 RUN npm install -g npm@${NPM_VERSION} && npm cache clean --force
-# npm ${NPM_VERSION} bundles undici 6.29.0 (two HIGH findings fixed in 6.29.1) and no npm release
-# ships the fix yet. Its only user is node-gyp (`^6.25.0`), so the patch release replaces it in
-# place. Drop this step once NPM_VERSION bundles a fixed undici.
-ARG NPM_UNDICI_VERSION=6.29.1
-RUN cd /tmp \
-    && npm pack --silent undici@${NPM_UNDICI_VERSION} \
-    && rm -rf /usr/local/lib/node_modules/npm/node_modules/undici \
-    && mkdir /usr/local/lib/node_modules/npm/node_modules/undici \
-    && tar -xzf undici-${NPM_UNDICI_VERSION}.tgz --strip-components=1 \
-        -C /usr/local/lib/node_modules/npm/node_modules/undici \
-    && rm undici-${NPM_UNDICI_VERSION}.tgz \
-    && npm cache clean --force \
-    && npm --version
+# npm ${NPM_VERSION} bundles tar, glob and minimatch releases with known findings, and no npm release ships the fixed
+# ones. patch-npm-deps.sh replaces them in place, tar 8 behind an adapter for the tar 7 API npm calls; path-scurry and
+# nonrecursive-glob-match are what the fixed glob and minimatch need. Drop a spec once NPM_VERSION bundles its fix.
+ARG NPM_PATCHES="tar@8.0.2 glob@14.0.6 minimatch@11.0.8 path-scurry@3.0.3 @isaacs/nonrecursive-glob-match@1.1.0"
+COPY --from=common npm-tar-adapter.cjs /tmp/npm-patch/npm-tar-adapter.cjs
+COPY --from=common patch-npm-deps.sh /tmp/npm-patch/patch-npm-deps.sh
+RUN sh /tmp/npm-patch/patch-npm-deps.sh /tmp/npm-patch/npm-tar-adapter.cjs ${NPM_PATCHES} \
+    && rm -rf /tmp/npm-patch
 
 # acli and gh sit ABOVE this image's CLI install, and docker/claude-executor/Dockerfile spells
 # this whole block — ARG order included — identically. BuildKit keys a layer on the command string
@@ -68,9 +63,9 @@ ARG TARGETARCH
 # install the same binary, and a swapped upstream artifact must fail the build, not ship. Atlassian
 # publishes no checksum file; these are the digests of the versioned tarballs, taken when the pin
 # was bumped (docs/security.md). The tarball unpacks to acli_<version>_linux_<arch>/acli.
-ARG ACLI_VERSION=1.3.40-stable
-ARG ACLI_SHA256_amd64=19c113789e8a66bf11a80dc18cf75e7e7ba239112005f4e9cd69db05f11ac526
-ARG ACLI_SHA256_arm64=b1880f66f299ab2b56528c90bbff50ca8263e7331868a31d0b6ca7b67f7469e5
+ARG ACLI_VERSION=1.3.43-stable
+ARG ACLI_SHA256_amd64=ed1a482d9ea9b072a035c17c64471e78b6aa679be723ced9317c6d207d70c8d8
+ARG ACLI_SHA256_arm64=36c88eb5f9d77c657ac6e183e4af67e3de1cfd4e01c12fc69acc212cb5c11e93
 # --proto '=https' applies to the redirects -L follows, not just to the URL written here: without
 # it a redirect to http:// is honoured, and the binary this installs arrives over plain HTTP.
 RUN case "$TARGETARCH" in amd64) sha="$ACLI_SHA256_amd64" ;; arm64) sha="$ACLI_SHA256_arm64" ;; *) echo "no acli for $TARGETARCH" >&2; exit 1 ;; esac \

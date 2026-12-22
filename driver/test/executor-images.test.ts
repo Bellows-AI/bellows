@@ -2484,26 +2484,43 @@ describe('the executor image tools (issue #1022)', () => {
     });
 });
 
-// npm's bundled undici is replaced in place until an npm release ships the fixed version: the
-// release scan gates both runner images on it.
-describe("the runner images' npm undici", () => {
-    const undiciStep = (file: string) => {
+// npm bundles packages with known findings and no npm release ships the fixes: both images replace them in place.
+describe("the runner images' npm packages", () => {
+    const patchStep = (file: string) => {
         const dockerfile = read(file);
-        const start = dockerfile.indexOf('ARG NPM_UNDICI_VERSION=');
-        const end = dockerfile.indexOf('&& npm --version\n', start);
-        return { dockerfile, start, step: start < 0 || end < 0 ? null : dockerfile.slice(start, end) };
+        const start = dockerfile.indexOf('ARG NPM_PATCHES=');
+        const end = dockerfile.indexOf('&& rm -rf /tmp/npm-patch\n', start);
+        return { dockerfile, start, step: start < 0 || end < 0 ? '' : dockerfile.slice(start, end) };
     };
 
-    it('replaces it with a pinned fixed release right after npm is installed, byte-identical in both images', () => {
-        const claude = undiciStep('docker/claude-executor/Dockerfile');
-        const opencode = undiciStep('docker/opencode-executor/Dockerfile');
-        expect(claude.step).toContain('ARG NPM_UNDICI_VERSION=6.29.1\n');
-        expect(claude.step).toContain('rm -rf /usr/local/lib/node_modules/npm/node_modules/undici');
+    it('are replaced by pinned releases right after npm is installed, byte-identical in both images', () => {
+        const claude = patchStep('docker/claude-executor/Dockerfile');
+        const opencode = patchStep('docker/opencode-executor/Dockerfile');
+        const specs = /NPM_PATCHES="([^"]+)"/.exec(claude.step)?.[1]?.split(' ') ?? [];
+        expect(specs.map((spec) => spec.replace(/@[^@]+$/, ''))).toEqual([
+            'tar',
+            'glob',
+            'minimatch',
+            'path-scurry',
+            '@isaacs/nonrecursive-glob-match',
+        ]);
+        for (const spec of specs) expect(spec).toMatch(/@\d+\.\d+\.\d+$/);
         expect(opencode.step).toBe(claude.step);
         for (const { dockerfile, start } of [claude, opencode]) {
             expect(start).toBeGreaterThan(dockerfile.indexOf('RUN npm install -g npm@'));
             expect(start).toBeLessThan(dockerfile.indexOf('ARG GH_VERSION='));
         }
+    });
+
+    it('are the versions the image check and the adapter suite run against', () => {
+        const { step } = patchStep('docker/claude-executor/Dockerfile');
+        const check = read('scripts/npm-image-check.sh');
+        for (const name of ['tar', 'glob', 'minimatch']) {
+            const version = new RegExp(`[" ]${name}@([\\d.]+)`).exec(step)?.[1];
+            expect(check, name).toContain(`= ${version} ]`);
+        }
+        const root = JSON.parse(read('package.json')) as { devDependencies: Record<string, string> };
+        expect(step).toContain(`tar@${root.devDependencies.tar} `);
     });
 });
 
