@@ -45,7 +45,7 @@ const PREVIEW_LIMIT = 4;
 
 /** Who added an organization connection and when; only when, once the board no longer knows who. */
 const addedLine = (connection: ConnectionView): string => {
-    const who = connection.createdBy === null ? null : (connection.createdBy.name ?? connection.createdBy.login);
+    const who = connection.createdBy?.name ?? connection.createdBy?.login ?? null;
     const on = commitDate(connection.createdAt);
     return who === null ? `Added on ${on}` : `Added by ${who} on ${on}`;
 };

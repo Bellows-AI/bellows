@@ -25,8 +25,8 @@ export interface ConnectionView {
     /** Whose it is: the member's own OAuth grant, or the organization's, which an admin added. */
     ownership: 'personal' | 'organization';
     credential: 'oauth_grant' | 'service_account';
-    /** The admin who added an organization connection; null for a personal one, or when the board no longer knows. */
-    createdBy: { login: string; name: string | null } | null;
+    /** The admin who added an organization connection, null once the board no longer knows; absent on a personal one. */
+    createdBy?: { login: string; name: string | null } | null;
 }
 
 /**
@@ -41,9 +41,9 @@ export interface StartAuthorizationInput {
     jobId?: string;
 }
 
-/** `createdBy`: null, or a login with a name or null. */
+/** `createdBy`: absent, null, or a login with a name or null. */
 const isCreator = (value: unknown): boolean => {
-    if (value === null) return true;
+    if (value === undefined || value === null) return true;
     if (typeof value !== 'object') return false;
     const { login, name } = value as { login?: unknown; name?: unknown };
     return typeof login === 'string' && (name === null || typeof name === 'string');
