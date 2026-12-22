@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import { createBoard, type Board } from '../../driver/src/board/board.js';
+import { createBoard, type Board, type BoardJob } from '../../driver/src/board/board.js';
 import { buildApp } from '../src/app.js';
 import { hashToken } from '../src/auth/session.js';
 import { createAuthStore } from '../src/auth/store.js';
@@ -171,5 +171,75 @@ describe.skipIf(!enabled)('the driver board client against the real store', () =
 
         expect(job?.id).toBe(id);
         expect(job?.runnerClass).toBe('kata');
+    });
+
+    // A workflow over the driver's own wire: the output it reports is what a marker edge matches, and the claim it
+    // parses carries the next node's prompt, session and publish flag. The loop's half is `driver/test/loop/`.
+    it('walks a workflow: reported output picks the edge, the session carries over and only publish publishes', async () => {
+        const call = async (path: string, body?: unknown) => {
+            const response = await fetch(`${boardUrl}${path}`, {
+                headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+                ...(body === undefined ? {} : { method: 'POST', body: JSON.stringify(body) }),
+            });
+            expect(response.status, await response.clone().text()).toBeLessThan(300);
+            return response.json();
+        };
+        const agent = (name: string, session: string, prompt: string, over = {}) => ({
+            name,
+            kind: 'agent',
+            session,
+            prompt,
+            ...over,
+        });
+        await call('/api/workflows', {
+            name: 'walk',
+            scope: 'user',
+            definition: {
+                entry: 'fetch',
+                nodes: [
+                    agent('fetch', 'resume', 'fetch the issue'),
+                    agent('implement', 'resume', 'implement it\n{{fetch.output}}'),
+                    agent('review', 'fresh', 'review the work\n{{fix.output}}', { gates: false }),
+                    agent('fix', 'resume', 'fix it\n{{review.output}}\nFIXED-ONE-ROUND'),
+                    agent('publish', 'resume', 'ship it', { publish: true }),
+                ],
+                edges: [
+                    { from: 'fetch', to: 'implement', when: 'succeeded' },
+                    { from: 'implement', to: 'review', when: 'succeeded' },
+                    { from: 'review', to: 'fix', when: { marker: 'review the work' }, max: 1 },
+                    { from: 'review', to: 'publish', when: { marker: 'FIXED-ONE-ROUND' } },
+                    { from: 'fix', to: 'review', when: 'succeeded' },
+                ],
+            },
+        });
+        const root = (await call('/api/jobs', { repo, command: 'walk', workflow: 'walk' })) as { id: string };
+
+        const claims: BoardJob[] = [];
+        const sessions: string[] = [];
+        for (let job = await board.claim('walker'); job !== null; job = await board.claim('walker')) {
+            claims.push(job);
+            sessions.push(job.resumeSessionId ?? randomUUID());
+            expect(await board.session(job, sessions.at(-1)!, true)).toBe('held');
+            const output = `a line of agent output\n${job.command}`;
+            expect((await board.complete(job, { status: 'succeeded', exitCode: 0, output })).state).toBe('held');
+        }
+
+        const { jobs } = (await call(`/api/jobs/${root.id}/thread`)) as {
+            jobs: { workflowNode: string; sessionId: string }[];
+        };
+        expect(jobs.map((row) => row.workflowNode)).toEqual([
+            'fetch',
+            'implement',
+            'review',
+            'fix',
+            'review',
+            'publish',
+        ]);
+        expect(claims[1]!.command).toContain('fetch the issue');
+        expect(claims[3]!.command).toContain('a line of agent output\nreview the work');
+        expect(jobs.map((row) => row.sessionId)).toEqual(sessions);
+        const primary = sessions[0]!;
+        expect(claims.map((job) => job.resumeSessionId)).toEqual([null, primary, null, primary, null, primary]);
+        expect(claims.map((job) => job.publish)).toEqual([false, false, false, false, false, true]);
     });
 });

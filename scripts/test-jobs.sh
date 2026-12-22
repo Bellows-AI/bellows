@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # End-to-end for the job board and its driver.
 #
-#   scripts/test-jobs.sh [--phase workflows | --phase driver,services | --changed origin/main]
+#   scripts/test-jobs.sh [--phase review | --phase driver,services | --changed origin/main]
 #
 # Real HTTP, a real database, stub runners and real agent CLIs against a scripted model endpoint.
 # No model credential or quota. Selected phases provision fixtures without running other phases.
@@ -22,7 +22,7 @@ PARALLEL_SLOTS=2
 WATCH_STALLS="${LANE_WATCH_STALLS:-0}"
 valid_phase() {
     case "$1" in
-    board|driver|services|orphan-reaper|node-disruption|driver-kill|run-deadline|capacity|review|workflows|acceptance|compose-driver|auth|cooperative-stop|tool-isolation|credential-canary|image-checks|ask-user-question|question-round-trip|finish-gate|pinned-skills|repo-skills|replay|mcp|agent-action|claude-gateway) return 0 ;;
+    board|driver|services|orphan-reaper|node-disruption|driver-kill|run-deadline|capacity|review|acceptance|compose-driver|auth|cooperative-stop|tool-isolation|credential-canary|image-checks|ask-user-question|question-round-trip|finish-gate|pinned-skills|repo-skills|replay|mcp|agent-action|claude-gateway) return 0 ;;
     esac
     return 1
 }
@@ -61,7 +61,7 @@ while [ "$#" -gt 0 ]; do
     --help)
         echo 'Usage: scripts/test-jobs.sh [--phase PHASE[,PHASE...] | --changed BASE] [--cli-workers 1|2] [--watch-stalls] [--parallel [--slots 2|3|4]]'
         echo 'Phases: all (default), board, driver, services, orphan-reaper,'
-        echo '        node-disruption, run-deadline, review, workflows, acceptance, compose-driver, auth, cooperative-stop,'
+        echo '        node-disruption, run-deadline, review, acceptance, compose-driver, auth, cooperative-stop,'
         echo '        tool-isolation, credential-canary, image-checks, ask-user-question, question-round-trip, finish-gate, pinned-skills, repo-skills, driver-kill, capacity, replay, mcp, agent-action, claude-gateway'
         echo 'A comma list (--phase driver,services) runs those phases, in lane order, on one board fixture.'
         echo '--changed BASE runs the phases scripts/test-jobs-changed.mjs maps from `git diff --name-only` since the merge base with BASE'
@@ -1059,14 +1059,8 @@ begin_phase stub-images
 echo 'building the stub runner images'
 # The OK stub prints two env probes BEFORE echoing its arguments, so the output proves both the
 # argv path (prompt, session id) and the env path (the claim's stacked environment) reached the
-# container. It then re-echoes the LAST argument — the prompt — on its own final line: the
-# workflow engine's marker edges match the run's final non-empty line (docs/workflows.md, the
-# contract a real model honours by emitting the marker last), and the one-line `echo "$@"` puts
-# the driver's `--session-id <uuid> -p` flags ahead of the prompt on that line, so every marker
-# edge missed and the stub-walk graph stalled after its first review round. The argv line leaves out
-# the `--append-system-prompt` value: the stub-walk nests each node's output into the next prompt and
-# the board keeps only the head of an interpolated output (INTERP_TAIL_LIMIT), so echoing the master
-# prompt every round pushed the fix node's FIXED-ONE-ROUND marker past the cut.
+# container. It then re-echoes the LAST argument — the prompt — on its own final line, which the driver
+# phase reads whole. The argv line leaves out the `--append-system-prompt` value.
 # Every stub stands on scripts/stub-runner.Dockerfile: node + git as the uid-1000 `node` user, like
 # the executor images — the driver runs the startup sync and the other git steps IN the job's
 # executor image (`--entrypoint node`), and every task has a checkout to sync — and the
@@ -1276,7 +1270,6 @@ fi
 
 . "$REPO/scripts/lanes/jobs/review.sh"
 
-. "$REPO/scripts/lanes/jobs/workflows.sh"
 
 . "$REPO/scripts/lanes/jobs/acceptance.sh"
 

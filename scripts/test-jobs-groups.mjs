@@ -22,7 +22,6 @@ const PHASE_SECONDS = {
     'run-deadline': 40,
     capacity: 45,
     review: 40,
-    workflows: 48,
     acceptance: 60,
     'compose-driver': 90,
     auth: 4,
@@ -45,7 +44,7 @@ const GROUP_OVERHEAD_SECONDS = 10;
 
 export const GROUPS = [
     { name: 'disruption', phases: ['node-disruption', 'driver-kill'] },
-    { name: 'engine', phases: ['workflows', 'compose-driver', 'acceptance'] },
+    { name: 'engine', phases: ['compose-driver', 'acceptance'] },
     { name: 'cli-stop', phases: ['cooperative-stop', 'tool-isolation', 'credential-canary', 'image-checks', 'repo-skills'] },
     { name: 'core', phases: ['board', 'driver', 'services', 'orphan-reaper', 'auth', 'replay', 'mcp', 'agent-action'] },
     { name: 'guards', phases: ['run-deadline', 'capacity', 'review'] },

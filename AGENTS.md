@@ -150,7 +150,7 @@ npm run verify:ui:nightly       # @nightly-tagged specs + the specimen; same nee
 DATABASE_URL=…/factory_seed npm run seed        # synthetic sessions, disposable names only
 DATABASE_URL=…/factory_test  npm run test:db    # resets every table
 npm run test:jobs               # all phases; real containers + scripted model, no quota
-npm run test:jobs -- --phase workflows # focused rerun with its own fixtures; --help lists phases
+npm run test:jobs -- --phase review # focused rerun with its own fixtures; --help lists phases
 npm run test:jobs -- --changed origin/main # only the phases the diff maps to (also --phase a,b)
 npm run test:k8s                # helm assertions; --cluster installs into kind
 npm run release                 # patch-bump VERSION, commit, tag vX.Y.Z, atomic push to main

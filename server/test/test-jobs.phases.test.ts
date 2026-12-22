@@ -31,7 +31,6 @@ const JOBS_PHASES = [
     'node-disruption',
     'run-deadline',
     'review',
-    'workflows',
     'acceptance',
     'compose-driver',
     'auth',
