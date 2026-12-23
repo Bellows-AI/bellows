@@ -19,6 +19,8 @@ export interface CheckpointChunk {
 export interface CheckpointPointer {
     bytes: number;
     truncated: boolean;
+    /** An attempt that may have run came after it: the thread's volume may hold newer work. */
+    superseded: boolean;
     chunks: CheckpointChunk[];
 }
 
@@ -76,9 +78,10 @@ function streamOf(value: unknown): TranscriptStream | null {
 /** The pointer, or null when any field is not what the board promises: an unreadable answer is never a verdict. */
 function pointerOf(value: unknown): CheckpointPointer | null {
     if (!record(value) || !count(value.bytes) || typeof value.truncated !== 'boolean') return null;
+    if (typeof value.superseded !== 'boolean') return null;
     const chunks = chunksOf(value.chunks);
     if (!chunks) return null;
-    return { bytes: value.bytes, truncated: value.truncated, chunks };
+    return { bytes: value.bytes, truncated: value.truncated, superseded: value.superseded, chunks };
 }
 
 type Post = (

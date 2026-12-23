@@ -9,6 +9,8 @@ export interface CheckpointPointer {
     truncated: boolean;
     cause: string | null;
     finalizedAt: Date;
+    /** An attempt that may have run came after the one that stored it: the thread's volume may hold newer work. */
+    superseded: boolean;
 }
 
 /** What a live lease may read of its own thread when the driver restores. */

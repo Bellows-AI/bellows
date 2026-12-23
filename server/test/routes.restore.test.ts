@@ -29,6 +29,7 @@ const POINTER: CheckpointPointer = {
     executor: 'claude-code',
     session: 'sess-a',
     truncated: false,
+    superseded: true,
     cause: null,
     finalizedAt: new Date('2026-01-01T00:05:00Z'),
 };
@@ -194,6 +195,7 @@ describe('POST /api/jobs/:id/checkpoint', () => {
                 executor: 'claude-code',
                 session: 'sess-a',
                 truncated: false,
+                superseded: true,
                 cause: null,
                 finalizedAt: '2026-01-01T00:05:00.000Z',
                 bytes: 13,

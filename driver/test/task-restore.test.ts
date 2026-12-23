@@ -30,6 +30,7 @@ const continuing = (over: Partial<BoardJob> = {}) => fresh({ followUp: true, ...
 const POINTER: CheckpointPointer = {
     bytes: 10,
     truncated: false,
+    superseded: false,
     chunks: [{ offset: 0, length: 10, sha256: 'a'.repeat(64) }],
 };
 const board = (read: CheckpointRead) => ({ checkpoint: vi.fn(async () => read) });
@@ -55,6 +56,28 @@ describe('planTaskVolume', () => {
         });
         expect(job.taskGeneration).toBe(3);
         expect(job.taskRestore).toEqual({ checkpoint: POINTER, older: [2], restored: false });
+    });
+
+    // An attempt that ran after the checkpoint was stored left its work on the volume only.
+    it('adopts the unschedulable volume again, deleting nothing, when an attempt ran after the checkpoint', async () => {
+        const job = continuing({ claimSeq: 4 });
+        const read = found({ ...POINTER, superseded: true });
+        expect(await planTaskVolume(board(read), job, { live: [], highest: 2, unschedulable: [1, 2] })).toEqual({
+            create: false,
+            unlabel: 2,
+        });
+        expect(job.taskGeneration).toBe(2);
+        expect(job.taskRestore).toBeUndefined();
+    });
+
+    it('restores an outdated checkpoint when no volume is left to adopt', async () => {
+        const job = continuing();
+        const read = found({ ...POINTER, superseded: true });
+        expect(await planTaskVolume(board(read), job, { live: [], highest: 2, unschedulable: [] })).toEqual({
+            create: true,
+        });
+        expect(job.taskGeneration).toBe(3);
+        expect(job.taskRestore).toMatchObject({ older: [], restored: false });
     });
 
     // Infrastructure loss interrupts a task; the labelled volume still holds the tree, so with no complete

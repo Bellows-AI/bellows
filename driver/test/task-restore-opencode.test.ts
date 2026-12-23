@@ -24,6 +24,7 @@ const job = (over: Partial<BoardJob> = {}) =>
 const POINTER: CheckpointPointer = {
     bytes: 10,
     truncated: false,
+    superseded: false,
     chunks: [{ offset: 0, length: 10, sha256: 'a'.repeat(64) }],
 };
 const board = (read: CheckpointRead) => ({ checkpoint: vi.fn(async () => read) });
