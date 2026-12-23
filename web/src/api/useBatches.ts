@@ -1,6 +1,12 @@
 import type { BatchPlan, BatchPlanIssue } from '@factory-ai/core/batch';
 import { ERROR_CODES } from '@factory-ai/core/contract';
-import { BATCH_RUNNING, type BatchRecord, type BatchReportView, type BatchSummary } from '../batch-model.js';
+import {
+    BATCH_RUNNING,
+    isUnconfirmed,
+    type BatchRecord,
+    type BatchReportView,
+    type BatchSummary,
+} from '../batch-model.js';
 import { request, type RequestOptions } from './request.js';
 import { usePoll } from './usePoll.js';
 
@@ -103,15 +109,18 @@ export function useBatchList(): Polled<BatchSummary[]> {
     return { ...rest, data: data?.batches ?? null };
 }
 
-/** One batch. Polled until it settles; a draft is read once, since nothing moves in it. */
+/** One batch. Polled until it settles and its standing is read; a draft is read once, since nothing moves in it. */
 export function useBatch(id: string | null): Polled<BatchRecord> {
-    return usePolled<BatchRecord>(id === null ? null : batchPath(id), (batch) => batch.status === BATCH_RUNNING);
+    return usePolled<BatchRecord>(
+        id === null ? null : batchPath(id),
+        (batch) => batch.status === BATCH_RUNNING || isUnconfirmed(batch.standing)
+    );
 }
 
-/** A live report state: the board still schedules, so a task's `next` can still change. */
+/** A live report state: the board still schedules, so a task's usage can still change. */
 const REPORT_LIVE: readonly string[] = ['running', 'parked'];
 
-/** A started batch's report, for each task's `next` (whose move it is). Polled while the board still schedules. */
+/** A started batch's report, for its usage. Polled while the board still schedules. */
 export function useBatchReport(id: string): Polled<BatchReportView> {
     return usePolled<BatchReportView>(`${batchPath(id)}/report`, (report) => REPORT_LIVE.includes(report.state));
 }

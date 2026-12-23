@@ -667,8 +667,8 @@ describe('wait_batch through the real routes', () => {
 
         const bad = await boot();
         const badId = await started(bad.url);
+        // The board never completes a batch over a failed required task: this one is over but not completed.
         markAll(bad.store, badId, { a: 'failed', b: 'succeeded', c: 'cancelled' });
-        bad.store.complete(badId);
         const failed = await call(bad.url, 'both', 'wait_batch', { batchId: badId, budgetSeconds: 8 });
         expect(failed.data).toMatchObject({ result: 'failed', verdict: 'failed' });
     });

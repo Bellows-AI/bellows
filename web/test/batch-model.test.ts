@@ -5,27 +5,25 @@ import {
     batchUsageState,
     addStage,
     addTask,
-    batchVerdict,
     blankPlan,
     canRetry,
     gateInstruction,
     moveStage,
     morningReport,
-    needsPerson,
     nextKey,
     removeStage,
     removeTask,
     retryLabel,
     stagePolicyOf,
-    summaryVerdict,
-    VERDICT_LABEL,
+    standingPill,
+    statusPill,
     taskExecutorOf,
     taskStateLabel,
     updateTask,
     withOptional,
-    type BatchRecord,
     type BatchTaskState,
 } from '../src/batch-model.js';
+import { type BareBatch, withStanding } from './batch-standing.js';
 
 const state = (over: Partial<BatchTaskState> = {}): BatchTaskState => ({
     key: 'task-1',
@@ -49,7 +47,7 @@ const filled = (): BatchPlan => {
     }));
 };
 
-const record = (over: Partial<BatchRecord> = {}): BatchRecord => ({
+const record = (over: Partial<BareBatch> = {}): BareBatch => ({
     id: 'b1',
     status: 'running',
     version: 2,
@@ -68,7 +66,7 @@ const record = (over: Partial<BatchRecord> = {}): BatchRecord => ({
     ...over,
 });
 
-const verifying = (state: string): BatchRecord['verification'] => [
+const verifying = (state: string): BareBatch['verification'] => [
     {
         stage: 'stage-1',
         state,
@@ -149,33 +147,29 @@ describe('inherited versus overridden', () => {
 });
 
 describe('a started batch', () => {
-    it('wears one verdict: the board’s stamps first, then whether anyone is needed', () => {
-        expect(batchVerdict(record({ status: 'draft' }), null)).toBe('draft');
+    it('wears the board’s verdict, a fenced batch named by what ended it', () => {
         const at = '2026-09-02T00:00:00.000Z';
-        expect(batchVerdict(record({ status: 'cancelled', cancelledAt: at }), null)).toBe('cancelled');
-        expect(batchVerdict(record({ status: 'completed', completedAt: at }), null)).toBe('completed');
-        expect(batchVerdict(record({ status: 'expired', expiredAt: at }), null)).toBe('expired');
-        // Cancelled after the deadline fenced it: the board answers cancelled, and so does the verdict.
-        expect(batchVerdict(record({ status: 'cancelled', cancelledAt: at, expiredAt: at }), null)).toBe('cancelled');
-        expect(batchVerdict(record({ tasks: [state({ execution: 'running' })] }), null)).toBe('running');
-        expect(batchVerdict(record({ tasks: [state({ execution: 'failed' })] }), null)).toBe('needs_attention');
-        expect(
-            batchVerdict(
-                record({ tasks: [state({ execution: 'succeeded', waitReason: 'waiting for a person to merge x' })] }),
-                null
-            )
-        ).toBe('needs_attention');
-        expect(summaryVerdict({ status: 'running' })).toBe('running');
-        expect(summaryVerdict({ status: 'expired' })).toBe('expired');
-        expect(VERDICT_LABEL.expired).toBe('Expired');
+        const label = (over: Partial<BareBatch>, next?: Record<string, string> | null) =>
+            standingPill(withStanding(record(over), next).standing).label;
+        expect(label({ status: 'draft' })).toBe('Draft');
+        expect(label({ status: 'cancelled', cancelledAt: at })).toBe('Cancelled');
+        expect(label({ status: 'completed', completedAt: at })).toBe('Completed');
+        expect(label({ status: 'expired', expiredAt: at })).toBe('Expired');
+        expect(label({ tasks: [state({ execution: 'running' })] })).toBe('Running');
+        expect(label({ tasks: [state({ execution: 'stopped' })] })).toBe('Needs attention');
+        expect(label({ tasks: [state({ execution: 'failed' })] })).toBe('Failed');
+        expect(label({ tasks: [state({ execution: 'cancelled' })] })).toBe('Cancelled');
+        expect(label({ tasks: [state({ execution: 'running' })] }, null)).toBe('Status unknown');
+        expect(statusPill('running').label).toBe('Running');
+        expect(statusPill('expired').label).toBe('Expired');
     });
 
     it('labels a task by its run and its gate, never the run alone', () => {
-        expect(taskStateLabel(state({ execution: 'succeeded', gate: 'passed' }), null).label).toBe('Accepted');
-        expect(taskStateLabel(state({ execution: 'succeeded', gate: 'open', waitReason: 'x' }), null).label).toBe(
-            'Waiting for you'
-        );
-        expect(taskStateLabel(state({ execution: 'failed' }), null)).toEqual({ label: 'Failed', tone: 'bad' });
+        const label = (over: Partial<BatchTaskState>) =>
+            taskStateLabel(state(over), withStanding(record({ tasks: [state(over)] })));
+        expect(label({ execution: 'succeeded', gate: 'passed' }).label).toBe('Accepted');
+        expect(label({ execution: 'succeeded', gate: 'open', waitReason: 'x' }).label).toBe('Waiting for you');
+        expect(label({ execution: 'failed' })).toEqual({ label: 'Failed', tone: 'bad' });
     });
 
     it('offers retry only in the active stage of a batch that still schedules', () => {
@@ -194,88 +188,44 @@ describe('a started batch', () => {
         expect(canRetry(record({ tasks: [running] }), running)).toBe(false);
     });
 
+    const merge = 'waiting for a person to merge';
+
     it('says what a person must do at the gate, and nothing while no one is needed', () => {
         const task = filled().stages[0]!.tasks[0]!;
-        const waiting = state({
-            execution: 'succeeded',
-            pr: 'https://github.com/acme/widgets/pull/9',
-            waitReason: 'x',
-        });
-        expect(gateInstruction(task, waiting, null)).toBe('Review and merge the pull request.');
-        expect(gateInstruction(task, state({ execution: 'running' }), null)).toBeNull();
-        const accepted = { ...task, completion: { kind: 'accepted' as const, condition: 'the dashboard loads' } };
-        expect(gateInstruction(accepted, waiting, null)).toContain('the dashboard loads');
-    });
-
-    it('reads a failed stage verification as needing a person, and pending or passed as not', () => {
-        const accepted = [state({ execution: 'succeeded', gate: 'passed' })];
-        const failed = record({ tasks: accepted, verification: verifying('failed') });
-        expect(batchVerdict(failed, null)).toBe('needs_attention');
-        expect(morningReport(failed, null).needsYou).toBe(1);
-        for (const ok of ['pending', 'passed']) {
-            const batch = record({ tasks: accepted, verification: verifying(ok) });
-            expect(batchVerdict(batch, null)).toBe('running');
-            expect(morningReport(batch, null).needsYou).toBe(0);
-        }
-        expect(
-            batchVerdict(record({ ...failed, status: 'completed', completedAt: '2026-09-02T00:00:00.000Z' }), null)
-        ).toBe('completed');
-    });
-
-    it('reads an automerge PR the board is still merging as the board’s, not a person’s (#693)', () => {
-        const task = filled().stages[0]!.tasks[0]!;
-        const pr = 'https://github.com/acme/widgets/pull/9';
-        const merging = state({
-            execution: 'succeeded',
-            pr,
-            attempt: 1,
-            waitReason: `waiting for the board to merge ${pr}`,
-        });
-        const batch = record({ tasks: [merging] });
-        const entry = { key: 'task-1', execution: 'succeeded', attempts: 1 };
-        const boardOn = { tasks: [{ ...entry, next: { action: 'wait' as const } }] };
-        expect(needsPerson(merging, boardOn)).toBe(false);
-        expect(batchVerdict(batch, boardOn)).toBe('running');
-        expect(morningReport(batch, boardOn).needsYou).toBe(0);
-        expect(taskStateLabel(merging, boardOn)).toEqual({ label: 'Board merging', tone: 'ok' });
-        expect(gateInstruction(task, merging, boardOn)).toBeNull();
-
-        // The board cannot merge it by itself: `next` hands it to a person, and the monitor says so.
-        const personOn = { tasks: [{ ...entry, next: { action: 'merge' as const, url: pr } }] };
-        expect(needsPerson(merging, personOn)).toBe(true);
-        expect(batchVerdict(batch, personOn)).toBe('needs_attention');
-        expect(morningReport(batch, personOn).needsYou).toBe(1);
-        expect(taskStateLabel(merging, personOn).label).toBe('Waiting for you');
-        expect(gateInstruction(task, merging, personOn)).toBe('Review and merge the pull request.');
-
-        // No report yet: the record's own rule, as before the first report lands.
-        expect(needsPerson(merging, null)).toBe(true);
-    });
-
-    it('never lets an older report entry speak for a newer run of the task', () => {
-        const boardOn = {
-            tasks: [{ key: 'task-1', execution: 'succeeded', attempts: 1, next: { action: 'wait' as const } }],
+        const instruct = (completion: typeof task, over: Partial<BatchTaskState>, next?: Record<string, string>) => {
+            const held = state(over);
+            return gateInstruction(completion, held, withStanding(record({ tasks: [held] }), next).standing);
         };
-        // The board's repair ran and failed after the report said `wait`: the record is newer, so a person retries.
-        const failedRepair = state({ execution: 'failed', attempt: 2 });
-        expect(needsPerson(failedRepair, boardOn)).toBe(true);
-        expect(batchVerdict(record({ tasks: [failedRepair] }), boardOn)).toBe('needs_attention');
-        // Same attempt, but the record has moved on from the run the report read.
-        const failedSame = state({ execution: 'failed', attempt: 1 });
-        expect(needsPerson(failedSame, boardOn)).toBe(true);
-        const merging = state({ execution: 'succeeded', attempt: 2, waitReason: 'waiting for the board to merge x' });
-        expect(taskStateLabel(merging, boardOn).label).toBe('Waiting for you');
+        const waiting = { execution: 'succeeded', pr: 'https://github.com/acme/widgets/pull/9', waitReason: merge };
+        expect(instruct(task, waiting)).toBe('Review and merge the pull request.');
+        expect(instruct(task, waiting, { 'task-1': 'wait' })).toBeNull();
+        expect(instruct(task, { execution: 'running' })).toBeNull();
+        const accepted = { ...task, completion: { kind: 'accepted' as const, condition: 'the dashboard loads' } };
+        expect(instruct(accepted, waiting)).toContain('the dashboard loads');
     });
 
-    it('counts the morning report from the same predicates the rows use', () => {
+    it('labels a finished run by whose move the board says it is', () => {
+        const held = state({ execution: 'succeeded', waitReason: merge });
+        const label = (over: Partial<BareBatch>, next?: Record<string, string> | null) =>
+            taskStateLabel(held, withStanding(record({ tasks: [held], ...over }), next)).label;
+        expect(label({})).toBe('Waiting for you');
+        expect(label({}, { 'task-1': 'wait' })).toBe('Board merging');
+        expect(label({}, null)).toBe('Finished');
+        expect(label({ status: 'completed', completedAt: '2026-09-02T00:00:00.000Z' })).toBe('Finished');
+    });
+
+    it('counts what needs a person from the board’s attention and failed verifications', () => {
         const batch = record({
             tasks: [
                 state({ key: 'a', execution: 'succeeded', gate: 'passed' }),
-                state({ key: 'b', execution: 'failed' }),
+                state({ key: 'b', execution: 'stopped' }),
                 state({ key: 'c', execution: 'pending' }),
             ],
+            verification: verifying('failed'),
         });
-        expect(morningReport(batch, null)).toEqual({ accepted: 1, needsYou: 1, notStarted: 1, total: 3 });
+        expect(morningReport(withStanding(batch))).toEqual({ accepted: 1, needsYou: 2, notStarted: 1, total: 3 });
+        // An unread standing is not "nobody is needed".
+        expect(morningReport(withStanding(batch, null)).needsYou).toBeNull();
     });
 });
 

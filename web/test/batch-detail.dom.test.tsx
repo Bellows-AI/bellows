@@ -8,12 +8,12 @@ import {
     addStage,
     addTask,
     blankPlan,
-    type BatchRecord,
     type BatchReportView,
     type BatchTaskState,
     updateTask,
 } from '../src/batch-model.js';
 import { BatchDetailPage } from '../src/pages/BatchDetailPage.js';
+import { type BareBatch, withStanding } from './batch-standing.js';
 import { inBatches, inShell, OPEN_BOARD_SESSION, renderPage, stubFetch } from './dom.js';
 import { usageBlock } from './tasks-fixtures.js';
 
@@ -78,7 +78,7 @@ const state = (key: string, stage: string, over: Partial<BatchTaskState> = {}): 
     ...over,
 });
 
-function started(plan: BatchPlan, tasks: BatchTaskState[], activeStage: string | null = 'stage-1'): BatchRecord {
+function started(plan: BatchPlan, tasks: BatchTaskState[], activeStage: string | null = 'stage-1'): BareBatch {
     return {
         id: ID,
         status: 'running',
@@ -98,14 +98,21 @@ function started(plan: BatchPlan, tasks: BatchTaskState[], activeStage: string |
     };
 }
 
+/** Each task's next step, as a report names it. */
+const nextOf = (report: BatchReportView | null) =>
+    Object.fromEntries((report?.tasks ?? []).map((task) => [task.key, task.next.action]));
+
 /** The board's batch routes over one held record and its report; writes mutate the record the way the store does. */
-function board(initial: BatchRecord, initialReport: BatchReportView | null = reportWith()) {
+function board(initial: BareBatch, initialReport: BatchReportView | null = reportWith()) {
     let record = initial;
     /** Null answers the report read with a 404, the way a failed read lands. */
     let report = initialReport;
+    /** The board's next step per task, as the snapshot behind `standing` read it; null is a snapshot it could not read. */
+    let next: Record<string, string> | null = nextOf(initialReport);
+    const answered = () => withStanding(record, next);
     const patchTask = (key: string, change: (task: BatchTaskState) => BatchTaskState) => {
         record = { ...record, tasks: record.tasks.map((task) => (task.key === key ? change(task) : task)) };
-        return record;
+        return answered();
     };
     const calls = stubFetch(({ method, url }) => {
         // The batch routes are behind the session's `batches` flag, so this board has it on.
@@ -113,7 +120,7 @@ function board(initial: BatchRecord, initialReport: BatchReportView | null = rep
         const prefix = `/api/batches/${ID}`;
         if (!url.startsWith(prefix)) return;
         const [action, key, taskAction] = url.slice(prefix.length).split('/').filter(Boolean);
-        if (method === 'GET') return action === 'report' ? (report ?? undefined) : record;
+        if (method === 'GET') return action === 'report' ? (report ?? undefined) : answered();
         if (action === 'cancel') {
             record = {
                 ...record,
@@ -125,7 +132,7 @@ function board(initial: BatchRecord, initialReport: BatchReportView | null = rep
                         : task
                 ),
             };
-            return record;
+            return answered();
         }
         if (action === 'tasks' && key && taskAction === 'retry') {
             return patchTask(key, (task) => ({
@@ -144,12 +151,17 @@ function board(initial: BatchRecord, initialReport: BatchReportView | null = rep
     return {
         writes,
         /** What the scheduler would write between two polls. */
-        set: (next: BatchRecord) => {
-            record = next;
+        set: (written: BareBatch) => {
+            record = written;
         },
         /** The next report the board assembles; null fails the read. */
-        setReport: (next: BatchReportView | null) => {
-            report = next;
+        setReport: (written: BatchReportView | null) => {
+            report = written;
+            if (written) next = nextOf(written);
+        },
+        /** The snapshot behind `standing` fails to read. */
+        loseStanding: () => {
+            next = null;
         },
     };
 }
@@ -290,10 +302,11 @@ describe('a started batch', () => {
         expect(screen.getByText(/0 need you/)).toBeTruthy();
         expect(screen.queryByRole('heading', { name: 'Needs you' })).toBeNull();
 
-        // A failed report read drops the last report: the record's own rule speaks until one lands again.
-        fake.setReport(null);
-        await label('Waiting for you');
-        await headerPill('Needs attention');
+        // A snapshot the board could not read is shown as unknown, never as running or as nobody needed.
+        fake.loseStanding();
+        await label('Finished');
+        await headerPill('Status unknown');
+        expect(screen.getByText(/what needs you could not be read/)).toBeTruthy();
         fake.setReport(boardOn);
         await label('Board merging');
         await headerPill('Running');
@@ -306,7 +319,7 @@ describe('a started batch', () => {
         expect(screen.getByText(/1 need you/)).toBeTruthy();
 
         // A parked batch still moves: the next report is read, here a repair that failed.
-        const failed = { ...merging, execution: 'failed', waitReason: null, attempt: 2 };
+        const failed = { ...merging, execution: 'failed', waitReason: 'the recovery budget is spent', attempt: 2 };
         fake.set(started(plan, [failed, ...rest]));
         const retry = {
             action: 'retry' as const,

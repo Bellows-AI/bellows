@@ -12,6 +12,7 @@ import {
 import { BatchEditor } from '../src/panels/BatchEditor.js';
 import { BatchMonitor } from '../src/panels/BatchMonitor.js';
 import { BatchPlanReview } from '../src/panels/BatchPlanReview.js';
+import { type BareBatch, withStanding } from './batch-standing.js';
 import { usageBlock } from './tasks-fixtures.js';
 
 /**
@@ -30,35 +31,36 @@ const plan = (): BatchPlan =>
         verification: 'npm test',
     }));
 
-const started = (over: Partial<BatchRecord> = {}): BatchRecord => ({
-    id: 'b1',
-    status: 'running',
-    version: 2,
-    createdBy: null,
-    startedBy: null,
-    createdAt: '2026-09-01T00:00:00.000Z',
-    updatedAt: '2026-09-01T00:00:00.000Z',
-    startedAt: '2026-09-01T00:00:00.000Z',
-    cancelledAt: null,
-    completedAt: null,
-    expiredAt: null,
-    activeStage: 'stage-1',
-    plan: plan(),
-    verification: [],
-    tasks: [
-        {
-            key: 'task-1',
-            stage: 'stage-1',
-            execution: 'succeeded',
-            pr: PR,
-            gate: 'open',
-            waitReason: `waiting for a person to merge ${PR}`,
-            rootJobId: '4b1f0c2e-8a6d-4e0f-9a51-0f6a5b1c2d3e',
-            attempt: 1,
-        },
-    ],
-    ...over,
-});
+const started = (over: Partial<BareBatch> = {}): BatchRecord =>
+    withStanding({
+        id: 'b1',
+        status: 'running',
+        version: 2,
+        createdBy: null,
+        startedBy: null,
+        createdAt: '2026-09-01T00:00:00.000Z',
+        updatedAt: '2026-09-01T00:00:00.000Z',
+        startedAt: '2026-09-01T00:00:00.000Z',
+        cancelledAt: null,
+        completedAt: null,
+        expiredAt: null,
+        activeStage: 'stage-1',
+        plan: plan(),
+        verification: [],
+        tasks: [
+            {
+                key: 'task-1',
+                stage: 'stage-1',
+                execution: 'succeeded',
+                pr: PR,
+                gate: 'open',
+                waitReason: `waiting for a person to merge ${PR}`,
+                rootJobId: '4b1f0c2e-8a6d-4e0f-9a51-0f6a5b1c2d3e',
+                attempt: 1,
+            },
+        ],
+        ...over,
+    });
 
 const render = (node: React.ReactNode) => renderToStaticMarkup(<MemoryRouter>{node}</MemoryRouter>);
 const noop = async () => null;
