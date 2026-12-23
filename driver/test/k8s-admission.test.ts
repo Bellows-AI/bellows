@@ -1163,17 +1163,44 @@ describe('the objects policy, evaluated', () => {
         expect(claimUpdate((object) => (object.metadata.labels![TASK_UNSCHEDULABLE_LABEL] = 'true'))).toEqual([]);
     });
 
-    it('admits the adoption annotation, added or changed, and no other annotation', () => {
-        const adopt = (value: string) => (object: Claim) => {
-            object.metadata.annotations = { ...object.metadata.annotations, [TASK_ADOPTED_BY_ANNOTATION]: value };
-        };
-        expect(claimUpdate(adopt('a.1'))).toEqual([]);
-        const refused = [
+    it('admits the first adoption stamp on a claim with no annotations', () => {
+        expect(
+            claimUpdate((object) => (object.metadata.annotations = { [TASK_ADOPTED_BY_ANNOTATION]: 'a.1' }))
+        ).toEqual([]);
+    });
+
+    describe('on a claim that already carries the adoption stamp and the scheduler’s annotation', () => {
+        const SCHEDULER = 'volume.kubernetes.io/selected-node';
+        const REFUSED = [
             'the driver changes a task volume claim by its unschedulable label and adoption annotation alone',
         ];
-        expect(
-            claimUpdate((object) => (object.metadata.annotations = { 'volume.kubernetes.io/selected-node': 'n' }))
-        ).toEqual(refused);
+        const stamped = (edit: (annotations: Record<string, string>) => void) => {
+            const stored = sent(taskVolumeSpec(config, job), (object) => {
+                (object as Claim).metadata.annotations = {
+                    [TASK_ADOPTED_BY_ANNOTATION]: 'old.1',
+                    [SCHEDULER]: 'node-a',
+                };
+            });
+            const object = structuredClone(stored) as Claim;
+            edit(object.metadata.annotations!);
+            return refusals(objects, object, { operation: 'UPDATE', kind: { kind: 'PersistentVolumeClaim' } }, stored);
+        };
+
+        it('admits replacing the adoption stamp alone', () => {
+            expect(stamped((a) => (a[TASK_ADOPTED_BY_ANNOTATION] = 'new.2'))).toEqual([]);
+        });
+
+        it('refuses changing the scheduler annotation', () => {
+            expect(stamped((a) => (a[SCHEDULER] = 'node-b'))).toEqual(REFUSED);
+        });
+
+        it('refuses removing the scheduler annotation', () => {
+            expect(stamped((a) => delete a[SCHEDULER])).toEqual(REFUSED);
+        });
+
+        it('refuses adding any other annotation', () => {
+            expect(stamped((a) => (a['other/annotation'] = 'x'))).toEqual(REFUSED);
+        });
     });
 
     it.each<[string, (object: Claim) => void]>([
