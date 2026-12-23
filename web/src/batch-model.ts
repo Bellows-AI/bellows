@@ -96,6 +96,8 @@ export interface BatchRecord extends Omit<BatchSummary, 'title' | 'taskCount'> {
     verification: StageVerificationState[];
     /** The board's verdict and what waits on a person (core `batchStanding`), read in one snapshot with the record. */
     standing: BatchStanding;
+    /** The report `standing` was read from; null for a draft, and when the board could not read it. */
+    report: object | null;
 }
 
 /** The subset of `GET /api/batches/:id/report` the monitor reads: the usage blocks. */
@@ -157,8 +159,12 @@ export function standingPill({ verdict, fence }: BatchStanding): BatchPill {
     return BATCH_PILLS[verdict === 'cancelled' ? (fence ?? verdict) : verdict];
 }
 
-/** The board could not read the whole batch: what waits on a person is unknown, not nothing. */
-export const isUnconfirmed = (standing: BatchStanding): boolean => standing.verdict === 'inconclusive';
+/**
+ * The board could not read the whole batch: what waits on a person is unknown, not nothing. A cancelled or
+ * expired batch keeps its verdict without the report, so the verdict alone does not say it.
+ */
+export const isUnconfirmed = (batch: Pick<BatchRecord, 'status' | 'standing' | 'report'>): boolean =>
+    batch.standing.verdict === 'inconclusive' || (batch.status !== BATCH_DRAFT && batch.report === null);
 
 const waitsOnPerson = (task: BatchTaskState, standing: BatchStanding): boolean =>
     standing.attention.some((entry) => entry.key === task.key);
@@ -174,7 +180,7 @@ export type TaskTone = 'ok' | 'warn' | 'bad' | 'done' | 'accent';
 /** A task's state as one label and one tone; the label always renders (design-system.md, status color). */
 export function taskStateLabel(
     task: BatchTaskState,
-    batch: Pick<BatchRecord, 'status' | 'standing'>
+    batch: Pick<BatchRecord, 'status' | 'standing' | 'report'>
 ): { label: string; tone: TaskTone } {
     if (isAccepted(task)) return { label: 'Accepted', tone: 'done' };
     switch (task.execution) {
@@ -193,7 +199,7 @@ export function taskStateLabel(
         case TASK_SUCCEEDED:
             if (waitsOnPerson(task, batch.standing)) return { label: 'Waiting for you', tone: 'accent' };
             // A gate still waiting in a live batch, and not on a person, waits on the board.
-            return batch.status === BATCH_RUNNING && task.waitReason !== null && !isUnconfirmed(batch.standing)
+            return batch.status === BATCH_RUNNING && task.waitReason !== null && !isUnconfirmed(batch)
                 ? { label: 'Board merging', tone: 'ok' }
                 : { label: 'Finished', tone: 'done' };
         default:
@@ -289,10 +295,10 @@ export interface MorningReport {
 }
 
 /** The batch at a glance: what landed, what waits on a person, what has not begun. Counts only. */
-export function morningReport(batch: Pick<BatchRecord, 'tasks' | 'standing'>): MorningReport {
+export function morningReport(batch: Pick<BatchRecord, 'status' | 'tasks' | 'standing' | 'report'>): MorningReport {
     return {
         accepted: batch.tasks.filter(isAccepted).length,
-        needsYou: isUnconfirmed(batch.standing)
+        needsYou: isUnconfirmed(batch)
             ? null
             : batch.standing.attention.length + batch.standing.verificationFailures.length,
         notStarted: batch.tasks.filter((task) => task.execution === TASK_PENDING).length,

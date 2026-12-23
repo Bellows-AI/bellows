@@ -113,7 +113,7 @@ export function useBatchList(): Polled<BatchSummary[]> {
 export function useBatch(id: string | null): Polled<BatchRecord> {
     return usePolled<BatchRecord>(
         id === null ? null : batchPath(id),
-        (batch) => batch.status === BATCH_RUNNING || isUnconfirmed(batch.standing)
+        (batch) => batch.status === BATCH_RUNNING || isUnconfirmed(batch)
     );
 }
 

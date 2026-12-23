@@ -226,6 +226,13 @@ describe('a started batch', () => {
         expect(morningReport(withStanding(batch))).toEqual({ accepted: 1, needsYou: 2, notStarted: 1, total: 3 });
         // An unread standing is not "nobody is needed".
         expect(morningReport(withStanding(batch, null)).needsYou).toBeNull();
+        // A cancelled batch keeps its verdict without the report, but an open PR it left could not be read.
+        const cancelled = withStanding(
+            { ...batch, status: 'cancelled', cancelledAt: '2026-09-02T00:00:00.000Z' },
+            null
+        );
+        expect(cancelled.standing.verdict).toBe('cancelled');
+        expect(morningReport(cancelled).needsYou).toBeNull();
     });
 });
 
