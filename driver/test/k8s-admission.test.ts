@@ -1135,7 +1135,10 @@ describe('the objects policy, evaluated', () => {
         expect(claim(edit)).toEqual(both(NAMED));
     });
 
-    type Claim = Sent & { spec: { accessModes: string[] } };
+    type Claim = Sent & {
+        spec: { accessModes: string[] };
+        metadata: { annotations?: Record<string, string> };
+    };
 
     it('refuses to create a ReadWriteMany task volume claim', () => {
         expect(claim((object) => ((object as Claim).spec.accessModes = ['ReadWriteMany']))).toEqual({

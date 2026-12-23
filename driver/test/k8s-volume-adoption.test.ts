@@ -154,7 +154,7 @@ const depsOf = (server: ReturnType<typeof apiServer>): K8sDeps => ({
     config,
     sleep: async () => {},
     request: server.request,
-    checkpoints: { checkpoint: async () => ({ state: 'none' }) } as unknown as K8sDeps['checkpoints'],
+    checkpoints: { checkpoint: async () => ({ state: 'none' as const }) },
 });
 
 describe('a claim adopting a task volume between the reaper’s last read and its delete', () => {
