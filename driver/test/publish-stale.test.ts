@@ -45,6 +45,15 @@ describe('pushWithLease (issue #500)', () => {
         ]);
     });
 
+    it('takes the same path when --force-if-includes refuses the push', async () => {
+        const t = transport({
+            pushes: ['rejected HEAD -> factory/x (remote ref updated since checkout)'],
+            behind: '1',
+        });
+        await expect(pushWithLease(t.run, PUSH, LEASE)).rejects.toThrow(REMOTE_SHA);
+        expect(t.labels).toContain('git fetch');
+    });
+
     it('pushes once when the lease holds', async () => {
         const t = transport({ pushes: [null] });
         await pushWithLease(t.run, PUSH, LEASE);

@@ -264,7 +264,7 @@ export async function pushRecorded(
                 {
                     label: 'git push',
                     entrypoint: 'git',
-                    args: ['push', '-u', '--force-with-lease', 'origin', 'HEAD'],
+                    args: ['push', '-u', '--force-with-lease', '--force-if-includes', 'origin', 'HEAD'],
                     env: true,
                     inRepo: true,
                     op,
