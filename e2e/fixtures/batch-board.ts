@@ -302,7 +302,8 @@ export function usageBatch(id: string, variant: UsageVariant): { record: BareBat
             execution,
             pr: key === 'task-1' ? base.tasks[0]!.pr : 'none',
             gate: key === 'task-1' ? 'passed' : 'open',
-            waitReason: null,
+            // The board records why with every failure in a live batch; this task's thread was removed.
+            waitReason: execution === 'failed' ? 'thread removed' : null,
         })),
     };
     const down = variant === 'unavailable';
