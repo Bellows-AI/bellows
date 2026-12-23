@@ -1,3 +1,4 @@
+import { UUID } from '../identifiers.js';
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import { ERROR_CODES, WEBHOOK_CHANNEL } from '@factory-ai/core/contract';
 import { callerOf, orgOf } from '../auth/plugin.js';
@@ -28,7 +29,6 @@ const CONTROL_BODY_LIMIT = 4096;
 
 const ORG_PATH = '/api/org/notification-subscriptions';
 const PERSONAL_PATH = '/api/workspace/notification-subscriptions';
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 type Gate = { store: NotificationSubscriptionStore; owner: SubscriptionOwner } | null;
 

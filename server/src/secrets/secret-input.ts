@@ -1,3 +1,4 @@
+import { isRecord } from '@factory-ai/core/contract';
 import { randomUUID } from 'node:crypto';
 import {
     SECRET_PURPOSES,
@@ -47,11 +48,8 @@ function isId(value: unknown): value is string {
     return typeof value === 'string' && value.length > 0 && value.length <= MAX_ID_LENGTH;
 }
 
-const isObject = (value: unknown): value is Record<string, unknown> =>
-    typeof value === 'object' && value !== null && !Array.isArray(value);
-
 function validOwner(owner: unknown): boolean {
-    if (!isObject(owner)) {
+    if (!isRecord(owner)) {
         return false;
     }
     if (owner.kind === 'organization') {
@@ -62,7 +60,7 @@ function validOwner(owner: unknown): boolean {
 
 function validScope(scope: unknown): boolean {
     return (
-        isObject(scope) &&
+        isRecord(scope) &&
         typeof scope.type === 'string' &&
         (SECRET_SCOPE_TYPES as readonly string[]).includes(scope.type) &&
         isId(scope.id)
@@ -70,13 +68,13 @@ function validScope(scope: unknown): boolean {
 }
 
 function validOwningRecord(record: unknown): boolean {
-    return isObject(record) && isId(record.type) && isId(record.id);
+    return isRecord(record) && isId(record.type) && isId(record.id);
 }
 
 /** Null when the identity is well formed; never throws, whatever shape it is handed. */
 export function validateIdentity(identity: unknown): SecretError | null {
     const valid =
-        isObject(identity) &&
+        isRecord(identity) &&
         validOwner(identity.owner) &&
         validScope(identity.scope) &&
         typeof identity.purpose === 'string' &&

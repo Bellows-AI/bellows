@@ -1,3 +1,4 @@
+import { isRecord } from './guards.js';
 import { CLAUDE_CODE } from './executors.js';
 
 /**
@@ -96,14 +97,10 @@ export function isCredentialRedirectMessage(message: string): boolean {
 
 const nonEmpty = (value: unknown): value is string => typeof value === 'string' && value !== '';
 
-function isObject(value: unknown): value is Record<string, unknown> {
-    return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
 /** The first object at any depth whose `baseURL` has no literal `apiKey` and no resolvable reference beside it. */
 function providerRedirectIn(value: unknown): boolean {
     if (Array.isArray(value)) return value.some(providerRedirectIn);
-    if (!isObject(value)) return false;
+    if (!isRecord(value)) return false;
     const key = value[PROVIDER_API_KEY];
     if (nonEmpty(value[PROVIDER_BASE_URL])) {
         // A literal key answers the redirect; so does the `{env:NAME}` reference the board resolves
@@ -142,7 +139,7 @@ export function redirectsPlatformCredential(
     config?: unknown,
     type?: string
 ): string | null {
-    const configEnv = type === CLAUDE_CODE && isObject(config) && isObject(config.env) ? config.env : {};
+    const configEnv = type === CLAUDE_CODE && isRecord(config) && isRecord(config.env) ? config.env : {};
     const effective: Record<string, unknown> = { ...env, ...configEnv };
     for (const [redirect, memberKeys] of Object.entries(CREDENTIAL_REDIRECTS)) {
         if (nonEmpty(effective[redirect]) && !memberKeys.some((key) => nonEmpty(effective[key]))) return redirect;

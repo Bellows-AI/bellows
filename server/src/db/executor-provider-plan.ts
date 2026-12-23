@@ -15,6 +15,7 @@ import {
     PROVIDER_ENV,
     providerSupportsAgent,
     STORED_CREDENTIAL_PREFIX,
+    isRecord,
 } from '@factory-ai/core/contract';
 import type { StoredCredential } from './executor-credentials.js';
 
@@ -93,8 +94,6 @@ export type Plan =
       };
 
 const suspend = (reason: string): Plan => ({ kind: 'suspend', reason });
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-    typeof value === 'object' && value !== null && !Array.isArray(value);
 export const nonEmpty = (value: unknown): value is string => typeof value === 'string' && value !== '';
 export const samePath = (a: readonly string[], b: readonly string[]) => JSON.stringify(a) === JSON.stringify(b);
 

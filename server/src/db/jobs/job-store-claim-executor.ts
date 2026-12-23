@@ -37,6 +37,7 @@ import {
     subscriptionTokenAllowed,
     RUNNER_MANAGED_KEYS,
     type SelectedConnection,
+    isRecord,
 } from '@factory-ai/core/contract';
 import type { Sql, TransactionSql } from 'postgres';
 import type { ClaimNamedKey } from '../provider-connection-store.js';
@@ -562,9 +563,6 @@ function withClaimCredentials(
     const added = claimCredentialEnv({ ...claimEnv, ...configEnv }, type, mode, openRouterBaseUrl);
     return Object.keys(added).length === 0 ? claimEnv : { ...claimEnv, ...added };
 }
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-    typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /**
  * `NO_MODEL_MESSAGE` when the run would have no model key: judged by `hasModelKey` on the non-empty names of the env

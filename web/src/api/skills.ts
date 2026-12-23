@@ -1,4 +1,4 @@
-import { CONTENT_TYPE_HEADER } from '@factory-ai/core/contract';
+import { CONTENT_TYPE_HEADER, isRecord } from '@factory-ai/core/contract';
 import { type SkillSource, SKILL_SOURCES } from '@factory-ai/core/integrations';
 import { request, type RequestOptions, type RequestResult } from './request.js';
 
@@ -88,7 +88,6 @@ const HTTP_STATUS_NO_CONTENT = 204;
 const ZIP_CONTENT_TYPE = 'application/zip';
 const ZIP_HEADERS = { [CONTENT_TYPE_HEADER]: ZIP_CONTENT_TYPE };
 
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
 const isStrings = (value: unknown): value is string[] =>
     Array.isArray(value) && value.every((item) => typeof item === 'string');
 

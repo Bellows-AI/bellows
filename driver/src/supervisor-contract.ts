@@ -190,11 +190,10 @@ export const AGENT_MAILBOX_DIR = 'agent';
 export const AGENT_IN = `${MAILBOXES.in.path}/${AGENT_MAILBOX_DIR}`;
 export const AGENT_OUT = `${MAILBOXES.out.path}/${AGENT_MAILBOX_DIR}`;
 /**
- * The supervisor's relays (`serveRelay` of supervisor.cjs): an owner-only unix socket per role, each in
- * a directory only that role mounts. The agent's proxy reaches the holder through the first, the
- * exporter through the second; neither holds a token, the supervisor attaches the role's.
+ * The supervisor's relays (`serveRelay` of supervisor.cjs) are an owner-only unix socket per role, each in a
+ * directory only that role mounts; neither client holds a token, the supervisor attaches the role's. This is the
+ * exporter's; the agent's is the same file name under `AGENT_OUT`.
  */
-export const AGENT_RELAY_SOCKET = `${AGENT_OUT}/${MAILBOX_FILES.relay}`;
 export const EXPORT_RELAY_SOCKET = `${MAILBOXES.export.path}/${MAILBOX_FILES.relay}`;
 
 /**

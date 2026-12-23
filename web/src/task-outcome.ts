@@ -177,10 +177,6 @@ export const FAILURE_KIND_LABEL: Record<FailureKind, string> = {
     runner_error: 'runner error',
 };
 
-/** A gate count's pill: toned only when something is counted — "0 failed" is good news, never red. */
-export const gateCountPill = (status: GateCheck['status'], count: number): string =>
-    count > 0 ? GATE_PILL[status] : 'pill';
-
 /** The one glance at a run's verification: how many gates passed, failed, are still running. */
 export function gateCounts(gates: GateCheck[] | null | undefined): {
     passed: number;

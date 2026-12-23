@@ -1,3 +1,4 @@
+import { isRecord } from './guards.js';
 import {
     CLAUDE_CODE_OAUTH_TOKEN,
     CLOUD,
@@ -347,9 +348,6 @@ export const isModelEnvName = (name: string): boolean =>
 /** The refusal for a model credential or endpoint name in an env write: the server's wording, shared with the web editors. */
 export const modelEnvNameMessage = (name: string): string =>
     `"${name}" is reserved by the runner: the model credential and endpoint come from a provider connection`;
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-    typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /**
  * Whether an OpenCode provider `apiKey` gives the run a key: a non-empty literal, or `{env:NAME}` with `NAME` among the

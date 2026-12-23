@@ -1,3 +1,4 @@
+import { isRecord } from '@factory-ai/core/contract';
 import type { CallToolResult } from '@modelcontextprotocol/server';
 import type { z } from 'zod';
 import type { BridgeOutcome } from './bridge.js';
@@ -78,9 +79,6 @@ export const success = (data: Record<string, unknown>, summary: string): CallToo
     ],
     structuredContent: data,
 });
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-    typeof value === 'object' && value !== null && !Array.isArray(value);
 
 const MAX_MESSAGE_CHARS = 500;
 const MAX_ISSUES = 20;

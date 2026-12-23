@@ -1,4 +1,4 @@
-import { CONTENT_TYPE_HEADER } from '@factory-ai/core/contract';
+import { CONTENT_TYPE_HEADER, isRecord } from '@factory-ai/core/contract';
 import { CredentialError, type CredentialProvider } from '../artifacts/s3-credentials.js';
 import { type Credentials, sha256Hex, signRequest } from '../artifacts/sigv4.js';
 import type { ObjectClient, ObjectRead } from './external-payloads.js';
@@ -115,11 +115,8 @@ export interface AwsObjectClient extends ObjectClient {
     ): Promise<AwsCallResult>;
 }
 
-const isObject = (value: unknown): value is Record<string, unknown> =>
-    typeof value === 'object' && value !== null && !Array.isArray(value);
-
 function errorType(json: unknown): string | null {
-    const raw = isObject(json) ? json.__type : undefined;
+    const raw = isRecord(json) ? json.__type : undefined;
     return typeof raw === 'string' ? (raw.split('#').pop() ?? '') : null;
 }
 
@@ -127,7 +124,7 @@ function errorType(json: unknown): string | null {
 export function classifyAnswer(status: number, json: unknown): AwsAnswer {
     const type = errorType(json);
     if (status >= HTTP_OK && status < HTTP_REDIRECT) {
-        return isObject(json) && !('__type' in json) ? { kind: 'ok', json } : { kind: 'unrecognized' };
+        return isRecord(json) && !('__type' in json) ? { kind: 'ok', json } : { kind: 'unrecognized' };
     }
     const known = type ? KNOWN_ERRORS.get(type) : undefined;
     if (!known || status < HTTP_BAD_REQUEST) {

@@ -155,11 +155,6 @@ export async function holderQuiet(
     return gone === true;
 }
 
-/** Whether no live pod of a group serving `holder` is listed; an unreadable list proves nothing (false). */
-export async function holderWritersGone(deps: K8sDeps, job: BoardJob, holder: string): Promise<boolean> {
-    return (await holderWritersRead(deps, job, holder)) === true;
-}
-
 /** One group Job read, once: the Job, its confirmed absence, or an answer that proves nothing. */
 const readGroupJob = (deps: K8sDeps, jobName: string): Promise<Read<ReadJobObject>> =>
     readTyped(deps, jobPath(deps.config.k8sNamespace, jobName), 'reading the group Job', { shape: asJob, once: true });

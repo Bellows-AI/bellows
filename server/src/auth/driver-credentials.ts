@@ -5,6 +5,7 @@
  * not revoked and its rotation's overlap window, if any, has not ended — both judged by the database clock, the one
  * clock every replica shares.
  */
+import { UUID } from '../identifiers.js';
 import { randomBytes } from 'node:crypto';
 import type { Sql, TransactionSql } from 'postgres';
 import { describeError } from '../log.js';
@@ -95,8 +96,6 @@ const credentialOf = (row: CredentialRow): DriverCredential => ({
 });
 
 const mint = (): string => `${DRIVER_CREDENTIAL_PREFIX}${randomBytes(TOKEN_BYTES).toString('hex')}`;
-
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 async function rowsOf(sql: Sql | TransactionSql, id: string | null): Promise<CredentialRow[]> {
     return sql<CredentialRow[]>`

@@ -1,3 +1,4 @@
+import { UUID } from '../../identifiers.js';
 import { CLAUDE_CODE, OPENCODE } from '@factory-ai/core/contract';
 
 /**
@@ -82,7 +83,6 @@ export interface PendingResult {
     endedAt: string | null;
 }
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PR_URL = /^https:\/\/github\.com\/([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)\/pull\/(\d+)$/;
 /** The wrappers the baked skills call (`docker/*-executor/factory-gate.cjs`, `factory-control.cjs`), #1061. */
 /** `factory-gate --list` reads the run's tool list: it runs no gate. */

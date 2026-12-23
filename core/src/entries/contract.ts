@@ -187,6 +187,8 @@ export {
     AGENT_PARAM_TYPES,
     AGENT_PROMPT_LIMIT,
     AGENT_SLUG,
+    agentParamNamesOf,
+    agentPlaceholdersOf,
 } from '../agents.js';
 export type { AgentInvocationSource, AgentParam, AgentParamType, AgentView, AgentWrite } from '../agents.js';
 export {
@@ -228,3 +230,4 @@ export type {
 } from '../agent-trigger.js';
 export { MAX_WALK_PAGES, PagedWalkError, walkPages } from '../paged-walk.js';
 export type { PagedWalkFault, WalkPage } from '../paged-walk.js';
+export { isRecord } from '../guards.js';

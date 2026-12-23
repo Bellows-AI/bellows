@@ -1,3 +1,4 @@
+import { isRecord } from '@factory-ai/core/contract';
 import type { AgentView, AgentWrite } from '@factory-ai/core/contract';
 import { request } from './request.js';
 
@@ -12,8 +13,6 @@ const BASE = '/api/agents';
 const isStringArray = (value: unknown): value is string[] =>
     Array.isArray(value) && value.every((item) => typeof item === 'string');
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-    typeof value === 'object' && value !== null && !Array.isArray(value);
 const isNullableString = (value: unknown): boolean => value === null || typeof value === 'string';
 const PARAM_TYPES: readonly unknown[] = ['string', 'integer', 'boolean', 'enum'];
 const isParam = (value: unknown): boolean =>

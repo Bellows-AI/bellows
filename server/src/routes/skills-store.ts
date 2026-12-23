@@ -1,3 +1,4 @@
+import { UUID } from '../identifiers.js';
 import { ADMIN_ROLE, CONTENT_TYPE_HEADER, ERROR_CODES } from '@factory-ai/core/contract';
 import { MAX_SKILL_BYTES, SKILL_NAME, type Skill } from '@factory-ai/core/integrations';
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
@@ -93,8 +94,6 @@ async function contextOf(
 
 const notFound = (reply: FastifyReply) => bad(reply, ERROR_CODES.SKILL_NOT_FOUND, 'No such skill', HTTP_NOT_FOUND);
 
-/** An id that is not a uuid can match no row; Postgres would otherwise reject the cast as a 503. */
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const idOf = (request: FastifyRequest): string | null => {
     const { id } = request.params as { id?: string };
     return typeof id === 'string' && UUID.test(id) ? id : null;
