@@ -74,10 +74,11 @@ export async function markTaskVolumeUnschedulable(deps: K8sDeps, job: BoardJob):
 async function adoptTaskVolume(
     deps: K8sDeps,
     job: BoardJob,
-    claim: string,
-    label: { [TASK_UNSCHEDULABLE_LABEL]: null } | undefined,
-    what: string
+    generation: number,
+    label: { [TASK_UNSCHEDULABLE_LABEL]: null } | undefined
 ): Promise<void> {
+    const what = `adopting the task volume of job ${job.id}${label ? ' and clearing its unschedulable mark' : ''}`;
+    const claim = taskVolumeName(job, generation);
     const answer = await deps.request('PATCH', `${taskVolumesPath(deps.config.k8sNamespace)}/${claim}`, {
         metadata: {
             ...(label ? { labels: label } : {}),
@@ -99,17 +100,10 @@ export async function ensureTaskVolume(deps: K8sDeps, job: BoardJob, signal?: Ab
     const { create, unlabel } = await planTaskVolume(deps.checkpoints, job, await listTaskVolumes(deps, job));
     if (unlabel !== undefined) {
         // Adopted again, with nothing to restore it from: the next scheduling attempt decides if it still conflicts.
-        await adoptTaskVolume(
-            deps,
-            job,
-            taskVolumeName(job, unlabel),
-            { [TASK_UNSCHEDULABLE_LABEL]: null },
-            `adopting the task volume of job ${job.id} and clearing its unschedulable mark`
-        );
+        await adoptTaskVolume(deps, job, unlabel, { [TASK_UNSCHEDULABLE_LABEL]: null });
         return;
     }
-    const adopt = () =>
-        adoptTaskVolume(deps, job, taskVolumeName(job), undefined, `adopting the task volume of job ${job.id}`);
+    const adopt = () => adoptTaskVolume(deps, job, job.taskGeneration!, undefined);
     if (!create) return adopt();
     // An attempt aborted while the listing was out creates nothing.
     signal?.throwIfAborted();

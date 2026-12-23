@@ -11,7 +11,12 @@ import {
 } from '../src/k8s/k8s-task-volume.js';
 import type { K8sDeps, K8sMethod, K8sResponse } from '../src/k8s/k8s-transport.js';
 import { CheckpointUnrestorable } from '../src/task-restore.js';
-import { TASK_ADOPTED_BY_ANNOTATION, TASK_ROOT_LABEL, TASK_UNSCHEDULABLE_LABEL, taskVolumeName } from '../src/task-volume.js';
+import {
+    TASK_ADOPTED_BY_ANNOTATION,
+    TASK_ROOT_LABEL,
+    TASK_UNSCHEDULABLE_LABEL,
+    taskVolumeName,
+} from '../src/task-volume.js';
 
 const ROOT = '11111111-1111-4111-8111-111111111111';
 const config = loadDriverConfig({ EXECUTOR: 'kubernetes', RUNNER_SERVICES: '0' });

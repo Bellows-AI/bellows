@@ -787,11 +787,31 @@ describe('the kubernetes reaper arm: task volumes (issue #775)', () => {
             {
                 root: ROOT,
                 volumes: [
-                    { name: `factory-task-${ROOT}-1`, uid: `uid-1111-1`, resourceVersion: 'rv-1111-1', createdAtMs: null },
-                    { name: `factory-task-${ROOT}-2`, uid: `uid-1111-2`, resourceVersion: 'rv-1111-2', createdAtMs: null },
+                    {
+                        name: `factory-task-${ROOT}-1`,
+                        uid: `uid-1111-1`,
+                        resourceVersion: 'rv-1111-1',
+                        createdAtMs: null,
+                    },
+                    {
+                        name: `factory-task-${ROOT}-2`,
+                        uid: `uid-1111-2`,
+                        resourceVersion: 'rv-1111-2',
+                        createdAtMs: null,
+                    },
                 ],
             },
-            { root: OTHER, volumes: [{ name: `factory-task-${OTHER}-1`, uid: `uid-4444-1`, resourceVersion: 'rv-4444-1', createdAtMs: null }] },
+            {
+                root: OTHER,
+                volumes: [
+                    {
+                        name: `factory-task-${OTHER}-1`,
+                        uid: `uid-4444-1`,
+                        resourceVersion: 'rv-4444-1',
+                        createdAtMs: null,
+                    },
+                ],
+            },
         ]);
         expect(listed!.skipped).toEqual([]);
     });
