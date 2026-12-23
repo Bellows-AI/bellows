@@ -19,18 +19,9 @@ TLA+ models of the board/driver protocols, checked in-process by the `tla` packa
   changes — `scripts/test-changed.mjs` (tests that read a changed file by path).
 - The rule a safe config checks is the rule the code runs (the lease renews from a beat's send time) —
   `core/test/tla-specs.test.ts`.
-- **Exceptions, open: some safe configs are stricter than the code.** Each of these mutants is what the code does
-  today; the fix closes the gap and removes its line here:
-  - `specs/task-volume/StaleRestore.cfg`: `planTaskVolume` in `driver/src/task-restore.ts` replaces an
-    unschedulable volume from any complete checkpoint, even one older than the work on it.
-  - `specs/task-volume/LateDelete.cfg`: `deleteNamed` in `driver/src/k8s/k8s-reaper.ts` checks the uid, not
-    whether a claim adopted the volume since the last read.
-  - `specs/grant-lineage/DropKeepsActive.cfg`: `dropped` in `server/src/integrations/lineage-commit.ts`
-    leaves the grant active on a token the refresh spent.
-  - `specs/grant-lineage/StaleRevoke.cfg`: `revokeRefused` in `server/src/integrations/grant-lineage.ts`
-    revokes without checking its claim.
-  - `specs/publish/BareLease.cfg`: `pushRecorded` in `driver/src/publish/publish-pr.ts` trusts a tracking ref
-    any fetch moves.
+- **Exception, open: one safe config is stricter than the code.** `specs/task-volume/LateDelete.cfg` is what the
+  code does today: `deleteNamed` in `driver/src/k8s/k8s-reaper.ts` checks the uid, not whether a claim adopted the
+  volume since the last read. The fix removes this line.
 - A counterexample trace is reproduced as a fast integration test before a fix, never fixed from the trace alone
   (AGENTS.md: integration tests first).
 - `tla` pulls `@typescript/typescript6`, whose `@typescript/old` alias would take `node_modules/.bin/tsc`; the
