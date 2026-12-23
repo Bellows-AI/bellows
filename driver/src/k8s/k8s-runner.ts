@@ -614,18 +614,7 @@ export function createKubernetesRunner(
         log?: KillReporting['log'];
     } = {}
 ): Runner {
-    const { leases, checkpoints, steps, endpoint, groupWatchMs, log } = wiring;
-    const deps: K8sDeps = {
-        config,
-        request,
-        sleep,
-        ...(leases ? { leases } : {}),
-        ...(checkpoints ? { checkpoints } : {}),
-        ...(steps ? { steps } : {}),
-        ...(endpoint ? { endpoint } : {}),
-        ...(groupWatchMs ? { groupWatchMs } : {}),
-        ...(log ? { log } : {}),
-    };
+    const deps: K8sDeps = { ...wiring, config, request, sleep };
     return onOwnGroup({
         sampleRuntime: (job: BoardJob) => sampleRuntime(deps, job),
         agentStarted: (job: BoardJob) => agentStarted(deps, job),
