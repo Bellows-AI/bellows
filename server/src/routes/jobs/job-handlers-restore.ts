@@ -184,6 +184,7 @@ export async function handleCheckpoint(orgs: OrgRegistry, request: FastifyReques
             truncated: pointer.truncated,
             cause: pointer.cause,
             finalizedAt: pointer.finalizedAt,
+            superseded: pointer.superseded,
             ...listing.value,
         },
     });

@@ -15,7 +15,7 @@ const calls = (response: Response | (() => Response)) => {
     });
     return { api, posted };
 };
-const POINTER = { bytes: 3, truncated: false, chunks: [{ offset: 0, length: 3, sha256: SHA }] };
+const POINTER = { bytes: 3, truncated: false, superseded: false, chunks: [{ offset: 0, length: 3, sha256: SHA }] };
 
 describe('the board checkpoint read', () => {
     it('posts the lease and returns a found pointer', async () => {
@@ -41,6 +41,10 @@ describe('the board checkpoint read', () => {
             { state: 'found', checkpoint: { ...POINTER, chunks: [{ offset: 0, length: 3, sha256: 'x' }] } },
         ],
         ['a pointer with a negative size', { state: 'found', checkpoint: { ...POINTER, bytes: -1 } }],
+        [
+            'a pointer that does not say whether it is superseded',
+            { state: 'found', checkpoint: { ...POINTER, superseded: undefined } },
+        ],
         ['a pointer with no chunk list', { state: 'found', checkpoint: { bytes: 1, truncated: false } }],
     ])('throws on %s: an unreadable answer is never a verdict', async (_what, body) => {
         await expect(calls(json(body)).api.checkpoint(job)).rejects.toThrow(/unreadable/);

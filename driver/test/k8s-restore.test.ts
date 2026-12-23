@@ -42,7 +42,12 @@ const job = (over: Partial<BoardJob> = {}): BoardJob =>
     }) as BoardJob;
 const FOUND: CheckpointRead = {
     state: 'found',
-    checkpoint: { bytes: 4, truncated: false, chunks: [{ offset: 0, length: 4, sha256: 'd'.repeat(64) }] },
+    checkpoint: {
+        bytes: 4,
+        truncated: false,
+        superseded: false,
+        chunks: [{ offset: 0, length: 4, sha256: 'd'.repeat(64) }],
+    },
 };
 const claim = (generation: number) => ({
     metadata: { name: taskVolumeName(job(), generation), labels: { [TASK_ROOT_LABEL]: ROOT } },
@@ -118,7 +123,13 @@ describe('the kubernetes runner restoring a task volume', () => {
     it.each([
         ['none', { state: 'none' } as CheckpointRead],
         ['gone', { state: 'gone' } as CheckpointRead],
-        ['truncated', { state: 'found', checkpoint: { bytes: 1, truncated: true, chunks: [] } } as CheckpointRead],
+        [
+            'truncated',
+            {
+                state: 'found',
+                checkpoint: { bytes: 1, truncated: true, superseded: false, chunks: [] },
+            } as CheckpointRead,
+        ],
     ])('ends a follow-up with checkpoint_unrestorable on a %s checkpoint and no claim', async (_n, read) => {
         const run = await k8sSyncRun(job(), { checkpoints: board(read), answer: () => OK });
         expect(run).toMatchObject({ value: { ok: false, kind: 'checkpoint_unrestorable' } });

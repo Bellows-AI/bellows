@@ -133,6 +133,15 @@ const repoFreeSessions = (job: BoardJob, read: CheckpointRead): boolean =>
     !checkoutDir(job) && job.executorType === CLAUDE_CODE && read.state === 'none';
 
 /**
+ * The newest volume no pod could be scheduled onto, when it still holds the thread's newest tree: no complete
+ * checkpoint, or one a later attempt supersedes. A restore would delete that work, so it is adopted again instead.
+ */
+function heldOver(read: CheckpointRead, listing: VolumeListing): number | undefined {
+    if (read.state === 'found' && !read.checkpoint.truncated && !read.checkpoint.superseded) return undefined;
+    return [...listing.unschedulable].sort((x, y) => y - x)[0];
+}
+
+/**
  * Decides which volume the attempt runs on and what it owes it, setting `job.taskGeneration` and
  * `job.taskRestore`. Answers whether the volume must be created.
  *
@@ -140,7 +149,8 @@ const repoFreeSessions = (job: BoardJob, read: CheckpointRead): boolean =>
  * follow-up, or a takeover that resumes its own attempt's session): that claim is owed the tree the
  * session left. Any other claim starts the task and syncs fresh, so a retry from the pushed branch
  * stays available when the volume is gone. A continuing claim with no volume needs a complete
- * checkpoint, and `none`, `gone` and `truncated` all fail `checkpoint_unrestorable`.
+ * checkpoint, and `none`, `gone` and `truncated` all fail `checkpoint_unrestorable`. An unschedulable
+ * volume is replaced only by a checkpoint no later attempt supersedes, else adopted again.
  */
 export async function planTaskVolume(
     source: Pick<Board, 'checkpoint'> | undefined,
@@ -162,13 +172,12 @@ export async function planTaskVolume(
     }
     if (!source) throw new Error(`job ${job.id}: no checkpoint source to restore the thread's task volume from`);
     const read = await source.checkpoint(job);
+    const held = heldOver(read, listing);
+    if (held !== undefined) {
+        job.taskGeneration = held;
+        return { create: false, unlabel: held };
+    }
     if (read.state !== 'found' || read.checkpoint.truncated) {
-        // A volume no pod could be scheduled onto still holds the tree: label cleared, it is adopted again.
-        const [held] = [...listing.unschedulable].sort((x, y) => y - x);
-        if (held !== undefined) {
-            job.taskGeneration = held;
-            return { create: false, unlabel: held };
-        }
         if (!repoFreeSessions(job, read)) throw unrestorable(read);
         job.taskGeneration = Math.max(FIRST_GENERATION + 1, listing.highest + 1);
         job.taskRestore = { checkpoint: null, older: [], restored: false, sessionsOnly: true };

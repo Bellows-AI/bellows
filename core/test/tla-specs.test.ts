@@ -33,6 +33,74 @@ const SPECS: Spec[] = [
             'server/src/db/jobs/job-store-run-control.ts',
         ],
     },
+    {
+        dir: 'specs/task-volume',
+        module: 'TaskVolume.tla',
+        mutants: {
+            'LateDelete.cfg': 'WorkKept',
+            'StaleRestore.cfg': 'StartsOnNewest',
+            'TtlIgnoresWhole.cfg': 'WorkKept',
+            'AnyCheckpoint.cfg': 'WorkKept',
+        },
+        models: [
+            'driver/src/reaper.ts',
+            'driver/src/transcript/reaper-export.ts',
+            'driver/src/task-restore.ts',
+            'driver/src/k8s/k8s-reaper.ts',
+            'driver/src/k8s/k8s-task-volume.ts',
+            'server/src/db/jobs/job-store-reads.ts',
+        ],
+    },
+    {
+        dir: 'specs/grant-lineage',
+        module: 'GrantLineage.tla',
+        mutants: {
+            'DropKeepsActive.cfg': 'NoReplay',
+            'StaleRevoke.cfg': 'NoWrongRevoke',
+            'AmbiguousRelease.cfg': 'NoReplay',
+            'RetakeRefresh.cfg': 'NoReplay',
+            'NoFence.cfg': 'StoreAgrees',
+        },
+        models: [
+            'server/src/integrations/grant-lineage.ts',
+            'server/src/integrations/lineage-claims.ts',
+            'server/src/integrations/lineage-commit.ts',
+            'server/src/integrations/lineage-recovery.ts',
+            'server/src/integrations/lineage-destroy.ts',
+            'server/src/integrations/operation-fence.ts',
+            'server/src/db/connection-revocation.ts',
+        ],
+    },
+    {
+        dir: 'specs/publish',
+        module: 'Publish.tla',
+        mutants: { 'BareLease.cfg': 'NothingDiscarded', 'UnreadLands.cfg': 'RecordedLanded' },
+        models: [
+            'driver/src/publish/publish-pr.ts',
+            'driver/src/publish/publish-stale.ts',
+            'driver/src/publish/publish-reconcile.ts',
+        ],
+    },
+    {
+        dir: 'specs/takeover',
+        module: 'Takeover.tla',
+        mutants: {
+            'ShortBound.cfg': 'WaitsForTakeover',
+            'UnreadStarts.cfg': 'OneGroup',
+            'EndsOnLoss.cfg': 'NothingWasted',
+            'ReapSuperseded.cfg': 'NothingWasted',
+            'KeepsPosted.cfg': 'QuestionReachesHolder',
+        },
+        models: [
+            'driver/src/scripts/supervisor.cjs',
+            'driver/src/supervisor/supervisor-plan.ts',
+            'driver/src/loop/loop-adopt.ts',
+            'driver/src/loop/loop-conclusion.ts',
+            'driver/src/k8s/k8s-adopt.ts',
+            'driver/src/k8s/k8s-reaper.ts',
+            'driver/src/reaper.ts',
+        ],
+    },
 ];
 
 /** A full search of a safe config; the mutants stop at their first violation. */

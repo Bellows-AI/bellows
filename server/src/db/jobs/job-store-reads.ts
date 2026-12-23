@@ -569,8 +569,8 @@ export async function restoreScopeOf(
     leaseToken: string
 ): Promise<RestoreScopeResult> {
     const { sql, orgId } = ctx;
-    const [live] = await sql<{ root_job_id: string }[]>`
-        select root_job_id from job
+    const [live] = await sql<{ root_job_id: string; claim_seq: string }[]>`
+        select root_job_id, claim_seq from job
         where org_id = ${orgId} and id = ${id} and status = 'running' and lease_token = ${leaseToken}
     `;
     if (!live) {
@@ -586,11 +586,23 @@ export async function restoreScopeOf(
             checkpoint_truncated: boolean | null;
             checkpoint_cause: string | null;
             checkpoint_finalized_at: Date | null;
+            superseded: boolean;
         }[]
     >`
-        select checkpoint_job_id, checkpoint_claim_seq, checkpoint_executor, checkpoint_session,
-               checkpoint_truncated, checkpoint_cause, checkpoint_finalized_at
-        from job where org_id = ${orgId} and id = ${live.root_job_id}
+        select r.checkpoint_job_id, r.checkpoint_claim_seq, r.checkpoint_executor, r.checkpoint_session,
+               r.checkpoint_truncated, r.checkpoint_cause, r.checkpoint_finalized_at,
+               -- Only a launch on record as refused proves a later attempt wrote nothing; the asking claim has not
+               -- launched yet. A checkpoint whose own row is gone cannot be ordered, so it counts as superseded.
+               (c.id is null or exists (
+                   select 1 from job_execution e
+                   join job t on t.org_id = e.org_id and t.id = e.job_id
+                   where t.org_id = r.org_id and t.root_job_id = r.id and e.launch <> 'refused'
+                     and not (e.job_id = ${id} and e.claim_seq = ${live.claim_seq} and e.launch = 'requested')
+                     and (t.created_at, t.id, e.claim_seq) > (c.created_at, c.id, r.checkpoint_claim_seq)
+               )) as superseded
+        from job r
+        left join job c on c.org_id = r.org_id and c.root_job_id = r.id and c.id::text = r.checkpoint_job_id
+        where r.org_id = ${orgId} and r.id = ${live.root_job_id}
     `;
     const rows = await sql<{ id: string; created_by: string | null; claim_seq: string }[]>`
         select id, created_by, claim_seq from job
@@ -611,6 +623,7 @@ export async function restoreScopeOf(
                       truncated: root.checkpoint_truncated === true,
                       cause: root.checkpoint_cause,
                       finalizedAt: root.checkpoint_finalized_at!,
+                      superseded: root.superseded,
                   }
                 : null,
             jobs: rows.map((row) => ({ id: row.id, member: row.created_by, claimSeq: Number(row.claim_seq) })),
