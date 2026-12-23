@@ -105,9 +105,10 @@ async function failedExchange(
     if (answer.failure === 'not-sent') {
         return { result: unavailable(options.aborted ? 'aborted' : 'transport'), settled: false };
     }
-    if (answer.failure === 'definitive' && options.revokes && (await revokeRefused(ctx, claim))) {
-        return { result: required('reconnect', claim.provider), settled: true };
-    }
+    const refused = answer.failure === 'definitive' && options.revokes ? await revokeRefused(ctx, claim) : 'skipped';
+    if (refused === 'revoked') return { result: required('reconnect', claim.provider), settled: true };
+    // The claim ended under this refresh (recovery, then perhaps a reconnect): the grant is not this holder's to judge.
+    if (refused === 'not-standing') return { result: unavailable('refresh-in-progress'), settled: true };
     if (answer.failure === 'definitive' || options.rotating) {
         // A spent (or possibly spent) rotating token is never replayed: the person must reconnect.
         await endClaim(ctx, claim, { reconnect: true });
@@ -120,23 +121,32 @@ async function failedExchange(
 
 /**
  * A provider that refuses the refresh for good has no grant left: the grant's connections are revoked, like a member's
- * leaving (`db/connection-revocation.ts`), and the claim ends. False when the revocation did not commit, so the
- * caller falls back to `reconnect_required`, which a reconnect can still heal.
+ * leaving (`db/connection-revocation.ts`), and the claim ends. `failed` when the revocation did not commit, so the
+ * caller falls back to `reconnect_required`, which a reconnect can still heal. `not-standing` when the claim is no
+ * longer this holder's: nothing changes and the caller is told to retry.
  */
-async function revokeRefused(ctx: LineageCtx, claim: LineageClaim): Promise<boolean> {
+async function revokeRefused(ctx: LineageCtx, claim: LineageClaim): Promise<'revoked' | 'not-standing' | 'failed'> {
     try {
-        await ctx.sql.begin((tx) =>
-            revokeConnectionsInTx(
+        const standing = await ctx.sql.begin(async (tx) => {
+            // The refusal may land after recovery ended this claim and the member reconnected: revoke only while it stands.
+            const [held] = await tx<{ lineage_claim: string | null }[]>`
+                select lineage_claim from integration_grant
+                where id = ${claim.grantId} and org_id = ${claim.orgId} for update
+            `;
+            if (held?.lineage_claim !== claim.token) return false;
+            await revokeConnectionsInTx(
                 tx,
                 { kind: 'grant', orgId: claim.orgId, grantId: claim.grantId },
                 { actor: SYSTEM_ACTOR, reason: 'grant-refused' }
-            )
-        );
+            );
+            return true;
+        });
+        if (!standing) return 'not-standing';
         await endClaim(ctx, claim, {});
         ctx.log('revoked', claim.grantId);
-        return true;
+        return 'revoked';
     } catch {
-        return false;
+        return 'failed';
     }
 }
 
