@@ -288,7 +288,7 @@ describe.skipIf(!enabled)('grant lineage: refresh against disconnect', () => {
         expect(ok(await resolve(b.resolver, r)).credential.accessToken).toEqual(expect.any(String));
         const stored = await columns(r.grant.id);
         park.release();
-        expect((await paused).ok).toBe(false);
+        expect(await paused).toMatchObject({ ok: false, outcome: { reason: 'secret-unavailable' } });
         expect(r.fake.revoked).toEqual([]);
         expect(await columns(r.grant.id)).toMatchObject({ secret_version: stored.secret_version, status: 'active' });
         expect(ok(await resolve(b.resolver, r)).credential.accessToken).toEqual(expect.any(String));
@@ -1021,7 +1021,10 @@ describe.skipIf(!enabled)('grant lineage: review r2, a durable fence at the stor
         await expireClaim(r.grant.id);
         gate.release();
 
-        await refreshing;
+        expect(await refreshing).toEqual({
+            ok: false,
+            outcome: { outcome: 'integration_required', reason: 'reconnect', provider: 'jira' },
+        });
         expect((await columns(r.grant.id)).status).toBe('reconnect_required');
     });
 
@@ -1043,7 +1046,7 @@ describe.skipIf(!enabled)('grant lineage: review r2, a durable fence at the stor
         await expireClaim(r.grant.id);
         gate.release();
 
-        await refreshing;
+        expect(await refreshing).toMatchObject({ ok: false, outcome: { reason: 'secret-unavailable' } });
         expect((await columns(r.grant.id)).status).toBe('active');
     });
 });

@@ -176,7 +176,12 @@ async function dropped(
     if (revoked) await dropTokens(ctx, claim, payload);
     // A rotating refresh spent the stored token: with the new one dropped the grant needs the person. A reconsent spent
     // none, and endClaim never changes a revoked grant.
-    await endClaim(ctx, claim, { reconnect: rotating && claim.kind === 'refresh' });
+    const reconnect = rotating && claim.kind === 'refresh' && !revoked;
+    const ended = await endClaim(ctx, claim, { reconnect });
+    if (reconnect && ended) {
+        ctx.log('reconnect-required', claim.grantId);
+        return { ok: false, reason: 'lost', reconnectRequired: true };
+    }
     return { ok: false, reason: revoked ? 'revoked' : 'claim-lost' };
 }
 
