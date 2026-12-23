@@ -288,7 +288,7 @@ describe.skipIf(!enabled)('grant lineage: refresh against disconnect', () => {
         expect(ok(await resolve(b.resolver, r)).credential.accessToken).toEqual(expect.any(String));
         const stored = await columns(r.grant.id);
         park.release();
-        expect((await paused).ok).toBe(false);
+        expect(await paused).toMatchObject({ ok: false, outcome: { reason: 'secret-unavailable' } });
         expect(r.fake.revoked).toEqual([]);
         expect(await columns(r.grant.id)).toMatchObject({ secret_version: stored.secret_version, status: 'active' });
         expect(ok(await resolve(b.resolver, r)).credential.accessToken).toEqual(expect.any(String));
@@ -1000,5 +1000,53 @@ describe.skipIf(!enabled)('grant lineage: review r2, a durable fence at the stor
         expect(await committing).toMatchObject({ ok: false });
         expect(spy.log.replaces).toBe(0);
         expect((await columns(r.grant.id)).lineage_operation_id).toBeNull();
+        expect((await columns(r.grant.id)).status).toBe('reconnect_required');
+    });
+
+    it('a rotating refresh that lapsed before recording needs a reconnect, since its token was spent', async () => {
+        const gate = parked();
+        const r = await rig({ rotates: true });
+        const spy = spied(r.h.open());
+        const slow: SecretStore = {
+            ...spy.store,
+            issueOperationId: async () => {
+                const id = await spy.store.issueOperationId();
+                await gate.hold();
+                return id;
+            },
+        };
+        const a = replica(r, slow);
+        const refreshing = a.lineage.refreshGrant(r.grant.id);
+        await gate.entered;
+        await expireClaim(r.grant.id);
+        gate.release();
+
+        expect(await refreshing).toEqual({
+            ok: false,
+            outcome: { outcome: 'integration_required', reason: 'reconnect', provider: 'jira' },
+        });
+        expect((await columns(r.grant.id)).status).toBe('reconnect_required');
+    });
+
+    it('a non-rotating refresh that lapsed before recording keeps its grant active', async () => {
+        const gate = parked();
+        const r = await rig({ rotates: false });
+        const spy = spied(r.h.open());
+        const slow: SecretStore = {
+            ...spy.store,
+            issueOperationId: async () => {
+                const id = await spy.store.issueOperationId();
+                await gate.hold();
+                return id;
+            },
+        };
+        const a = replica(r, slow);
+        const refreshing = a.lineage.refreshGrant(r.grant.id);
+        await gate.entered;
+        await expireClaim(r.grant.id);
+        gate.release();
+
+        expect(await refreshing).toMatchObject({ ok: false, outcome: { reason: 'secret-unavailable' } });
+        expect((await columns(r.grant.id)).status).toBe('active');
     });
 });
