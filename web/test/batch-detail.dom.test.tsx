@@ -414,6 +414,28 @@ describe('a started batch', () => {
         expect(fake.writes()).toEqual([`POST /api/batches/${ID}/cancel`]);
     });
 
+    it('reads an ended batch again until what it left for a person could be read', async () => {
+        const ended = {
+            ...started(twoStagePlan(), [
+                state('task-1', 'stage-1', {
+                    execution: 'succeeded',
+                    pr: PR,
+                    waitReason: `waiting for a person to merge ${PR}`,
+                }),
+            ]),
+            status: 'cancelled' as const,
+            cancelledAt: '2026-09-01T01:00:00.000Z',
+        };
+        const fake = board(ended);
+        fake.loseStanding();
+        renderPageAt(`/batches/${ID}`);
+        await headerPill('Cancelled');
+        expect(screen.getByText(/what needs you could not be read/)).toBeTruthy();
+
+        fake.setReport(reportWith());
+        await waitFor(() => expect(screen.getByText(/1 need you/)).toBeTruthy(), { timeout: 8000 });
+    }, 15_000);
+
     it('accepts a task done when a person accepts it, from its card', async () => {
         const plan = updateTask(
             filled({ ...blankPlan('acme/widgets'), title: 'Manual check' }, 'task-1'),
