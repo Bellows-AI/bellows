@@ -583,14 +583,24 @@ describe('what the kubernetes hard kill reports', () => {
         const { job, logs } = await kill(() => ({ status: 500, body: '{}' }));
         expect(logs).toHaveLength(1);
         expect(logs[0]).toContain(`job ${job.id}`);
+        expect(logs[0]).toContain('could not confirm that the runner ended');
         expect(logs[0]).not.toContain(job.leaseToken);
     });
 
+    const gone = (path: string) =>
+        path.includes('labelSelector')
+            ? { status: 200, body: JSON.stringify({ kind: 'List', metadata: {}, items: [] }) }
+            : { status: 404, body: '{}' };
+
     it('is quiet when the group is already gone', async () => {
-        const gone = (path: string) =>
-            path.includes('labelSelector')
-                ? { status: 200, body: JSON.stringify({ kind: 'List', metadata: {}, items: [] }) }
-                : { status: 404, body: '{}' };
         expect((await kill(gone)).logs).toEqual([]);
+    });
+
+    it('names the checkout claim, not the runner, when only the claim could not be read', async () => {
+        const { logs } = await kill((path) =>
+            path.includes('/configmaps/') ? { status: 500, body: '{}' } : gone(path)
+        );
+        expect(logs).toHaveLength(1);
+        expect(logs[0]).toContain('ended the runner but could not give its checkout claim back');
     });
 });

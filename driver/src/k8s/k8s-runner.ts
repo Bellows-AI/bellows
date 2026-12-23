@@ -19,6 +19,7 @@ import { type KillReporting, reportKill } from '../kill-report.js';
 import { killedOutcome, ledgerOf, RunnerAbandoned, RunnerKilled, RunnerVanished, vanishedOutcome } from './k8s-kill.js';
 import { jobPath, jobPodsPath } from './k8s-auxspec.js';
 import { acquireClaim, releaseClaimAfterGroupEnd } from './k8s-fence.js';
+import { holderUnconfirmed } from './k8s-teardown.js';
 import { removeTaskVolumes } from './k8s-task-volume.js';
 import { claimContinuesSession } from '../claim.js';
 import { deliverClaimInputs, hasClaimInputs } from '../skill-inputs.js';
@@ -288,7 +289,13 @@ async function killRunner(deps: K8sDeps, job: BoardJob): Promise<void> {
             unproven = true;
         },
     });
-    if (unproven) reportKill(deps, job, 'could not confirm that the runner ended');
+    if (!unproven) return;
+    const held = holderUnconfirmed(deps, job.claimHolder ?? job.leaseToken);
+    reportKill(
+        deps,
+        job,
+        held ? 'could not confirm that the runner ended' : 'ended the runner but could not give its checkout claim back'
+    );
 }
 
 /**
