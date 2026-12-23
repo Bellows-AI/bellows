@@ -158,7 +158,15 @@ describe.skipIf(!enabled)('jira lineage', () => {
         const tag = newTag();
         const { a, requests } = await expiring(tag);
         const [grant] = await grantsOf(db.sql, tag);
-        refreshAnswer(fake, () => ({ status: 403, delayMs: 3000, json: { error: 'invalid_grant' } }));
+        // The provider's refusal is held until the test has asserted the reconnected state.
+        let release!: () => void;
+        const held = new Promise<void>((resolve) => {
+            release = resolve;
+        });
+        refreshAnswer(fake, async () => {
+            await held;
+            return { status: 403, json: { error: 'invalid_grant' } };
+        });
         const pending = resolveAs(a, ORG, ALICE.id, requests[0]!);
         while (refreshCalls(fake) === 0) await new Promise((r) => setTimeout(r, 10));
         await db.sql`update integration_grant set lineage_claim_expires_at = now() - interval '1 second' where id = ${grant!.id}`;
@@ -168,7 +176,12 @@ describe.skipIf(!enabled)('jira lineage', () => {
         const [reconnected] = await db.sql`select version from integration_grant where id = ${grant!.id}`;
         expect(Number(reconnected!.version)).toBeGreaterThan(1);
         expect((await grantsOf(db.sql, tag))[0]!.status).toBe('active');
-        await pending;
+        release();
+        // The claim is no longer this refresh's: it is told to retry, never to reconnect a working grant.
+        expect(await pending).toEqual({
+            ok: false,
+            outcome: { outcome: 'unavailable', reason: 'refresh-in-progress', retryable: true },
+        });
         expect((await grantsOf(db.sql, tag)).map((g) => g.status)).toEqual(['active']);
         expect((await connectionsOf(db.sql, tag)).map((c) => c.status)).toEqual(['active']);
     });
