@@ -202,14 +202,18 @@ const scan = async (deps: K8sDeps): Promise<OrphanGroup[] | null> => {
  * failed — a transport rejection or an unexpected status is the next round's problem. */
 type DeleteResult = 'removed' | 'gone' | 'replaced' | 'failed';
 
-const deleteNamed = async (request: K8sRequest, path: string, uid?: string): Promise<DeleteResult> => {
+const deleteNamed = async (
+    request: K8sRequest,
+    path: string,
+    preconditions?: { uid: string; resourceVersion?: string }
+): Promise<DeleteResult> => {
     try {
-        const response = await (uid
-            ? request('DELETE', path, { apiVersion: 'v1', kind: 'DeleteOptions', preconditions: { uid } })
+        const response = await (preconditions
+            ? request('DELETE', path, { apiVersion: 'v1', kind: 'DeleteOptions', preconditions })
             : request('DELETE', path));
-        // A 409 under a uid precondition is another incarnation under the name, not the listed
-        // one going away: no removal, and nothing that lets the round go on to the claim.
-        if (uid && response.status === HTTP_CONFLICT) return 'replaced';
+        // A 409 under a precondition is another incarnation under the name, or the listed one changed
+        // since (a claim adopted it): no removal, and nothing that lets the round go on to the claim.
+        if (preconditions && response.status === HTTP_CONFLICT) return 'replaced';
         if (response.status >= HTTP_ERROR_STATUS) return response.status === HTTP_NOT_FOUND ? 'gone' : 'failed';
         return 'removed';
     } catch {
@@ -268,7 +272,7 @@ const reap = async (
         const result = await deleteNamed(
             request,
             `${paths[object.kind]}/${object.name}?propagationPolicy=Foreground`,
-            object.uid
+            object.uid ? { uid: object.uid } : undefined
         );
         if (result === 'removed') removed.push(`${object.kind} ${object.name}`);
         if (result === 'failed') unconfirmed ??= `deleting ${object.kind} ${object.name} failed`;
@@ -321,6 +325,7 @@ interface ListedVolumeClaim {
     root: string;
     name: string;
     uid: string;
+    resourceVersion: string | null;
     createdAtMs: number | null;
     terminating: boolean;
 }
@@ -339,13 +344,14 @@ const asVolumeClaim = (value: unknown, board: string): ListedVolumeClaim | JunkV
         metadata: {
             name: string;
             uid: string;
+            resourceVersion?: unknown;
             labels?: Record<string, string>;
             deletionTimestamp?: string | null;
             creationTimestamp?: string | null;
         };
     }>(value);
     if (item === null) return null;
-    const { name, uid, labels, deletionTimestamp, creationTimestamp } = item.metadata;
+    const { name, uid, resourceVersion, labels, deletionTimestamp, creationTimestamp } = item.metadata;
     if (labels?.[TASK_BOARD_LABEL] !== board) return 'foreign';
     const root = labels?.[TASK_ROOT_LABEL];
     if (typeof root !== 'string' || !isLease(root) || generationOfName(root, name) === null) {
@@ -357,6 +363,7 @@ const asVolumeClaim = (value: unknown, board: string): ListedVolumeClaim | JunkV
         root: root.toLowerCase(),
         name,
         uid,
+        resourceVersion: typeof resourceVersion === 'string' && resourceVersion !== '' ? resourceVersion : null,
         createdAtMs: typeof creationTimestamp === 'string' ? parseRfc3339(creationTimestamp) : null,
         terminating: deletionTimestamp !== undefined && deletionTimestamp !== null,
     };
@@ -386,19 +393,36 @@ const scanVolumes = async (deps: K8sDeps): Promise<VolumeListing | null> => {
         }
         if (claim.terminating) continue;
         const thread = threads.get(claim.root) ?? { root: claim.root, volumes: [] };
-        thread.volumes.push({ name: claim.name, uid: claim.uid, createdAtMs: claim.createdAtMs });
+        thread.volumes.push({
+            name: claim.name,
+            uid: claim.uid,
+            ...(claim.resourceVersion === null ? {} : { resourceVersion: claim.resourceVersion }),
+            createdAtMs: claim.createdAtMs,
+        });
         threads.set(claim.root, thread);
     }
     return { threads: [...threads.values()], skipped };
 };
 
-/** Deletes every listed generation, each under the uid it was listed with; one that fails is the next round's. */
+/**
+ * Deletes every listed generation, each under the uid and resourceVersion it was listed with; one that fails is the
+ * next round's. That listing is read before the sweep's last check of the thread (`deletable`): a claim the check
+ * does not see is made after it, and adopts the volume only after that, so its adoption patch moves the version and
+ * the delete answers 409. A volume listed without a version is kept: an unconfirmed read licenses no delete.
+ */
 const reapVolumes = async (deps: K8sDeps, thread: VolumeThread): Promise<readonly string[] | ReapInconclusive> => {
     const removed: string[] = [];
     let unconfirmed: string | null = null;
     for (const volume of thread.volumes) {
         const path = `${taskVolumesPath(deps.config.k8sNamespace)}/${volume.name}`;
-        const result = await deleteNamed(deps.request, path, volume.uid);
+        if (volume.uid === undefined || volume.resourceVersion === undefined) {
+            unconfirmed ??= `volume ${volume.name} was listed without its version`;
+            continue;
+        }
+        const result = await deleteNamed(deps.request, path, {
+            uid: volume.uid,
+            resourceVersion: volume.resourceVersion,
+        });
         if (result === 'removed') removed.push(`volume ${volume.name}`);
         if (result === 'failed') unconfirmed ??= `deleting volume ${volume.name} failed`;
     }

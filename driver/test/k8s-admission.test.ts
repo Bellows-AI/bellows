@@ -17,7 +17,13 @@ import {
     serviceContainerOf,
     SUPERVISOR_BINDING,
 } from '../src/supervisor-contract.js';
-import { TASK_BOARD_LABEL, TASK_UNSCHEDULABLE_LABEL, taskVolumeName, taskVolumeSpec } from '../src/task-volume.js';
+import {
+    TASK_ADOPTED_BY_ANNOTATION,
+    TASK_BOARD_LABEL,
+    TASK_UNSCHEDULABLE_LABEL,
+    taskVolumeName,
+    taskVolumeSpec,
+} from '../src/task-volume.js';
 import { type CelPolicy, refusals } from './fixtures/cel-subset.js';
 import { SUPERVISED } from './fixtures/k8s-suite.js';
 import { DOCKER_CLASS_SIZING } from './fixtures/runner-classes.js';
@@ -725,7 +731,8 @@ describe('the admission policy fences the task pod shape (#773)', () => {
         expect(objects).toContain('object.spec == oldObject.spec');
         // An update carrying the label could still strip the pvc-protection finalizer, add an ownerReference the
         // garbage collector then deletes the claim for, or rewrite the scheduler's selected-node annotation.
-        for (const field of ['annotations', 'finalizers', 'ownerReferences']) {
+        expect(objects).toContain(`k == '${TASK_ADOPTED_BY_ANNOTATION}'`);
+        for (const field of ['finalizers', 'ownerReferences']) {
             expect(objects).toContain(`has(object.metadata.${field}) == has(oldObject.metadata.${field})`);
             expect(objects).toContain(
                 `(!has(object.metadata.${field}) || object.metadata.${field} == oldObject.metadata.${field})`
@@ -1153,12 +1160,27 @@ describe('the objects policy, evaluated', () => {
         expect(claimUpdate((object) => (object.metadata.labels![TASK_UNSCHEDULABLE_LABEL] = 'true'))).toEqual([]);
     });
 
+    it('admits the adoption annotation, added or changed, and no other annotation', () => {
+        const adopt = (value: string) => (object: Claim) => {
+            object.metadata.annotations = { ...object.metadata.annotations, [TASK_ADOPTED_BY_ANNOTATION]: value };
+        };
+        expect(claimUpdate(adopt('a.1'))).toEqual([]);
+        const refused = [
+            'the driver changes a task volume claim by its unschedulable label and adoption annotation alone',
+        ];
+        expect(
+            claimUpdate((object) => (object.metadata.annotations = { 'volume.kubernetes.io/selected-node': 'n' }))
+        ).toEqual(refused);
+    });
+
     it.each<[string, (object: Claim) => void]>([
         ['adds another label', (object) => (object.metadata.labels!.other = 'x')],
         ['changes another label', (object) => (object.metadata.labels![TASK_BOARD_LABEL] = 'other')],
         ['removes another label', (object) => delete object.metadata.labels![TASK_BOARD_LABEL]],
         ['changes the spec', (object) => (object.spec.accessModes = ['ReadWriteOncePod', 'ReadWriteOnce'])],
     ])('refuses a claim update that %s', (_, edit) => {
-        expect(claimUpdate(edit)).toEqual(['the driver changes a task volume claim by its unschedulable label alone']);
+        expect(claimUpdate(edit)).toEqual([
+            'the driver changes a task volume claim by its unschedulable label and adoption annotation alone',
+        ]);
     });
 });

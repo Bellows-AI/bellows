@@ -763,6 +763,7 @@ describe('the kubernetes reaper arm: task volumes (issue #775)', () => {
         metadata: {
             name: `factory-task-${root}-${generation}`,
             uid: `uid-${root.slice(0, 4)}-${generation}`,
+            resourceVersion: `rv-${root.slice(0, 4)}-${generation}`,
             labels: { [TASK_ROOT_LABEL]: root, [TASK_BOARD_LABEL]: boardIdentity(config), ...labels },
             ...extra,
         },
@@ -786,11 +787,11 @@ describe('the kubernetes reaper arm: task volumes (issue #775)', () => {
             {
                 root: ROOT,
                 volumes: [
-                    { name: `factory-task-${ROOT}-1`, uid: `uid-1111-1`, createdAtMs: null },
-                    { name: `factory-task-${ROOT}-2`, uid: `uid-1111-2`, createdAtMs: null },
+                    { name: `factory-task-${ROOT}-1`, uid: `uid-1111-1`, resourceVersion: 'rv-1111-1', createdAtMs: null },
+                    { name: `factory-task-${ROOT}-2`, uid: `uid-1111-2`, resourceVersion: 'rv-1111-2', createdAtMs: null },
                 ],
             },
-            { root: OTHER, volumes: [{ name: `factory-task-${OTHER}-1`, uid: `uid-4444-1`, createdAtMs: null }] },
+            { root: OTHER, volumes: [{ name: `factory-task-${OTHER}-1`, uid: `uid-4444-1`, resourceVersion: 'rv-4444-1', createdAtMs: null }] },
         ]);
         expect(listed!.skipped).toEqual([]);
     });
@@ -847,7 +848,7 @@ describe('the kubernetes reaper arm: task volumes (issue #775)', () => {
         expect(await arm.scanVolumes!()).toBeNull();
     });
 
-    it('deletes every generation of a thread, each under the uid it was listed with', async () => {
+    it('deletes every generation of a thread, each under the uid and resourceVersion it was listed with', async () => {
         const { arm, calls } = armOver([
             ['DELETE', `${taskVolumesPath(NAMESPACE)}/factory-task-${ROOT}-1`, { status: 200, body: '' }],
             ['DELETE', `${taskVolumesPath(NAMESPACE)}/factory-task-${ROOT}-2`, { status: 200, body: '' }],
@@ -855,14 +856,14 @@ describe('the kubernetes reaper arm: task volumes (issue #775)', () => {
         const removed = await arm.reapVolumes!({
             root: ROOT,
             volumes: [
-                { name: `factory-task-${ROOT}-1`, uid: 'u1' },
-                { name: `factory-task-${ROOT}-2`, uid: 'u2' },
+                { name: `factory-task-${ROOT}-1`, uid: 'u1', resourceVersion: 'r1' },
+                { name: `factory-task-${ROOT}-2`, uid: 'u2', resourceVersion: 'r2' },
             ],
         });
         expect(removed).toEqual([`volume factory-task-${ROOT}-1`, `volume factory-task-${ROOT}-2`]);
         expect(calls.map((c) => c.body)).toEqual([
-            { apiVersion: 'v1', kind: 'DeleteOptions', preconditions: { uid: 'u1' } },
-            { apiVersion: 'v1', kind: 'DeleteOptions', preconditions: { uid: 'u2' } },
+            { apiVersion: 'v1', kind: 'DeleteOptions', preconditions: { uid: 'u1', resourceVersion: 'r1' } },
+            { apiVersion: 'v1', kind: 'DeleteOptions', preconditions: { uid: 'u2', resourceVersion: 'r2' } },
         ]);
     });
 
@@ -874,11 +875,24 @@ describe('the kubernetes reaper arm: task volumes (issue #775)', () => {
         const removed = await arm.reapVolumes!({
             root: ROOT,
             volumes: [
-                { name: `factory-task-${ROOT}-1`, uid: 'u1' },
-                { name: `factory-task-${ROOT}-2`, uid: 'u2' },
+                { name: `factory-task-${ROOT}-1`, uid: 'u1', resourceVersion: 'r1' },
+                { name: `factory-task-${ROOT}-2`, uid: 'u2', resourceVersion: 'r2' },
             ],
         });
         expect(removed).toEqual([`volume factory-task-${ROOT}-2`]);
+    });
+
+    it('keeps a generation listed without a resourceVersion, deleting nothing and saying so', async () => {
+        const { arm, calls } = armOver([]);
+        const result = await arm.reapVolumes!({
+            root: ROOT,
+            volumes: [{ name: `factory-task-${ROOT}-1`, uid: 'u1' }],
+        });
+        expect(calls).toEqual([]);
+        expect(result).toEqual({
+            removed: [],
+            inconclusive: `volume factory-task-${ROOT}-1 was listed without its version`,
+        });
     });
 
     describe('swept with the board', () => {
@@ -1138,6 +1152,7 @@ describe('a sweep whose cleanup reads prove nothing (issue #831)', () => {
             metadata: {
                 name: `factory-task-${ROOT}-1`,
                 uid: 'uid-v1',
+                resourceVersion: 'rv-v1',
                 creationTimestamp: '2026-01-01T00:00:00Z',
                 labels: { [TASK_ROOT_LABEL]: ROOT, [TASK_BOARD_LABEL]: boardIdentity(config) },
             },

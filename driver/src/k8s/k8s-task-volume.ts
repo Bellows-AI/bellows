@@ -4,6 +4,7 @@ import { expectOk, HTTP_CONFLICT, HTTP_NOT_FOUND, isRecord } from './k8s-transpo
 import type { K8sDeps } from './k8s-transport.js';
 import { type VolumeListing, planTaskVolume } from '../task-restore.js';
 import {
+    TASK_ADOPTED_BY_ANNOTATION,
     TASK_ROOT_LABEL,
     TASK_UNSCHEDULABLE_LABEL,
     generationOfName,
@@ -59,13 +60,29 @@ export async function listTaskVolumes(deps: K8sDeps, job: BoardJob): Promise<Vol
  * lookup skips it from now on, so the next claim restores into a new generation in a schedulable zone.
  */
 export async function markTaskVolumeUnschedulable(deps: K8sDeps, job: BoardJob): Promise<void> {
-    await labelTaskVolume(deps, taskVolumeName(job), 'true', `marking the task volume of job ${job.id} unschedulable`);
+    const answer = await deps.request('PATCH', `${taskVolumesPath(deps.config.k8sNamespace)}/${taskVolumeName(job)}`, {
+        metadata: { labels: { [TASK_UNSCHEDULABLE_LABEL]: 'true' } },
+    });
+    expectOk(answer, `marking the task volume of job ${job.id} unschedulable`);
 }
 
-/** One merge patch of the unschedulable label on a claim: set (`'true'`) or cleared (null). */
-async function labelTaskVolume(deps: K8sDeps, claim: string, value: 'true' | null, what: string): Promise<void> {
+/**
+ * One merge patch adopting a claim: it stamps the adopting job and sequence, which moves the claim's
+ * `resourceVersion` (the reaper's delete is conditional on it), and sets or clears the unschedulable label.
+ * A patch the API server refuses throws, so the claim is handed back rather than run on an unmarked volume.
+ */
+async function adoptTaskVolume(
+    deps: K8sDeps,
+    job: BoardJob,
+    claim: string,
+    label: { [TASK_UNSCHEDULABLE_LABEL]: null } | undefined,
+    what: string
+): Promise<void> {
     const answer = await deps.request('PATCH', `${taskVolumesPath(deps.config.k8sNamespace)}/${claim}`, {
-        metadata: { labels: { [TASK_UNSCHEDULABLE_LABEL]: value } },
+        metadata: {
+            ...(label ? { labels: label } : {}),
+            annotations: { [TASK_ADOPTED_BY_ANNOTATION]: `${job.id}.${job.claimSeq ?? 0}` },
+        },
     });
     expectOk(answer, what);
 }
@@ -74,22 +91,26 @@ async function labelTaskVolume(deps: K8sDeps, claim: string, value: 'true' | nul
  * The thread's task volume: the highest generation listed is adopted; one that is not there is
  * created on the thread's first attempt, or — for a claim that continues a session — as the next
  * generation, to be restored from the checkpoint (`planTaskVolume`). A create that answers 409 lost a
- * race to another creation of the same name: it is listed again and adopted. Nothing here deletes one.
+ * race to another creation of the same name: it is listed again and adopted. Every adoption stamps the claim
+ * (`adoptTaskVolume`) before the pod is created. Nothing here deletes one.
  */
 export async function ensureTaskVolume(deps: K8sDeps, job: BoardJob, signal?: AbortSignal): Promise<void> {
     signal?.throwIfAborted();
     const { create, unlabel } = await planTaskVolume(deps.checkpoints, job, await listTaskVolumes(deps, job));
     if (unlabel !== undefined) {
         // Adopted again, with nothing to restore it from: the next scheduling attempt decides if it still conflicts.
-        await labelTaskVolume(
+        await adoptTaskVolume(
             deps,
+            job,
             taskVolumeName(job, unlabel),
-            null,
-            `clearing the unschedulable mark of the task volume of job ${job.id}`
+            { [TASK_UNSCHEDULABLE_LABEL]: null },
+            `adopting the task volume of job ${job.id} and clearing its unschedulable mark`
         );
         return;
     }
-    if (!create) return;
+    const adopt = () =>
+        adoptTaskVolume(deps, job, taskVolumeName(job), undefined, `adopting the task volume of job ${job.id}`);
+    if (!create) return adopt();
     // An attempt aborted while the listing was out creates nothing.
     signal?.throwIfAborted();
     const created = await deps.request(
@@ -98,7 +119,7 @@ export async function ensureTaskVolume(deps: K8sDeps, job: BoardJob, signal?: Ab
         taskVolumeSpec(deps.config, job)
     );
     if (created.status === HTTP_CONFLICT && (await listTaskVolumes(deps, job)).live.includes(job.taskGeneration!))
-        return;
+        return adopt();
     expectOk(created, `creating the task volume of job ${job.id}`);
 }
 

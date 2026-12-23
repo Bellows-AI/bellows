@@ -40,6 +40,12 @@ export const TASK_CLAIM_SEQ_LABEL = 'factory.task-claim-seq';
 export const TASK_BOARD_LABEL = 'factory.task-board';
 /** Set on a PVC no pod could be scheduled onto (kubernetes only): the volume lookup never adopts it again. */
 export const TASK_UNSCHEDULABLE_LABEL = 'factory.task-unschedulable';
+/**
+ * Set on a PVC by the claim that adopts it (kubernetes only), to that claim's job and sequence: the patch moves the
+ * claim's `resourceVersion`, which the reaper's delete names as a precondition, so a volume adopted after the
+ * reaper listed it is refused.
+ */
+export const TASK_ADOPTED_BY_ANNOTATION = 'factory.task-adopted-by';
 
 /** The job fields a task volume is derived from. */
 export interface TaskVolumeJob {
