@@ -344,6 +344,11 @@
         "driver/src/scripts/task-checkout.cjs",
         "driver/test/fixtures/git-worktree-support.ts"
     ],
+    "driver/test/publish-checkout.test.ts": [
+        ".claude/skills/",
+        "driver/src/",
+        "scripts/"
+    ],
     "driver/test/publish-hooks.test.ts": [
         ".claude/skills/",
         "driver/src/",

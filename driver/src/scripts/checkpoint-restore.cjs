@@ -72,7 +72,7 @@ const baseBranch = process.env.BASE_BRANCH || '';
 /** @typedef {{ offset: number, length: number, sha256: string }} Chunk */
 /** @typedef {{ route: string, params: Record<string, any> }} Source */
 /** @typedef {{ jobId: string, claimSeq: number, session: string, chunks: Chunk[], bytes: number }} Stream */
-/** @typedef {{ tip: string, parent: string | null, branch: string | null, bundleBytes: number, sqliteBytes: number, truncated: boolean }} Header */
+/** @typedef {{ tip: string, parent: string | null, included?: string | null, branch: string | null, bundleBytes: number, sqliteBytes: number, truncated: boolean }} Header */
 const SESSION_NAME = /^[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}$/;
 
 class Unrestorable extends Error {}
@@ -543,7 +543,16 @@ const rebuild = (repo, header, bundle) => {
     }
     excludeFactoryState(repo);
     git(repo, ['symbolic-ref', 'HEAD', 'refs/heads/' + target]);
-    if (header.parent) git(repo, ['update-ref', 'refs/heads/' + target, header.parent]);
+    if (header.parent) {
+        // The remote head the old checkout had included goes into the branch's reflog first, only while the
+        // remote still is at exactly that commit: a commit pushed since was never included, so it never is.
+        const remoteHead = tracks(repo, target) ? git(repo, ['rev-parse', `refs/remotes/origin/${target}`]).trim() : '';
+        const ref = 'refs/heads/' + target;
+        if (header.included && header.included === remoteHead) {
+            git(repo, ['update-ref', '--create-reflog', '-m', 'restore: remote head', ref, header.included]);
+        }
+        git(repo, ['update-ref', '--create-reflog', '-m', 'restore: checkpoint parent', ref, header.parent]);
+    }
     git(repo, ['read-tree', '-u', '--reset', header.tip]);
     // The index returns to the branch's commit: every uncommitted change stays in the working tree, unstaged.
     if (header.parent) git(repo, ['reset', '--quiet']);

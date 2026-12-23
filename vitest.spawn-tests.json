@@ -56,6 +56,7 @@
         "driver/test/opencode-auth-refusal-tail.test.ts",
         "driver/test/pr-land-status-script.test.ts",
         "driver/test/pr-summary.test.ts",
+        "driver/test/publish-checkout.test.ts",
         "driver/test/publish-hooks.test.ts",
         "driver/test/reaper-export.test.ts",
         "driver/test/repo-skills.test.ts",

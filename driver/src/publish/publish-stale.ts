@@ -1,7 +1,11 @@
 import type { PublishStep, RunPublishStep } from './publish.js';
 
-/** What git says when `--force-with-lease` finds the remote ref differs from the tracking ref. */
-const STALE_INFO = /stale info/;
+/**
+ * What git says when `--force-with-lease` finds the remote ref differs from the tracking ref
+ * ("stale info"), or when `--force-if-includes` finds the tracking ref was never part of the
+ * local branch ("remote ref updated since checkout").
+ */
+const STALE_INFO = /stale info|remote ref updated since checkout/;
 
 /**
  * Pushes with a lease, recovering from a stale one. Something outside the runner can
