@@ -121,17 +121,25 @@ async function failedExchange(
 /**
  * A provider that refuses the refresh for good has no grant left: the grant's connections are revoked, like a member's
  * leaving (`db/connection-revocation.ts`), and the claim ends. False when the revocation did not commit, so the
- * caller falls back to `reconnect_required`, which a reconnect can still heal.
+ * caller falls back to `reconnect_required`, which a reconnect can still heal. A claim that no longer stands changes nothing.
  */
 async function revokeRefused(ctx: LineageCtx, claim: LineageClaim): Promise<boolean> {
     try {
-        await ctx.sql.begin((tx) =>
-            revokeConnectionsInTx(
+        const standing = await ctx.sql.begin(async (tx) => {
+            // The refusal may land after recovery ended this claim and the member reconnected: revoke only while it stands.
+            const [held] = await tx<{ lineage_claim: string | null }[]>`
+                select lineage_claim from integration_grant
+                where id = ${claim.grantId} and org_id = ${claim.orgId} for update
+            `;
+            if (held?.lineage_claim !== claim.token) return false;
+            await revokeConnectionsInTx(
                 tx,
                 { kind: 'grant', orgId: claim.orgId, grantId: claim.grantId },
                 { actor: SYSTEM_ACTOR, reason: 'grant-refused' }
-            )
-        );
+            );
+            return true;
+        });
+        if (!standing) return false;
         await endClaim(ctx, claim, {});
         ctx.log('revoked', claim.grantId);
         return true;
