@@ -229,21 +229,23 @@ describe('the worktree sync', () => {
         // The thread's volume is there (a continuing claim with none is restored from a checkpoint instead).
         const held = () =>
             routed((method, path) =>
-                method === 'GET' && path.startsWith(`/api/v1/namespaces/${namespace}/persistentvolumeclaims`)
-                    ? {
-                          status: 200,
-                          body: JSON.stringify({
-                              items: [
-                                  {
-                                      metadata: {
-                                          name: taskVolumeName(repoJob),
-                                          labels: { [TASK_ROOT_LABEL]: repoJob.id },
-                                      },
-                                  },
-                              ],
-                          }),
-                      }
-                    : undefined
+                method === 'PATCH' && path.startsWith(`/api/v1/namespaces/${namespace}/persistentvolumeclaims`)
+                    ? { status: 200, body: '{}' }
+                    : method === 'GET' && path.startsWith(`/api/v1/namespaces/${namespace}/persistentvolumeclaims`)
+                      ? {
+                            status: 200,
+                            body: JSON.stringify({
+                                items: [
+                                    {
+                                        metadata: {
+                                            name: taskVolumeName(repoJob),
+                                            labels: { [TASK_ROOT_LABEL]: repoJob.id },
+                                        },
+                                    },
+                                ],
+                            }),
+                        }
+                      : undefined
             ).request;
         const followUp = fakeSteps();
         await sync({ ...repoJob, followUp: true }, followUp, held());

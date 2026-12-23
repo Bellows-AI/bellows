@@ -132,7 +132,13 @@ export interface VolumeThread {
     /** The thread's root job id: what the board is asked about. */
     root: string;
     /** `createdAtMs`: the platform's creation time; null or absent when it could not be read, which keeps the volume. */
-    volumes: { name: string; uid?: string; createdAtMs?: number | null | undefined }[];
+    volumes: {
+        name: string;
+        uid?: string;
+        /** Kubernetes: the version listed before the thread's last check, sent as a delete precondition. */
+        resourceVersion?: string;
+        createdAtMs?: number | null | undefined;
+    }[];
 }
 
 /** The task volume listing: the threads it proved, and a line per labelled object skipped as no thread's (logged by the sweep). */

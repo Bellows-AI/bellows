@@ -139,11 +139,14 @@ describe("the thread's task volume claim (issue #775)", () => {
             if (method === 'GET') {
                 return { status: 200, body: JSON.stringify({ items: reads++ === 0 ? [] : [JSON.parse(stored)] }) };
             }
+            if (method === 'PATCH') return { status: 200, body: '{}' };
             return { status: 409, body: '{"reason":"AlreadyExists"}' };
         });
         await sync(request);
         expect(posts(calls)).toHaveLength(1);
         expect(reads).toBe(2);
+        // The adopting claim stamps the volume, moving its version, before the pod can be created.
+        expect(calls.filter((c) => c.method === 'PATCH' && c.path.startsWith(volumes))).toHaveLength(1);
     });
 
     it('is never created on an answer that is not a 404: a refused read throws and creates nothing', async () => {

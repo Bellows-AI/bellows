@@ -480,7 +480,9 @@ const volumeExportOf =
                 return { status: 201, body: '{}' };
             }
             if (method === 'GET' && bare === claims) {
-                return reply({ items: [{ metadata: { name: claim, uid: 'claim-uid', labels } }] });
+                return reply({
+                    items: [{ metadata: { name: claim, uid: 'claim-uid', resourceVersion: '7', labels } }],
+                });
             }
             if (method === 'GET' && bare === `${claims}/${claim}`) return reply({ metadata: { name: claim } });
             if (method === 'GET' && bare === jobsPath(NS)) return reply({ items: [] });
