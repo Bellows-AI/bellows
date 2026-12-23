@@ -15,8 +15,8 @@ import {
     type AgentTriggerView,
     type AgentTriggerWrite,
     type InvocationStatus,
-    isRecord,
 } from '@factory-ai/core/contract';
+import { isRecord } from '@factory-ai/core/guards';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AgentResult } from './agents.js';
 import { request } from './request.js';

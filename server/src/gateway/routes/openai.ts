@@ -10,8 +10,8 @@ import {
     PLATFORM_MODEL_ENV,
     type PlatformModelProvider,
     redirectsPlatformCredential,
-    isRecord,
 } from '@factory-ai/core/contract';
+import { isRecord } from '../../guards.js';
 import { validBase } from '../../provider-keys/input-rules.js';
 import { type GatewayRefusal, type GatewayRequest, type GatewayRoute, upstreamUrl } from '../gateway-route.js';
 import { resolveAttemptExecutor } from '../model-credential.js';

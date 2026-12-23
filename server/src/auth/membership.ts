@@ -1,4 +1,5 @@
-import { ADMIN_ROLE, isRecord } from '@factory-ai/core/contract';
+import { ADMIN_ROLE } from '@factory-ai/core/contract';
+import { isRecord } from '../guards.js';
 
 /**
  * What GitHub says about one account's membership of one installation's organization, read with that

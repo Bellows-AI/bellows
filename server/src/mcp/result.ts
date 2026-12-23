@@ -1,4 +1,4 @@
-import { isRecord } from '@factory-ai/core/contract';
+import { isRecord } from '../guards.js';
 import type { CallToolResult } from '@modelcontextprotocol/server';
 import type { z } from 'zod';
 import type { BridgeOutcome } from './bridge.js';

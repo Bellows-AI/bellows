@@ -1,4 +1,4 @@
-import { isRecord } from '@factory-ai/core/contract';
+import { isRecord } from '../../guards.js';
 import type { ExchangeResult, IssuedTokens } from '../oauth-provider.js';
 
 /** What every outbound OAuth provider's hooks share (docs/connections.md): a bounded body read and the token answer. */

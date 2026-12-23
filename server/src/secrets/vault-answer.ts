@@ -1,4 +1,4 @@
-import { isRecord } from '@factory-ai/core/contract';
+import { isRecord } from '../guards.js';
 /**
  * The single classifier of a Vault answer (docs/secrets.md): no call reads a status or a body any other way. A
  * verdict needs a recognised status for the operation and a body of the shape Vault documents for it; a success

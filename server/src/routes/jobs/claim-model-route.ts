@@ -1,4 +1,5 @@
-import { CLAUDE_CODE, CLAUDE_GATEWAY_NAMES, isRecord } from '@factory-ai/core/contract';
+import { CLAUDE_CODE, CLAUDE_GATEWAY_NAMES } from '@factory-ai/core/contract';
+import { isRecord } from '../../guards.js';
 import type { Claim } from '../../db/jobs/job-store-claim-types.js';
 
 const CONFIG_ENV = 'CLAUDE_CODE_CONFIG_CONTENT';

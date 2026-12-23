@@ -1,4 +1,4 @@
-import { isRecord } from '@factory-ai/core/contract';
+import { isRecord } from '../guards.js';
 import { randomBytes } from 'node:crypto';
 import type { FastifyPluginAsync, FastifyReply } from 'fastify';
 import { parseClientMetadata, type ClientMetadata } from '../oauth/client-metadata.js';

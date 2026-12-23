@@ -37,8 +37,8 @@ import {
     subscriptionTokenAllowed,
     RUNNER_MANAGED_KEYS,
     type SelectedConnection,
-    isRecord,
 } from '@factory-ai/core/contract';
+import { isRecord } from '../../guards.js';
 import type { Sql, TransactionSql } from 'postgres';
 import type { ClaimNamedKey } from '../provider-connection-store.js';
 import { resolveClaimReferences } from './job-store-claim-references.js';

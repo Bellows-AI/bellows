@@ -230,4 +230,3 @@ export type {
 } from '../agent-trigger.js';
 export { MAX_WALK_PAGES, PagedWalkError, walkPages } from '../paged-walk.js';
 export type { PagedWalkFault, WalkPage } from '../paged-walk.js';
-export { isRecord } from '../guards.js';

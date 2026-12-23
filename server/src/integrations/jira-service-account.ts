@@ -1,4 +1,4 @@
-import { isRecord } from '@factory-ai/core/contract';
+import { isRecord } from '../guards.js';
 import { JSON_CONTENT_TYPE } from '@factory-ai/core/contract';
 import { jiraApiBase } from '@factory-ai/core/integrations';
 import { readCapped } from './providers/oauth-http.js';

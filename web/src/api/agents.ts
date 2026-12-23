@@ -1,4 +1,4 @@
-import { isRecord } from '@factory-ai/core/contract';
+import { isRecord } from '@factory-ai/core/guards';
 import type { AgentView, AgentWrite } from '@factory-ai/core/contract';
 import { request } from './request.js';
 

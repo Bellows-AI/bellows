@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { agentParamNamesOf, agentPlaceholdersOf, isRecord } from '../src/entries/contract.js';
+import { agentParamNamesOf, agentPlaceholdersOf } from '../src/entries/contract.js';
+import { isRecord } from '../src/entries/guards.js';
 
 describe('isRecord', () => {
     it.each([[{}], [{ a: 1 }], [Object.create(null)]])('takes a JSON object: %j', (value) => {

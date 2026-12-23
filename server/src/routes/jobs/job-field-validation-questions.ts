@@ -1,4 +1,5 @@
-import { ERROR_CODES, isRecord } from '@factory-ai/core/contract';
+import { ERROR_CODES } from '@factory-ai/core/contract';
+import { isRecord } from '../../guards.js';
 import type { AskedQuestion } from '../../db/jobs/job-store-questions.js';
 import {
     ANSWER_LIMIT,

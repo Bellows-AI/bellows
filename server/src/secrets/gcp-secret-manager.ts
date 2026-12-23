@@ -1,4 +1,5 @@
-import { CONTENT_TYPE_HEADER, ERROR_CODES, JSON_CONTENT_TYPE, isRecord } from '@factory-ai/core/contract';
+import { CONTENT_TYPE_HEADER, ERROR_CODES, JSON_CONTENT_TYPE } from '@factory-ai/core/contract';
+import { isRecord } from '../guards.js';
 import { CredentialError } from '../artifacts/s3-credentials.js';
 import type { ObjectClient, ObjectRead } from './external-payloads.js';
 import type { GcpToken, GcpTokenProvider } from './gcp-credentials.js';

@@ -15,8 +15,8 @@ import {
     PROVIDER_ENV,
     providerSupportsAgent,
     STORED_CREDENTIAL_PREFIX,
-    isRecord,
 } from '@factory-ai/core/contract';
+import { isRecord } from '../guards.js';
 import type { StoredCredential } from './executor-credentials.js';
 
 /**

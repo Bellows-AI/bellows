@@ -1,4 +1,4 @@
-import { isRecord } from '@factory-ai/core/contract';
+import { isRecord } from '../guards.js';
 import { randomUUID } from 'node:crypto';
 import {
     SECRET_PURPOSES,
