@@ -246,7 +246,12 @@ describe('the docker runner restoring a task volume', () => {
     const named = (generation: number) => `factory-task-${ROOT_ID}-${generation}`;
     const POINTER = {
         state: 'found' as const,
-        checkpoint: { bytes: 4, truncated: false, chunks: [{ offset: 0, length: 4, sha256: 'c'.repeat(64) }] },
+        checkpoint: {
+            bytes: 4,
+            truncated: false,
+            superseded: false,
+            chunks: [{ offset: 0, length: 4, sha256: 'c'.repeat(64) }],
+        },
     };
     /** A daemon listing `volumes` for the thread; every other verb answers nothing. */
     const daemon = (volumes: number[]) => {
@@ -331,7 +336,10 @@ describe('the docker runner restoring a task volume', () => {
     it.each([
         ['none', { state: 'none' as const }],
         ['gone', { state: 'gone' as const }],
-        ['truncated', { state: 'found' as const, checkpoint: { bytes: 1, truncated: true, chunks: [] } }],
+        [
+            'truncated',
+            { state: 'found' as const, checkpoint: { bytes: 1, truncated: true, superseded: false, chunks: [] } },
+        ],
     ])('ends a follow-up with checkpoint_unrestorable on a %s checkpoint and no volume', async (_n, read) => {
         const steps = fakeSteps();
         const { d, runner: r } = runner([], steps, { checkpoint: async () => read });

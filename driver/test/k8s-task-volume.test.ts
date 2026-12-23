@@ -36,9 +36,14 @@ const claim = (generation: number, terminating = false) => ({
         ...(terminating ? { deletionTimestamp: '2026-01-01T00:00:00Z' } : {}),
     },
 });
-const CHECKPOINT: CheckpointRead = {
+const CHECKPOINT: Extract<CheckpointRead, { state: 'found' }> = {
     state: 'found',
-    checkpoint: { bytes: 4, truncated: false, chunks: [{ offset: 0, length: 4, sha256: 'b'.repeat(64) }] },
+    checkpoint: {
+        bytes: 4,
+        truncated: false,
+        superseded: false,
+        chunks: [{ offset: 0, length: 4, sha256: 'b'.repeat(64) }],
+    },
 };
 
 /**
@@ -49,7 +54,7 @@ function server({
     listing = { items: [] } as unknown,
     create = { status: 201, body: '{}' } as K8sResponse,
     remove = { status: 200, body: '{}' } as K8sResponse,
-    checkpoint = CHECKPOINT,
+    checkpoint = CHECKPOINT as CheckpointRead,
 }: {
     listing?: unknown;
     create?: K8sResponse;
@@ -113,8 +118,9 @@ describe('a volume no pod can be scheduled onto', () => {
     });
 });
 
-describe('a volume no pod can be scheduled onto, with no checkpoint to restore from', () => {
-    it.each([{ state: 'none' }, { state: 'gone' }] as CheckpointRead[])(
+describe('a volume no pod can be scheduled onto, with no current checkpoint to restore from', () => {
+    const outdated = { ...CHECKPOINT, checkpoint: { ...CHECKPOINT.checkpoint, superseded: true } };
+    it.each([{ state: 'none' }, { state: 'gone' }, outdated] as CheckpointRead[])(
         'is adopted again with its label cleared, never failed unrestorable (%o)',
         async (checkpoint) => {
             const { deps, calls } = server({ listing: { items: [stuck(2)] }, checkpoint });
@@ -214,7 +220,13 @@ describe('ensureTaskVolume', () => {
     it.each([
         ['none', { state: 'none' } as CheckpointRead],
         ['gone', { state: 'gone' } as CheckpointRead],
-        ['truncated', { state: 'found', checkpoint: { bytes: 1, truncated: true, chunks: [] } } as CheckpointRead],
+        [
+            'truncated',
+            {
+                state: 'found',
+                checkpoint: { bytes: 1, truncated: true, superseded: false, chunks: [] },
+            } as CheckpointRead,
+        ],
     ])(
         'fails checkpoint_unrestorable, creating nothing, on a follow-up with a %s checkpoint',
         async (_n, checkpoint) => {

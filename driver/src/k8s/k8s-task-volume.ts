@@ -56,7 +56,8 @@ export async function listTaskVolumes(deps: K8sDeps, job: BoardJob): Promise<Vol
 
 /**
  * Marks the attempt's task volume as one no pod can be scheduled onto (a node-affinity conflict): the
- * lookup skips it from now on, so the next claim restores into a new generation in a schedulable zone.
+ * lookup skips it from now on, so the next claim restores into a new generation in a schedulable zone, or adopts
+ * it again when no checkpoint is as new as its work.
  */
 export async function markTaskVolumeUnschedulable(deps: K8sDeps, job: BoardJob): Promise<void> {
     await labelTaskVolume(deps, taskVolumeName(job), 'true', `marking the task volume of job ${job.id} unschedulable`);
@@ -80,7 +81,7 @@ export async function ensureTaskVolume(deps: K8sDeps, job: BoardJob, signal?: Ab
     signal?.throwIfAborted();
     const { create, unlabel } = await planTaskVolume(deps.checkpoints, job, await listTaskVolumes(deps, job));
     if (unlabel !== undefined) {
-        // Adopted again, with nothing to restore it from: the next scheduling attempt decides if it still conflicts.
+        // Adopted again, with no checkpoint as new as its work: the next scheduling attempt decides if it still conflicts.
         await labelTaskVolume(
             deps,
             taskVolumeName(job, unlabel),
