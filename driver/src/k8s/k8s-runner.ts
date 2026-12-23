@@ -15,11 +15,10 @@ import {
 import type { GroupTakenAway, RunOutcome, RunSession, Runner } from '../runner.js';
 import { adoptFinishedRunner, supervisorServing } from './k8s-adopt.js';
 import type { OpencodeRunOutcome } from '../close-read.js';
-import { type KillReporting, reportKill } from '../kill-report.js';
+import type { KillReporting } from '../kill-report.js';
 import { killedOutcome, ledgerOf, RunnerAbandoned, RunnerKilled, RunnerVanished, vanishedOutcome } from './k8s-kill.js';
 import { jobPath, jobPodsPath } from './k8s-auxspec.js';
 import { acquireClaim, releaseClaimAfterGroupEnd } from './k8s-fence.js';
-import { holderUnconfirmed } from './k8s-teardown.js';
 import { removeTaskVolumes } from './k8s-task-volume.js';
 import { claimContinuesSession } from '../claim.js';
 import { deliverClaimInputs, hasClaimInputs } from '../skill-inputs.js';
@@ -273,7 +272,7 @@ async function agentImage(deps: K8sDeps, job: BoardJob): Promise<string | null> 
 // The same contract as `docker kill ... .catch(() => undefined)`: a kill that finds nothing is the
 // ordinary end of a finished run. The group is ended the acknowledged way — its
 // Secrets, then its Job, confirmed gone — and the checkout claim goes back only on that
-// confirmation; a kill whose end cannot be confirmed leaves the Job suspended, keeps the claim and says so.
+// confirmation; a kill whose end cannot be confirmed leaves the Job suspended, keeps the claim.
 async function killRunner(deps: K8sDeps, job: BoardJob): Promise<void> {
     ledgerOf(deps).note(job, 'hard');
     // The group is gone with its pod: a step still running in its supervisor (a pre-helper writing
@@ -282,20 +281,7 @@ async function killRunner(deps: K8sDeps, job: BoardJob): Promise<void> {
     const known = forgetGroup(deps, job);
     releaseSteps(stepHostOf(deps), job);
     forgetServices(deps, job);
-    let unproven = false;
-    await releaseClaimAfterGroupEnd(deps, job, {
-        groups: [runnerGroupOf(job, known?.uids)],
-        onUnproven: () => {
-            unproven = true;
-        },
-    });
-    if (!unproven) return;
-    const held = holderUnconfirmed(deps, job.claimHolder ?? job.leaseToken);
-    reportKill(
-        deps,
-        job,
-        held ? 'could not confirm that the runner ended' : 'ended the runner but could not give its checkout claim back'
-    );
+    await releaseClaimAfterGroupEnd(deps, job, { groups: [runnerGroupOf(job, known?.uids)] });
 }
 
 /**

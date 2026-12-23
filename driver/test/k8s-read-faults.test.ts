@@ -566,7 +566,8 @@ scenario(
 
 /** A hard kill that did not happen leaves a line an operator can read, and never the attempt's lease token. */
 describe('what the kubernetes hard kill reports', () => {
-    async function kill(answer: (path: string) => { status: number; body: string }) {
+    type Answer = (path: string) => { status: number; body: string };
+    async function kill(answer: Answer, act: 'kill' | 'releaseFence' = 'kill') {
         const job = freshJob();
         const logs: string[] = [];
         const runner = createKubernetesRunner(
@@ -575,7 +576,7 @@ describe('what the kubernetes hard kill reports', () => {
             async () => {},
             { steps: quietSteps(), log: (line) => logs.push(line) }
         );
-        await runner.kill(job);
+        await runner[act]?.(job);
         return { job, logs };
     }
 
@@ -596,11 +597,14 @@ describe('what the kubernetes hard kill reports', () => {
         expect((await kill(gone)).logs).toEqual([]);
     });
 
-    it('names the checkout claim, not the runner, when only the claim could not be read', async () => {
-        const { logs } = await kill((path) =>
-            path.includes('/configmaps/') ? { status: 500, body: '{}' } : gone(path)
-        );
-        expect(logs).toHaveLength(1);
-        expect(logs[0]).toContain('ended the runner but could not give its checkout claim back');
-    });
+    it.each(['kill', 'releaseFence'] as const)(
+        'names the checkout claim when only the claim could not be read (%s)',
+        async (act) => {
+            const claimUnread: Answer = (path) =>
+                path.includes('/configmaps/') ? { status: 500, body: '{}' } : gone(path);
+            const { logs } = await kill(claimUnread, act);
+            expect(logs).toHaveLength(1);
+            expect(logs[0]).toContain('could not give the checkout claim back');
+        }
+    );
 });

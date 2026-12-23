@@ -161,7 +161,8 @@ async function killContainer(deps: TeardownDeps, job: BoardJob, id: string): Pro
     try {
         await deps.execDocker(['kill', id]);
     } catch (e) {
-        if (!alreadyOver(e)) reportKill(deps, job, `could not kill a container of the group: ${describeError(e)}`);
+        if (!alreadyOver(e))
+            reportKill(deps, job, `the hard kill could not kill a container of the group: ${describeError(e)}`);
     }
 }
 
@@ -192,7 +193,7 @@ export async function dockerKill(deps: TeardownDeps, job: BoardJob): Promise<voi
     // supervised one (`dockerStopAgent`) lets the supervisor end the agent and drain the exporter
     // first, and only comes here past its bound.
     if (found.kind !== 'value') {
-        reportKill(deps, job, "killed nothing: the listing of the group's containers proved nothing");
+        reportKill(deps, job, "the hard kill killed nothing: the listing of the group's containers proved nothing");
         return;
     }
     for (const id of found.value) await killContainer(deps, job, id);

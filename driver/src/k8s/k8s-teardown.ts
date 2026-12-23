@@ -1,3 +1,4 @@
+import { reportKill } from '../kill-report.js';
 import type { BoardJob } from '../board/board.js';
 import { claimPath, jobPath, podsPath, secretsPath } from './k8s-auxspec.js';
 import { secretName } from './k8s-podspec.js';
@@ -264,6 +265,17 @@ export async function endRunnerJob(
         deps.superseded.add(holder);
     }
     return end;
+}
+
+/** What a claim release nobody listens to says of an answer that proved nothing: one line, whatever else fails. */
+export function unprovenReport(deps: K8sDeps, job: BoardJob, holder: string): () => void {
+    let said = false;
+    return () => {
+        if (said) return;
+        said = true;
+        const runner = holderUnconfirmed(deps, holder);
+        reportKill(deps, job, `could not ${runner ? 'confirm that the runner ended' : 'give the checkout claim back'}`);
+    };
 }
 
 /** Whether any group this runner ended under `holder` is still unconfirmed, or another incarnation replaced it. */
