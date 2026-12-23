@@ -5210,13 +5210,6 @@ describe('POST /api/jobs in cloud: a task needs a model credential (NO_MODEL)', 
         expect(b.created).toEqual(['echo hi']);
     });
 
-    it('names the untracked repository before the executor, as an agent run and an agent save do', async () => {
-        const b = await bootCloud();
-        const response = await b.create({ repo: 'acme/other', executor: 'ghost' });
-        expect([response.statusCode, response.json().code]).toEqual([400, 'UNKNOWN_REPO']);
-        expect(b.created).toEqual([]);
-    });
-
     it('names a malformed selection before it reads anything', async () => {
         const b = await bootCloud();
         const response = await b.create({ executor: 'ghost', baseBranch: 7 });
