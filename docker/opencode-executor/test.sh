@@ -248,18 +248,27 @@ else
     bad 'the driver-rendered otel.json carries its endpoint, root-owned and read-only' "$rendered"
 fi
 
+# The scripted model on the host, and the config that points opencode at it.
+start_fake_model() { # start_fake_model [fake-model-endpoint flags...] -> sets fake_out, fake_pid and fake_config
+    fake_out="$(mktemp)"
+    node "$REPO/scripts/fake-model-endpoint.mjs" "$@" >"$fake_out" &
+    fake_pid=$!
+    for _ in $(seq 1 40); do [ -s "$fake_out" ] && break; sleep 0.25; done
+    fake_port="$(cat "$fake_out")"
+    fake_config="$(printf '{"model":"anthropic/fake-model","provider":{"anthropic":{"options":{"baseURL":"http://host.docker.internal:%s/v1","apiKey":"fake-key"},"models":{"fake-model":{"name":"fake-model","tool_call":true,"limit":{"context":200000,"output":8192}}}}}}' "$fake_port")"
+}
+stop_fake_model() {
+    kill "$fake_pid" 2>/dev/null
+    rm -f "$fake_out"
+}
+
 # The plugin's own export must carry the attempt credential: the collector forwards those two
 # headers and the board resolves the export's organization from them. The plugin reads headers from
 # its otel.json alone, so the entrypoint copies the root-owned one with OTEL_EXPORTER_OTLP_HEADERS
 # merged in under the CLI's HOME, 0600 in a 0700 directory, and points the plugin at the copy.
 # A real run through the agent's entrypoint against the scripted model, exporting to a sink inside
 # the container that logs the headers of every request it receives.
-fake_out="$(mktemp)"
-node "$REPO/scripts/fake-model-endpoint.mjs" >"$fake_out" &
-fake_pid=$!
-for _ in $(seq 1 40); do [ -s "$fake_out" ] && break; sleep 0.25; done
-fake_port="$(cat "$fake_out")"
-fake_config="$(printf '{"model":"anthropic/fake-model","provider":{"anthropic":{"options":{"baseURL":"http://host.docker.internal:%s/v1","apiKey":"fake-key"},"models":{"fake-model":{"name":"fake-model","tool_call":true,"limit":{"context":200000,"output":8192}}}}}}' "$fake_port")"
+start_fake_model
 SINK='require("http").createServer((q, r) => { console.log("SINK:" + q.url + ":" + q.headers["x-factory-job-id"] + ":" + q.headers["x-factory-ingest-token"]); q.resume(); q.on("end", () => r.end("{}")); }).listen(4999)'
 if id="$(docker create --user 0:0 --cap-drop ALL --cap-add SETUID --cap-add SETGID --security-opt no-new-privileges \
     --add-host host.docker.internal:host-gateway -e WORKDIR=/tmp -e "OTEL_EXPORTER_OTLP_HEADERS=$PROBE_HEADERS" \
@@ -272,8 +281,7 @@ else
     sinks='docker create, or the docker cp of the driver-rendered otel.json, failed'
 fi
 docker rm -f "$id" >/dev/null 2>&1
-kill "$fake_pid" 2>/dev/null
-rm -f "$fake_out"
+stop_fake_model
 if [[ "$sinks" == *"SINK:/v1/metrics:$PROBE_JOB_ID:$PROBE_INGEST_TOKEN"* ]]; then
     ok "the plugin's metric export carries the attempt's job id and ingest token headers"
 else
@@ -427,15 +435,21 @@ check_refusal 'a budget message with 403-like numbers prints no auth-refusal mar
 check_refusal 'a 403 for a model outside the key allowlist prints no auth-refusal marker' \
     'HTTP 403 The requested model is not available for this API key' '' ''
 
-# The driver's exact argv shape, through the wrapper: `run <prompt>`. Relies on opencode's
-# anonymous free tier, since no credential is baked (checked above). Bounded by timeout(1) where
-# the host has one — stock macOS does not — and skipped rather than hung where it does not.
+# The driver's exact argv shape, through the image's own entrypoint: `run <prompt>`, answered by the
+# scripted model, whose whole reply is `done`. Never a live free-tier model: one that answers with
+# nothing would fail an image that works. Bounded by timeout(1) where the host has one (stock macOS
+# does not) and skipped rather than hung where it does not.
 if command -v timeout >/dev/null 2>&1; then
-    out="$(timeout 120 docker run --rm "$IMAGE" run 'Reply with exactly: pong' 2>&1 | tail -1)"
-    case "$out" in
-    *pong*) ok 'a real run answers through the wrapper' ;;
-    *) bad 'a real run answers through the wrapper' "last line: $out" ;;
-    esac
+    start_fake_model --tool-steps 0
+    out="$(timeout 120 docker run --rm --add-host host.docker.internal:host-gateway \
+        -e "OPENCODE_CONFIG_CONTENT=$fake_config" "$IMAGE" run 'Reply with exactly: done' 2>&1)"
+    code=$?
+    stop_fake_model
+    if [ "$code" -eq 0 ] && [ "$(printf '%s\n' "$out" | tail -1)" = done ]; then
+        ok 'a real run answers through the wrapper'
+    else
+        bad 'a real run answers through the wrapper' "exit $code: $(printf '%s\n' "$out" | tail -5)"
+    fi
 else
     printf 'skip      a real run answers through the wrapper (no timeout(1) on this host to bound it)\n'
 fi
