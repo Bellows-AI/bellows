@@ -46,6 +46,7 @@ const ADD_ERR = 'add.err';
 const REASON_MAX_LENGTH = 300;
 const TIP_REF = 'refs/factory/checkpoint';
 const HEADER_VERSION = 1;
+const INCLUDED_REFLOG_MAX = 256; // reflog entries read to decide whether the remote head was included
 const IDENTITY = {
     GIT_AUTHOR_NAME: 'Factory checkpoint',
     GIT_AUTHOR_EMAIL: 'checkpoint@factory.invalid',
@@ -156,6 +157,34 @@ const commitTree = () => {
 const defaultBranch = () => {
     const ref = optional(['symbolic-ref', '--quiet', 'refs/remotes/origin/HEAD']);
     return ref ? ref.replace('refs/remotes/origin/', '') : null;
+};
+
+/** @param {string} ancestor @param {string} descendant */
+const isAncestor = (ancestor, descendant) => {
+    try {
+        git(['merge-base', '--is-ancestor', ancestor, descendant]);
+        return true;
+    } catch (e) {
+        if (/** @type {{status?: number}} */ (e).status === 1) return false;
+        throw e;
+    }
+};
+
+/**
+ * The remote head of `name` this checkout had already included: the tracking ref's commit, only when it
+ * is an ancestor of HEAD or of a commit in the branch's reflog (what `--force-if-includes` accepts).
+ * A restore that finds the remote still there may record it in the new branch's reflog; any other
+ * remote head was never included, so it never is.
+ * @param {string | null} name
+ */
+const includedHead = (name) => {
+    if (!name) return null;
+    const tracking = sha(`refs/remotes/origin/${name}`);
+    if (!tracking) return null;
+    const logged = (optional(['rev-list', '-g', `--max-count=${INCLUDED_REFLOG_MAX}`, `refs/heads/${name}`]) ?? '')
+        .split('\n')
+        .filter(Boolean);
+    return ['HEAD', ...logged].some((tip) => isAncestor(tracking, tip)) ? tracking : null;
 };
 
 /** Every remote-tracking ref (the symbolic origin/HEAD aside) and its commit: what the remote already has. */
@@ -321,6 +350,7 @@ const main = async () => {
         branch: current || branch,
         base,
         defaultBranch: defaultBranch(),
+        included: includedHead(current),
         prerequisites,
         bundleBytes: 0,
         sqliteBytes: 0,

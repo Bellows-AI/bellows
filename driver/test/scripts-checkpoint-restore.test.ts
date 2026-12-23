@@ -272,6 +272,90 @@ describe.skipIf(!hasGit())('the checkpoint restore script', () => {
         expect(git(restoredTree(), 'rev-parse', '--is-shallow-repository')).toBe('true');
     });
 
+    describe('publishing from the restored tree', () => {
+        const personCommit = (message: string): string => {
+            git(fx.work(), 'fetch', '-q', 'origin');
+            git(fx.work(), 'checkout', '-q', '-B', fx.branch(), `origin/${fx.branch()}`);
+            fx.commitIn(fx.work(), 'person.txt', message, message);
+            git(fx.work(), 'push', '-q', 'origin', 'HEAD');
+            return git(fx.work(), 'rev-parse', 'HEAD');
+        };
+
+        /** The push the publish makes (`pushRecorded`'s own flags), with real git, from `cwd`: 'pushed', or git's refusal. */
+        async function publishFrom(cwd: string): Promise<string> {
+            const env = { ...process.env, ...SCRIPT_IDENTITY };
+            return run('git', ['push', '--force-with-lease', '--force-if-includes', 'origin', 'HEAD'], {
+                cwd,
+                env,
+            }).then(
+                () => 'pushed',
+                (e: Error) => `refused: ${e.message}`
+            );
+        }
+
+        const remoteLog = () => git(fx.bare(), 'log', '--format=%s', fx.branch());
+
+        /** The agent pushes B, then amends it to B' before the checkpoint. */
+        function pushedThenAmended(): void {
+            expect(fx.sync()).toMatchObject({ ok: true });
+            fx.commitIn(fx.checkout(), 'b.txt', 'b\n', 'agent work');
+            git(fx.checkout(), 'push', '-q', '-u', 'origin', 'HEAD');
+            git(fx.checkout(), 'commit', '-q', '--amend', '-m', 'agent work amended');
+        }
+
+        async function checkpointAndRestore({ strip = false, whileAway = () => {} } = {}): Promise<void> {
+            let { stream } = checkpointStream();
+            whileAway();
+            if (strip) {
+                const end = stream.indexOf('\n');
+                const header = JSON.parse(stream.subarray(0, end).toString('utf8'));
+                delete header.included;
+                stream = Buffer.concat([Buffer.from(`${JSON.stringify(header)}\n`), stream.subarray(end + 1)]);
+            }
+            const chunks: { offset: number; length: number; sha256: string }[] = [];
+            for (let offset = 0; offset < stream.length; offset += CHUNK) {
+                const bytes = stream.subarray(offset, offset + CHUNK);
+                chunks.push({ offset, length: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') });
+            }
+            const { url } = await serve(stream);
+            expect(await restore(chunks, url)).toMatchObject({ ok: true, restored: true });
+        }
+
+        it('publishes an amend made before the checkpoint of a commit the task had pushed', async () => {
+            pushedThenAmended();
+            await checkpointAndRestore();
+
+            expect(await publishFrom(restoredTree())).toBe('pushed');
+            expect(remoteLog().split('\n')[0]).toBe('agent work amended');
+        });
+
+        it("refuses, and keeps the person's commit, when it was pushed while the task was away", async () => {
+            pushedThenAmended();
+            await checkpointAndRestore({ whileAway: () => personCommit('person pushed while away') });
+
+            expect(await publishFrom(restoredTree())).toContain('refused');
+            expect(remoteLog()).toContain('person pushed while away');
+        });
+
+        it("refuses, and keeps the person's commit, when the task fetched it but never included it", async () => {
+            pushedThenAmended();
+            personCommit('person fetched, not included');
+            git(fx.checkout(), 'fetch', '-q', 'origin');
+            await checkpointAndRestore();
+
+            expect(await publishFrom(restoredTree())).toContain('refused');
+            expect(remoteLog()).toContain('person fetched, not included');
+        });
+
+        it('restores a checkpoint without the field, and records no included head', async () => {
+            pushedThenAmended();
+            await checkpointAndRestore({ strip: true });
+
+            expect(await publishFrom(restoredTree())).toContain('refused');
+            expect(remoteLog()).toContain('agent work');
+        });
+    });
+
     it('fails without an unrestorable verdict when the branch listing is empty', async () => {
         workedTree();
         const { stream, chunks } = checkpointStream();
