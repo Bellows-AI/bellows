@@ -103,6 +103,73 @@ describe.skipIf(!enabled)('restoreScope — database', () => {
         expect(answer.scope.checkpoint!.finalizedAt).toBeInstanceOf(Date);
     });
 
+    describe('whether an attempt may have run after the checkpoint', () => {
+        /** A thread whose first claim stored a checkpoint. */
+        const checkpointed = async () => {
+            const t = await task('checkpointed');
+            const ref = {
+                member: 'unattributed',
+                root: t.id,
+                job: t.id,
+                claimSeq: t.first.claimSeq,
+                executor: 'claude-code',
+                session: 'sess-1',
+                stream: 'checkpoint',
+            };
+            await artifacts.putChunk(ref, 0, new Uint8Array([1, 2, 3]));
+            await artifacts.finalize(ref, COMPLETE);
+            return t;
+        };
+        const followUp = async (parent: string) => {
+            await sql`update job set status = 'succeeded', lease_token = null where id = ${parent}`;
+            const follow = await jobs.createFollowUp(parent, 'more', null);
+            if (typeof follow === 'string') throw new Error(follow);
+            const claimed = await claim();
+            expect(claimed.id).toBe(follow.id);
+            return claimed;
+        };
+        /** The claim's lease lapses with this launch on record, and the row is claimed again. */
+        const reclaim = async (held: Claim, launch: string) => {
+            await sql`update job_execution set launch = ${launch} where job_id = ${held.id} and claim_seq = ${held.claimSeq}`;
+            await sql`update job set lease_expires_at = now() - interval '1 minute' where id = ${held.id}`;
+            const next = await claim();
+            expect(next.id).toBe(held.id);
+            expect(next.claimSeq).toBeGreaterThan(held.claimSeq);
+            return next;
+        };
+        const supersededFor = async (held: Claim) => {
+            const answer = await jobs.restoreScope(held.id, held.leaseToken);
+            if (answer.result !== 'ok') throw new Error(`expected ok, got ${answer.result}`);
+            return answer.scope.checkpoint!.superseded;
+        };
+
+        it('is false for the claim that follows the checkpoint', async () => {
+            const t = await checkpointed();
+            expect(await supersededFor(await followUp(t.id))).toBe(false);
+        });
+
+        it('is false when every later claim was refused before its runner started', async () => {
+            const t = await checkpointed();
+            const refused = await followUp(t.id);
+            expect(await supersededFor(await reclaim(refused, 'refused'))).toBe(false);
+        });
+
+        it.each(['observed', 'unknown'])('is true when a later claim is on record as %s', async (launch) => {
+            const t = await checkpointed();
+            const ran = await followUp(t.id);
+            const next = await reclaim(ran, launch);
+            expect(await supersededFor(next)).toBe(true);
+            // A refused claim after it changes nothing: the work is still newer than the checkpoint.
+            expect(await supersededFor(await reclaim(next, 'refused'))).toBe(true);
+        });
+
+        it('is true for a later claim of the row that stored the checkpoint', async () => {
+            const t = await checkpointed();
+            const ran = await reclaim(t.first, 'observed');
+            expect(await supersededFor(await reclaim(ran, 'observed'))).toBe(true);
+        });
+    });
+
     it('lists every row of the thread and none of another thread', async () => {
         const a = await task('thread a');
         const other = await task('thread b');
