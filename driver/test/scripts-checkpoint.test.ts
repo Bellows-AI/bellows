@@ -39,6 +39,7 @@ interface Verdict {
         branch: string;
         base: string | null;
         defaultBranch: string | null;
+        included: string | null;
         prerequisites: { ref: string; sha: string }[];
         bundleBytes: number;
         sqliteBytes: number;
@@ -271,6 +272,48 @@ describe.skipIf(!hasGit())('the checkpoint script', () => {
         git(fx.checkout(), 'switch', '--detach');
 
         expect(checkpoint().header?.branch).toBe(fx.branch());
+    });
+
+    describe('the remote head the checkout had included', () => {
+        const BOGUS = 'f'.repeat(40);
+        it('is the pushed head while the amended commit is the tree it sits on', () => {
+            workedTree();
+            git(fx.checkout(), 'push', '--quiet', 'origin', fx.branch());
+            git(fx.checkout(), 'commit', '--amend', '-q', '-m', 'amended after the push');
+
+            expect(checkpoint().header?.included).toBe(
+                git(fx.checkout(), 'rev-parse', `refs/remotes/origin/${fx.branch()}`)
+            );
+        });
+
+        it('is null, and the checkpoint still complete, when git cannot decide it', () => {
+            workedTree();
+            git(fx.checkout(), 'push', '--quiet', 'origin', fx.branch());
+            // An unborn branch beside its tracking ref: HEAD names no commit, so every ancestry question fails.
+            git(fx.checkout(), 'switch', '--detach');
+            git(fx.checkout(), 'branch', '-D', fx.branch());
+            git(fx.checkout(), 'symbolic-ref', 'HEAD', `refs/heads/${fx.branch()}`);
+
+            const verdict = checkpoint();
+
+            expect(verdict).toMatchObject({ ok: true, state: 'complete' });
+            expect(verdict.header?.included).toBeNull();
+            expect(existsSync(join(outDir(), 'bundle'))).toBe(true);
+        });
+
+        it('keeps an entry that includes the head when another entry is unreadable', () => {
+            workedTree();
+            git(fx.checkout(), 'push', '--quiet', 'origin', fx.branch());
+            const pushed = git(fx.checkout(), 'rev-parse', 'HEAD');
+            git(fx.checkout(), 'commit', '--amend', '-q', '-m', 'amended after the push');
+            const log = join(fx.checkout(), '.git', 'logs', 'refs', 'heads', fx.branch());
+            writeFileSync(
+                log,
+                `${'0'.repeat(40)} ${BOGUS} a <a@x> 1 +0000\tcommit: gone\n${BOGUS} ${pushed} a <a@x> 2 +0000\tcommit: kept\n`
+            );
+
+            expect(checkpoint().header?.included).toBe(pushed);
+        });
     });
 
     it('records the commit it sits on and what the remote already has as prerequisites', () => {

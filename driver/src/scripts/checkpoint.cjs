@@ -159,14 +159,18 @@ const defaultBranch = () => {
     return ref ? ref.replace('refs/remotes/origin/', '') : null;
 };
 
-/** @param {string} ancestor @param {string} descendant */
+/**
+ * Whether `ancestor` is reachable from `descendant`; any git failure (an unborn HEAD, a pruned or missing
+ * object, a timeout) is "not known to be", because this only ever feeds a hint.
+ * @param {string} ancestor
+ * @param {string} descendant
+ */
 const isAncestor = (ancestor, descendant) => {
     try {
         git(['merge-base', '--is-ancestor', ancestor, descendant]);
         return true;
-    } catch (e) {
-        if (/** @type {{status?: number}} */ (e).status === 1) return false;
-        throw e;
+    } catch {
+        return false;
     }
 };
 
@@ -174,17 +178,28 @@ const isAncestor = (ancestor, descendant) => {
  * The remote head of `name` this checkout had already included: the tracking ref's commit, only when it
  * is an ancestor of HEAD or of a commit in the branch's reflog (what `--force-if-includes` accepts).
  * A restore that finds the remote still there may record it in the new branch's reflog; any other
- * remote head was never included, so it never is.
+ * remote head was never included, so it never is. A git failure here never fails the checkpoint: it
+ * records null, and one unreadable reflog entry hides no other.
  * @param {string | null} name
  */
 const includedHead = (name) => {
     if (!name) return null;
-    const tracking = sha(`refs/remotes/origin/${name}`);
-    if (!tracking) return null;
-    const logged = (optional(['rev-list', '-g', `--max-count=${INCLUDED_REFLOG_MAX}`, `refs/heads/${name}`]) ?? '')
-        .split('\n')
-        .filter(Boolean);
-    return ['HEAD', ...logged].some((tip) => isAncestor(tracking, tip)) ? tracking : null;
+    try {
+        const tracking = sha(`refs/remotes/origin/${name}`);
+        if (!tracking) return null;
+        /** @type {string[]} */
+        let logged = [];
+        try {
+            logged = (optional(['rev-list', '-g', `--max-count=${INCLUDED_REFLOG_MAX}`, `refs/heads/${name}`]) ?? '')
+                .split('\n')
+                .filter(Boolean);
+        } catch {
+            // An unreadable reflog leaves HEAD's own ancestry to decide.
+        }
+        return ['HEAD', ...logged].some((tip) => isAncestor(tracking, tip)) ? tracking : null;
+    } catch {
+        return null;
+    }
 };
 
 /** Every remote-tracking ref (the symbolic origin/HEAD aside) and its commit: what the remote already has. */
