@@ -337,6 +337,10 @@ export function stopIfDraining(state: JobState): void {
 
 export { raceStep } from './loop-race.js';
 
+/** What a kill nobody waits for leaves when it fails: the agent may still be writing the task's tree. */
+const unkilled = (rt: LoopRuntime, job: BoardJob) => (e: unknown) =>
+    rt.log(`job ${job.id}: could not kill the runner: ${describeError(e)}`);
+
 /**
  * A Stop on a launched attempt: raised once on the control endpoint, with the grace deadline
  * armed. No kill — the agent finishes its current model step and exits, and the run's end settles
@@ -358,7 +362,7 @@ async function startDraining(rt: LoopRuntime, job: BoardJob, state: JobState, co
             recordEnding(state, 'stop');
             rt.log(`job ${job.id}: the agent did not stop within ${graceMs}ms, killing the runner`);
             state.abortNow();
-            void killAgent(rt, job, control).catch(() => {});
+            void killAgent(rt, job, control).catch(unkilled(rt, job));
         }, graceMs);
         state.graceTimer.unref?.();
     }
@@ -391,7 +395,7 @@ function startHandBackDrain(rt: LoopRuntime, job: BoardJob, state: JobState, con
     state.graceTimer = setTimeout(() => {
         if (state.phase === 'ended' || state.phase === 'concluding' || down(state)) return;
         rt.log(`job ${job.id}: the agent did not stop within ${graceMs}ms, killing the runner`);
-        void killAgent(rt, job, control).catch(() => {});
+        void killAgent(rt, job, control).catch(unkilled(rt, job));
     }, graceMs);
     state.graceTimer.unref?.();
 }
@@ -505,7 +509,7 @@ export async function applyHeartbeatVerdict(
         // an unresponsive daemon would hold `beating`, and with it settle()
         // and the stop's park, past the setup poll period. Settlement must
         // not wait on it; the kill still runs, unobserved.
-        void runner.kill(job).catch(() => {});
+        void runner.kill(job).catch(unkilled(rt, job));
     }
 }
 

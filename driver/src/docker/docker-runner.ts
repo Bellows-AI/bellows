@@ -1,3 +1,4 @@
+import type { KillReporting } from '../kill-report.js';
 import { JOB_LABEL } from '../labels.js';
 import { ensureTaskVolume, removeTaskVolumes } from './docker-task-volume.js';
 import { claimContinuesSession } from '../claim.js';
@@ -122,7 +123,7 @@ const GROUP_EXIT_WAIT_MS = 20_000;
 const GROUP_END_WAIT_MS = GROUP_EXIT_WAIT_MS + SUPERVISOR_FINALIZE_MS;
 
 /** Everything a docker-runner method needs: the daemon transport, the config, and the per-attempt kill set. */
-interface RunnerDeps {
+interface RunnerDeps extends KillReporting {
     config: DriverConfig;
     execDocker: ExecDocker;
     files: RunnerFiles;
@@ -688,14 +689,15 @@ export function createDockerRunner(
         sleep?: Sleep;
         checkpoints?: Pick<Board, 'checkpoint'>;
         groupWatchMs?: number;
-    } = {}
+    } & KillReporting = {}
 ): Runner {
     const deadlines = createDeadlineRegistry();
     const ledger = createKillLedger({
         write: (job, kill) => recordDockerKill(execDocker, config, job, kill),
     });
-    const { files = { writeFile, rm }, steps, endpoint, sleep = abortableSleep, checkpoints, groupWatchMs } = extras;
+    const { files = { writeFile, rm }, sleep = abortableSleep } = extras;
     const deps: RunnerDeps = {
+        ...extras,
         config,
         execDocker,
         files,
@@ -705,10 +707,6 @@ export function createDockerRunner(
         deadlines,
         groups: new Map(),
         adopted: new Map(),
-        ...(steps ? { steps } : {}),
-        ...(endpoint ? { endpoint } : {}),
-        ...(checkpoints ? { checkpoints } : {}),
-        ...(groupWatchMs ? { groupWatchMs } : {}),
     };
     return onOwnGroup({
         kill: (job) => dockerKill(deps, job),

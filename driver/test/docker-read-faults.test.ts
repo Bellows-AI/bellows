@@ -11,7 +11,7 @@ import type { ChildProcess, spawn } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import type { Readable } from 'node:stream';
-import { describe, expect } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { BoardJob } from '../src/board/board.js';
 import { loadDriverConfig } from '../src/config.js';
 import { containerName } from '../src/docker/docker.js';
@@ -461,3 +461,75 @@ scenario(
     },
     {}
 );
+
+/** A hard kill that did not happen leaves a line an operator can read, and never the attempt's lease token. */
+const AGENT = 'a'.repeat(64);
+const SUPERVISOR = 'b'.repeat(64);
+
+/** The daemon's refusal as `execFile` rejects with it: the whole command line in the message, its words on stderr. */
+const refused = (args: readonly string[], stderr: string) =>
+    Object.assign(new Error(`Command failed: docker ${args.join(' ')}\n${stderr}`), { stderr });
+
+describe('what the docker hard kill reports', () => {
+    /** Kills an attempt whose group is `listing`, each `docker kill` answered by `onKill`. */
+    async function kill(listing: string | null, onKill: (id: string) => string | null = () => null) {
+        const job = freshJob();
+        const logs: string[] = [];
+        const killed: string[] = [];
+        const exec: ExecDocker = async (args) => {
+            if (args[0] === 'ps') {
+                if (listing === null) throw refused(args, 'Cannot connect to the Docker daemon');
+                return { stdout: listing };
+            }
+            if (args[0] === 'kill') {
+                killed.push(args[1]!);
+                const refusal = onKill(args[1]!);
+                if (refusal) throw refused(args, refusal);
+            }
+            return { stdout: '' };
+        };
+        const runner = createDockerRunner(loadDriverConfig({}), undefined, exec, {
+            steps: quietSteps(),
+            log: (line) => logs.push(line),
+        });
+        await runner.kill(job);
+        return { job, logs, killed };
+    }
+
+    it('says so when the listing is refused, in closed words: no daemon text, no lease token', async () => {
+        const { job, logs } = await kill(null);
+        expect(logs).toHaveLength(1);
+        expect(logs[0]).toContain(`job ${job.id}`);
+        expect(logs[0]).toContain('killed nothing');
+        expect(logs[0]).not.toContain('Docker daemon');
+        expect(logs[0]).not.toContain(job.leaseToken);
+    });
+
+    it('says so when the listing is no list of ids', async () => {
+        expect((await kill('<html>bad gateway</html>')).logs).toHaveLength(1);
+    });
+
+    it('kills the rest of the group past a member that could not be killed, and names the failure', async () => {
+        const { logs, killed } = await kill(`${AGENT}\n${SUPERVISOR}\n`, (id) =>
+            id === AGENT ? 'Error response from daemon: permission denied' : null
+        );
+        expect(killed).toEqual([AGENT, SUPERVISOR]);
+        expect(logs).toHaveLength(1);
+        expect(logs[0]).toContain('could not kill a container');
+        expect(logs[0]).not.toContain(AGENT);
+    });
+
+    it.each([
+        ['already removed', `Error response from daemon: No such container: ${AGENT}`],
+        [
+            'already exited',
+            `Error response from daemon: cannot kill container: ${AGENT}: container ${AGENT} is not running`,
+        ],
+    ])('is quiet about a container %s', async (_what, refusal) => {
+        expect((await kill(`${AGENT}\n`, () => refusal)).logs).toEqual([]);
+    });
+
+    it('is quiet when the group is already gone', async () => {
+        expect((await kill('')).logs).toEqual([]);
+    });
+});

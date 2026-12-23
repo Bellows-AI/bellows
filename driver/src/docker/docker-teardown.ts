@@ -1,10 +1,12 @@
 import type { BoardJob } from '../board/board.js';
 import type { KillLedger } from '../kill-ledger.js';
+import { type KillReporting, reportKill } from '../kill-report.js';
+import { describeError } from '../log.js';
 import type { DriverConfig } from '../config.js';
 import { awaitSupervisor } from './docker-group.js';
 import { killMarkName } from './docker-mailbox.js';
 import type { ExecDocker } from './docker-runner-support.js';
-import { idLines, noSuchObject, readDocker } from './docker-runner-support.js';
+import { alreadyOver, idLines, noSuchObject, readDocker } from './docker-runner-support.js';
 import { boardLabelArgs, JOB_LABEL, LEASE_LABEL, ROLE_LABEL, SERVICE_LABEL } from '../labels.js';
 import { Inconclusive } from '../runner.js';
 import { forgetDeclaredServices } from '../services/services.js';
@@ -36,6 +38,8 @@ export interface TeardownDeps {
     groups?: Map<BoardJob['leaseToken'], unknown>;
     /** The step channel the groups serve: a group gone leaves no step waiting on it. */
     steps?: StepSink;
+    /** Where a kill that did not happen is reported (`kill-report.ts`). */
+    log?: KillReporting['log'];
 }
 
 /**
@@ -152,6 +156,16 @@ export async function dockerServiceTeardown(deps: TeardownDeps, job: BoardJob): 
     }
 }
 
+/** Kills one container; one already gone or exited is a kill that landed. */
+async function killContainer(deps: TeardownDeps, job: BoardJob, id: string): Promise<void> {
+    try {
+        await deps.execDocker(['kill', id]);
+    } catch (e) {
+        if (!alreadyOver(e)) reportKill(deps, job, `could not kill a container of the group: ${describeError(e)}`);
+    }
+}
+
+/** Never throws: some callers wait for nothing. What it could not kill, or could not even list, is logged. */
 export async function dockerKill(deps: TeardownDeps, job: BoardJob): Promise<void> {
     // Recorded before anything is torn down: this attempt, sitting in its services setup,
     // reads this between awaited steps and aborts instead of creating more resources or
@@ -177,9 +191,11 @@ export async function dockerKill(deps: TeardownDeps, job: BoardJob): Promise<voi
     // The whole group — the agent, the supervisor and the exporter: this is the hard kill. The
     // supervised one (`dockerStopAgent`) lets the supervisor end the agent and drain the exporter
     // first, and only comes here past its bound.
-    for (const id of found.kind === 'value' ? found.value : []) {
-        await deps.execDocker(['kill', id]).catch(() => undefined);
+    if (found.kind !== 'value') {
+        reportKill(deps, job, "killed nothing: the listing of the group's containers proved nothing");
+        return;
     }
+    for (const id of found.value) await killContainer(deps, job, id);
     // The declared services stay: the kill is the immediate safety stop, and reclamation is
     // `end()`'s `releaseServices`, once the board holds the outcome and unless the runner is retained.
 }
@@ -221,11 +237,8 @@ export async function dockerStopAgent(deps: TeardownDeps, job: BoardJob): Promis
     );
     if (running.kind !== 'value') return dockerKill(deps, job);
     for (const id of running.value) {
-        await deps
-            .execDocker(['kill', id])
-            // Tried again, never removed: an agent that exited meanwhile is the run the next claim
-            // adopts, and only end() removes it.
-            .catch(() => deps.execDocker(['kill', id]))
-            .catch(() => undefined);
+        // Tried again, never removed: an agent that exited meanwhile is the run the next claim
+        // adopts, and only end() removes it.
+        await deps.execDocker(['kill', id]).catch(() => killContainer(deps, job, id));
     }
 }
