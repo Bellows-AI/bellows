@@ -206,7 +206,7 @@ describe('the publish workflow', () => {
         // the env; no step's argv carries it.
         const push = t.find('git push').args;
         expect(push).toContain('--force-with-lease');
-        expect(push).toEqual(['push', '-u', '--force-with-lease', 'origin', 'HEAD']);
+        expect(push).toEqual(['push', '-u', '--force-with-lease', '--force-if-includes', 'origin', 'HEAD']);
         expect(JSON.stringify(t.steps)).not.toContain('t0k-3n');
         // The PR speaks for the work: the summarizer reads the branch with literal
         // envs only — the BASE and the backstop commit's subject, which must never win the title
