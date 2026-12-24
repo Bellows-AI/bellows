@@ -9,7 +9,7 @@ format: 1
 id: task-volume-ownership
 revision: 1
 review: pending
-origin: BEL-932
+origin: The reaper could delete a task volume that a new claim had just adopted.
 scope: >-
   One generation of one thread's task volume on kubernetes, and only claims of that thread. Left out: a thread's first
   volume, a volume marked unschedulable, the deletion of older generations after a restore, a volume listed without a
@@ -273,7 +273,7 @@ scenarios:
     when: { claim.listed: deleting, claim.continues: true, checkpoint.state: unconfirmed }
     then: hand_back
 
-# An api_server row answers a delete that was requested. One row per case; no two rows of an actor cover the same case. BEL-942 proves that no case is missing.
+# An api_server row answers a delete that was requested. One row per case; no two rows of an actor cover the same case. The checker does not prove that no case is missing.
 decisions:
   - id: D1
     by: api_server
