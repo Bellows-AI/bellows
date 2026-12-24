@@ -1,0 +1,198 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+
+/** The requirements contracts under `specs/`, and the checker that refuses a broken one at its line and column. */
+interface Finding {
+    line: number;
+    col: number;
+    message: string;
+}
+interface Contract {
+    sources: { id: string; path: string }[];
+    decisions: { by: string; when: Record<string, unknown>; then: string | string[] }[];
+}
+const { checkContract, main, readRepoFile } = (await import(
+    /* @vite-ignore */ new URL('../../scripts/spec-requirements.mjs', import.meta.url).href
+)) as {
+    checkContract: (
+        text: string,
+        readSource: (path: string) => string | null
+    ) => { errors: Finding[]; contract: Contract | null; spans: Record<string, unknown> };
+    main: (files: string[], print: (line: string) => void) => number;
+    readRepoFile: (path: string) => string | null;
+};
+
+const pathOf = (path: string) => fileURLToPath(new URL(path, import.meta.url));
+const FIXTURE = pathOf('./fixtures/spec-requirements/valid.yaml');
+const VALID = readFileSync(FIXTURE, 'utf8');
+const NOTES = 'Rules\n\nThe door never opens while locked.\n';
+const check = (text: string, notes = NOTES) => checkContract(text, (path) => (path === 'notes.md' ? notes : null));
+
+/** The fixture with one text replaced, and where the replacement (or `at` inside it) starts. */
+function broken(from: string, to: string, at = to) {
+    expect(VALID.split(from), `"${from}" occurs once`).toHaveLength(2);
+    const start = VALID.indexOf(from) + to.indexOf(at);
+    const before = (VALID.slice(0, VALID.indexOf(from)) + to).slice(0, start).split('\n');
+    return {
+        errors: check(VALID.replace(from, () => to)).errors,
+        place: { line: before.length, col: (before.at(-1) ?? '').length + 1 },
+    };
+}
+
+/** What the shipped contract cites. Naming it here selects this suite when one of them changes (`npm run test:changed`). */
+const CITED = ['docs/workspace.md', 'AGENTS.md', 'driver/src/reaper.ts', 'driver/src/k8s/k8s-task-volume.ts'];
+
+describe('specs/task-volume/requirements.yaml', () => {
+    const file = pathOf('../../specs/task-volume/requirements.yaml');
+    const { errors, contract, spans } = checkContract(readFileSync(file, 'utf8'), readRepoFile);
+
+    it('is valid, and every source it quotes is found', () => {
+        expect(errors).toEqual([]);
+        expect(Object.keys(spans)).toEqual(contract?.sources.map((source) => source.id));
+        expect([...new Set(contract?.sources.map((source) => source.path))]).toEqual(CITED);
+    });
+
+    const rowsOf = (by: string) => contract?.decisions.filter((row) => row.by === by) ?? [];
+    const casesOf = (by: string, input: string) => [...new Set(rowsOf(by).flatMap((row) => row.when[input]))].sort();
+
+    it('answers a requested delete in every volume state, and accepts it only when no claim adopted the volume', () => {
+        expect(casesOf('api_server', 'volume.state')).toEqual(['adopted', 'deleting', 'unclaimed']);
+        const accepted = rowsOf('api_server').filter((row) => [row.then].flat().includes('accept_delete'));
+        expect(accepted.map((row) => row.when)).toEqual([{ 'volume.state': 'unclaimed' }]);
+    });
+
+    it('lets the reaper decide only on what it can see', () => {
+        expect(casesOf('reaper', 'reaper.listed')).toEqual(['deleting', 'present']);
+        for (const row of rowsOf('reaper')) expect(row.when).not.toHaveProperty(['volume.state']);
+    });
+});
+
+describe('checkContract', () => {
+    it('accepts the fixture and says where its quote is', () => {
+        const { errors, contract, spans } = check(VALID);
+        expect(errors).toEqual([]);
+        expect(contract).not.toBeNull();
+        expect(spans).toEqual({ S1: { path: 'notes.md', line: 3, col: 10 } });
+    });
+
+    it.each([
+        ['a duplicate id', 'id: D2', 'id: D1', 'D1', 'duplicate id D1, first used on line 50'],
+        ['a duplicate field', 'by: bell', 'by: bell\n    by: motor', 'by: motor', 'Map keys must be unique'],
+        ['a dangling source', 'sources: [S1]', 'sources: [S9]', 'S9', '"S9" is not defined in sources'],
+        ['a dangling assumption', 'assumes: A1', 'assumes: A9', 'A9', '"A9" is not defined in assumptions'],
+        [
+            'a reference of the wrong kind',
+            'after: [bolt_jams]',
+            'after: [A1]',
+            'A1',
+            'not defined in events or actions',
+        ],
+        ['a scenario of no guarantee', 'id: R1.S1', 'id: R7.S1', 'R7.S1', 'R7 is not defined in guarantees'],
+        ['an undefined input', 'when: { door.locked: false }', 'when: { door.shut: false }', 'door.shut', 'inputs'],
+        [
+            'an operator',
+            'when: { door.locked: false }',
+            'when: { door.locked: "!= true" }',
+            '"!=',
+            'unsupported expression',
+        ],
+        [
+            'a nested condition',
+            'when: { door.locked: false }',
+            'when: { door.locked: { not: true } }',
+            '{ not',
+            'unsupported expression',
+        ],
+        [
+            'a condition as text',
+            'when: { door.locked: false }',
+            'when: door.locked or open',
+            'door',
+            'unsupported expression',
+        ],
+        [
+            'a value the input does not have',
+            'door.state: [open, closed]',
+            'door.state: [open, ajar]',
+            'ajar',
+            'one of open, closed',
+        ],
+        [
+            'another actor’s action',
+            'then: [turn, wait]',
+            'then: [turn, ring]',
+            'ring',
+            'an action of the bell, not the motor',
+        ],
+        ['an unknown field', 'today: Any time.', 'now: Any time.', 'now', 'unknown field "now"'],
+        ['enum values that are no list', 'values: [open, closed]', 'values: open', 'open', 'values must be a list'],
+        ['a bad id', 'id: A1', 'id: first', 'first', 'id must match'],
+        ['another format', 'format: 1', 'format: 2', '2', 'format must be 1'],
+        ['an invented review state', 'review: pending', 'review: probably', 'probably', 'must be pending or approved'],
+        ['a statement with no SHALL', 'SHALL NOT turn', 'does not turn', '', 'must say SHALL'],
+        [
+            'a quote its source lacks',
+            'quote: never opens',
+            'quote: always opens',
+            'always',
+            'does not contain this quote',
+        ],
+        ['a source that is no file', 'path: notes.md', 'path: gone.md', 'gone.md', 'is not a file'],
+    ])('refuses %s where it stands', (...row) => {
+        const [, from, to, at, message] = row;
+        const { errors, place } = broken(from, to, at);
+        const found = errors.find((error) => error.message.includes(message));
+        expect(found, JSON.stringify(errors)).toBeDefined();
+        // A statement is reported at its own start, which the replaced words do not mark.
+        if (at !== '') expect(found).toMatchObject(place);
+        expect(found?.line).toBe(place.line);
+    });
+
+    it('refuses a missing field and an open question nobody points at', () => {
+        expect(broken('    quote: never opens while locked\n', '').errors).toMatchObject([
+            { line: 8, message: 'S1: quote is missing' },
+        ]);
+        expect(broken('    open: U1\n', '').errors[0]?.message).toContain('U1: no entry names it in open');
+    });
+
+    it('refuses a quote its source holds twice', () => {
+        expect(check(VALID, NOTES + NOTES).errors[0]?.message).toContain('contains this quote more than once');
+    });
+
+    it('answers no contract for a broken one', () => {
+        expect(check(VALID.replace('id: D2', 'id: D1')).contract).toBeNull();
+        expect(check('').contract).toBeNull();
+        expect(check('- a list').contract).toBeNull();
+    });
+});
+
+describe('the command', () => {
+    const run = (...files: string[]) => {
+        const lines: string[] = [];
+        return { code: main(files, (line) => lines.push(line)), text: lines.join('\n') };
+    };
+
+    it('lists the review state and the open questions of a valid contract', () => {
+        const { code, text } = run(pathOf('../../specs/task-volume/requirements.yaml'));
+        expect(code).toBe(0);
+        expect(text).toMatch(/revision \d+ is valid, review (pending|approved)/);
+        expect(text).toContain('open U1: ');
+    });
+
+    it('exits 1 with file:line:col on a broken contract, and 2 when there is nothing to read', () => {
+        // The fixture cites notes.md, which this repository does not have.
+        expect(run(FIXTURE)).toEqual({
+            code: 1,
+            text: `${FIXTURE}:9:11: error: S1: notes.md is not a file of this repository`,
+        });
+        expect(run().code).toBe(2);
+        expect(run(`${FIXTURE}.none`).code).toBe(2);
+    });
+
+    it('reads only files of the repository', () => {
+        expect(readRepoFile('docs')).toBeNull();
+        expect(readRepoFile('../outside.md')).toBeNull();
+        expect(readRepoFile('/etc/hosts')).toBeNull();
+    });
+});
