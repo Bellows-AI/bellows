@@ -199,7 +199,8 @@ describe('publishing the produced work', () => {
             steps: fakeSteps().sink,
         });
         await expect(runner.syncCheckout(repoJob, aborted.signal)).rejects.toThrow();
-        expect(calls.some((args) => args[0] === 'volume' && args[1] === 'create')).toBe(false);
+        const created = calls.filter((args) => args[0] === 'volume' && args[1] === 'create');
+        expect(created.filter((args) => args.at(-1)!.startsWith('factory-task-'))).toEqual([]);
     });
 
     it('hands the sync the checkout, the remote and the branch, by env', async () => {

@@ -24,6 +24,7 @@ import { agentLaunchArgs, containerHardeningArgs, resourceArgs } from './docker.
 import { boardIdentity, taskMountArgs } from '../task-volume.js';
 import {
     bindingVolumeName,
+    claimMarkName,
     ctlVolumeName,
     groupNetworkArgs,
     idsOf,
@@ -101,6 +102,15 @@ export const ctlVolumeArgs = (
         ...attemptLabelArgs(job),
         name,
     ]);
+
+/** The `docker volume create` argv of the attempt's claim marker; creating it again changes nothing. */
+export const claimMarkArgs = (config: DriverConfig, job: BoardJob): string[] => [
+    'volume',
+    'create',
+    ...boardLabelArgs(boardIdentity(config)),
+    ...attemptLabelArgs(job),
+    claimMarkName(job),
+];
 
 export const reachDriverArgs = (config: DriverConfig): string[] => [
     // The control URL names the driver as the agent's does; Linux needs the name mapped.
@@ -478,6 +488,7 @@ export async function removeGroup(execDocker: ExecDocker, job: BoardJob): Promis
         await execDocker(['volume', 'rm', '-f', ctlVolumeName(job, box)]).catch(() => undefined);
     }
     await execDocker(['volume', 'rm', '-f', bindingVolumeName(job)]).catch(() => undefined);
+    await execDocker(['volume', 'rm', '-f', claimMarkName(job)]).catch(() => undefined);
 }
 
 /**

@@ -68,7 +68,7 @@ const has = (args: readonly string[], word: string): boolean => args.includes(wo
 const ok = (stdout = '') => ({ stdout });
 /** Every removal, kill and disconnect a world allows: the daemon takes them. */
 const writes: DockerSpecial = (args) =>
-    is(args, 'rm') || is(args, 'kill') || is(args, 'volume', 'rm') ? ok() : undefined;
+    is(args, 'rm') || is(args, 'kill') || is(args, 'volume', 'rm') || is(args, 'volume', 'create') ? ok() : undefined;
 const either =
     (...specials: DockerSpecial[]): DockerSpecial =>
     (args) => {
@@ -356,6 +356,8 @@ scenario(
         writes: [
             // The close-time claude-code turn read, one container over the workspace.
             expect.stringMatching(/^run .* --entrypoint node claude-executor -e <script>$/),
+            // The adopting claim's marker, recorded before its fence lists anything.
+            expect.stringMatching(/^volume create .* factory.claim-seq=2 factory-claim-<job>-<lease>$/),
             'rm -f <older-runner>',
             'volume rm -f factory-ctl-<job>-<older>',
         ],

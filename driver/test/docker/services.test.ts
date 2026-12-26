@@ -10,7 +10,7 @@ import { SERVICE_RESTART_TIMEOUT_MS } from '../../src/runner.js';
 import { createDockerRunner } from '../../src/docker/docker-runner.js';
 import { ATTEMPT_COMMAND_TIMEOUT_MS } from '../../src/docker/docker-runner-support.js';
 import { exporterName } from '../../src/docker/docker-group.js';
-import { supervisorName } from '../../src/docker/docker-mailbox.js';
+import { claimMarkName, supervisorName } from '../../src/docker/docker-mailbox.js';
 import {
     forgetDeclaredServices,
     type ServiceSpec,
@@ -1225,6 +1225,41 @@ describe('auxiliary services (RUNNER_SERVICES)', () => {
         const removed = d.calls.filter((a) => a.includes('rm')).map((a) => a.at(-1)!);
         expect(removed.filter((name) => !name.includes(ATTEMPT_A))).toEqual([]);
         expect(seen).toEqual([]);
+    });
+
+    // A live takeover changes no label: the group it holds still reads as the claim that made it, so
+    // what an attempt between the two must see is the newer claim's own marker volume.
+    it('stands down on the marker of a newer claim that took an older group over, removing nothing of it', async () => {
+        const first = { ...job, leaseToken: 'cccccccc-4444-4444-8444-444444444444' };
+        const stale = { ...job, leaseToken: ATTEMPT_A, claimSeq: 2 };
+        const holder = { ...job, leaseToken: ATTEMPT_B, claimSeq: 3 };
+        const d = labelDaemon({});
+        d.containers.set(supervisorName(first), {
+            'factory.job': job.id,
+            'factory.lease': first.leaseToken,
+            'factory.claim-seq': '1',
+        });
+        const marker = `${claimMarkName(holder)}\t${holder.leaseToken}\t3\n`;
+        const exec = (args: string[]) => {
+            if (args[0] !== 'volume' || args[1] !== 'ls' || !args.includes(`label=factory.job=${job.id}`)) {
+                return d.exec(args);
+            }
+            d.calls.push(args);
+            return Promise.resolve({ stdout: marker });
+        };
+        const { fn } = spawnRecording('ran\n', 0);
+        const runner = asLoop(dockerRunner(readyWhileStarting(exec), { env: {}, spawn: fn }));
+
+        await expect(runner.run(stale, { id: SESSION, resume: false })).rejects.toThrow(
+            /stands down, claim 3 is not older than this claim 2/
+        );
+
+        expect([...d.containers.keys()]).toEqual([supervisorName(first)]);
+        // It recorded its own claim before it listed anything, so two fences cannot both miss the other.
+        const marked = d.calls.findIndex((a) => a[1] === 'create' && a.includes(claimMarkName(stale)));
+        expect(marked).toBeGreaterThanOrEqual(0);
+        expect(marked).toBeLessThan(d.calls.findIndex((a) => a[0] === 'ps' && a.includes('--format')));
+        expect(d.calls[marked]).toContain('factory.claim-seq=2');
     });
 
     it('leaves the daemon alone when the switch is off', async () => {
