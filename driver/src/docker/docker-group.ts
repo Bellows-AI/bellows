@@ -488,7 +488,10 @@ export async function removeGroup(execDocker: ExecDocker, job: BoardJob): Promis
         await execDocker(['volume', 'rm', '-f', ctlVolumeName(job, box)]).catch(() => undefined);
     }
     await execDocker(['volume', 'rm', '-f', bindingVolumeName(job)]).catch(() => undefined);
-    await execDocker(['volume', 'rm', '-f', claimMarkName(job)]).catch(() => undefined);
+    // Of a taken-over group both markers go: its holder's, and its maker's, which the holder's fence spared with the group.
+    for (const marker of new Set([claimMarkName(job), claimMarkName({ ...job, claimHolder: job.leaseToken })])) {
+        await execDocker(['volume', 'rm', '-f', marker]).catch(() => undefined);
+    }
 }
 
 /**

@@ -797,12 +797,13 @@ describe('the holder binding (#829)', () => {
         expect(calls.map((call) => call.argv)).toContainEqual(['volume', 'rm', '-f', bindingVolumeName(job)]);
     });
 
-    it('removeGroup removes the claim marker of the attempt that took the group over, not of the one that made it', async () => {
+    it('removeGroup removes the claim markers of the attempt that took the group over and of the one that made it', async () => {
         const { calls, execDocker } = exec(async () => ({ stdout: '' }));
         const holder = { ...job, leaseToken: '99999999-9999-4999-8999-999999999999', groupLease: job.leaseToken };
         await removeGroup(execDocker, ownGroup(holder));
         const removed = calls.map((call) => call.argv.at(-1));
         expect(removed).toContain(`factory-claim-${job.id}-${holder.leaseToken}`);
+        expect(removed).toContain(`factory-claim-${job.id}-${job.leaseToken}`);
         expect(removed).toContain(supervisorName(job));
     });
 

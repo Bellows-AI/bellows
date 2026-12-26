@@ -49,7 +49,10 @@ interface FenceDeps {
 export async function dockerReclaimFence(deps: FenceDeps, job: BoardJob, signal: AbortSignal): Promise<void> {
     // An adoption's fence stops at its attempt's stand-down: no call of it is made after.
     const execDocker = attemptExec(deps.execDocker, signal);
-    // Recorded before the lists: two fences of one job cannot both miss each other's claim.
+    // Recorded before the lists: two fences of one job cannot both miss each other's claim. The daemon has
+    // no conditional remove, so a stated limit stays: an attempt stalled between its lists and its removals
+    // can still take a group a newer claim adopted meanwhile. That claim then loses its supervisor, an
+    // infrastructure loss the next claim recovers from.
     await execDocker(claimMarkArgs(deps.config, job)).catch((e: unknown) => {
         throw new Error(`the re-claim fence could not record the claim of job ${job.id}: ${describeError(e)}`);
     });
