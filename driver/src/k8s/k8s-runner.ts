@@ -15,6 +15,7 @@ import {
 import type { GroupTakenAway, RunOutcome, RunSession, Runner } from '../runner.js';
 import { adoptFinishedRunner, supervisorServing } from './k8s-adopt.js';
 import type { OpencodeRunOutcome } from '../close-read.js';
+import type { KillReporting } from '../kill-report.js';
 import { killedOutcome, ledgerOf, RunnerAbandoned, RunnerKilled, RunnerVanished, vanishedOutcome } from './k8s-kill.js';
 import { jobPath, jobPodsPath } from './k8s-auxspec.js';
 import { acquireClaim, releaseClaimAfterGroupEnd } from './k8s-fence.js';
@@ -271,7 +272,7 @@ async function agentImage(deps: K8sDeps, job: BoardJob): Promise<string | null> 
 // The same contract as `docker kill ... .catch(() => undefined)`: a kill that finds nothing is the
 // ordinary end of a finished run. The group is ended the acknowledged way — its
 // Secrets, then its Job, confirmed gone — and the checkout claim goes back only on that
-// confirmation; a kill whose end cannot be confirmed leaves the Job suspended and keeps the claim.
+// confirmation; a kill whose end cannot be confirmed leaves the Job suspended, keeps the claim.
 async function killRunner(deps: K8sDeps, job: BoardJob): Promise<void> {
     ledgerOf(deps).note(job, 'hard');
     // The group is gone with its pod: a step still running in its supervisor (a pre-helper writing
@@ -596,19 +597,10 @@ export function createKubernetesRunner(
         steps?: StepSink;
         endpoint?: SupervisorEndpoint;
         groupWatchMs?: number;
+        log?: KillReporting['log'];
     } = {}
 ): Runner {
-    const { leases, checkpoints, steps, endpoint, groupWatchMs } = wiring;
-    const deps: K8sDeps = {
-        config,
-        request,
-        sleep,
-        ...(leases ? { leases } : {}),
-        ...(checkpoints ? { checkpoints } : {}),
-        ...(steps ? { steps } : {}),
-        ...(endpoint ? { endpoint } : {}),
-        ...(groupWatchMs ? { groupWatchMs } : {}),
-    };
+    const deps: K8sDeps = { ...wiring, config, request, sleep };
     return onOwnGroup({
         sampleRuntime: (job: BoardJob) => sampleRuntime(deps, job),
         agentStarted: (job: BoardJob) => agentStarted(deps, job),

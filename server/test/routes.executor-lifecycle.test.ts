@@ -443,7 +443,7 @@ describe('POST /api/jobs against an executor the scope does not hold', () => {
         expect((await queue(b, b.memberCookie, 'shared', 'org')).statusCode).toBe(HTTP_CREATED);
     });
 
-    it('refuses before it checks the repository', async () => {
+    it('names an untracked repository before the executor, as an agent run and an agent save do', async () => {
         const b = await boot();
         const response = await b.instance.inject({
             method: 'POST',
@@ -451,8 +451,8 @@ describe('POST /api/jobs against an executor the scope does not hold', () => {
             headers: { cookie: b.memberCookie },
             payload: { command: 'echo hi', executor: 'ghost', executorScope: 'user', repo: 'acme/other' },
         });
-        expect(response.statusCode).toBe(HTTP_NOT_FOUND);
-        expect(response.json().code).toBe('UNKNOWN_EXECUTOR');
+        expect(response.statusCode).toBe(HTTP_BAD_REQUEST);
+        expect(response.json().code).toBe('UNKNOWN_REPO');
         expect(b.queued).toEqual([]);
     });
 });
@@ -487,7 +487,7 @@ describe('POST /api/jobs against a repository the board does not track', () => {
         expect(b.queued).toEqual([]);
     });
 
-    it('still refuses a suspended profile before it checks the repository', async () => {
+    it('names an untracked repository before the suspended profile, and the profile once it is tracked', async () => {
         const b = await bootWithExecutor();
         await suspend(
             b,
@@ -495,7 +495,8 @@ describe('POST /api/jobs against a repository the board does not track', () => {
             b.memberCookie,
             true
         );
-        const response = await launch(b, { repo: 'acme/other' });
+        expect((await launch(b, { repo: 'acme/other' })).json().code).toBe('UNKNOWN_REPO');
+        const response = await launch(b, { repo: 'acme/web' });
         expect(response.statusCode).toBe(HTTP_CONFLICT);
         expect(response.json().code).toBe('EXECUTOR_SUSPENDED');
     });

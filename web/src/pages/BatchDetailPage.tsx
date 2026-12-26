@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { batchActions, useBatch, useBatchReport } from '../api/useBatches.js';
-import { batchVerdict, BATCH_DRAFT, VERDICT_LABEL, VERDICT_PILL, type BatchRecord } from '../batch-model.js';
+import { BATCH_CANCELLED, BATCH_COMPLETED, BATCH_DRAFT, standingPill, type BatchRecord } from '../batch-model.js';
 import { PageHeader } from '../components/PageHeader.js';
 import { RelativeTime } from '../components/RelativeTime.js';
 import { BatchDraft } from '../panels/BatchDraft.js';
@@ -19,10 +19,10 @@ function StartedBatch({ batch, refresh }: { batch: BatchRecord; refresh: () => v
     const [pending, setPending] = useState<string | null>(null);
     const [confirming, setConfirming] = useState(false);
     const reportRead = useBatchReport(batch.id);
-    // A failed read drops the last report: an old `wait` must not outlive the run it judged.
+    // A failed read drops the last report: its usage reads unavailable, never as current.
     const report = reportRead.error === null ? reportRead.data : null;
     const refreshReport = reportRead.refresh;
-    const verdict = batchVerdict(batch, report);
+    const pill = standingPill(batch.standing);
 
     const act = async (key: string, request: () => Promise<{ ok: boolean; error?: string }>) => {
         setPending(key);
@@ -50,14 +50,14 @@ function StartedBatch({ batch, refresh }: { batch: BatchRecord; refresh: () => v
                 title={batch.plan.title}
                 meta={
                     <>
-                        <span className={VERDICT_PILL[verdict]}>{VERDICT_LABEL[verdict]}</span>
+                        <span className={pill.className}>{pill.label}</span>
                         <span className="muted">
                             started <RelativeTime at={batch.startedAt} />
                         </span>
                     </>
                 }
                 actions={
-                    verdict === 'completed' || verdict === 'cancelled' ? undefined : confirming ? (
+                    batch.status === BATCH_COMPLETED || batch.status === BATCH_CANCELLED ? undefined : confirming ? (
                         <>
                             <button type="button" className="danger" onClick={() => void cancel()}>
                                 Confirm cancel

@@ -180,6 +180,10 @@ export function alreadyGone(e: unknown): boolean {
     return /no such (container|network|object|volume)|not found/i.test(refusalText(e));
 }
 
+/** Whether a `docker kill` was refused because the container had already exited or been removed. */
+export const alreadyOver = (e: unknown): boolean =>
+    noSuchObject(e, ['container']) || /container \S+ is not running/i.test(refusalText(e));
+
 /**
  * Whether a docker read was refused because the named object does not exist, in docker's own words
  * for `kinds` (`no such container`, `no such volume`) — never a generic "not found", which a

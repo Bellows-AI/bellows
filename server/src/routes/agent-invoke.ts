@@ -27,11 +27,8 @@ import { parseInvokeBody } from './agent-invoke-input.js';
 import { checkParamMap } from './agent-input.js';
 import { bad, body, checkReposVisible } from './helpers.js';
 import { buildWorkflowSelection, validateBaseBranchField, validateCommandField } from './jobs/job-field-validation.js';
-import { executorsFor, reposFor } from './jobs/job-context.js';
-import { refusedAsMissingModelKey, refusedAsUnusable } from './jobs/executor-usable.js';
 import { guardKeyed } from './jobs/job-idempotency.js';
-import { refusedAsUnknownBranch, refusedAsUntracked } from './jobs/job-handlers-worker.js';
-import { refusedAsUnknownSkill } from './jobs/job-skill-refusal.js';
+import { launchableSelection } from './jobs/launch-checks.js';
 
 /** The route-layer validators the funnel runs, handed over so `agents/` imports nothing from `routes/`. */
 export const INVOKE_CHECKS: InvokeChecks = {
@@ -109,40 +106,24 @@ async function agentOf(agents: AgentStore, request: FastifyRequest, reply: Fasti
     return agents.getByRef(id);
 }
 
-/** The reply-bound launch validation of `POST /api/jobs`, run as the agent's bot. True once a refusal is sent. */
+/** The launch checks of `POST /api/jobs`, run as the agent's bot. True once a refusal is sent. */
 async function refusedAtPreflight(
     orgs: OrgRegistry,
     request: FastifyRequest,
     reply: FastifyReply,
     prepared: Extract<Prepared, { kind: 'ready' }>
 ): Promise<boolean> {
-    const { input } = prepared;
-    const repos = await reposFor(orgs, request);
-    if (await refusedAsUntracked(request, reply, { repos, repo: input.repo })) return true;
-    const usable = await refusedAsUnusable(request, reply, {
-        executors: await executorsFor(orgs, request),
-        createdBy: input.snapshot.botUserId,
-        executor: input.snapshot.executor,
+    const { repo, baseBranch, snapshot } = prepared.input;
+    const selection = await launchableSelection(orgs, request, reply, {
+        repos: [repo],
+        repo,
+        baseBranch,
+        executor: snapshot.executor,
         scope: ORG_SCOPE,
+        skills: snapshot.skills,
+        userId: snapshot.botUserId,
     });
-    if (usable === 'refused') return true;
-    const rt = await orgs.for(orgOf(request));
-    const subject = {
-        userId: input.snapshot.botUserId,
-        repo: input.repo,
-        type: usable.type,
-        config: usable.config,
-        connection: usable.connection,
-    };
-    if (await refusedAsMissingModelKey(request, reply, rt, subject)) return true;
-    if (await refusedAsUnknownBranch(orgs, request, reply, { repo: input.repo, baseBranch: input.baseBranch }))
-        return true;
-    return refusedAsUnknownSkill(orgs, request, reply, {
-        names: input.snapshot.skills,
-        repo: input.repo,
-        baseBranch: input.baseBranch,
-        executorType: usable.type,
-    });
+    return selection === null;
 }
 
 function sendResult(reply: FastifyReply, deps: AgentInvokeRouteDeps, result: AgentInvokeResult, ignored: string[]) {

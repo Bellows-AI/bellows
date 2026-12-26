@@ -1,5 +1,5 @@
 import { VERIFY_FAILED, VERIFY_PASSED } from './batch-merge.js';
-import { TASK_CANCELLED, TASK_FAILED, TASK_NO_PR, TASK_SUCCEEDED } from './batch-schedule.js';
+import { TASK_CANCELLED, TASK_FAILED, TASK_NO_PR, TASK_STOPPED, TASK_SUCCEEDED } from './batch-schedule.js';
 
 /**
  * Where a batch stands: the board's one verdict, computed from the record and the report's `next`
@@ -54,7 +54,6 @@ export interface StandingRecord {
         execution: string;
         pr: string;
         waitReason: string | null;
-        closedAt?: string | null;
     }[];
     verification: { stage: string; state: string; detail: string | null; headSha: string | null }[];
 }
@@ -70,6 +69,8 @@ const STATUS_COMPLETED = 'completed';
 const STATUS_CANCELLED = 'cancelled';
 const STATUS_EXPIRED = 'expired';
 const NEXT_WAIT = 'wait';
+/** A person's stop records no wait reason of its own, and nothing but a retry moves the task again. */
+const STOPPED_WAIT_REASON = 'the run was stopped: retry it';
 const TERMINAL: readonly string[] = [TASK_SUCCEEDED, TASK_FAILED, TASK_CANCELLED];
 
 function fenceOf(record: StandingRecord): BatchFence | null {
@@ -92,10 +93,11 @@ function wellFormed(reportTasks: unknown): StandingReportTask[] | null {
 
 /**
  * The standing of a batch. A fence outranks every verdict (attention keeps only the tasks that left a PR) and a draft has no report to read. For a
- * started batch, a task whose wait reason names a person needs one unless the report's `next` says
- * the board is on it, as does a failed stage verification, and those outrank everything else:
- * nothing a wait does moves them. Otherwise the batch is settled only when every task is, and then
- * a failed task beats a cancelled one beats success, which also needs every stage verified.
+ * started batch, a stopped task or one whose wait reason names a person needs one unless the report's
+ * `next` says the board is on it, as does a failed stage verification, and those outrank everything
+ * else: nothing a wait does moves them. The board completes a batch only once every required task is
+ * accepted and every stage verified, so a completed one succeeded whatever an optional task left.
+ * Short of that, a batch whose every task is over reads failed before cancelled.
  * `reportTasks` null, malformed or missing a task is unconfirmed: `inconclusive`, never a verdict.
  */
 export function batchStanding(record: StandingRecord, reportTasks: readonly unknown[] | null): BatchStanding {
@@ -115,40 +117,36 @@ export function batchStanding(record: StandingRecord, reportTasks: readonly unkn
     const next = new Map((report ?? []).map((task) => [task.key, task.next.action]));
     const whole = report !== null && record.tasks.every((task) => next.has(task.key));
     const boardActing = (task: { key: string }): boolean => next.get(task.key) === NEXT_WAIT;
+    const waitReasonOf = (task: StandingRecord['tasks'][number]): string | null =>
+        // A task a fence stopped waits on no one: the fence already ended what it was doing.
+        task.waitReason ?? (fence === null && task.execution === TASK_STOPPED ? STOPPED_WAIT_REASON : null);
     const attention = !whole
         ? []
-        : record.tasks
-              .filter((task) => task.waitReason !== null && !boardActing(task))
-              .map((task) => ({
-                  key: task.key,
-                  stage: task.stage,
-                  waitReason: task.waitReason as string,
-                  pr: task.pr === TASK_NO_PR ? null : task.pr,
-              }));
+        : record.tasks.flatMap((task) => {
+              const waitReason = waitReasonOf(task);
+              if (waitReason === null || boardActing(task)) return [];
+              return [{ key: task.key, stage: task.stage, waitReason, pr: task.pr === TASK_NO_PR ? null : task.pr }];
+          });
+    const openPrs = attention.filter((entry) => entry.pr !== null);
     // A fence ends the batch whatever the report says, but a PR it left open still needs its person; a task with no
     // PR waited on the batch the fence ended, so nothing is left for a person there.
     if (fence !== null) {
-        return standing(
-            'cancelled',
-            attention.filter((entry) => entry.pr !== null)
-        );
+        return standing('cancelled', openPrs);
     }
     if (!whole) return standing('inconclusive');
-    if (attention.length > 0 || verificationFailures.length > 0) return standing('needs_attention', attention);
+    if (verificationFailures.length > 0) return standing('needs_attention', attention);
+    if (record.status === STATUS_COMPLETED) {
+        // The last automerge stage's tasks are all done while its verification is still being read.
+        return record.verification.some((row) => row.state !== VERIFY_PASSED)
+            ? standing('running')
+            : standing('succeeded', openPrs);
+    }
+    if (attention.length > 0) return standing('needs_attention', attention);
     // A succeeded run whose PR the board is still merging is not settled: its gate is open.
     if (record.tasks.some(boardActing)) return standing('running');
     if (!record.tasks.every((task) => TERMINAL.includes(task.execution))) return standing('running');
     if (record.tasks.some((task) => task.execution === TASK_FAILED)) return standing('failed');
-    // A task a person force-closed in a batch that still completed was settled by that person.
-    const settledByPerson = (task: { closedAt?: string | null }) =>
-        task.closedAt != null && record.status === STATUS_COMPLETED;
-    if (record.tasks.some((task) => task.execution === TASK_CANCELLED && !settledByPerson(task))) {
-        return standing('cancelled');
-    }
-    // The last automerge stage's tasks are all done while its verification is still being read.
-    if (record.verification.some((row) => row.state !== VERIFY_PASSED)) return standing('running');
-    // Before the board writes that verification the list is empty: only the board's own
-    // `completed` says every stage was verified.
-    if (record.status !== STATUS_COMPLETED) return standing('running');
-    return standing('succeeded');
+    if (record.tasks.some((task) => task.execution === TASK_CANCELLED)) return standing('cancelled');
+    // Every task is done, but only the board's own `completed` says every stage was verified.
+    return standing('running');
 }

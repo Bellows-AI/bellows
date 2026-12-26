@@ -68,6 +68,40 @@ describe('batchStanding', () => {
         ]);
     });
 
+    it('needs a person for a task a person stopped, beside one still running or alone', () => {
+        const stopped = task('a', 'stopped');
+        const standing = batchStanding(record('running', [stopped, task('b', 'running')]), report(['a', 'b'], 'retry'));
+        expect(standing.verdict).toBe('needs_attention');
+        expect(standing.attention).toEqual([
+            { key: 'a', stage: 'build', waitReason: 'the run was stopped: retry it', pr: null },
+        ]);
+        expect(batchStanding(record('running', [stopped]), report(['a'], 'retry')).verdict).toBe('needs_attention');
+    });
+
+    it('leaves a task the fence itself stopped out of the attention list', () => {
+        const fenced = record('cancelled', [task('a', 'stopped', { pr: PR })]);
+        expect(batchStanding(fenced, report(['a'], 'merge'))).toMatchObject({ verdict: 'cancelled', attention: [] });
+    });
+
+    it.each([
+        ['failed', 'the recovery budget is spent'],
+        ['stopped', null],
+        ['cancelled', null],
+    ])('is succeeded once the board completed the batch, whatever a %s optional task left', (execution, waitReason) => {
+        const done = record('completed', [task('a', 'succeeded'), task('b', execution, { waitReason })]);
+        expect(batchStanding(done, report(['a', 'b'], 'retry'))).toMatchObject({ verdict: 'succeeded', attention: [] });
+    });
+
+    it('still names the open PR an optional task left in a completed batch', () => {
+        const open = task('b', 'succeeded', { pr: PR, waitReason: 'waiting for a person to merge' });
+        const standing = batchStanding(
+            record('completed', [task('a', 'succeeded'), open]),
+            report(['a', 'b'], 'merge')
+        );
+        expect(standing.verdict).toBe('succeeded');
+        expect(standing.attention.map((entry) => entry.key)).toEqual(['b']);
+    });
+
     it("reads an open PR the report's next leaves to the board as running, and hands it to a person on any other next", () => {
         const merging = record('running', [task('a', 'succeeded', { pr: PR, waitReason: 'waiting for the board' })]);
         const board = batchStanding(merging, report(['a'], 'wait'));

@@ -4,13 +4,15 @@ import { driverSources } from './fixtures/driver-sources.js';
 import type { BoardJob, LeaseState } from '../src/board/board.js';
 import { BoardHttpError } from '../src/board/board-retry.js';
 import { ATTEMPTS_SPANNING_LEASE } from './fixtures/lease-span.js';
-import { newJobState, raceStep } from '../src/loop/loop-attempt.js';
+import { applyHeartbeatVerdict, newJobState, raceStep } from '../src/loop/loop-attempt.js';
 import { end, endIfDown } from '../src/loop/loop-conclusion.js';
 import { recordEnding } from '../src/loop/loop-phase.js';
 import {
     GROUP_TAKEN_AWAY_READ_MS,
     handBackFence,
     interruptDecision,
+    releaseAbandonedAdoption,
+    releaseAbandonedSync,
     setupDecision,
     standDown,
     startupHaltOf,
@@ -23,7 +25,7 @@ import { StepChannelClosed, StepTimedOut, StepTokenUnanswered } from '../src/ste
 import { StartupRefused } from '../src/startup-cause.js';
 import type { GroupTakenAway, RunOutcome } from '../src/runner.js';
 import { LeftoverTerminating } from '../src/runner.js';
-import type { AttemptCtx, SetupHalt } from '../src/loop/loop-types.js';
+import type { AttemptCtx, LoopRuntime, SetupHalt } from '../src/loop/loop-types.js';
 
 const JOB = { id: 'job-1' } as BoardJob;
 
@@ -539,5 +541,56 @@ describe('node loss is flagged on structured evidence only', () => {
             expect(await supervisorLossFlag(ctx, make())).toEqual({});
             expect(read).not.toHaveBeenCalled();
         });
+    });
+});
+
+describe('a kill or a claim release the loop does not wait for', () => {
+    const JOB = { id: 'job-1' } as BoardJob;
+    const down = async () => {
+        throw new TypeError('the executor is down');
+    };
+
+    function runtime() {
+        const logs: string[] = [];
+        const rt = {
+            log: (line: string) => logs.push(line),
+            stopGraceMs: 1,
+            runner: { kill: down, stopAgent: down, pauseDeadline: async () => {}, releaseFence: down },
+            gates: {
+                server: {
+                    raiseStop: () => {},
+                    raiseKill: () => {},
+                    cancelQuestions: () => {},
+                    closeControl: () => {},
+                    controlPolled: () => true,
+                },
+            },
+        } as unknown as LoopRuntime;
+        return { rt, failed: () => vi.waitFor(() => expect(logs.at(-1)).toMatch(/job job-1: could not .*TypeError/)) };
+    }
+    const attempt = (launched: boolean) =>
+        Object.assign(newJobState(), { launched, running: launched, control: launched ? 'control-token' : null });
+
+    it.each([
+        ['the grace of a stop runs out', true, { cancelRequested: true, answeredQuestions: [] }],
+        [
+            'the grace of a hand-back runs out',
+            true,
+            { cancelRequested: false, answeredQuestions: [], release: 'org-suspended' },
+        ],
+        ['a stop lands before the launch', false, { cancelRequested: true, answeredQuestions: [] }],
+    ])('is logged when %s', async (_when, launched, verdict) => {
+        const { rt, failed } = runtime();
+        await applyHeartbeatVerdict(rt, JOB, attempt(launched), verdict as never);
+        await failed();
+    });
+
+    it('is logged when an abandoned sync or adoption cannot give its claim back', async () => {
+        const sync = runtime();
+        releaseAbandonedSync(sync.rt, JOB, Promise.resolve({ ok: true } as never));
+        await sync.failed();
+        const adoption = runtime();
+        releaseAbandonedAdoption(adoption.rt, JOB, Promise.resolve({}));
+        await adoption.failed();
     });
 });

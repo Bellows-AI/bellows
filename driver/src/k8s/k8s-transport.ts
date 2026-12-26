@@ -1,3 +1,4 @@
+import type { KillReporting } from '../kill-report.js';
 import { readFileSync } from 'node:fs';
 import type { IncomingMessage } from 'node:http';
 import { Agent, request as httpsRequest } from 'node:https';
@@ -370,6 +371,8 @@ export interface K8sDeps {
     ledger?: KillLedger;
     /** Test-only: how often a group's end is looked for (`group-watch.ts`); production never sets it. */
     groupWatchMs?: number;
+    /** Where a kill whose end could not be confirmed is reported (`kill-report.ts`). */
+    log?: KillReporting['log'];
 }
 
 /** The ServiceAccount volume every pod gets, holding the token and the cluster CA. */
