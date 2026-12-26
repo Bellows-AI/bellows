@@ -48,12 +48,12 @@ describe('adopting a finished runner container of an earlier claim (#792)', () =
     /** An attempt older than the one adopted, whose leftovers no adoption reads. */
     const OLDER = '77777777-7777-4777-8777-777777777777';
     /**
-     * The fence's own listing: every container of the job by id and lease — the read run's runner
+     * The fence's own listing: every container of the job by id, lease and claim sequence — the read run's runner
      * and exporter, and an older attempt's leftover.
      */
-    const FENCE_PS = `a4a4a4a4a4a4\t${job.leaseToken}\na3a3a3a3a3a3\t${job.leaseToken}\na5a5a5a5a5a5\t${OLDER}\n`;
+    const FENCE_PS = `a4a4a4a4a4a4\t${job.leaseToken}\t1\na3a3a3a3a3a3\t${job.leaseToken}\t1\na5a5a5a5a5a5\t${OLDER}\t0\n`;
     /** The fence's volume listing: the read run's mailbox, and the older attempt's. */
-    const FENCE_VOLUMES = `read-mailbox\t${job.leaseToken}\nolder-mailbox\t${OLDER}\n`;
+    const FENCE_VOLUMES = `read-mailbox\t${job.leaseToken}\t1\nolder-mailbox\t${OLDER}\t0\n`;
 
     /**
      * The daemon, and the `docker logs` read the adoption streams through spawn — its argv recorded

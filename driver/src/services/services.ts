@@ -12,7 +12,7 @@
  * Nothing here imports docker.ts, which imports this module: one direction only, so the argv
  * stays testable without a daemon and the modules cannot knot.
  */
-import { boardLabelArgs, JOB_LABEL, LEASE_LABEL, SERVICE_LABEL } from '../labels.js';
+import { attemptLabelArgs, boardLabelArgs, SERVICE_LABEL } from '../labels.js';
 import type { BoardJob, ServiceStatus } from '../board/board.js';
 import { type DriverConfig, gateAdvertiseUrlFor } from '../config.js';
 import { MISSING_SERVICE_STATE } from '../cause-names.js';
@@ -262,10 +262,7 @@ export function serviceRunArgs(job: BoardJob, spec: ServiceSpec, holder: string,
         '--name',
         serviceContainerName(job, spec.name),
         ...boardLabelArgs(board),
-        '--label',
-        `${JOB_LABEL}=${job.id}`,
-        '--label',
-        `${LEASE_LABEL}=${job.leaseToken}`,
+        ...attemptLabelArgs(job),
         '--label',
         `${SERVICE_LABEL}=${spec.name}`,
         '--network',

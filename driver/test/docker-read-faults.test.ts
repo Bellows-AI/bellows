@@ -68,7 +68,7 @@ const has = (args: readonly string[], word: string): boolean => args.includes(wo
 const ok = (stdout = '') => ({ stdout });
 /** Every removal, kill and disconnect a world allows: the daemon takes them. */
 const writes: DockerSpecial = (args) =>
-    is(args, 'rm') || is(args, 'kill') || is(args, 'volume', 'rm') ? ok() : undefined;
+    is(args, 'rm') || is(args, 'kill') || is(args, 'volume', 'rm') || is(args, 'volume', 'create') ? ok() : undefined;
 const either =
     (...specials: DockerSpecial[]): DockerSpecial =>
     (args) => {
@@ -175,8 +175,8 @@ const adoptExited: Build<ExecDocker> = async (tap, alias) => {
     alias(exporter, 'exporter');
     alias(olderRunner, 'older-runner');
     const listing = `${containerName(prior)}\t${prior.leaseToken}\t1\t${session}\t${commandMark(prior.command)}\n`;
-    const fencePs = `${read}\t${prior.leaseToken}\n${exporter}\t${prior.leaseToken}\n${olderRunner}\t${older}\n`;
-    const fenceVolumes = `factory-ctl-${prior.id}-${prior.leaseToken}\t${prior.leaseToken}\nfactory-ctl-${prior.id}-${older}\t${older}\n`;
+    const fencePs = `${read}\t${prior.leaseToken}\t1\n${exporter}\t${prior.leaseToken}\t1\n${olderRunner}\t${older}\t0\n`;
+    const fenceVolumes = `factory-ctl-${prior.id}-${prior.leaseToken}\t${prior.leaseToken}\t1\nfactory-ctl-${prior.id}-${older}\t${older}\t0\n`;
     const { exec } = routedDocker(
         either(writes, (args) => {
             if (is(args, 'wait')) return ok('0\n');
@@ -356,6 +356,8 @@ scenario(
         writes: [
             // The close-time claude-code turn read, one container over the workspace.
             expect.stringMatching(/^run .* --entrypoint node claude-executor -e <script>$/),
+            // The adopting claim's marker, recorded before its fence lists anything.
+            expect.stringMatching(/^volume create .* factory.claim-seq=2 factory-claim-<job>-<lease>$/),
             'rm -f <older-runner>',
             'volume rm -f factory-ctl-<job>-<older>',
         ],

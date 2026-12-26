@@ -8,7 +8,7 @@ import { gateName, reviewerName } from '../../src/docker/docker-group.js';
 import { supervisorName } from '../../src/docker/docker-mailbox.js';
 import {
     idLines,
-    listOtherAttemptsOrThrow,
+    listEarlierAttemptsOrThrow,
     nameLines,
     readDocker,
     tabRows,
@@ -95,17 +95,28 @@ describe('readDocker and its listing parsers (#869)', () => {
     // #869: the lease is what decides a row is "another attempt's", and so a delete target.
     describe('the fence listings', () => {
         const OLD = 'aaaaaaaa-1111-4111-8111-111111111111';
-        const KEPT = { leaseToken: 'bbbbbbbb-2222-4222-8222-222222222222', grammar: /^[0-9a-f]{12,64}$/ };
-        const list = (stdout: string) => listOtherAttemptsOrThrow(async () => ({ stdout }), ['ps'], 'listing', KEPT);
+        const NEWER = 'cccccccc-3333-4333-8333-333333333333';
+        const KEPT = { leaseToken: 'bbbbbbbb-2222-4222-8222-222222222222', claimSeq: 2, grammar: /^[0-9a-f]{12,64}$/ };
+        const list = (stdout: string) => listEarlierAttemptsOrThrow(async () => ({ stdout }), ['ps'], 'listing', KEPT);
 
-        it('names the rows of other attempts by their lease', async () => {
-            expect(await list(`abcdef123456\t${OLD}\nabcdef123457\t${KEPT.leaseToken}\n`)).toEqual(['abcdef123456']);
+        it('names the rows of earlier attempts by their lease and claim sequence', async () => {
+            const rows = `abcdef123456\t${OLD}\t1\nabcdef123457\t${KEPT.leaseToken}\t2\n`;
+            expect(await list(rows)).toEqual(['abcdef123456']);
+        });
+
+        it.each(['2', '3'])('stands down on another attempt of claim %s, naming no row to delete', async (seq) => {
+            const rows = `abcdef123456\t${OLD}\t1\nabcdef123457\t${NEWER}\t${seq}\n`;
+            await expect(list(rows)).rejects.toThrow(
+                `listing: stands down, claim ${seq} is not older than this claim 2`
+            );
         });
 
         it.each([
-            ['a lease that is no lease', 'abcdef123456\tcorrupt\n'],
-            ['an empty lease', 'abcdef123456\t\n'],
-            ['a good row beside a corrupt one', `abcdef123456\t${OLD}\nabcdef123457\tcorrupt\n`],
+            ['a lease that is no lease', 'abcdef123456\tcorrupt\t1\n'],
+            ['an empty lease', 'abcdef123456\t\t1\n'],
+            ['a good row beside a corrupt one', `abcdef123456\t${OLD}\t1\nabcdef123457\tcorrupt\t1\n`],
+            ['a lease with no claim sequence', `abcdef123456\t${OLD}\t\n`],
+            ['a claim sequence that is no number', `abcdef123456\t${OLD}\t1e3\n`],
         ])('reads %s as no listing, never as an attempt to delete', async (_name, stdout) => {
             await expect(list(stdout)).rejects.toThrow(/listing/);
         });
