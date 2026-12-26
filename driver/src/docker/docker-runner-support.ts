@@ -5,7 +5,7 @@
  * setup, the runner's create and verdict, and the killed-job guards around the env-file write.
  */
 
-import { JOB_LABEL, LEASE_LABEL, SERVICE_LABEL } from '../labels.js';
+import { CLAIM_SEQ_MARK, isSeq, JOB_LABEL, LEASE_LABEL, SERVICE_LABEL } from '../labels.js';
 import type { KillLedger } from '../kill-ledger.js';
 import { execFile, spawn } from 'node:child_process';
 import type { writeFile, rm } from 'node:fs/promises';
@@ -294,33 +294,42 @@ export const tabRows =
         return rows.every((row) => row.length === fields && grammar.test(row[0] ?? '')) ? rows : null;
     };
 
-/** A `--format` listing each object with its lease label, tab-separated. */
-export const LEASE_FORMAT = (field: 'ID' | 'Name'): string => `{{.${field}}}\t{{.Label "${LEASE_LABEL}"}}`;
+/** The columns of a `LEASE_FORMAT` row: the object, its lease, its claim sequence. */
+const LEASE_FIELDS = 3;
+/** A `--format` listing each object with its lease and claim sequence labels, tab-separated. */
+export const LEASE_FORMAT = (field: 'ID' | 'Name'): string =>
+    `{{.${field}}}\t{{.Label "${LEASE_LABEL}"}}\t{{.Label "${CLAIM_SEQ_MARK}"}}`;
 
 /**
- * A `LEASE_FORMAT` listing narrowed to the job's OTHER attempts: this attempt's own — the services
+ * A `LEASE_FORMAT` listing narrowed to the job's EARLIER attempts: this attempt's own — the services
  * and the gate environment the loop started before the runner — are never a leftover, and neither
  * is the earlier run it adopted (`spared`), kept until the reaper takes it. `kept.grammar` is
  * the first field's: container ids for `ps`, names for networks and volumes. Throws
- * `${what}: <reason>` when the listing cannot be read, so the fence removes nothing on it.
+ * `${what}: <reason>` when the listing cannot be read, so the fence removes nothing on it, and
+ * when it holds an object of a claim that is not older: this attempt was superseded and stands
+ * down, as `k8s-fence.ts` does on a checkout claim a newer claim holds.
  */
-export async function listOtherAttemptsOrThrow(
+export async function listEarlierAttemptsOrThrow(
     execDocker: ExecDocker,
     args: string[],
     what: string,
-    kept: { leaseToken: string; spared?: string | undefined; grammar: RegExp }
+    kept: { leaseToken: string; claimSeq: number; spared?: string | undefined; grammar: RegExp }
 ): Promise<string[]> {
     // Every row names the attempt it belongs to: a lease that is no lease would make the row an
-    // "other attempt" and so a delete target.
+    // "other attempt" and so a delete target, and an attempt with no readable sequence is not
+    // proven older.
     const parse = (stdout: string): string[][] | null => {
-        const rows = tabRows(2, kept.grammar)(stdout);
-        return rows?.every(([, lease = '']) => UUID_SHAPE.test(lease)) ? rows : null;
+        const rows = tabRows(LEASE_FIELDS, kept.grammar)(stdout);
+        return rows?.every(([, lease = '', seq]) => UUID_SHAPE.test(lease) && isSeq(seq)) ? rows : null;
     };
     const read = await readDocker(execDocker, args, what, { parse });
     if (read.kind !== 'value') throw new Error(read.kind === 'inconclusive' ? read.reason : `${what}: absent`);
-    return read.value.flatMap(([name = '', lease = '']) =>
-        lease !== kept.leaseToken && lease !== kept.spared ? [name] : []
-    );
+    const others = read.value.filter(([, lease]) => lease !== kept.leaseToken && lease !== kept.spared);
+    const newer = others.find(([, , seq]) => Number(seq) >= kept.claimSeq);
+    if (newer) {
+        throw new Error(`${what}: stands down, claim ${newer[2]} is not older than this claim ${kept.claimSeq}`);
+    }
+    return others.map(([name = '']) => name);
 }
 
 /**

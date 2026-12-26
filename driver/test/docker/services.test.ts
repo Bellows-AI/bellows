@@ -61,7 +61,7 @@ function runningServicesPs(calls: readonly string[][]): { stdout: string } {
  * listing the id alone.
  */
 const psListing = (args: string[], id: string): string =>
-    args.includes('--format') ? `${id}\taaaaaaaa-1111-4111-8111-aaaaaaaaaaaa\n` : `${id}\n`;
+    args.includes('--format') ? `${id}\taaaaaaaa-1111-4111-8111-aaaaaaaaaaaa\t0\n` : `${id}\n`;
 
 /** The suite's job with no services on the claim, for the block below that shadows `job`. */
 const baseJob = job;
@@ -96,7 +96,9 @@ describe('auxiliary services (RUNNER_SERVICES)', () => {
             }
             // The attempt's own service: what the fence's lease-labelled listing shows for it.
             if (args[0] === 'ps')
-                return { stdout: args.includes('--format') ? `c0ffee000001\t${job.leaseToken}\n` : 'c0ffee000001\n' };
+                return {
+                    stdout: args.includes('--format') ? `c0ffee000001\t${job.leaseToken}\t1\n` : 'c0ffee000001\n',
+                };
             // The task supervisor finalized: the group's `wait` answers its exit status.
             if (args[0] === 'wait') return { stdout: '0\n' };
             return { stdout: '' };
@@ -203,7 +205,7 @@ describe('auxiliary services (RUNNER_SERVICES)', () => {
     const ATTEMPT_A = 'aaaaaaa2-2222-4222-8222-222222222222';
     const ATTEMPT_B = 'bbbbbbb3-3333-4333-8333-333333333333';
     const attemptA: BoardJob = { ...job, leaseToken: ATTEMPT_A };
-    const attemptB: BoardJob = { ...job, leaseToken: ATTEMPT_B };
+    const attemptB: BoardJob = { ...job, leaseToken: ATTEMPT_B, claimSeq: job.claimSeq + 1 };
     const idFor = (token: string): string => token.slice(0, 1).repeat(12);
     const touchesB = (args: string[]): boolean => args.some((arg) => arg.includes(ATTEMPT_B) || arg === 'bbbbbbbbbbbb');
     const psAnswer = (args: string[]): string => {
@@ -415,7 +417,7 @@ describe('auxiliary services (RUNNER_SERVICES)', () => {
         const exec = vitest.fn(async (args: string[]) => {
             if (args[0] === 'ps' && args.includes('--format')) {
                 return {
-                    stdout: `b0b0b0b0b001\t${job.leaseToken}\nb0b0b0b0b002\taaaaaaaa-1111-4111-8111-aaaaaaaaaaaa\n`,
+                    stdout: `b0b0b0b0b001\t${job.leaseToken}\t1\nb0b0b0b0b002\taaaaaaaa-1111-4111-8111-aaaaaaaaaaaa\t0\n`,
                 };
             }
             return { stdout: '' };
@@ -1119,10 +1121,15 @@ describe('auxiliary services (RUNNER_SERVICES)', () => {
 
         // A's leftovers still exist on the daemon when B's run starts.
         const d = labelDaemon({});
-        d.containers.set(containerName(attemptA), { 'factory.job': job.id, 'factory.lease': ATTEMPT_A });
+        d.containers.set(containerName(attemptA), {
+            'factory.job': job.id,
+            'factory.lease': ATTEMPT_A,
+            'factory.claim-seq': '1',
+        });
         d.containers.set(serviceContainerName(attemptA, 'stub'), {
             'factory.job': job.id,
             'factory.lease': ATTEMPT_A,
+            'factory.claim-seq': '1',
             'factory.service': 'stub',
         });
 
@@ -1152,10 +1159,15 @@ describe('auxiliary services (RUNNER_SERVICES)', () => {
         const oldA = { ...job, leaseToken: 'aaaaaaaa-1111-4111-8111-111111111111' };
         const oldB = { ...job, leaseToken: 'bbbbbbbb-2222-4222-8222-222222222222' };
         const d = labelDaemon({});
-        d.containers.set(containerName(oldA), { 'factory.job': job.id, 'factory.lease': oldA.leaseToken });
+        d.containers.set(containerName(oldA), {
+            'factory.job': job.id,
+            'factory.lease': oldA.leaseToken,
+            'factory.claim-seq': '0',
+        });
         d.containers.set(serviceContainerName(oldB, 'stub'), {
             'factory.job': job.id,
             'factory.lease': oldB.leaseToken,
+            'factory.claim-seq': '1',
             'factory.service': 'stub',
         });
         d.containers.set('someone-elses-runner', { 'factory.job': '99999999-9999-4999-8999-999999999999' });
@@ -1183,6 +1195,36 @@ describe('auxiliary services (RUNNER_SERVICES)', () => {
         expect(afterFence!.containers.sort()).toEqual(
             [serviceContainerName(attemptB, 'stub'), supervisorName(attemptB), 'someone-elses-runner'].sort()
         );
+    });
+
+    // A lease can lapse before its driver is told: the superseded attempt is still setting up when
+    // the claim that replaced it already runs, and its fence must not sweep that newer group.
+    it('stands a superseded attempt down, removing nothing, when a newer claim holds objects', async () => {
+        const d = labelDaemon({});
+        const labelled = (attempt: BoardJob, claimSeq: string) => ({
+            'factory.job': job.id,
+            'factory.lease': attempt.leaseToken,
+            'factory.claim-seq': claimSeq,
+        });
+        const older = { ...job, leaseToken: 'cccccccc-4444-4444-8444-444444444444' };
+        d.containers.set(containerName(older), labelled(older, '0'));
+        d.containers.set(supervisorName(attemptB), labelled(attemptB, '2'));
+        d.containers.set(containerName(attemptB), labelled(attemptB, '2'));
+        const { fn, seen } = spawnRecording('ran\n', 0);
+        const runner = asLoop(dockerRunner(readyWhileStarting(d.exec), { env: {}, spawn: fn }));
+
+        await expect(runner.run(attemptA, { id: SESSION, resume: false })).rejects.toThrow(
+            /stands down, claim 2 is not older than this claim 1/
+        );
+
+        expect([...d.containers.keys()].sort()).toEqual(
+            [containerName(older), supervisorName(attemptB), containerName(attemptB)].sort()
+        );
+        expect(d.calls.some((a) => a[0] === 'create')).toBe(false);
+        // What it does remove is its own, by its own names.
+        const removed = d.calls.filter((a) => a.includes('rm')).map((a) => a.at(-1)!);
+        expect(removed.filter((name) => !name.includes(ATTEMPT_A))).toEqual([]);
+        expect(seen).toEqual([]);
     });
 
     it('leaves the daemon alone when the switch is off', async () => {

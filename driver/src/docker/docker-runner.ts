@@ -75,7 +75,7 @@ import {
     CONTAINER_ID,
     DOCKER_NAME,
     LEASE_FORMAT,
-    listOtherAttemptsOrThrow,
+    listEarlierAttemptsOrThrow,
     readDocker,
     type ClosedState,
     removeEachTolerantly,
@@ -165,12 +165,13 @@ interface RunnerDeps extends KillReporting {
 
 /*
  * The re-claim fence — the only JOB-scoped sweep this runner performs, and the one component
- * allowed to be job-scoped: whatever it finds under ANOTHER lease is treated as a previous
- * attempt's leftover, and this attempt's own objects — its group, the services the loop started
+ * allowed to be job-scoped: whatever it finds under ANOTHER lease of a LOWER claim sequence is a
+ * previous attempt's leftover; one of a higher sequence means this attempt was superseded, and the
+ * fence throws before it removes anything beside it (`listEarlierAttemptsOrThrow`); and this attempt's own objects — its group, the services the loop started
  * before run() — are spared by the lease label. Names are attempt-scoped, so no name can find a
  * previous attempt's leftovers — the `factory.job` label is the one identifier every attempt of
  * the job shares, and the sweep is by label: every leftover container (runners, groups and
- * services alike), then every leftover volume. This claim exists only because those attempts'
+ * services alike), then every leftover volume. This claim exists only because those earlier attempts'
  * leases are gone, so removing them delivers the same verdict their heartbeats would have, had
  * the driver survived to receive it — and the alternative to leaving a live leftover runner
  * running is two writers on one checkout, which is the thing actually worth preventing.
@@ -192,8 +193,8 @@ async function dockerReclaimFence(deps: RunnerDeps, job: BoardJob, signal: Abort
     // An adoption's fence stops at its attempt's stand-down: no call of it is made after.
     const execDocker = attemptExec(deps.execDocker, signal);
     // The run this attempt adopted is kept, as kubernetes keeps its Job, for a later claim.
-    const kept = { leaseToken: job.leaseToken, spared: deps.adopted.get(job.leaseToken) };
-    const containerIds = await listOtherAttemptsOrThrow(
+    const kept = { leaseToken: job.leaseToken, claimSeq: job.claimSeq, spared: deps.adopted.get(job.leaseToken) };
+    const containerIds = await listEarlierAttemptsOrThrow(
         execDocker,
         ['ps', '-a', '--filter', `label=${JOB_LABEL}=${job.id}`, '--format', LEASE_FORMAT('ID')],
         `the re-claim fence could not list the leftover containers of job ${job.id}`,
@@ -208,7 +209,7 @@ async function dockerReclaimFence(deps: RunnerDeps, job: BoardJob, signal: Abort
 
     // The supervisor's mailboxes of those attempts, after their containers: transient control —
     // a Stop, an answer, a heartbeat — never finished work, which lives on the task volume.
-    const staleVolumes = await listOtherAttemptsOrThrow(
+    const staleVolumes = await listEarlierAttemptsOrThrow(
         execDocker,
         ['volume', 'ls', '--filter', `label=${JOB_LABEL}=${job.id}`, '--format', LEASE_FORMAT('Name')],
         `the re-claim fence could not list the leftover control volumes of job ${job.id}`,

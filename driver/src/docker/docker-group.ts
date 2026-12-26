@@ -40,7 +40,7 @@ import {
 } from './docker-runner-support.js';
 import { assertTaskVolumeIsOurs } from './docker-task-volume.js';
 import { GROUP_WATCH_MS, GROUP_WATCH_READ_MS, watchGroupEnd } from '../group-watch.js';
-import { boardLabelArgs, JOB_LABEL, LEASE_LABEL, ROLE_LABEL } from '../labels.js';
+import { attemptLabelArgs, boardLabelArgs, ROLE_LABEL } from '../labels.js';
 import type { KillLedger } from '../kill-ledger.js';
 import type { StepSink } from '../step-control.js';
 import { anyOf } from '../poll.js';
@@ -83,10 +83,7 @@ export const reviewerName = (job: BoardJob): string => `factory-reviewer-${idsOf
 
 const labelArgs = (config: DriverConfig, job: BoardJob, role: string): string[] => [
     ...boardLabelArgs(boardIdentity(config)),
-    '--label',
-    `${JOB_LABEL}=${job.id}`,
-    '--label',
-    `${LEASE_LABEL}=${job.leaseToken}`,
+    ...attemptLabelArgs(job),
     '--label',
     `${ROLE_LABEL}=${role}`,
 ];
@@ -101,10 +98,7 @@ export const ctlVolumeArgs = (
         'volume',
         'create',
         ...boardLabelArgs(boardIdentity(config)),
-        '--label',
-        `${JOB_LABEL}=${job.id}`,
-        '--label',
-        `${LEASE_LABEL}=${job.leaseToken}`,
+        ...attemptLabelArgs(job),
         name,
     ]);
 

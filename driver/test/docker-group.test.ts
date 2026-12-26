@@ -771,6 +771,8 @@ describe('the holder binding (#829)', () => {
                 `factory.job=${job.id}`,
                 '--label',
                 `factory.lease=${job.leaseToken}`,
+                '--label',
+                `factory.claim-seq=${job.claimSeq}`,
                 bindingVolumeName(job),
             ],
         ]);

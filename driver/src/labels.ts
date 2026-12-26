@@ -22,9 +22,19 @@ export const boardLabelArgs = (board: string): string[] => ['--label', `${BOARD_
 /**
  * The claim sequence and session a runner ran under — a kubernetes runner Job's
  * annotations, a docker runner container's labels — so the claim that supersedes a dead driver
- * can adopt the newest finished runner and report its session.
+ * can adopt the newest finished runner and report its session. Docker puts the sequence on every
+ * object of the attempt (`attemptLabelArgs`): the re-claim fence orders attempts by it.
  */
 export const CLAIM_SEQ_MARK = 'factory.claim-seq';
+/** Docker only: the labels naming the attempt an object belongs to, on every container and volume of it. */
+export const attemptLabelArgs = (job: { id: string; leaseToken: string; claimSeq: number }): string[] => [
+    '--label',
+    `${JOB_LABEL}=${job.id}`,
+    '--label',
+    `${LEASE_LABEL}=${job.leaseToken}`,
+    '--label',
+    `${CLAIM_SEQ_MARK}=${job.claimSeq}`,
+];
 export const SESSION_MARK = 'factory.session';
 /** The run's command, hashed (`commandMark`): a queued task's command edited since is not adopted. */
 export const COMMAND_MARK = 'factory.command';

@@ -406,6 +406,7 @@ describe('publishing the produced work', () => {
         d.containers.set(containerName({ ...job, leaseToken: OLD_TOKEN }), {
             'factory.job': job.id,
             'factory.lease': OLD_TOKEN,
+            'factory.claim-seq': '0',
         });
         const runner = dockerRunner(d.exec, { steps: syncSteps().sink });
         const next = { ...repoJob, leaseToken: NEW_TOKEN };
@@ -439,7 +440,7 @@ describe('publishing the produced work', () => {
     ])('fails the sync when the fence %s', async (_label, fail, leftover) => {
         const OLD_TOKEN = 'aaaaaaaa-1111-4111-8111-111111111111';
         const d = labelDaemon({ fail });
-        const labels = { 'factory.job': job.id, 'factory.lease': OLD_TOKEN };
+        const labels = { 'factory.job': job.id, 'factory.lease': OLD_TOKEN, 'factory.claim-seq': '0' };
         if (leftover === 'container') d.containers.set(containerName({ ...job, leaseToken: OLD_TOKEN }), labels);
         const supervised = syncSteps();
         const runner = dockerRunner(d.exec, { steps: supervised.sink });
@@ -464,6 +465,7 @@ describe('publishing the produced work', () => {
         d.containers.set(containerName({ ...job, leaseToken: OLD_TOKEN }), {
             'factory.job': job.id,
             'factory.lease': OLD_TOKEN,
+            'factory.claim-seq': '0',
         });
         const supervised = syncSteps();
         const runner = dockerRunner(d.exec, { steps: supervised.sink });
