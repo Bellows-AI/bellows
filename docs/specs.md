@@ -11,7 +11,7 @@ TLA+ models of the board/driver protocols, checked in-process by the `tla` packa
 | Takeover of a running group: one agent per checkout, no run swept unread, questions reach the new holder | `specs/takeover/Takeover.tla` models `driver/src/scripts/supervisor.cjs`, `driver/src/supervisor/supervisor-plan.ts`, `driver/src/loop/loop-adopt.ts`, `loop-conclusion.ts`, `driver/src/k8s/k8s-adopt.ts`, `k8s-reaper.ts`, `driver/src/reaper.ts` | `core/test/tla-specs.test.ts` |
 | Requirements contract for task volume ownership: sources, inputs, events, actions, assumptions, guarantees, the decision table and the open questions | `specs/task-volume/requirements.yaml`, checked by `scripts/spec-requirements.mjs` | `core/test/spec-requirements.test.ts` |
 | Requirements contract for task delegation: which running task the board admits, what a coordinator may do to which task, and what it is offered | `specs/task-delegation/requirements.yaml`, checked by `scripts/spec-requirements.mjs` | `core/test/spec-requirements.test.ts` |
-| Spec registry: every `specs/<name>/` directory, its mutants and the code it models | `core/test/tla-specs.test.ts` (`SPECS`) | `core/test/tla-specs.test.ts` |
+| Spec registry: every `specs/<name>/` directory with a model, its mutants and the code it models | `core/test/tla-specs.test.ts` (`SPECS`) | `core/test/tla-specs.test.ts` |
 
 ## Invariants
 
