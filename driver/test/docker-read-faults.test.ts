@@ -175,8 +175,8 @@ const adoptExited: Build<ExecDocker> = async (tap, alias) => {
     alias(exporter, 'exporter');
     alias(olderRunner, 'older-runner');
     const listing = `${containerName(prior)}\t${prior.leaseToken}\t1\t${session}\t${commandMark(prior.command)}\n`;
-    const fencePs = `${read}\t${prior.leaseToken}\n${exporter}\t${prior.leaseToken}\n${olderRunner}\t${older}\n`;
-    const fenceVolumes = `factory-ctl-${prior.id}-${prior.leaseToken}\t${prior.leaseToken}\nfactory-ctl-${prior.id}-${older}\t${older}\n`;
+    const fencePs = `${read}\t${prior.leaseToken}\t1\n${exporter}\t${prior.leaseToken}\t1\n${olderRunner}\t${older}\t0\n`;
+    const fenceVolumes = `factory-ctl-${prior.id}-${prior.leaseToken}\t${prior.leaseToken}\t1\nfactory-ctl-${prior.id}-${older}\t${older}\t0\n`;
     const { exec } = routedDocker(
         either(writes, (args) => {
             if (is(args, 'wait')) return ok('0\n');
