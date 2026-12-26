@@ -2,21 +2,12 @@ import { ERROR_CODES } from '@factory-ai/core/contract';
 import { interruptionOf } from './job-interruption-body.js';
 import { withoutModelRoute } from './claim-model-route.js';
 import type { FastifyReply, FastifyRequest } from 'fastify';
-import { callerOf, orgOf } from '../../auth/plugin.js';
+import { callerOf } from '../../auth/plugin.js';
 import type { Caller } from '../../auth/store.js';
 import type { GitIdentity } from '../../github/git-identity.js';
 import type { OrgRegistry } from '../../orgs.js';
-import { refusedAsMissingModelKey, usableSelection } from './executor-usable.js';
-import {
-    type FairBoardScanner,
-    boardsFor,
-    branchHeadFor,
-    everyBoard,
-    executorsFor,
-    reposFor,
-    storeFor,
-    workflowsFor,
-} from './job-context.js';
+import { launchableSelection } from './launch-checks.js';
+import { type FairBoardScanner, boardsFor, everyBoard, storeFor, workflowsFor } from './job-context.js';
 import { taskRefsOf } from './job-task-refs.js';
 import { resolveLaunchWorkflow } from './job-workflow-resolution.js';
 import { createIdempotencyOf, guardKeyed, sendQueued } from './job-idempotency.js';
@@ -33,8 +24,7 @@ import {
     validateVerdictBody,
 } from './job-field-validation.js';
 import { validateGates } from './job-gate-validation.js';
-import { refusedAsUnknownSkill } from './job-skill-refusal.js';
-import { bad, body, checkReposVisible } from '../helpers.js';
+import { bad, body } from '../helpers.js';
 import { guard } from '../../error-handler.js';
 import { resolveLeasedRoute, resolveClaimRoute, resolveJobRoute } from '../route-guards.js';
 import { UUID } from '../../identifiers.js';
@@ -71,129 +61,24 @@ export function orchestratorRootOf(caller: Caller | null | undefined): string | 
 }
 
 /**
- * A task runs against a repository: it must be one this board tracks (the org's repo list).
- * Revalidated here, whatever the browser believed. A miss invalidates the cached list and asks once
- * more before refusing, so a repo that became visible after the last read is not refused for the
- * cache's age; a miss while the list read has an error is a 503, never `UNKNOWN_REPO`
- * (`checkReposVisible`). Follow-up and retry are not re-checked: they inherit the root's repo.
- * True when a refusal (or a failed read) has already landed on `reply`.
+ * The create's target by its shape alone: no repository (a repository-free task, which takes no baseBranch or
+ * workflow), or a repository with a well-formed `baseBranch`. Undefined once a refusal — `400 BAD_BASE_BRANCH`,
+ * or `400 BAD_WORKFLOW` for a workflow without a repo — has landed on `reply`.
  */
-export async function refusedAsUntracked(
-    request: FastifyRequest,
-    reply: FastifyReply,
-    opts: { repos: Awaited<ReturnType<typeof reposFor>>; repo: string | null }
-): Promise<boolean> {
-    const { repos, repo } = opts;
-    if (repo === null) {
-        bad(reply, ERROR_CODES.BAD_REPO, 'repo is required: name the repository the task runs against (owner/name)');
-        return true;
-    }
-    if (!repos) return false;
-    const [owner, name] = repo.split('/') as [string, string];
-    const check = async () =>
-        guard(
-            reply,
-            (e) => request.log.error({ err: e }, 'repo list read failed'),
-            () => checkReposVisible(repos, [{ owner, name }], { subject: 'the repository' })
-        );
-    let checked = await check();
-    if (!checked.ok) return true;
-    if (!checked.value.ok) {
-        repos.invalidate();
-        checked = await check();
-        if (!checked.ok) return true;
-    }
-    const verdict = checked.value;
-    if (verdict.ok) return false;
-    bad(reply, verdict.code, verdict.message, verdict.status);
-    return true;
-}
-
-const HTTP_UNPROCESSABLE = 422;
-/** The wall-clock bound on the whole create-time branch check; past it the read is inconclusive. */
-const BASE_BRANCH_CHECK_DEADLINE_MS = 5000;
-
-/**
- * Whether the create's `baseBranch` is confirmed absent on the remote: only a branch read that
- * answers `null` (GitHub's 404) refuses, with `422 UNKNOWN_BASE_BRANCH`. A throw, a timeout past
- * the deadline or a board that cannot read GitHub is inconclusive and accepts — the claim-time
- * `missing_base_branch` is the backstop. True once the refusal has landed on `reply`.
- */
-export async function refusedAsUnknownBranch(
-    orgs: OrgRegistry,
-    request: FastifyRequest,
-    reply: FastifyReply,
-    opts: { repo: string | null; baseBranch: string | null }
-): Promise<boolean> {
-    const { repo, baseBranch } = opts;
-    if (repo === null || baseBranch === null) return false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const deadline = new Promise<'deadline'>((resolve) => {
-        timer = setTimeout(() => resolve('deadline'), BASE_BRANCH_CHECK_DEADLINE_MS);
-    });
-    try {
-        const read = (async () => {
-            const branchHead = await branchHeadFor(orgs, request);
-            return branchHead ? await branchHead(repo, baseBranch) : 'unchecked';
-        })();
-        // A read that loses the race may reject later: swallow it so it is never unhandled.
-        read.catch(() => undefined);
-        const head = await Promise.race([read, deadline]);
-        if (head !== null) return false;
-    } catch (e) {
-        request.log.warn({ err: e }, 'base branch check inconclusive; accepting');
-        return false;
-    } finally {
-        clearTimeout(timer);
-    }
-    bad(
-        reply,
-        ERROR_CODES.UNKNOWN_BASE_BRANCH,
-        `"${repo}" has no branch ${baseBranch} the board can read`,
-        HTTP_UNPROCESSABLE
-    );
-    return true;
-}
-
-/**
- * The create's target: no repository (a repository-free task, which takes no baseBranch or workflow), or a
- * tracked repository whose `baseBranch` is well-formed and not confirmed absent. Resolves to the validated
- * branch (null when none was asked for), or undefined once a refusal — `400 BAD_BASE_BRANCH` for the shape or
- * a baseBranch without a repo, `400 BAD_WORKFLOW` for a workflow without a repo, `422 UNKNOWN_BASE_BRANCH` for a
- * confirmed-absent branch — has landed on `reply`.
- */
-async function checkedTarget(
-    orgs: OrgRegistry,
-    request: FastifyRequest,
+function targetShape(
     reply: FastifyReply,
     opts: { repo: string | null; rawBaseBranch: unknown; rawWorkflow: unknown }
-): Promise<string | null | undefined> {
-    const { repo } = opts;
-    if (repo === null) {
-        const branch = validateBaseBranchField(opts.rawBaseBranch);
-        if (!branch.ok) {
-            bad(reply, ERROR_CODES.BAD_BASE_BRANCH, branch.message);
-            return undefined;
-        }
-        if (branch.value !== null) {
-            bad(reply, ERROR_CODES.BAD_BASE_BRANCH, 'baseBranch requires a repo');
-            return undefined;
-        }
-        // Every shipped workflow publishes a pull request, so a repository-free create names none.
-        if (opts.rawWorkflow !== undefined && opts.rawWorkflow !== null) {
-            bad(reply, ERROR_CODES.BAD_WORKFLOW, 'a workflow needs a repository: name repo, or omit workflow');
-            return undefined;
-        }
-        return null;
-    }
-    if (await refusedAsUntracked(request, reply, { repos: await reposFor(orgs, request), repo })) return undefined;
-    const result = validateBaseBranchField(opts.rawBaseBranch);
-    if (!result.ok) {
-        bad(reply, ERROR_CODES.BAD_BASE_BRANCH, result.message);
+): string | null | undefined {
+    const branch = validateBaseBranchField(opts.rawBaseBranch);
+    if (!branch.ok) return void bad(reply, ERROR_CODES.BAD_BASE_BRANCH, branch.message);
+    if (opts.repo !== null) return branch.value;
+    if (branch.value !== null) return void bad(reply, ERROR_CODES.BAD_BASE_BRANCH, 'baseBranch requires a repo');
+    // Every shipped workflow publishes a pull request, so a repository-free create names none.
+    if (opts.rawWorkflow !== undefined && opts.rawWorkflow !== null) {
+        bad(reply, ERROR_CODES.BAD_WORKFLOW, 'a workflow needs a repository: name repo, or omit workflow');
         return undefined;
     }
-    if (await refusedAsUnknownBranch(orgs, request, reply, { repo, baseBranch: result.value })) return undefined;
-    return result.value;
+    return null;
 }
 
 /**
@@ -253,31 +138,19 @@ export async function handleCreateJob(orgs: OrgRegistry, request: FastifyRequest
      * one is objective mode — nothing resolves and the raw command is the job.
      */
     const workflowsStore = await workflowsFor(orgs, request);
-    const executorsStore = await executorsFor(orgs, request);
-    const selection = await usableSelection(request, reply, {
-        executors: executorsStore,
-        createdBy,
+    const baseBranch = targetShape(reply, { repo, rawBaseBranch: fields.baseBranch, rawWorkflow: fields.workflow });
+    if (baseBranch === undefined) return reply;
+    const selection = await launchableSelection(orgs, request, reply, {
+        repos: repo === null ? [] : [repo],
+        repo,
+        baseBranch,
         executor: simple.executor,
         scope: simple.executorScope,
+        skills,
+        userId: createdBy,
     });
     if (!selection) return reply;
-    const { executor, scope: executorScope, type: executorType } = selection;
-    const subject = {
-        userId: createdBy,
-        repo,
-        type: executorType,
-        config: selection.config,
-        connection: selection.connection,
-    };
-    if (await refusedAsMissingModelKey(request, reply, await orgs.for(orgOf(request)), subject)) return reply;
-    const baseBranch = await checkedTarget(orgs, request, reply, {
-        repo,
-        rawBaseBranch: fields.baseBranch,
-        rawWorkflow: fields.workflow,
-    });
-    if (baseBranch === undefined) return reply;
-    if (await refusedAsUnknownSkill(orgs, request, reply, { names: skills, repo, baseBranch, executorType }))
-        return reply;
+    const { executor, scope: executorScope } = selection;
     const resolved = await resolveLaunchWorkflow(request, reply, {
         workflowsStore,
         fields,
