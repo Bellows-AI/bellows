@@ -5,9 +5,11 @@
 # An event is the environment's: nobody here decides it. An action is a system decision of the actor in `by`.
 # An actor decides on what it saw, which may be out of date: volume.state is the truth, the other inputs are views.
 # `open` names the questions the owner has not settled: a `then` beside it is today's behaviour, not a decision.
+# A question with `decided` is settled and may be a source. `today` stays what the code did when it was asked, so where
+# the two differ the contract is ahead of the code.
 format: 1
 id: task-volume-ownership
-revision: 1
+revision: 2
 review: pending
 origin: The reaper could delete a task volume that a new claim had just adopted.
 scope: >-
@@ -73,8 +75,9 @@ inputs:
     type: enum
     values: [unknown, fresh, ttl, bound]
     meaning: >-
-      Time since the last finalize, or since the volume was created when the thread is removed. fresh: below the ttl.
-      ttl: from the ttl up to the bound. bound: past both. unknown: no usable date.
+      Time since the last finalize, or since the volume was created when the thread is removed. With no recorded end, time
+      since the volume was created or the board last recorded anything for the thread, whichever is later. fresh: below
+      the ttl. ttl: from the ttl up to the bound. bound: past both. unknown: no usable date.
   - id: thread.whole
     type: bool
     meaning: The last attempt's artifacts are all terminal and its checkpoint is complete.
@@ -165,8 +168,7 @@ assumptions:
   - id: A2
     statement: A reaper keeps running its rounds.
   - id: A3
-    statement: The board answers some later read, and the API server accepts some later delete.
-    open: U4
+    statement: The board answers some later read, and the API server accepts some later delete. Until then the volume stays.
   - id: A4
     statement: An owed export ends as proved or exhausted.
   - id: A5
@@ -187,11 +189,10 @@ guarantees:
     when: { board.read: unconfirmed }
     must_not: request_delete
   - id: R3
-    statement: The reaper SHALL NOT request a delete while a job of the thread is live or its last attempt has not finalized.
+    statement: The reaper SHALL NOT request a delete while a job of the thread is live.
     sources: S2
-    when: { thread.status: [live, unfinalized] }
+    when: { thread.status: live }
     must_not: request_delete
-    open: U5
   - id: R4
     statement: The reaper SHALL NOT request a delete before the ttl, or when the idle time is unknown.
     sources: S3
@@ -205,15 +206,14 @@ guarantees:
   - id: R6
     statement: The reaper SHALL NOT request a delete for a thread that is not whole while its transcript export is owed.
     sources: S4
-    when: { thread.status: finalized, thread.whole: false, thread.export: owed }
+    when: { thread.status: [finalized, unfinalized], thread.whole: false, thread.export: owed }
     must_not: request_delete
   - id: R7
     statement: A volume that stays unclaimed past the bound SHALL eventually be deleted.
-    sources: S9
+    sources: [S9, U1, U4, U5]
     assumes: [A2, A3, A4]
-    when: { volume.state: unclaimed, thread.status: [finalized, removed], thread.idle: bound }
+    when: { volume.state: unclaimed, thread.status: [finalized, unfinalized, removed], thread.idle: bound }
     eventually: accept_delete
-    open: [U1, U4]
   - id: R8
     statement: A claim SHALL NOT run on a volume whose stamp was not accepted.
     sources: [S5, S10]
@@ -231,10 +231,19 @@ guarantees:
     must: hand_back
   - id: R11
     statement: A claim that continues a session SHALL NOT start on an empty volume.
-    sources: S6
+    sources: [S6, U2]
     when: { claim.listed: deleting, claim.continues: true }
     must_not: create_empty
-    open: U2
+  - id: R12
+    statement: A claim SHALL hand the job back when the volume it stamped is already being deleted.
+    sources: U3
+    when: { claim.listed: present, claim.stamp: accepted, volume.state: deleting }
+    must: hand_back
+  - id: R13
+    statement: The reaper SHALL keep the volume of a thread with no recorded end up to the bound.
+    sources: U5
+    when: { thread.status: unfinalized, thread.idle: [unknown, fresh, ttl] }
+    must: keep
 
 scenarios:
   - id: R1.S1
@@ -262,6 +271,11 @@ scenarios:
     after: [attempt_finalized, time_passes, request_delete]
     when: { volume.state: unclaimed }
     then: accept_delete
+  - id: R7.S3
+    name: A thread that stopped without a recorded end is cleaned up at the bound
+    after: [time_passes, export_ends]
+    when: { reaper.listed: present, board.read: confirmed, thread.status: unfinalized, thread.idle: bound, thread.export: proved }
+    then: request_delete
   - id: R9.S1
     name: A follow-up arrives after the delete was accepted
     after: [request_delete, accept_delete, follow_up_queued]
@@ -272,6 +286,16 @@ scenarios:
     after: [request_delete, accept_delete, follow_up_queued, board_unreadable]
     when: { claim.listed: deleting, claim.continues: true, checkpoint.state: unconfirmed }
     then: hand_back
+  - id: R12.S1
+    name: The delete is accepted between the claim's listing and its stamp
+    after: [time_passes, follow_up_queued, request_delete, accept_delete]
+    when: { claim.listed: present, claim.stamp: accepted, volume.state: deleting }
+    then: hand_back
+  - id: R13.S1
+    name: A thread with no recorded end is past the ttl but not the bound
+    after: [time_passes]
+    when: { reaper.listed: present, board.read: confirmed, thread.status: unfinalized, thread.idle: ttl }
+    then: keep
 
 # An api_server row answers a delete that was requested. One row per case; no two rows of an actor cover the same case. The checker does not prove that no case is missing.
 decisions:
@@ -302,10 +326,9 @@ decisions:
     because: R3
   - id: D6
     by: reaper
-    when: { reaper.listed: present, board.read: confirmed, thread.status: unfinalized }
+    when: { reaper.listed: present, board.read: confirmed, thread.status: unfinalized, thread.idle: [unknown, fresh, ttl] }
     then: keep
-    because: R3
-    open: U5
+    because: R13
   - id: D7
     by: reaper
     when: { reaper.listed: present, board.read: confirmed, thread.status: [finalized, removed], thread.idle: [unknown, fresh] }
@@ -331,10 +354,19 @@ decisions:
     when: { reaper.listed: present, board.read: confirmed, thread.status: finalized, thread.idle: bound, thread.whole: false, thread.export: [proved, exhausted] }
     then: request_delete
     because: R7
-    open: U1
   - id: D12
     by: reaper
     when: { reaper.listed: present, board.read: confirmed, thread.status: removed, thread.idle: [ttl, bound] }
+    then: request_delete
+    because: R7
+  - id: D21
+    by: reaper
+    when: { reaper.listed: present, board.read: confirmed, thread.status: unfinalized, thread.idle: bound, thread.export: owed }
+    then: keep
+    because: R6
+  - id: D22
+    by: reaper
+    when: { reaper.listed: present, board.read: confirmed, thread.status: unfinalized, thread.idle: bound, thread.export: [proved, exhausted] }
     then: request_delete
     because: R7
   - id: D13
@@ -345,9 +377,8 @@ decisions:
   - id: D14
     by: claim
     when: { claim.listed: present, claim.stamp: accepted, volume.state: deleting }
-    then: adopt
-    because: R8
-    open: U3
+    then: hand_back
+    because: R12
   - id: D15
     by: claim
     when: { claim.listed: present, claim.stamp: refused }
@@ -373,7 +404,6 @@ decisions:
     when: { claim.listed: deleting, claim.continues: true, checkpoint.state: older }
     then: restore_next
     because: [R9, R11]
-    open: U2
   - id: D20
     by: claim
     when: { claim.listed: deleting, claim.continues: true, checkpoint.state: unusable }
@@ -388,6 +418,7 @@ unknowns:
       - Delete at the bound, as today.
       - Try once more to store a checkpoint before the delete.
       - Keep the volume until a person releases it.
+    decided: Yes. Delete at the bound, as today.
   - id: U2
     question: What does a follow-up get when the deleted volume held newer work than the checkpoint?
     today: The older checkpoint is restored and the session goes on.
@@ -395,6 +426,7 @@ unknowns:
       - Restore the older checkpoint, as today.
       - Restore it and tell the person which work is missing.
       - Refuse, as for a checkpoint that cannot be restored.
+    decided: The older checkpoint, as today.
   - id: U3
     question: Must a claim notice that the volume it stamps was already being deleted?
     today: >-
@@ -403,15 +435,18 @@ unknowns:
     options:
       - Hand the job back when the stamped volume is terminating.
       - Leave it to the pod, which cannot start on a terminating volume.
+    decided: Yes. Hand the job back when the stamped volume is terminating.
   - id: U4
     question: What is owed when the board or the API server keeps failing?
     today: The volume stays and every round tries again, without a limit or an escalation.
     options:
       - Accept that cleanup waits for as long as the failure lasts.
       - Require an alert after a stated time.
+    decided: Nothing more. Cleanup waits for as long as the failure lasts; alerting is left to monitoring.
   - id: U5
     question: Is the volume of a thread that stopped without a recorded end ever cleaned up?
     today: It is kept for as long as the thread exists on the board.
     options:
       - Keep it until the task is removed, as today.
       - Delete it at the bound, counted from the volume's creation.
+    decided: Yes. Delete it at the bound, counted as thread.idle says, once its transcript export is no longer owed.

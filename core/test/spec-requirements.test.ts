@@ -1,4 +1,6 @@
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
@@ -156,6 +158,20 @@ describe('checkContract', () => {
         expect(broken('    open: U1\n', '').errors[0]?.message).toContain('U1: no entry names it in open');
     });
 
+    const DECIDED = VALID.replace('today: Any time.', 'today: Any time.\n    decided: One minute.');
+
+    it('takes a decided question as a source, and refuses it in open', () => {
+        const cited = DECIDED.replace('sources: [S1]', 'sources: [S1, U1]').replace('    open: U1\n', '');
+        expect(check(cited).errors).toEqual([]);
+        expect(check(DECIDED).errors).toMatchObject([{ line: 60, col: 11, message: 'D2.open: U1 is decided' }]);
+    });
+
+    it('refuses an open question as a source', () => {
+        expect(broken('sources: [S1]', 'sources: [S1, U1]', 'U1')).toMatchObject({
+            errors: [{ message: 'R1.sources: U1 is not decided' }],
+        });
+    });
+
     it('refuses a quote its source holds twice', () => {
         expect(check(VALID, NOTES + NOTES).errors[0]?.message).toContain('contains this quote more than once');
     });
@@ -173,11 +189,20 @@ describe('the command', () => {
         return { code: main(files, (line) => lines.push(line)), text: lines.join('\n') };
     };
 
-    it('lists the review state and the open questions of a valid contract', () => {
+    it('lists the review state and the decisions of the shipped contract', () => {
         const { code, text } = run(pathOf('../../specs/task-volume/requirements.yaml'));
         expect(code).toBe(0);
         expect(text).toMatch(/revision \d+ is valid, review (pending|approved)/);
-        expect(text).toContain('open U1: ');
+        expect(text).toContain('decided U1: ');
+    });
+
+    it('lists the questions still open', () => {
+        const file = join(mkdtempSync(join(tmpdir(), 'spec-requirements-')), 'open.yaml');
+        const cites = VALID.replace('path: notes.md', 'path: AGENTS.md');
+        writeFileSync(file, cites.replace('never opens while locked', 'Under initial construction'));
+        const { code, text } = run(file);
+        expect(code).toBe(0);
+        expect(text).toContain('open U1: How long may an unlocked door wait?');
     });
 
     it('exits 1 with file:line:col on a broken contract, and 2 when there is nothing to read', () => {

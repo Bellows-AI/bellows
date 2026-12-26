@@ -23,8 +23,9 @@ TLA+ models of the board/driver protocols, checked in-process by the `tla` packa
 - A counterexample trace is reproduced as a fast integration test before a fix, never fixed from the trace alone
   (AGENTS.md: integration tests first).
 - A contract quotes its sources word for word, so rewording a quoted sentence fails the suite until the contract is
-  read again; a `then` beside `open` is today's behaviour, not a decision, and `review: pending` means the owner has
-  not approved the table — `node scripts/spec-requirements.mjs specs/task-volume/requirements.yaml` lists both.
+  read again; a `then` beside `open` is today's behaviour, not a decision; a question with `decided` binds even where
+  the code is behind; `review: pending` means the owner has not approved the table —
+  `node scripts/spec-requirements.mjs specs/task-volume/requirements.yaml` lists all three.
 - The checker refuses duplicate ids, dangling references and any condition but `input: value`; it does not look for
   conflicting or missing rules — `core/test/spec-requirements.test.ts`.
 - `tla` pulls `@typescript/typescript6`, whose `@typescript/old` alias would take `node_modules/.bin/tsc`; the

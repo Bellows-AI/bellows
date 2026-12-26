@@ -2,7 +2,7 @@
 // Checks a requirements contract (specs/<name>/requirements.yaml): ids, references, conditions, source quotes.
 //   node scripts/spec-requirements.mjs <requirements.yaml>...
 // Prints `file:line:col: error: …` per finding; for a valid contract, where its sources resolve, its review
-// state and the questions still open. Exit: 0 valid, 1 errors found, 2 usage.
+// state and its questions, open or decided. Exit: 0 valid, 1 errors found, 2 usage.
 // It does not decide whether the rules conflict or leave an input out: that needs a solver.
 import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative } from 'node:path';
@@ -37,7 +37,7 @@ const SECTIONS = {
         id: /^R\d+$/,
         fields: {
             statement: 'text',
-            sources: 'ref:sources',
+            sources: 'ref:sources,unknowns',
             assumes: 'ref:assumptions?',
             when: 'condition',
             must: 'ref:actions?',
@@ -60,7 +60,7 @@ const SECTIONS = {
             open: 'ref:unknowns?',
         },
     },
-    unknowns: { id: /^U\d+$/, fields: { question: 'text', today: 'text', options: 'texts' } },
+    unknowns: { id: /^U\d+$/, fields: { question: 'text', today: 'text', options: 'texts', decided: 'text?' } },
 };
 const OBLIGATIONS = ['must', 'must_not', 'eventually'];
 
@@ -150,8 +150,15 @@ export function checkContract(text, readSource) {
         for (const ref of nodes) {
             const id = textOf(ref);
             const target = id === undefined ? undefined : byId.get(id);
-            if (target && sections.includes(target.section)) referenced.add(id);
-            else report(ref, `${what}: ${show(ref)} is not defined in ${sections.join(' or ')}`);
+            if (!target || !sections.includes(target.section)) {
+                report(ref, `${what}: ${show(ref)} is not defined in ${sections.join(' or ')}`);
+                continue;
+            }
+            referenced.add(id);
+            // A question is `open` until it is decided; only then is it a source.
+            const decided = target.fields.has('decided');
+            if (target.section === 'unknowns' && decided === what.endsWith('.open'))
+                report(ref, `${what}: ${id} is ${decided ? 'decided' : 'not decided'}`);
         }
     };
 
@@ -245,7 +252,7 @@ export function checkContract(text, readSource) {
                     report(ref, `${id}: ${show(ref)} is an action of the ${actor}, not the ${by}`);
             }
         } else if (section === 'unknowns') {
-            if (!referenced.has(id)) report(idNode, `${id}: no entry names it in open, so nobody would see it`);
+            if (!referenced.has(id)) report(idNode, `${id}: no entry names it in open or sources, so nobody would see it`);
         } else if (section === 'sources') {
             const path = textOf(fields.get('path'));
             const quote = textOf(fields.get('quote'));
@@ -296,7 +303,8 @@ export function main(files, print = console.log) {
         }
         print(`${file}: ${contract.id} revision ${contract.revision} is valid, review ${contract.review}`);
         for (const [id, { path, line, col }] of Object.entries(spans)) print(`  ${id} ${path}:${line}:${col}`);
-        for (const { id, question } of contract.unknowns) print(`  open ${id}: ${question}`);
+        for (const { id, question, decided } of contract.unknowns)
+            print(decided ? `  decided ${id}: ${question} ${decided}` : `  open ${id}: ${question}`);
     }
     return failed ? 1 : 0;
 }
