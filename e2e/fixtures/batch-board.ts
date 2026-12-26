@@ -1,7 +1,6 @@
 import type { Page, Route } from '@playwright/test';
 import { UNKNOWN_BUCKET, emptyBlock, type Tokens, type UsageBlock, type UsageRow } from '@factory-ai/core/usage';
 import {
-    type BatchRecord,
     type BatchReportView,
     type BatchSummary,
     type BatchTaskState,
@@ -9,6 +8,7 @@ import {
     blankPlan,
     updateTask,
 } from '../../web/src/batch-model.js';
+import { type BareBatch, withStanding } from '../../web/test/batch-standing.js';
 import { measuredBlock } from './threads.js';
 
 /**
@@ -24,7 +24,7 @@ import { measuredBlock } from './threads.js';
 const HTTP_OK = 200;
 const HTTP_NOT_FOUND = 404;
 
-const summaryOf = (record: BatchRecord): BatchSummary => ({
+const summaryOf = (record: BareBatch): BatchSummary => ({
     id: record.id,
     title: record.plan.title,
     status: record.status,
@@ -48,7 +48,7 @@ const bareReport = (state: string): BatchReportView => ({
 });
 
 export class BatchBoard {
-    private readonly records = new Map<string, BatchRecord>();
+    private readonly records = new Map<string, BareBatch>();
     /** Each batch's report as the board would assemble it; a batch adopted without one names no task's next step. */
     private readonly reports = new Map<string, BatchReportView>();
     /** The state-changing requests the page made, as `<method> <path after /api/batches>`. */
@@ -60,18 +60,24 @@ export class BatchBoard {
         await this.page.route(/\/api\/batches(\/|\?|$)/, (route) => this.handle(route));
     }
 
-    adopt(record: BatchRecord, report?: BatchReportView): void {
+    adopt(record: BareBatch, report?: BatchReportView): void {
         this.records.set(record.id, record);
         if (report) this.reports.set(record.id, report);
     }
 
-    private held(id: string): BatchRecord {
+    private held(id: string): BareBatch {
         const record = this.records.get(id);
         if (!record) throw new Error(`the fake board holds no batch ${id}`);
         return record;
     }
 
-    private mutate(id: string, change: (record: BatchRecord) => BatchRecord): BatchRecord {
+    /** The record with the board's verdict on it, from each task's next step as its report names it. */
+    private answered(id: string) {
+        const next = (this.reports.get(id)?.tasks ?? []).map((task) => [task.key, task.next.action]);
+        return withStanding(this.held(id), Object.fromEntries(next));
+    }
+
+    private mutate(id: string, change: (record: BareBatch) => BareBatch): BareBatch {
         const next = change(this.held(id));
         this.records.set(id, next);
         return next;
@@ -96,13 +102,13 @@ export class BatchBoard {
         return route.fulfill({ status: HTTP_OK, json: this.answer(id, method, rest, request.postDataJSON()) });
     }
 
-    private answer(id: string, method: string, rest: string[], body: { version?: number; plan?: BatchRecord['plan'] }) {
+    private answer(id: string, method: string, rest: string[], body: { version?: number; plan?: BareBatch['plan'] }) {
         const now = new Date().toISOString();
         const [action] = rest;
         if (method === 'GET' && action === 'report') {
             return this.reports.get(id) ?? bareReport(this.held(id).status);
         }
-        if (method === 'GET') return this.held(id);
+        if (method === 'GET') return this.answered(id);
         if (method === 'PUT') {
             const next = this.mutate(id, (record) => ({
                 ...record,
@@ -114,13 +120,14 @@ export class BatchBoard {
         }
         if (action === 'validate') return { valid: true, version: this.held(id).version, plan: this.held(id).plan };
         if (action === 'start') {
-            return this.mutate(id, (record) => ({
+            this.mutate(id, (record) => ({
                 ...record,
                 status: 'running',
                 startedAt: now,
                 activeStage: record.plan.stages[0]?.key ?? null,
                 tasks: record.tasks.map((task) => ({ ...task, execution: 'pending' })),
             }));
+            return this.answered(id);
         }
         throw new Error(`the fake board has no answer for ${method} ${rest.join('/')} (${HTTP_NOT_FOUND})`);
     }
@@ -129,9 +136,9 @@ export class BatchBoard {
 /** A one-task batch running its first stage, `task-1` finished with a pull request. */
 function runningBatch(
     id: string,
-    over: { plan: Partial<BatchRecord['plan']>; task?: Partial<BatchTaskState> },
-    verification: BatchRecord['verification'] = []
-): BatchRecord {
+    over: { plan: Partial<BareBatch['plan']>; task?: Partial<BatchTaskState> },
+    verification: BareBatch['verification'] = []
+): BareBatch {
     const plan = updateTask({ ...blankPlan('acme/widgets'), ...over.plan }, 'task-1', (task) => ({
         ...task,
         objective: 'Bump it',
@@ -171,7 +178,7 @@ function runningBatch(
 }
 
 /** The batch-detail states the nightly gallery shoots: each a record, and the report the board would assemble. */
-export const BATCH_DETAIL_STATES: Record<string, { record: BatchRecord; report?: BatchReportView }> = {
+export const BATCH_DETAIL_STATES: Record<string, { record: BareBatch; report?: BatchReportView }> = {
     'verification-failed': {
         record: runningBatch('0f53d75f-0000-4000-8000-000000000654', { plan: { title: 'Held stage' } }, [
             {
@@ -265,7 +272,7 @@ export type UsageVariant = 'live' | 'completed' | 'unavailable';
  * write, `task-4` not started. `live` is provisional; `unavailable` is a telemetry outage with `task-4`
  * removed after the start, so the total is partial.
  */
-export function usageBatch(id: string, variant: UsageVariant): { record: BatchRecord; report: BatchReportView } {
+export function usageBatch(id: string, variant: UsageVariant): { record: BareBatch; report: BatchReportView } {
     const base = runningBatch(id, { plan: { title: `Usage ${variant}` } });
     const plan = ['task-2', 'task-3', 'task-4'].reduce(
         (acc, key) =>
@@ -284,7 +291,7 @@ export function usageBatch(id: string, variant: UsageVariant): { record: BatchRe
         ['task-3', done ? 'succeeded' : 'running'],
         ['task-4', variant === 'unavailable' ? 'failed' : 'pending'],
     ];
-    const record: BatchRecord = {
+    const record: BareBatch = {
         ...base,
         status: done ? 'completed' : 'running',
         completedAt: done ? base.startedAt : null,
@@ -295,7 +302,8 @@ export function usageBatch(id: string, variant: UsageVariant): { record: BatchRe
             execution,
             pr: key === 'task-1' ? base.tasks[0]!.pr : 'none',
             gate: key === 'task-1' ? 'passed' : 'open',
-            waitReason: null,
+            // The board records why with every failure in a live batch; this task's thread was removed.
+            waitReason: execution === 'failed' ? 'thread removed' : null,
         })),
     };
     const down = variant === 'unavailable';
