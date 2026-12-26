@@ -1262,6 +1262,7 @@ describe('a claim adopting a task volume against the reaper', () => {
             uid: string;
             resourceVersion: string;
             creationTimestamp: string;
+            deletionTimestamp?: string;
             labels: Record<string, string>;
             annotations?: Record<string, string>;
         };
@@ -1274,6 +1275,8 @@ describe('a claim adopting a task volume against the reaper', () => {
     function apiServer() {
         const store = new Map<string, Stored>();
         const log: string[] = [];
+        /** Claims a pod still uses: a delete marks them, and they go only with the pod. */
+        const mounted = new Set<string>();
         let version = 0;
         let uids = 0;
         /** Runs once, just before the first DELETE is evaluated: a claim landing after the reaper's last read. */
@@ -1324,7 +1327,7 @@ describe('a claim adopting a task volume against the reaper', () => {
                     merge(found.metadata.annotations, patch.annotations ?? {}),
                 ].some(Boolean);
                 if (moved) found.metadata.resourceVersion = String(++version);
-                return ok({});
+                return ok(found);
             }
             if (method === 'DELETE') {
                 if (beforeDelete) {
@@ -1337,7 +1340,8 @@ describe('a claim adopting a task volume against the reaper', () => {
                 if (want?.uid && want.uid !== found.metadata.uid) return ok({}, 409);
                 if (want?.resourceVersion && want.resourceVersion !== found.metadata.resourceVersion)
                     return ok({}, 409);
-                store.delete(name);
+                if (mounted.has(name)) found.metadata.deletionTimestamp = '2026-01-01T00:00:00Z';
+                else store.delete(name);
                 return ok({});
             }
             return ok({}, 405);
@@ -1345,6 +1349,7 @@ describe('a claim adopting a task volume against the reaper', () => {
         return {
             store,
             log,
+            mounted,
             request,
             failPatches: false,
             beforeDeleteDo: (run: () => Promise<void>) => {
@@ -1428,6 +1433,30 @@ describe('a claim adopting a task volume against the reaper', () => {
                     method === 'PATCH' ? { status: 500, body: '{}' } : server.request(method, path, body, options),
             };
             await expect(ensureTaskVolume(failing, claimJob())).rejects.toThrow(/adopting the task volume/);
+        });
+
+        it('hands the claim back when the delete lands between its listing and its patch, then takes the next generation', async () => {
+            const server = apiServer();
+            await seed(server);
+            server.mounted.add(NAME);
+            const checkpoint = {
+                bytes: 4,
+                truncated: false,
+                superseded: false,
+                chunks: [{ offset: 0, length: 4, sha256: 'b'.repeat(64) }],
+            };
+            const racing: K8sDeps = {
+                ...depsOf(server),
+                checkpoints: { checkpoint: async () => ({ state: 'found' as const, checkpoint }) },
+                request: async (method, path, body, options) => {
+                    if (method === 'PATCH') await sweepOf(server.request)();
+                    return server.request(method, path, body, options);
+                },
+            };
+            await expect(ensureTaskVolume(racing, claimJob())).rejects.toThrow('the volume is being deleted');
+            const next = claimJob();
+            await ensureTaskVolume(racing, next);
+            expect(next).toMatchObject({ taskGeneration: 2, taskRestore: { restored: false } });
         });
 
         it('adopts the volume a lost create race left, too', async () => {

@@ -230,7 +230,7 @@ describe('the worktree sync', () => {
         const held = () =>
             routed((method, path) =>
                 method === 'PATCH' && path.startsWith(`/api/v1/namespaces/${namespace}/persistentvolumeclaims`)
-                    ? { status: 200, body: '{}' }
+                    ? { status: 200, body: JSON.stringify({ metadata: { name: path.split('/').at(-1) } }) }
                     : method === 'GET' && path.startsWith(`/api/v1/namespaces/${namespace}/persistentvolumeclaims`)
                       ? {
                             status: 200,
