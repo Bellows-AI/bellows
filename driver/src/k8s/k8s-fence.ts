@@ -39,6 +39,7 @@ import {
     type IncarnationUids,
     retryUnconfirmed,
     type TeardownIdentity,
+    unprovenReport,
 } from './k8s-teardown.js';
 import {
     CLAIM_ROUNDS,
@@ -270,14 +271,14 @@ export async function releaseClaimAfterGroupEnd(
         groups?: readonly GroupRef[];
         observed?: ObservedClaim;
         holderWriters?: boolean;
-        /** Told why an answer it depended on proved nothing (a refused read, a group not confirmed ended). */
+        /** Told why an answer it depended on proved nothing (a refused read, a group not confirmed ended); logged otherwise. */
         onUnproven?: (reason: string) => void;
     } = {}
 ): Promise<boolean> {
-    const unproven = ends.onUnproven ?? (() => undefined);
-    const claimNow = () => readObserved(deps, job, unproven);
     // A taken-over group is addressed by its own lease (`ownGroup`); the claim is its holder's.
     const holder = ends.observed?.holder ?? job.claimHolder ?? job.leaseToken;
+    const unproven = ends.onUnproven ?? unprovenReport(deps, job, holder);
+    const claimNow = () => readObserved(deps, job, unproven);
     if (ends.observed) {
         const now = await claimNow();
         if (now?.uid !== ends.observed.uid || now.holder !== holder) return false;
@@ -285,9 +286,8 @@ export async function releaseClaimAfterGroupEnd(
     // A recovery's claim goes only with no group of its holder still
     // writing — another invocation's, or a pod outliving its Job's delete.
     if ((ends.observed || ends.holderWriters) && !(await holderQuiet(deps, job, holder, unproven))) return false;
-    const groups = { holder, groups: ends.groups ?? [], groupLease: groupLeaseOf(job), unproven };
-    if (!(await groupsEnded(deps, groups))) return false;
-    const claim = await claimNow();
+    const ended = { holder, groups: ends.groups ?? [], groupLease: groupLeaseOf(job), unproven };
+    const claim = (await groupsEnded(deps, ended)) ? await claimNow() : null;
     if (claim?.holder !== holder || (ends.observed && claim.uid !== ends.observed.uid)) return false;
     return deleteClaim(deps, job, claim.uid, unproven);
 }
