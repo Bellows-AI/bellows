@@ -77,7 +77,8 @@ inputs:
     type: enum
     values: [turn, review, replay]
     meaning: >-
-      turn: a normal run of the thread. review: a reviewer's run. replay: a run of a replayed thread, its reviewers included.
+      turn: a normal run of the thread. review: a reviewer's run, on a replayed thread too. replay: any other run of a
+      replayed thread.
   - id: root.role
     type: enum
     values: [coordinator, task, agent, subagent]
@@ -395,6 +396,10 @@ scenarios:
   - id: R6.S1
     name: A reviewer of a repository-free task calls the board
     when: { call.door: mcp, attempt.seen: live, root.role: coordinator, attempt.kind: review }
+    then: refuse_token
+  - id: R6.S2
+    name: A reviewer of a replayed task reads the board
+    when: { call.door: mcp, attempt.seen: live, root.role: task, attempt.kind: review }
     then: refuse_token
   - id: R7.S1
     name: The next attempt of a coordinator calls after a takeover

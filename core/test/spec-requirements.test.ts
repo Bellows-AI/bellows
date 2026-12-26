@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -254,6 +254,14 @@ describe('the command', () => {
         expect(code).toBe(0);
         expect(text).toMatch(/revision \d+ is valid, review (pending|approved)/);
         expect(text).toContain('decided U1: ');
+    });
+
+    it('accepts every contract under specs/', () => {
+        const files = readdirSync(pathOf('../../specs'))
+            .map((dir) => pathOf(`../../specs/${dir}/requirements.yaml`))
+            .filter((file) => existsSync(file));
+        expect(files.length).toBeGreaterThan(1);
+        expect(run(...files).code).toBe(0);
     });
 
     it('lists the questions still open', () => {
