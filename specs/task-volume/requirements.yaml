@@ -10,7 +10,7 @@
 format: 1
 id: task-volume-ownership
 revision: 2
-review: pending
+review: approved
 origin: The reaper could delete a task volume that a new claim had just adopted.
 scope: >-
   One generation of one thread's task volume on kubernetes, and only claims of that thread. Left out: a thread's first
