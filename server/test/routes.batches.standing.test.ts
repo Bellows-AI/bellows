@@ -122,6 +122,33 @@ describe('batch standing', () => {
         expect(cancelled.json().standing).toMatchObject({ verdict: 'cancelled', fence: 'cancelled' });
     });
 
+    it('ends the settle long-poll when a task needs a person beside one still running', async () => {
+        const { call, batches, started } = await setup();
+        const id = await started();
+        batches.mark(id, 'a', { execution: 'stopped' });
+        batches.mark(id, 'b', { execution: 'running' });
+        const held = await call('GET', `/api/batches/${id}?waitFor=terminal&timeout=1`);
+        expect(held.json()).toMatchObject({
+            result: 'needs_attention',
+            batch: { standing: { verdict: 'needs_attention', attention: [{ key: 'a' }] } },
+        });
+    });
+
+    it('holds on over a cancelled batch whose task still runs, and over a standing it cannot read', async () => {
+        const { call, batches, started } = await setup();
+        const id = await started();
+        batches.mark(id, 'a', { execution: 'stopped' });
+        batches.mark(id, 'b', { execution: 'running' });
+        batches.snapshot = async () => {
+            throw new Error('the database is gone');
+        };
+        const unread = await call('GET', `/api/batches/${id}?waitFor=terminal&timeout=1`);
+        expect(unread.json()).toMatchObject({ result: 'timeout', batch: { standing: { verdict: 'inconclusive' } } });
+        await call('POST', `/api/batches/${id}/cancel`, {});
+        const fenced = await call('GET', `/api/batches/${id}?waitFor=terminal&timeout=1`);
+        expect(fenced.json()).toMatchObject({ result: 'timeout' });
+    });
+
     it.each(['succeeded', 'running'])(
         'a cancelled batch with a %s task is cancelled, naming the fence',
         async (execution) => {
