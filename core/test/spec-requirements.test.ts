@@ -70,6 +70,54 @@ describe('specs/task-volume/requirements.yaml', () => {
     });
 });
 
+/** What the task delegation contract cites, in the order it cites them. */
+const DELEGATION_CITED = [
+    'docs/mcp.md',
+    'docs/gateway.md',
+    'AGENTS.md',
+    'server/src/auth/task-caller.ts',
+    'server/src/gateway/routes/bellows.ts',
+    'server/src/db/jobs/job-store-orchestration.ts',
+    'docs/api.md',
+    'server/src/db/jobs/job-store-thread-refusal.ts',
+];
+
+describe('specs/task-delegation/requirements.yaml', () => {
+    const file = pathOf('../../specs/task-delegation/requirements.yaml');
+    const { errors, contract, spans } = checkContract(readFileSync(file, 'utf8'), readRepoFile);
+    const rowsThat = (action: string) =>
+        (contract?.decisions ?? []).filter((row) => [row.then].flat().includes(action)).map((row) => row.when);
+
+    it('is valid, and every source it quotes is found', () => {
+        expect(errors).toEqual([]);
+        expect(Object.keys(spans)).toEqual(contract?.sources.map((source) => source.id));
+        expect([...new Set(contract?.sources.map((source) => source.path))]).toEqual(DELEGATION_CITED);
+    });
+
+    it('admits only a live, repository-free task that is no agent’s and no review', () => {
+        expect(rowsThat('admit')).toEqual([
+            {
+                'call.door': 'mcp',
+                'attempt.seen': 'live',
+                'root.has_repo': false,
+                'root.agent': false,
+                'attempt.kind': ['turn', 'replay'],
+            },
+        ]);
+    });
+
+    it('performs a task’s write only for a turn still live at commit, and only on its own subtree', () => {
+        const writes = rowsThat('perform').filter(
+            (when) => when['caller.kind'] === 'task' && when['call.kind'] !== 'read'
+        );
+        expect(writes.map((when) => [when['call.kind'], when['call.target']])).toEqual([
+            [['create', 'invoke'], undefined],
+            [['follow_up', 'stop', 'retry'], 'subtree'],
+        ]);
+        for (const when of writes) expect(when).toMatchObject({ 'attempt.kind': 'turn', 'attempt.at_commit': 'live' });
+    });
+});
+
 describe('checkContract', () => {
     it('accepts the fixture and says where its quote is', () => {
         const { errors, contract, spans } = check(VALID);
