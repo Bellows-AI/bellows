@@ -60,6 +60,7 @@
         "core/src/deployment-mode.ts",
         "core/src/executor-providers.ts",
         "core/src/executors.ts",
+        "core/src/guards.ts",
         "core/src/model-providers.ts",
         "core/src/openai-compatible.ts"
     ],

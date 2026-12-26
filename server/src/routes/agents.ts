@@ -7,10 +7,8 @@ import { UUID } from '../identifiers.js';
 import type { OrgRegistry } from '../orgs.js';
 import { finishAgentWrite, parseAgentBody } from './agent-input.js';
 import { bad, body } from './helpers.js';
-import { executorsFor, reposFor, workflowsFor } from './jobs/job-context.js';
-import { refusedAsMissingModelKey, refusedAsUnusable } from './jobs/executor-usable.js';
-import { refusedAsUnknownBranch, refusedAsUntracked } from './jobs/job-handlers-worker.js';
-import { refusedAsUnknownSkill } from './jobs/job-skill-refusal.js';
+import { workflowsFor } from './jobs/job-context.js';
+import { launchableSelection } from './jobs/launch-checks.js';
 
 const BYTES_PER_KIB = 1024;
 const BODY_LIMIT_KIB = 64;
@@ -95,35 +93,17 @@ async function checkedWrite(
         return null;
     }
     const write = finished.value;
-    const repos = await reposFor(orgs, request);
-    for (const repo of write.repos) {
-        if (await refusedAsUntracked(request, reply, { repos, repo })) return null;
-    }
-    const usable = await refusedAsUnusable(request, reply, {
-        executors: await executorsFor(orgs, request),
-        createdBy: caller.user.id,
-        executor: write.executor,
+    const { repos, repo, baseBranch, executor, skills } = write;
+    const selection = await launchableSelection(orgs, request, reply, {
+        repos,
+        repo,
+        baseBranch,
+        executor,
         scope: ORG_SCOPE,
-    });
-    if (usable === 'refused') return null;
-    const rt = await orgs.for(orgOf(request));
-    const subject = {
+        skills,
         userId: caller.user.id,
-        repo: write.repo,
-        type: usable.type,
-        config: usable.config,
-        connection: usable.connection,
-    };
-    if (await refusedAsMissingModelKey(request, reply, rt, subject)) return null;
-    if (await refusedAsUnknownBranch(orgs, request, reply, { repo: write.repo, baseBranch: write.baseBranch }))
-        return null;
-    const unknownSkill = await refusedAsUnknownSkill(orgs, request, reply, {
-        names: write.skills,
-        repo: write.repo,
-        baseBranch: write.baseBranch,
-        executorType: usable.type,
     });
-    return unknownSkill ? null : write;
+    return selection ? write : null;
 }
 
 async function handleList(orgs: OrgRegistry, request: FastifyRequest, reply: FastifyReply) {

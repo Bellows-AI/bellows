@@ -25,7 +25,7 @@ const renderPageAt = (path: string) =>
 
 /** the web learns `batches` from `/api/auth/me` and shows nothing batch-shaped while it is not true. */
 const TASK = publishedThread[0]!.id;
-const BATCH = { id: 'bbbbbbbb-0000-4000-8000-000000000001', title: 'Rollout batch' };
+const BATCH = { id: 'bbbbbbbb-0000-4000-8000-000000000001', title: 'Rollout batch', status: 'running' };
 
 /** The board as the shell reads it, with `batches` set (or the key missing, a malformed `/me`). */
 function board(batches: boolean | 'missing') {

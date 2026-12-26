@@ -1,3 +1,4 @@
+import { UUID } from '../identifiers.js';
 import { ERROR_CODES } from '@factory-ai/core/contract';
 import type { FastifyPluginAsync, FastifyReply } from 'fastify';
 import { bad } from './helpers.js';
@@ -5,7 +6,6 @@ import { HTTP_UNAVAILABLE, OAUTH_PATHS, cookieSessionOf, noStore, type OAuthRout
 
 const HTTP_OK = 200;
 const HTTP_NOT_FOUND = 404;
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * The connected-apps API (docs/auth.md): a member lists and ends the MCP grant families they hold in every

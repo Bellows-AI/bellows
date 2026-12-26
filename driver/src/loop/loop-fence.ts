@@ -111,6 +111,15 @@ export function handOverConflict(job: BoardJob, synced: SyncResult): void {
     if (synced.conflicts?.length) job.turnContext = withConflictContext(job.turnContext, synced.conflicts);
 }
 
+/** Gives an abandoned step's checkout claim back; one that stays held blocks the next attempt, so it is named. */
+const releaseOwnClaim = async (rt: LoopRuntime, job: BoardJob): Promise<void> => {
+    try {
+        await rt.runner.releaseFence?.(job);
+    } catch (e) {
+        rt.log(`job ${job.id}: could not release the checkout claim of an abandoned step: ${describeError(e)}`);
+    }
+};
+
 /**
  * The claim an ABANDONED sync still holds. The attempt walked away before the sync answered, so
  * `ctx.fenced` was never set and the stand-down fence has nothing to give back — yet an ok sync
@@ -120,8 +129,9 @@ export function handOverConflict(job: BoardJob, synced: SyncResult): void {
 export function releaseAbandonedSync(rt: LoopRuntime, job: BoardJob, syncing: Promise<SyncResult>): void {
     void syncing
         .then((result) => {
-            if (result.ok) return rt.runner.releaseFence?.(job);
+            if (result.ok) return releaseOwnClaim(rt, job);
         })
+        // The sync's own failure is its attempt's to report.
         .catch(() => {});
 }
 
@@ -129,8 +139,9 @@ export function releaseAbandonedSync(rt: LoopRuntime, job: BoardJob, syncing: Pr
 export function releaseAbandonedAdoption(rt: LoopRuntime, job: BoardJob, adopting: Promise<unknown>): void {
     void adopting
         .then((run) => {
-            if (run) return rt.runner.releaseFence?.(job);
+            if (run) return releaseOwnClaim(rt, job);
         })
+        // The adoption's own failure is its attempt's to report.
         .catch(() => {});
 }
 

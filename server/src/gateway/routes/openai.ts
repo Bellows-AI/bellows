@@ -11,6 +11,7 @@ import {
     type PlatformModelProvider,
     redirectsPlatformCredential,
 } from '@factory-ai/core/contract';
+import { isRecord } from '../../guards.js';
 import { validBase } from '../../provider-keys/input-rules.js';
 import { type GatewayRefusal, type GatewayRequest, type GatewayRoute, upstreamUrl } from '../gateway-route.js';
 import { resolveAttemptExecutor } from '../model-credential.js';
@@ -58,8 +59,6 @@ export interface OpenAiInput {
     request: GatewayRequest;
 }
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-    typeof value === 'object' && value !== null && !Array.isArray(value);
 const nonEmpty = (value: unknown): value is string => typeof value === 'string' && value !== '';
 export const unknownRoute = (): GatewayRefusal => ({
     refused: true,

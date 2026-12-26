@@ -166,8 +166,14 @@ export async function defaultExecutorOf(
     return 'refused';
 }
 
+/** The profile a selection runs on, by the name and scope the task is stamped with. */
+export interface UsableSelection extends UsableProfile {
+    executor: string | null;
+    scope: ExecutorScope;
+}
+
 /**
- * What `POST /api/jobs` runs on: the named profile, or the caller's default when none is named, checked usable either
+ * What a launch runs on: the named profile, or the caller's default when none is named, checked usable either
  * way, with the executor type its CLI runs. Null once a refusal is on `reply`. A board with no executor store or no caller keeps a
  * null executor and a `known` null type.
  */
@@ -180,13 +186,7 @@ export async function usableSelection(
         executor: string | null;
         scope: ExecutorScope;
     }
-): Promise<{
-    executor: string | null;
-    scope: ExecutorScope;
-    type: ExecutorTypeRead;
-    config: Record<string, unknown> | null;
-    connection: SelectedProfileConnection | null;
-} | null> {
+): Promise<UsableSelection | null> {
     let { executor, scope } = opts;
     if (executor === null) {
         const fallback = await defaultExecutorOf(request, reply, opts);

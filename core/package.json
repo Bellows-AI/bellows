@@ -12,6 +12,10 @@
             "types": "./dist/entries/contract.d.ts",
             "import": "./dist/entries/contract.js"
         },
+        "./guards": {
+            "types": "./dist/entries/guards.d.ts",
+            "import": "./dist/entries/guards.js"
+        },
         "./integrations": {
             "types": "./dist/entries/integrations.d.ts",
             "import": "./dist/entries/integrations.js"

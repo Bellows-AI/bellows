@@ -7,6 +7,7 @@
  * an unknown field (a `dependsOn` above all) is refused rather than ignored.
  */
 
+import { isRecord } from './guards.js';
 import { BATCH_BRANCH_LIMIT, isBranchName } from './branch-name.js';
 import { EXECUTOR_SCOPES, type ExecutorScope, USER_SCOPE } from './executors.js';
 
@@ -125,8 +126,6 @@ export type BatchPlanResult = { ok: true; plan: BatchPlan } | { ok: false; issue
 
 type Raw = Record<string, unknown>;
 
-const isObject = (value: unknown): value is Raw => typeof value === 'object' && value !== null && !Array.isArray(value);
-
 class Issues {
     readonly list: BatchPlanIssue[] = [];
     add(path: string, message: string): void {
@@ -221,7 +220,7 @@ function list(raw: unknown, path: string, max: number, issues: Issues): unknown[
 
 /** The object at `path`, with its unknown fields refused; undefined (and refused) for anything else. */
 function objectAt(raw: unknown, known: readonly string[], path: string, issues: Issues): Raw | undefined {
-    if (!isObject(raw)) {
+    if (!isRecord(raw)) {
         issues.add(path, 'must be an object');
         return undefined;
     }

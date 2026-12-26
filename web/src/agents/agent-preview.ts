@@ -3,6 +3,7 @@ import {
     type AgentParam,
     renderAgentParamMap,
     renderAgentPrompt,
+    agentPlaceholdersOf,
 } from '@factory-ai/core/contract';
 
 /**
@@ -41,14 +42,11 @@ export interface Preview {
     workflow: { name: string; value: string }[] | null;
 }
 
-const PLACEHOLDER = /\{\{([^{}]*)\}\}/g;
-const PARAM_REF = /^param\.([a-z0-9][a-z0-9-]{0,63})$/;
-
 /** The placeholders of `text` that name no declared parameter, read before any substitution. */
 const undeclaredIn = (text: string, names: ReadonlySet<string>): string[] =>
-    [...text.matchAll(PLACEHOLDER)]
-        .filter((match) => !names.has(PARAM_REF.exec((match[1] ?? '').trim())?.[1] ?? ''))
-        .map((match) => match[0]);
+    agentPlaceholdersOf(text)
+        .filter(({ param }) => param === null || !names.has(param))
+        .map((placeholder) => placeholder.text);
 
 /** A sample cannot satisfy an arbitrary pattern, so the preview renders without it. */
 const withoutPattern = ({ pattern: _pattern, ...rest }: AgentParam): AgentParam => rest;

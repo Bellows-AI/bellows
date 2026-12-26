@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom';
 import { useBatchList } from '../api/useBatches.js';
-import { summaryVerdict, VERDICT_LABEL, VERDICT_PILL, type BatchSummary } from '../batch-model.js';
+import { statusPill, type BatchSummary } from '../batch-model.js';
 import { DataTable, type DataTableColumn } from '../components/DataTable.js';
 import { PageHeader } from '../components/PageHeader.js';
 import { RelativeTime } from '../components/RelativeTime.js';
@@ -22,10 +22,10 @@ const COLUMNS: DataTableColumn<BatchSummary>[] = [
         key: 'status',
         label: 'Status',
         cell: (batch) => {
-            const verdict = summaryVerdict(batch);
-            return <span className={VERDICT_PILL[verdict]}>{VERDICT_LABEL[verdict]}</span>;
+            const pill = statusPill(batch.status);
+            return <span className={pill.className}>{pill.label}</span>;
         },
-        sortValue: (batch) => VERDICT_LABEL[summaryVerdict(batch)],
+        sortValue: (batch) => statusPill(batch.status).label,
     },
     {
         key: 'tasks',

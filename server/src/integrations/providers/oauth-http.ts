@@ -1,3 +1,4 @@
+import { isRecord } from '../../guards.js';
 import type { ExchangeResult, IssuedTokens } from '../oauth-provider.js';
 
 /** What every outbound OAuth provider's hooks share (docs/connections.md): a bounded body read and the token answer. */
@@ -32,9 +33,6 @@ export async function readCapped(res: Response): Promise<string> {
     }
     return Buffer.concat(chunks).toString('utf8');
 }
-
-export const isRecord = (value: unknown): value is Record<string, unknown> =>
-    typeof value === 'object' && value !== null && !Array.isArray(value);
 
 export const sortedScopes = (scopes: Iterable<string>): string[] => [...new Set(scopes)].sort();
 

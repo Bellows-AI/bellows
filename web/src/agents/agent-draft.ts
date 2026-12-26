@@ -17,6 +17,7 @@ import {
     type AgentParamType,
     type AgentView,
     type AgentWrite,
+    agentParamNamesOf,
 } from '@factory-ai/core/contract';
 
 /** One declared parameter as the form edits it: every input is text, `key` is the React key. */
@@ -197,20 +198,7 @@ export const slugOf = (name: string): string =>
         .slice(0, SLUG_LIMIT)
         .replace(/-+$/, '');
 
-const PLACEHOLDER = /\{\{([^{}]*)\}\}/g;
-const PARAM_REF = /^param\.([a-z0-9][a-z0-9-]{0,63})$/;
 const UUID_LIKE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-/** The parameter names `text` references, or the first placeholder that is not `{{param.name}}`. Same grammar as the server. */
-export function placeholdersOf(text: string): { names: string[] } | { bad: string } {
-    const names: string[] = [];
-    for (const match of text.matchAll(PLACEHOLDER)) {
-        const ref = PARAM_REF.exec((match[1] ?? '').trim());
-        if (!ref) return { bad: match[0] };
-        names.push(ref[1] as string);
-    }
-    return { names };
-}
 
 /** The first problem in one declared parameter's own fields, or null. */
 function paramProblem(param: ParamDraft, at: string): string | null {
@@ -262,7 +250,7 @@ function paramsProblem(params: readonly ParamDraft[]): string | null {
 function templateProblem(template: string, declared: ReadonlySet<string>): string | null {
     if (template.trim() === '') return 'Write the prompt template.';
     if (template.length > AGENT_PROMPT_LIMIT) return `The template is longer than ${AGENT_PROMPT_LIMIT} characters.`;
-    const found = placeholdersOf(template);
+    const found = agentParamNamesOf(template);
     if ('bad' in found) return `${found.bad} is not a placeholder: write {{param.name}}`;
     const unknown = found.names.find((name) => !declared.has(name));
     return unknown === undefined ? null : `{{param.${unknown}}} names a parameter that is not declared.`;
@@ -283,7 +271,7 @@ function paramMapProblem(
         if (value.length > AGENT_PARAM_MAP_VALUE_LIMIT) {
             return `Workflow parameter “${name}” is longer than ${AGENT_PARAM_MAP_VALUE_LIMIT} characters.`;
         }
-        const found = placeholdersOf(value);
+        const found = agentParamNamesOf(value);
         if ('bad' in found)
             return `Workflow parameter “${name}”: ${found.bad} is not a placeholder: write {{param.name}}`;
         const unknown = found.names.find((n) => !declared.has(n));

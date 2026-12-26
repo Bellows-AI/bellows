@@ -1,3 +1,4 @@
+import { UUID } from '../identifiers.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { PATH_CHECK_ORIGIN, safeReturnPath } from '../auth/session.js';
 import { hashState, recoverAuthorization as recover, requireTrusted } from './authorization-complete.js';
@@ -38,7 +39,6 @@ export type {
 export { callbackPath } from './authorization-types.js';
 
 const RANDOM_BYTES = 32;
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const refuse = (reason: Extract<StartAuthorizationResult, { ok: false }>['reason']): StartAuthorizationResult => ({
     ok: false,
     reason,

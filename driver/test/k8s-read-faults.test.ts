@@ -9,7 +9,7 @@
  * (`k8s-runner.ts`) are not replayed here — their docker twins are.
  */
 import { randomUUID } from 'node:crypto';
-import { describe } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { Board, BoardJob } from '../src/board/board.js';
 import { loadDriverConfig } from '../src/config.js';
 import { commandMark } from '../src/runner.js';
@@ -563,3 +563,48 @@ scenario(
     },
     {}
 );
+
+/** A hard kill that did not happen leaves a line an operator can read, and never the attempt's lease token. */
+describe('what the kubernetes hard kill reports', () => {
+    type Answer = (path: string) => { status: number; body: string };
+    async function kill(answer: Answer, act: 'kill' | 'releaseFence' = 'kill') {
+        const job = freshJob();
+        const logs: string[] = [];
+        const runner = createKubernetesRunner(
+            CONFIG,
+            async (_method, path) => answer(path),
+            async () => {},
+            { steps: quietSteps(), log: (line) => logs.push(line) }
+        );
+        await runner[act]?.(job);
+        return { job, logs };
+    }
+
+    it('says so when the end of the group could not be confirmed', async () => {
+        const { job, logs } = await kill(() => ({ status: 500, body: '{}' }));
+        expect(logs).toHaveLength(1);
+        expect(logs[0]).toContain(`job ${job.id}`);
+        expect(logs[0]).toContain('could not confirm that the runner ended');
+        expect(logs[0]).not.toContain(job.leaseToken);
+    });
+
+    const gone = (path: string) =>
+        path.includes('labelSelector')
+            ? { status: 200, body: JSON.stringify({ kind: 'List', metadata: {}, items: [] }) }
+            : { status: 404, body: '{}' };
+
+    it('is quiet when the group is already gone', async () => {
+        expect((await kill(gone)).logs).toEqual([]);
+    });
+
+    it.each(['kill', 'releaseFence'] as const)(
+        'names the checkout claim when only the claim could not be read (%s)',
+        async (act) => {
+            const claimUnread: Answer = (path) =>
+                path.includes('/configmaps/') ? { status: 500, body: '{}' } : gone(path);
+            const { logs } = await kill(claimUnread, act);
+            expect(logs).toHaveLength(1);
+            expect(logs[0]).toContain('could not give the checkout claim back');
+        }
+    );
+});

@@ -24,6 +24,7 @@ import {
     type BatchPlan,
     type BatchPolicy,
     type BatchStage,
+    type BatchStanding,
     type BatchTarget,
     type BatchTask,
 } from '@factory-ai/core/batch';
@@ -32,8 +33,8 @@ import type { UsageBlock } from '@factory-ai/core/usage';
 
 /**
  * The batch pages' pure model: the draft's immutable edits, what a started batch's tasks mean to a
- * person, and the one verdict a batch wears. Nothing here decides what the board decides — the
- * plan's rules are `validateBatchPlan`'s, scheduling, retry and the gate are the server's; this
+ * person, and how the board's verdict reads. Nothing here decides what the board decides — the
+ * plan's rules are `validateBatchPlan`'s, scheduling, retry, the gate and `standing` are the server's; this
  * only names them for a reader (docs/batches.md).
  */
 
@@ -43,6 +44,13 @@ export const BATCH_RUNNING = 'running';
 export const BATCH_COMPLETED = 'completed';
 export const BATCH_CANCELLED = 'cancelled';
 export const BATCH_EXPIRED = 'expired';
+
+export type BatchStatus =
+    | typeof BATCH_DRAFT
+    | typeof BATCH_RUNNING
+    | typeof BATCH_COMPLETED
+    | typeof BATCH_CANCELLED
+    | typeof BATCH_EXPIRED;
 
 /** A task's runtime state, as the board's read model carries it. */
 export interface BatchTaskState {
@@ -59,7 +67,7 @@ export interface BatchTaskState {
 export interface BatchSummary {
     id: string;
     title: string;
-    status: string;
+    status: BatchStatus;
     version: number;
     taskCount: number;
     createdBy: string | null;
@@ -86,9 +94,13 @@ export interface BatchRecord extends Omit<BatchSummary, 'title' | 'taskCount'> {
     plan: BatchPlan;
     tasks: BatchTaskState[];
     verification: StageVerificationState[];
+    /** The board's verdict and what waits on a person (core `batchStanding`), read in one snapshot with the record. */
+    standing: BatchStanding;
+    /** The report `standing` was read from; null for a draft, and when the board could not read it. */
+    report: object | null;
 }
 
-/** The subset of `GET /api/batches/:id/report` the monitor reads: each task's `next`, the board's word on who acts. */
+/** The subset of `GET /api/batches/:id/report` the monitor reads: the usage blocks. */
 export interface BatchReportView {
     state: string;
     /** `execution` and `attempts` name the run each `next` was judged on (server `BatchReportTask`). */
@@ -124,52 +136,38 @@ export function batchUsageState(
     return { state: tokenUsage.state, provisional: tokenUsage.provisional, unavailableTasks: usageUnavailableTasks };
 }
 
-/** The report as the model reads it; null until the first one lands. */
-export type BatchNextOf = {
-    tasks: Pick<BatchReportView['tasks'][number], 'key' | 'execution' | 'attempts' | 'next'>[];
-} | null;
+type BatchPill = { label: string; className: string };
 
-export type BatchVerdict = 'draft' | 'running' | 'needs_attention' | 'completed' | 'cancelled' | 'expired';
+/** How each state reads; the label always renders, so color never carries the state alone. */
+const BATCH_PILLS = {
+    draft: { label: 'Draft', className: 'pill' },
+    running: { label: 'Running', className: 'pill pill-ok' },
+    needs_attention: { label: 'Needs attention', className: 'pill pill-accent' },
+    completed: { label: 'Completed', className: 'pill pill-done' },
+    failed: { label: 'Failed', className: 'pill pill-bad' },
+    cancelled: { label: 'Cancelled', className: 'pill pill-warn' },
+    expired: { label: 'Expired', className: 'pill pill-warn' },
+    inconclusive: { label: 'Status unknown', className: 'pill pill-warn' },
+} satisfies Record<string, BatchPill>;
 
-export const VERDICT_LABEL: Record<BatchVerdict, string> = {
-    draft: 'Draft',
-    running: 'Running',
-    needs_attention: 'Needs attention',
-    completed: 'Completed',
-    cancelled: 'Cancelled',
-    expired: 'Expired',
-};
+/** A list row's pill: the summary carries no standing, so it wears the board's lifecycle status. */
+export const statusPill = (status: BatchStatus): BatchPill => BATCH_PILLS[status];
 
-/** The pill skin per verdict; the label beside it always renders, so color never carries the state alone. */
-export const VERDICT_PILL: Record<BatchVerdict, string> = {
-    draft: 'pill',
-    running: 'pill pill-ok',
-    needs_attention: 'pill pill-accent',
-    completed: 'pill pill-done',
-    cancelled: 'pill pill-warn',
-    expired: 'pill pill-warn',
-};
-
-const PARKED_EXECUTIONS: readonly string[] = [TASK_FAILED, TASK_STOPPED];
-
-const NEXT_WAIT = 'wait';
-
-/**
- * The board still acting on a task — moving work, or an automerge PR it is merging or repairing. The
- * record and the report are read apart, so an entry judged on another run than the record's speaks
- * for nothing: the record's own rule decides until the report catches up.
- */
-export function boardActing(task: BatchTaskState, report: BatchNextOf): boolean {
-    const entry = report?.tasks.find((candidate) => candidate.key === task.key);
-    return entry?.next.action === NEXT_WAIT && entry.execution === task.execution && entry.attempts === task.attempt;
+/** A batch's pill: the board's verdict, a fenced batch named by what ended it. */
+export function standingPill({ verdict, fence }: BatchStanding): BatchPill {
+    if (verdict === 'succeeded') return BATCH_PILLS.completed;
+    return BATCH_PILLS[verdict === 'cancelled' ? (fence ?? verdict) : verdict];
 }
 
 /**
- * A task nothing will move without a person: a failed or stopped run, or a gate waiting on one —
- * unless the report's `next` says the board is on it (the CLI's `needsPerson`, cli/src/batch.ts).
+ * The board could not read the whole batch: what waits on a person is unknown, not nothing. A cancelled or
+ * expired batch keeps its verdict without the report, so the verdict alone does not say it.
  */
-export const needsPerson = (task: BatchTaskState, report: BatchNextOf): boolean =>
-    (task.waitReason !== null || PARKED_EXECUTIONS.includes(task.execution)) && !boardActing(task, report);
+export const isUnconfirmed = (batch: Pick<BatchRecord, 'status' | 'standing' | 'report'>): boolean =>
+    batch.standing.verdict === 'inconclusive' || (batch.status !== BATCH_DRAFT && batch.report === null);
+
+const waitsOnPerson = (task: BatchTaskState, standing: BatchStanding): boolean =>
+    standing.attention.some((entry) => entry.key === task.key);
 
 /** A merged stage whose target failed its checks: the board holds the next stage until a person fixes it on GitHub. */
 export const verificationFailed = (row: StageVerificationState): boolean => row.state === VERIFY_FAILED;
@@ -177,29 +175,13 @@ export const verificationFailed = (row: StageVerificationState): boolean => row.
 /** A verification the board is still judging; it needs no one. */
 export const verificationPending = (row: StageVerificationState): boolean => row.state === VERIFY_PENDING;
 
-/** Where a batch stands: every status but running is the board's own; a running one is read off the tasks. */
-export function batchVerdict(
-    batch: Pick<BatchRecord, 'status' | 'tasks' | 'verification'>,
-    report: BatchNextOf
-): BatchVerdict {
-    if (batch.status === BATCH_DRAFT) return 'draft';
-    if (batch.status === BATCH_CANCELLED) return 'cancelled';
-    if (batch.status === BATCH_EXPIRED) return 'expired';
-    if (batch.status === BATCH_COMPLETED) return 'completed';
-    return batch.tasks.some((task) => needsPerson(task, report)) || batch.verification.some(verificationFailed)
-        ? 'needs_attention'
-        : 'running';
-}
-
-/** A list row's verdict: the summary carries no tasks, so a started batch not yet finished reads as running. */
-export function summaryVerdict(batch: Pick<BatchSummary, 'status'>): BatchVerdict {
-    return batchVerdict({ ...batch, tasks: [], verification: [] }, null);
-}
-
 export type TaskTone = 'ok' | 'warn' | 'bad' | 'done' | 'accent';
 
 /** A task's state as one label and one tone; the label always renders (design-system.md, status color). */
-export function taskStateLabel(task: BatchTaskState, report: BatchNextOf): { label: string; tone: TaskTone } {
+export function taskStateLabel(
+    task: BatchTaskState,
+    batch: Pick<BatchRecord, 'status' | 'standing' | 'report'>
+): { label: string; tone: TaskTone } {
     if (isAccepted(task)) return { label: 'Accepted', tone: 'done' };
     switch (task.execution) {
         case TASK_RUNNING:
@@ -215,21 +197,23 @@ export function taskStateLabel(task: BatchTaskState, report: BatchNextOf): { lab
         case TASK_CANCELLED:
             return { label: 'Cancelled', tone: 'warn' };
         case TASK_SUCCEEDED:
-            return boardActing(task, report)
+            if (waitsOnPerson(task, batch.standing)) return { label: 'Waiting for you', tone: 'accent' };
+            // A gate still waiting in a live batch, and not on a person, waits on the board.
+            return batch.status === BATCH_RUNNING && task.waitReason !== null && !isUnconfirmed(batch)
                 ? { label: 'Board merging', tone: 'ok' }
-                : { label: 'Waiting for you', tone: 'accent' };
+                : { label: 'Finished', tone: 'done' };
         default:
             return { label: 'Not started', tone: 'warn' };
     }
 }
 
 /** Retry is the active stage's, and only while the batch still schedules; the server judges the rest. */
-export const canRetry = (batch: BatchRecord, task: BatchTaskState): boolean =>
+export const canRetry = (batch: Pick<BatchRecord, 'status' | 'activeStage'>, task: BatchTaskState): boolean =>
     batch.status === BATCH_RUNNING && task.stage === batch.activeStage && isRetryable(task);
 
 /** A run that finished but was not accepted is re-run as a repair; a failed or stopped one is retried. */
 export const retryLabel = (task: BatchTaskState): string =>
-    PARKED_EXECUTIONS.includes(task.execution) ? 'Retry' : 'Run again';
+    task.execution === TASK_FAILED || task.execution === TASK_STOPPED ? 'Retry' : 'Run again';
 
 export const effectivePolicy = (plan: BatchPlan, stage: BatchStage): BatchPolicy => stage.policy ?? plan.policy;
 
@@ -272,8 +256,8 @@ export const targetLabel = (plan: BatchPlan, key: string): string => {
  * What a person must do for a task's gate, in words: the PR to review and merge, or the condition
  * to confirm. Null when nothing waits on a person for it.
  */
-export function gateInstruction(task: BatchTask, state: BatchTaskState, report: BatchNextOf): string | null {
-    if (state.waitReason === null || state.execution !== TASK_SUCCEEDED || boardActing(state, report)) return null;
+export function gateInstruction(task: BatchTask, state: BatchTaskState, standing: BatchStanding): string | null {
+    if (state.execution !== TASK_SUCCEEDED || !waitsOnPerson(state, standing)) return null;
     if (task.completion.kind === BATCH_COMPLETION_ACCEPTED) {
         return `Check that ${task.completion.condition} holds, then record your acceptance.`;
     }
@@ -304,18 +288,19 @@ export function stageViews(batch: Pick<BatchRecord, 'plan' | 'tasks'>): StageVie
 
 export interface MorningReport {
     accepted: number;
-    needsYou: number;
+    /** Null when the board could not confirm what waits on a person. */
+    needsYou: number | null;
     notStarted: number;
     total: number;
 }
 
 /** The batch at a glance: what landed, what waits on a person, what has not begun. Counts only. */
-export function morningReport(batch: Pick<BatchRecord, 'tasks' | 'verification'>, report: BatchNextOf): MorningReport {
+export function morningReport(batch: Pick<BatchRecord, 'status' | 'tasks' | 'standing' | 'report'>): MorningReport {
     return {
         accepted: batch.tasks.filter(isAccepted).length,
-        needsYou:
-            batch.tasks.filter((task) => !isAccepted(task) && needsPerson(task, report)).length +
-            batch.verification.filter(verificationFailed).length,
+        needsYou: isUnconfirmed(batch)
+            ? null
+            : batch.standing.attention.length + batch.standing.verificationFailures.length,
         notStarted: batch.tasks.filter((task) => task.execution === TASK_PENDING).length,
         total: batch.tasks.length,
     };

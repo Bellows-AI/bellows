@@ -1,4 +1,5 @@
 import { CONTENT_TYPE_HEADER, ERROR_CODES, JSON_CONTENT_TYPE } from '@factory-ai/core/contract';
+import { isRecord } from '../guards.js';
 import { CredentialError } from '../artifacts/s3-credentials.js';
 import type { ObjectClient, ObjectRead } from './external-payloads.js';
 import type { GcpToken, GcpTokenProvider } from './gcp-credentials.js';
@@ -75,15 +76,12 @@ export interface GcpObjectClientOptions {
     maxBodyBytes?: number | undefined;
 }
 
-const isObject = (value: unknown): value is Record<string, unknown> =>
-    typeof value === 'object' && value !== null && !Array.isArray(value);
-
 /** What an answer is: a 2xx JSON object, a documented error whose status and HTTP code agree, or nothing we know. */
 function classifyAnswer(status: number, json: unknown): GcpAnswer {
     if (status >= HTTP_OK && status < HTTP_REDIRECT) {
-        return isObject(json) ? { kind: 'ok', json } : { kind: 'unrecognized' };
+        return isRecord(json) ? { kind: 'ok', json } : { kind: 'unrecognized' };
     }
-    const error = isObject(json) && isObject(json.error) ? json.error : null;
+    const error = isRecord(json) && isRecord(json.error) ? json.error : null;
     const known = typeof error?.status === 'string' ? KNOWN_ERRORS.get(error.status) : undefined;
     if (!error || !known || status < HTTP_BAD_REQUEST || !known.http.includes(status)) {
         return { kind: 'unrecognized' };
@@ -312,7 +310,7 @@ export function createGcpObjectClient(options: GcpObjectClientOptions): ObjectCl
         async get(name, versionId, budgetMs, signal): Promise<ObjectRead> {
             const { answer } = await access(name, Date.now() + budgetMs, signal);
             if (answer.kind === 'ok') {
-                const data = isObject(answer.json.payload) ? answer.json.payload.data : undefined;
+                const data = isRecord(answer.json.payload) ? answer.json.payload.data : undefined;
                 const payload = unframe(data);
                 return names(answer.json, name) && payload ? { name, versionId, payload } : 'malformed';
             }

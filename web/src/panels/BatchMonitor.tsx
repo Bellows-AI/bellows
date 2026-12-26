@@ -7,7 +7,6 @@ import {
     effectivePolicy,
     gateInstruction,
     morningReport,
-    needsPerson,
     retryLabel,
     stagePolicyOf,
     stageViews,
@@ -56,8 +55,8 @@ function TaskCard({
     const { task, state } = view;
     const plan: BatchPlan = batch.plan;
     if (!state) return null;
-    const { label, tone } = taskStateLabel(state, report);
-    const instruction = gateInstruction(task, state, report);
+    const { label, tone } = taskStateLabel(state, batch);
+    const instruction = gateInstruction(task, state, batch.standing);
     const acceptable =
         task.completion.kind === BATCH_COMPLETION_ACCEPTED &&
         state.stage === batch.activeStage &&
@@ -185,32 +184,32 @@ function StageRow({
 }
 
 /** What landed, what waits on you, what has not begun, and the pull requests merged so far. */
-export function BatchReport({ batch, report }: { batch: BatchRecord; report: BatchReportView | null }) {
-    const counts = morningReport(batch, report);
+export function BatchReport({ batch }: { batch: BatchRecord }) {
+    const counts = morningReport(batch);
+    const { attention, verificationFailures } = batch.standing;
     const merged = batch.tasks.filter(
         (task): task is BatchTaskState => isAccepted(task) && task.pr !== TASK_NO_PR && PR_URL.test(task.pr)
     );
-    const waiting = batch.tasks.filter((task) => !isAccepted(task) && needsPerson(task, report));
-    const failedStages = batch.verification.filter(verificationFailed);
     return (
         <section className="panel" aria-labelledby="batch-report-title">
             <h2 id="batch-report-title">Report</h2>
             <p>
-                {counts.accepted} of {counts.total} tasks accepted · {counts.needsYou} need you · {counts.notStarted}{' '}
-                not started
+                {counts.accepted} of {counts.total} tasks accepted ·{' '}
+                {counts.needsYou === null ? 'what needs you could not be read' : `${counts.needsYou} need you`} ·{' '}
+                {counts.notStarted} not started
             </p>
-            {waiting.length > 0 || failedStages.length > 0 ? (
+            {attention.length > 0 || verificationFailures.length > 0 ? (
                 <>
                     <h3>Needs you</h3>
                     <ul>
-                        {failedStages.map((row) => (
+                        {verificationFailures.map((row) => (
                             <li key={row.stage}>
                                 {row.stage}: verification failed. {row.detail ?? ''}
                             </li>
                         ))}
-                        {waiting.map((task) => (
-                            <li key={task.key}>
-                                {task.key}: {task.waitReason ?? taskStateLabel(task, report).label}
+                        {attention.map((entry) => (
+                            <li key={entry.key}>
+                                {entry.key}: {entry.waitReason}
                             </li>
                         ))}
                     </ul>
@@ -245,7 +244,7 @@ export function BatchMonitor({
     pending,
 }: {
     batch: BatchRecord;
-    /** The board's report, for each task's `next` and usage; null until the first one lands. */
+    /** The board's report, for each task's usage; null until the first one lands. */
     report: BatchReportView | null;
     /** The report read failed: usage reads unavailable while the scheduling UI stays. */
     reportFailed: boolean;
@@ -255,7 +254,7 @@ export function BatchMonitor({
 }) {
     return (
         <>
-            <BatchReport batch={batch} report={report} />
+            <BatchReport batch={batch} />
             <BatchUsage report={report} reportFailed={reportFailed} />
             {stageViews(batch).map((view, index) => (
                 <StageRow

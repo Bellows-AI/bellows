@@ -1,3 +1,4 @@
+import type { KillReporting } from '../kill-report.js';
 import { readFileSync } from 'node:fs';
 import type { IncomingMessage } from 'node:http';
 import { Agent, request as httpsRequest } from 'node:https';
@@ -20,7 +21,7 @@ import { type Bound, type Sleep, timeLeft } from '../poll.js';
 
 /**
  * The kubernetes executor's shared low-level vocabulary: the wire types (`K8sResponse`,
- * `K8sJobStatus`, `K8sPodList`, `K8sClaim`), the real transport (`inClusterRequest`), and the
+ * `K8sJobStatus`, `K8sClaim`), the real transport (`inClusterRequest`), and the
  * protocol constants and status thresholds every other `k8s-*.ts` file reads by import — the
  * transport is injected, the way `createBoard` takes `fetch`, so nothing here needs a cluster to
  * test. See docs/kubernetes.md for the full module map.
@@ -245,18 +246,6 @@ export function expectCreated(res: K8sResponse, what: string): void {
     expectOk(res, what);
 }
 
-/**
- * A POST's refusal, under the same transient-400 rule `readVerdict` applies to a GET:
- * the API server's pre-handler plain-text `400 Bad Request` is connection damage, never this
- * Job's verdict — it THROWS, and the caller's catch arm leaves the job to its lease. A genuine
- * JSON `Status` refusal answers the message, as before. `null` is success.
- */
-export function postRefusal(res: K8sResponse, what: string, ...tolerate: number[]): string | null {
-    const message = refusal(res, what, ...tolerate);
-    if (message && isMalformedRequest400(res.status, res.body)) throw new Error(message);
-    return message;
-}
-
 export type K8sMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
 /**
@@ -382,6 +371,8 @@ export interface K8sDeps {
     ledger?: KillLedger;
     /** Test-only: how often a group's end is looked for (`group-watch.ts`); production never sets it. */
     groupWatchMs?: number;
+    /** Where a kill whose end could not be confirmed is reported (`kill-report.ts`). */
+    log?: KillReporting['log'];
 }
 
 /** The ServiceAccount volume every pod gets, holding the token and the cluster CA. */
@@ -400,7 +391,7 @@ const STREAM_BUFFER_TAIL = ARTIFACT_LIMIT;
  * multi-megabyte log whole would be exactly the unbounded string the docker runner's cap exists to
  * avoid, and only its tail survives downstream. Every other answer is structured and read whole —
  * a cut JSON body could only parse wrong. `prefix` is the body's start, kept apart:
- * once the tail has slid past it, the `400 Bad Request` line readVerdict and postRefusal classify
+ * once the tail has slid past it, the `400 Bad Request` line readVerdict classifies
  * on would be gone from the diagnosis log and the body alike.
  */
 function collectBody(
@@ -586,10 +577,6 @@ export interface K8sContainerStatus {
     /** A restarted sidecar's (#773 D8): how often the kubelet restarted it, and how its previous container ended. */
     restartCount?: number;
     lastState?: { terminated?: { exitCode?: number; reason?: string; message?: string } };
-}
-
-export interface K8sPodList {
-    items?: K8sPod[];
 }
 
 /**

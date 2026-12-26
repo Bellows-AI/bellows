@@ -1,10 +1,9 @@
 import { CLAUDE_CODE, CLAUDE_GATEWAY_NAMES } from '@factory-ai/core/contract';
+import { isRecord } from '../../guards.js';
 import type { Claim } from '../../db/jobs/job-store-claim-types.js';
 
 const CONFIG_ENV = 'CLAUDE_CODE_CONFIG_CONTENT';
 const routed = new Set(CLAUDE_GATEWAY_NAMES);
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-    typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /** The settings JSON with the gateway-routed names removed from its `env`; text that does not parse is returned as is (the entrypoint strips again). */
 function strippedConfig(text: string): string {
