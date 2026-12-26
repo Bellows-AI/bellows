@@ -94,27 +94,39 @@ describe('specs/task-delegation/requirements.yaml', () => {
         expect([...new Set(contract?.sources.map((source) => source.path))]).toEqual(DELEGATION_CITED);
     });
 
-    it('admits only a live, repository-free task that is no agent’s and no review', () => {
+    it('admits only a live coordinator or task: never an agent, a subagent or a review', () => {
         expect(rowsThat('admit')).toEqual([
             {
                 'call.door': 'mcp',
                 'attempt.seen': 'live',
-                'root.has_repo': false,
-                'root.agent': false,
+                'root.role': ['coordinator', 'task'],
                 'attempt.kind': ['turn', 'replay'],
             },
         ]);
     });
 
-    it('performs a task’s write only for a turn still live at commit, and only on its own subtree', () => {
-        const writes = rowsThat('perform').filter(
-            (when) => when['caller.kind'] === 'task' && when['call.kind'] !== 'read'
-        );
-        expect(writes.map((when) => [when['call.kind'], when['call.target']])).toEqual([
-            [['create', 'invoke'], undefined],
+    const taskWrites = rowsThat('perform').filter(
+        (when) => when['caller.kind'] !== 'person' && when['call.kind'] !== 'read'
+    );
+
+    it('performs a write only for a turn still live at commit, and steers only its own subtree', () => {
+        expect(taskWrites.map((when) => [when['call.kind'], when['call.target']])).toEqual([
+            ['create', undefined],
+            ['spawn', undefined],
             [['follow_up', 'stop', 'retry'], 'subtree'],
         ]);
-        for (const when of writes) expect(when).toMatchObject({ 'attempt.kind': 'turn', 'attempt.at_commit': 'live' });
+        for (const when of taskWrites)
+            expect(when).toMatchObject({ 'attempt.kind': 'turn', 'attempt.at_commit': 'live' });
+    });
+
+    it('lets a task with a repository start only subagents, on its repository at one commit, which change nothing', () => {
+        const starts = taskWrites.filter((when) => [when['caller.kind']].flat().includes('task'));
+        expect(starts.map((when) => when['call.kind'])).not.toContain('create');
+        expect(starts.find((when) => when['call.kind'] === 'spawn')).toMatchObject({
+            'spawn.repo': 'in_reach',
+            'spawn.commit': 'fixed',
+        });
+        expect(rowsThat('refuse_write')).toEqual([{ 'root.role': 'subagent', 'run.writes': true }]);
     });
 });
 
