@@ -9,6 +9,7 @@ TLA+ models of the board/driver protocols, checked in-process by the `tla` packa
 | OAuth refresh lineage: a spent token is never presented again, a working grant never revoked | `specs/grant-lineage/GrantLineage.tla` models `server/src/integrations/grant-lineage.ts`, `lineage-claims.ts`, `lineage-commit.ts`, `lineage-recovery.ts`, `lineage-destroy.ts`, `operation-fence.ts`, `server/src/db/connection-revocation.ts` | `core/test/tla-specs.test.ts` |
 | The task branch: a push never discards a commit its checkout never held | `specs/publish/Publish.tla` models `driver/src/publish/publish-pr.ts`, `publish-stale.ts`, `publish-reconcile.ts` | `core/test/tla-specs.test.ts` |
 | Takeover of a running group: one agent per checkout, no run swept unread, questions reach the new holder | `specs/takeover/Takeover.tla` models `driver/src/scripts/supervisor.cjs`, `driver/src/supervisor/supervisor-plan.ts`, `driver/src/loop/loop-adopt.ts`, `loop-conclusion.ts`, `driver/src/k8s/k8s-adopt.ts`, `k8s-reaper.ts`, `driver/src/reaper.ts` | `core/test/tla-specs.test.ts` |
+| Requirements contract for task volume ownership: sources, inputs, events, actions, assumptions, guarantees, the decision table and the open questions | `specs/task-volume/requirements.yaml`, checked by `scripts/spec-requirements.mjs` | `core/test/spec-requirements.test.ts` |
 | Spec registry: every `specs/<name>/` directory, its mutants and the code it models | `core/test/tla-specs.test.ts` (`SPECS`) | `core/test/tla-specs.test.ts` |
 
 ## Invariants
@@ -21,6 +22,12 @@ TLA+ models of the board/driver protocols, checked in-process by the `tla` packa
   `core/test/tla-specs.test.ts`.
 - A counterexample trace is reproduced as a fast integration test before a fix, never fixed from the trace alone
   (AGENTS.md: integration tests first).
+- A contract quotes its sources word for word, so rewording a quoted sentence fails the suite until the contract is
+  read again; a `then` beside `open` is today's behaviour, not a decision; a question with `decided` binds even where
+  the code is behind; `review: pending` means the owner has not approved the table —
+  `node scripts/spec-requirements.mjs specs/task-volume/requirements.yaml` lists all three.
+- The checker refuses duplicate ids, dangling references and any condition but `input: value`; it does not look for
+  conflicting or missing rules — `core/test/spec-requirements.test.ts`.
 - `tla` pulls `@typescript/typescript6`, whose `@typescript/old` alias would take `node_modules/.bin/tsc`; the
   root `overrides` pins it to the repo's TypeScript — `package.json`.
 - A passing check covers only the bounds in its config (`MaxT`, `MaxClaims`, two drivers): bigger bounds are a
