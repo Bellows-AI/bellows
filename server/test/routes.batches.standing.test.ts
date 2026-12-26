@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { buildBatchesApp } from './harness-settings.js';
 import type { JobActionStore } from '../src/db/jobs/job-store-action-types.js';
 import { staticRepoSource } from '../src/github/repo-source.js';
@@ -132,6 +132,35 @@ describe('batch standing', () => {
             result: 'needs_attention',
             batch: { standing: { verdict: 'needs_attention', attention: [{ key: 'a' }] } },
         });
+    });
+
+    it('reads the standing again every five seconds of a hold, not on every beat', async () => {
+        const { call, batches, started } = await setup();
+        const id = await started();
+        batches.mark(id, 'a', { execution: 'running' });
+        batches.mark(id, 'b', { execution: 'running' });
+        const read = vi.spyOn(batches, 'snapshot');
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+        try {
+            let answered = false;
+            const hold = call('GET', `/api/batches/${id}?waitFor=terminal&timeout=30`).then((response) => {
+                answered = true;
+                return response;
+            });
+            await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+            batches.mark(id, 'a', { execution: 'stopped' });
+            await vi.advanceTimersByTimeAsync(4000);
+            expect(read).toHaveBeenCalledTimes(1);
+            expect(answered).toBe(false);
+            await vi.advanceTimersByTimeAsync(2000);
+            const held = await hold;
+            expect(held.json()).toMatchObject({
+                result: 'needs_attention',
+                batch: { standing: { verdict: 'needs_attention', attention: [{ key: 'a' }] } },
+            });
+        } finally {
+            vi.useRealTimers();
+        }
     });
 
     it('holds on over a cancelled batch whose task still runs, and over a standing it cannot read', async () => {
