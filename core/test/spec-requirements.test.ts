@@ -94,7 +94,7 @@ describe('specs/task-delegation/requirements.yaml', () => {
         expect([...new Set(contract?.sources.map((source) => source.path))]).toEqual(DELEGATION_CITED);
     });
 
-    it('admits only a live coordinator or task: never an agent, a subagent or a review', () => {
+    it('admits only a live coordinator or task: never an agent, a subtask or a review', () => {
         expect(rowsThat('admit')).toEqual([
             {
                 'call.door': 'mcp',
@@ -119,14 +119,14 @@ describe('specs/task-delegation/requirements.yaml', () => {
             expect(when).toMatchObject({ 'attempt.kind': 'turn', 'attempt.at_commit': 'live' });
     });
 
-    it('lets a task with a repository start only subagents, on its repository at one commit, which change nothing', () => {
+    it('lets a task with a repository start only subtasks, on its repository at one commit, which change nothing', () => {
         const starts = taskWrites.filter((when) => [when['caller.kind']].flat().includes('task'));
         expect(starts.map((when) => when['call.kind'])).not.toContain('create');
         expect(starts.find((when) => when['call.kind'] === 'spawn')).toMatchObject({
             'spawn.repo': 'in_reach',
             'spawn.commit': 'fixed',
         });
-        expect(rowsThat('refuse_write')).toEqual([{ 'root.role': 'subagent', 'run.writes': true }]);
+        expect(rowsThat('refuse_write')).toEqual([{ 'root.role': 'subtask', 'run.writes': true }]);
     });
 });
 

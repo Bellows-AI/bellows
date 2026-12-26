@@ -6,7 +6,7 @@
 # U1 to U4 and U11 were answered by the owner's own statement of the feature and not asked again.
 format: 1
 id: task-delegation
-revision: 3
+revision: 4
 review: pending
 origin: >-
   A running task without a repository can start and steer other tasks, and any task of the organization can be stopped
@@ -81,11 +81,12 @@ inputs:
       replayed thread.
   - id: root.role
     type: enum
-    values: [coordinator, task, agent, subagent]
+    values: [coordinator, task, agent, subtask]
     meaning: >-
-      How the caller's thread was started. subagent: by another task as its helper, from a prompt that task wrote or from
-      a saved agent. agent: from a saved agent, by a person, a token or a comment. coordinator: neither, and without a
-      repository. task: neither, on a repository.
+      What the caller's task is for, fixed when its thread starts. subtask: a helper of the task that started it, as for
+      a review, a check against a spec or a test run, from a prompt that task wrote or from a saved agent. agent: from a
+      saved agent, by a person, a token or a comment. coordinator: neither, and without a repository; it orchestrates
+      other tasks. task: neither, on a repository.
   - id: caller.kind
     type: enum
     values: [person, coordinator, task]
@@ -97,7 +98,7 @@ inputs:
     values: [read, create, spawn, follow_up, stop, retry, other]
     meaning: >-
       What is asked. read: lists, details, results, waits and the start check. create: a new task or
-      coordinator. spawn: a subagent, from a written prompt or a saved agent. follow_up, stop and retry name an existing task. other: everything else, such as answering a question,
+      coordinator. spawn: a subtask, from a written prompt or a saved agent. follow_up, stop and retry name an existing task. other: everything else, such as answering a question,
       closing, archiving, editing and batches.
   - id: call.target
     type: enum
@@ -117,18 +118,18 @@ inputs:
     values: [free, full]
     meaning: >-
       full when one more child would pass the cap on children of one task or, for a create only, the depth cap. A
-      subagent counts as a child and not as a level.
+      subtask counts as a child and not as a level.
   - id: spawn.repo
     type: enum
     values: [in_reach, out_of_reach]
     meaning: >-
-      The repository a subagent is asked to run on. in_reach: for a task its own, which is also the default; for a
+      The repository a subtask is asked to run on. in_reach: for a task its own, which is also the default; for a
       coordinator any one the call names. out_of_reach: another one for a task, or none named by a coordinator.
   - id: spawn.commit
     type: enum
     values: [fixed, missing, unconfirmed]
     meaning: >-
-      The one commit a subagent runs on. fixed: it is known and a runner can fetch it. missing: there is none, as when
+      The one commit a subtask runs on. fixed: it is known and a runner can fetch it. missing: there is none, as when
       the caller's work was never saved as a commit. unconfirmed: the read that would tell failed.
   - id: run.writes
     type: bool
@@ -222,10 +223,10 @@ guarantees:
     when: { call.door: mcp, attempt.seen: [moving, unreadable] }
     must: ask_retry
   - id: R5
-    statement: The gate SHALL NOT admit a saved agent's run or a subagent, whoever started it.
+    statement: The gate SHALL NOT admit a saved agent's run or a subtask, whoever started it.
     sources: [U1, U5, U13]
     assumes: A6
-    when: { root.role: [agent, subagent] }
+    when: { root.role: [agent, subtask] }
     must_not: admit
   - id: R6
     statement: The gate SHALL NOT admit a review.
@@ -334,30 +335,30 @@ guarantees:
     when: { caller.kind: [coordinator, task], attempt.kind: turn, call.kind: read, call.target: [none, own, subtree], user.allowed: true }
     must: perform
   - id: R26
-    statement: The board SHALL NOT let a task with a repository start anything but a subagent.
+    statement: The board SHALL NOT let a task with a repository start anything but a subtask.
     sources: U13
     when: { caller.kind: task, call.kind: create }
     must: refuse_call
   - id: R27
-    statement: The board SHALL let a coordinator or a task start a subagent within its reach while there is room.
+    statement: The board SHALL let a coordinator or a task start a subtask within its reach while there is room.
     sources: [U4, U13, U16, U17]
     when: { caller.kind: [coordinator, task], attempt.kind: turn, attempt.at_commit: live, call.kind: spawn, user.allowed: true, tree.room: free, spawn.repo: in_reach, spawn.commit: fixed }
     must: perform
   - id: R28
-    statement: The board SHALL NOT start a subagent on another repository than the calling task's, nor without one.
+    statement: The board SHALL NOT start a subtask on another repository than the calling task's, nor without one.
     sources: [U13, U14]
     when: { caller.kind: [coordinator, task], call.kind: spawn, spawn.repo: out_of_reach }
     must: refuse_call
   - id: R29
-    statement: The board SHALL NOT start a subagent without one commit that it runs on for as long as it lives.
+    statement: The board SHALL NOT start a subtask without one commit that it runs on for as long as it lives.
     sources: U15
     when: { caller.kind: [coordinator, task], call.kind: spawn, spawn.commit: [missing, unconfirmed] }
     must_not: perform
   - id: R30
-    statement: The carrier SHALL NOT carry out a change that a subagent asks for.
+    statement: The carrier SHALL NOT carry out a change that a subtask asks for.
     sources: U15
     assumes: A6
-    when: { root.role: subagent, run.writes: true }
+    when: { root.role: subtask, run.writes: true }
     must: refuse_write
   - id: R31
     statement: The carrier SHALL NOT refuse anything else because of these rules.
@@ -390,8 +391,8 @@ scenarios:
     when: { call.door: mcp, attempt.seen: live, root.role: agent }
     then: refuse_token
   - id: R5.S2
-    name: A reviewing subagent tries to start a subagent of its own
-    when: { call.door: mcp, attempt.seen: live, root.role: subagent }
+    name: A reviewing subtask tries to start a subtask of its own
+    when: { call.door: mcp, attempt.seen: live, root.role: subtask }
     then: refuse_token
   - id: R6.S1
     name: A reviewer of a repository-free task calls the board
@@ -471,7 +472,7 @@ scenarios:
     when: { caller.kind: task, attempt.kind: turn, attempt.at_commit: live, call.kind: spawn, user.allowed: true, tree.room: free, spawn.repo: in_reach, spawn.commit: fixed }
     then: perform
   - id: R9.S2
-    name: A task asks for a subagent on an executor its user may not use
+    name: A task asks for a subtask on an executor its user may not use
     when: { caller.kind: task, attempt.kind: turn, call.kind: spawn, user.allowed: false, spawn.repo: in_reach }
     then: refuse_call
   - id: R27.S2
@@ -479,7 +480,7 @@ scenarios:
     when: { caller.kind: task, attempt.kind: turn, attempt.at_commit: live, call.kind: spawn, user.allowed: true, tree.room: free, spawn.repo: in_reach, spawn.commit: fixed }
     then: perform
   - id: R28.S1
-    name: A coding task asks for a subagent on another repository
+    name: A coding task asks for a subtask on another repository
     when: { caller.kind: task, attempt.kind: turn, call.kind: spawn, spawn.repo: out_of_reach }
     then: refuse_call
   - id: R29.S1
@@ -487,8 +488,8 @@ scenarios:
     when: { caller.kind: task, attempt.kind: turn, call.kind: spawn, user.allowed: true, tree.room: free, spawn.repo: in_reach, spawn.commit: missing }
     then: refuse_call
   - id: R30.S1
-    name: A reviewing subagent pushes a fix
-    when: { root.role: subagent, run.writes: true }
+    name: A reviewing subtask pushes a fix
+    when: { root.role: subtask, run.writes: true }
     then: refuse_write
 
 # One row per case; no two rows of an actor cover the same case. The checker does not prove that no case is missing.
@@ -510,7 +511,7 @@ decisions:
     because: R2
   - id: D5
     by: gate
-    when: { call.door: mcp, attempt.seen: live, root.role: [agent, subagent] }
+    when: { call.door: mcp, attempt.seen: live, root.role: [agent, subtask] }
     then: refuse_token
     because: R5
   - id: D6
@@ -730,12 +731,12 @@ decisions:
     because: R32
   - id: D51
     by: carrier
-    when: { root.role: subagent, run.writes: true }
+    when: { root.role: subtask, run.writes: true }
     then: refuse_write
     because: R30
   - id: D52
     by: carrier
-    when: { root.role: subagent, run.writes: false }
+    when: { root.role: subtask, run.writes: false }
     then: carry_out
     because: R30
   - id: D53
@@ -840,9 +841,12 @@ unknowns:
     today: No. Its token is refused. It can only request the reviewers that its repository declares in advance.
     options:
       - No, as today.
-      - Only subagents on its own repository, with a prompt it writes or a saved agent's.
+      - Only subtasks on its own repository, with a prompt it writes or a saved agent's.
       - Any task a coordinator may start.
-    decided: Only subagents on its own repository, with a prompt it writes or a saved agent's.
+    decided: >-
+      Only subtasks on its own repository, with a prompt it writes or a saved agent's. For now: letting it start any task,
+      and so coordinate while it changes its own repository, may be supported later. That needs an answer first to how the
+      children's branches and its own changes come together, and to what repository content it read may make it start.
   - id: U14
     question: Where does the repository of an agent's run come from?
     today: From the agent, which holds a list of allowed repositories and a default one.
@@ -851,21 +855,23 @@ unknowns:
       - From whoever starts the run. The agent holds none, and its run always has one.
     decided: From whoever starts the run. The agent holds none, and its run always has one.
   - id: U15
-    question: May a subagent change anything outside its own workspace?
-    today: There are no subagents. A declared review may fetch and not push; a saved agent's run may push and publish.
+    question: May a subtask change anything outside its own workspace?
+    today: There are no subtasks. A declared review may fetch and not push; a saved agent's run may push and publish.
     options:
       - No. It reads one commit and hands back a result.
       - Yes, on a branch of its own that its parent merges.
-    decided: No. It reads one commit and hands back a result.
+    decided: >-
+      No. It reads one commit and hands back a result. Inside its own workspace it may write, so it can build and run
+      tests; none of that is published.
   - id: U16
-    question: Which executor and model may a subagent run on?
-    today: There are no subagents. A saved agent's run takes the agent's executor.
+    question: Which executor and model may a subtask run on?
+    today: There are no subtasks. A saved agent's run takes the agent's executor.
     options:
       - The parent's only.
       - Any that the parent's user may use for a task, the parent's by default.
     decided: Any that the parent's user may use for a task, the parent's by default. A saved agent brings its own.
   - id: U17
-    question: Does a subagent count towards the depth cap?
+    question: Does a subtask count towards the depth cap?
     today: >-
       Every task started by a task counts, and the cap is 1 unless the operator raises it. A task that a coordinator
       started could then never ask for a review.
