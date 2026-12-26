@@ -1,3 +1,4 @@
+import { UUID } from '../identifiers.js';
 import {
     ATTACHMENT_FORMATS,
     CONTENT_TYPE_HEADER,
@@ -23,7 +24,6 @@ const HTTP_CREATED = 201;
 const HTTP_NO_CONTENT = 204;
 const HTTP_NOT_FOUND = 404;
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const CONTROL_BODY_LIMIT = 4096;
 const RETRY_AFTER_SECONDS = '5';
 /** One process buffers at most this many uploads at once (N x MAX_FILE_BYTES of memory); the rest are shed with 503. */

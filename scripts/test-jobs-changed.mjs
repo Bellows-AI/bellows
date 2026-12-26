@@ -93,7 +93,7 @@ export const RULES = [
     // to an area marked NONE or to one phase moves its rule here in the same change. Unproven stays full.
     [/^server\/migrations\//, FULL, 'the schema every board migrates at boot'],
     [/^core\/src\//, FULL, 'shared with the board through the core index re-export; a path cannot show which board module uses it'],
-    [/^server\/src\/(main|app|app-base|index|offline|orgs|shutdown|cache|interval-loop|abortable-sleep|identifiers|error-handler|repo-label|metrics|log|otel|otel-register|otel-scrub|otel-idle|board-span|pg-trace|timing|version|tar|config(-[a-z-]+)?)\.ts$/, FULL, 'board boot, configuration and wiring'],
+    [/^server\/src\/(main|app|app-base|index|offline|orgs|shutdown|cache|interval-loop|abortable-sleep|identifiers|guards|error-handler|repo-label|metrics|log|otel|otel-register|otel-scrub|otel-idle|board-span|pg-trace|timing|version|tar|config(-[a-z-]+)?)\.ts$/, FULL, 'board boot, configuration and wiring'],
     [/^server\/src\/areas\//, FULL, 'the app composition: each area registers its routes for buildApp'],
     [/^server\/src\/connection-ids\.ts$/, FULL, 'the connection ids a task create and its preflight parse, on every phase'],
     // The replay surface runs only in the replay phase: its routes and store, the diff script and the CLI commands the phase drives.

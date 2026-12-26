@@ -1,3 +1,4 @@
+import { isRecord } from '../guards.js';
 import { randomBytes } from 'node:crypto';
 import type { FastifyPluginAsync, FastifyReply } from 'fastify';
 import { parseClientMetadata, type ClientMetadata } from '../oauth/client-metadata.js';
@@ -10,9 +11,6 @@ import {
     oauthError,
     type OAuthRouteDeps,
 } from './oauth-http.js';
-
-const isObject = (value: unknown): value is Record<string, unknown> =>
-    typeof value === 'object' && value !== null && !Array.isArray(value);
 
 const bad = (error: 'invalid_client_metadata', description: string) => ({ ok: false, error, description }) as const;
 
@@ -73,7 +71,7 @@ export const oauthRegisterRoutes =
             noStore(reply);
             const refused = overLimit(request.ip);
             if (!refused.ok) return tooMany(reply, refused.retryAfterSeconds);
-            const parsed = isObject(request.body)
+            const parsed = isRecord(request.body)
                 ? parseClientMetadata(request.body)
                 : bad('invalid_client_metadata', 'The body must be a JSON object.');
             if (!parsed.ok) return oauthError(reply, HTTP_BAD_REQUEST, parsed.error, parsed.description);

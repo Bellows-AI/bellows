@@ -1,6 +1,7 @@
+import { isRecord } from '../guards.js';
 import { JSON_CONTENT_TYPE } from '@factory-ai/core/contract';
 import { jiraApiBase } from '@factory-ai/core/integrations';
-import { isRecord, readCapped } from './providers/oauth-http.js';
+import { readCapped } from './providers/oauth-http.js';
 
 /**
  * The two Jira calls an organization connection's create and rotate make with a service account's scoped API

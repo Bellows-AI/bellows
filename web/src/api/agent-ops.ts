@@ -16,6 +16,7 @@ import {
     type AgentTriggerWrite,
     type InvocationStatus,
 } from '@factory-ai/core/contract';
+import { isRecord } from '@factory-ai/core/guards';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AgentResult } from './agents.js';
 import { request } from './request.js';
@@ -30,8 +31,6 @@ export type { AgentTriggerView, AgentTriggerWrite };
 
 const base = (agentId: string): string => `/api/agents/${encodeURIComponent(agentId)}`;
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-    typeof value === 'object' && value !== null && !Array.isArray(value);
 const isNullableString = (value: unknown): boolean => value === null || typeof value === 'string';
 const isStringArray = (value: unknown): value is string[] =>
     Array.isArray(value) && value.every((item) => typeof item === 'string');

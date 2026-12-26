@@ -18,6 +18,7 @@ import {
     type AgentParam,
     type AgentParamType,
     type AgentWrite,
+    agentParamNamesOf,
 } from '@factory-ai/core/contract';
 import { isSafePattern } from '../db/workflows/workflow-pattern.js';
 import { UUID } from '../identifiers.js';
@@ -41,20 +42,7 @@ const ok = <T>(value: T): Parsed<T> => ({ ok: true, value });
 /** `AgentWrite` before `paramMap` is checked against its workflow's declared parameters. */
 export type AgentDraft = Omit<AgentWrite, 'paramMap'> & { rawParamMap: unknown };
 
-const PLACEHOLDER = /\{\{([^{}]*)\}\}/g;
-const PARAM_REF = /^param\.([a-z0-9][a-z0-9-]{0,63})$/;
 const PARAM_KEYS = new Set(['name', 'type', 'required', 'untrusted', 'description', 'maxLength', 'pattern', 'values']);
-
-/** The agent parameter names `text` references, or the first placeholder that is not `{{param.name}}`. */
-function placeholdersOf(text: string): { names: string[] } | { bad: string } {
-    const names: string[] = [];
-    for (const match of text.matchAll(PLACEHOLDER)) {
-        const ref = PARAM_REF.exec((match[1] ?? '').trim());
-        if (!ref) return { bad: match[0] };
-        names.push(ref[1] as string);
-    }
-    return { names };
-}
 
 /** The `required` and `untrusted` flags: booleans, the latter on string parameters only. */
 function checkParamFlags(o: Record<string, unknown>, at: string, type: AgentParamType): Parsed<never> | null {
@@ -191,7 +179,7 @@ export function checkPromptTemplate(raw: unknown, params: readonly AgentParam[])
     const code = ERROR_CODES.BAD_PROMPT_TEMPLATE;
     if (typeof raw !== 'string' || !raw.trim()) return fail(code, 'promptTemplate must be a non-empty string');
     if (raw.length > AGENT_PROMPT_LIMIT) return fail(code, `promptTemplate exceeds ${AGENT_PROMPT_LIMIT} characters`);
-    const found = placeholdersOf(raw);
+    const found = agentParamNamesOf(raw);
     if ('bad' in found) return fail(code, `${found.bad} is not a placeholder: write {{param.name}}`);
     const unknown = found.names.find((n) => !params.some((p) => p.name === n));
     if (unknown !== undefined) return fail(code, `{{param.${unknown}}} names a parameter that params does not declare`);
@@ -203,7 +191,7 @@ function paramMapEntryReason(key: string, value: unknown, params: readonly Agent
     if (typeof value !== 'string' || !value.trim() || value.length > AGENT_PARAM_MAP_VALUE_LIMIT) {
         return `paramMap.${key} must be a non-empty string of at most ${AGENT_PARAM_MAP_VALUE_LIMIT} characters`;
     }
-    const found = placeholdersOf(value);
+    const found = agentParamNamesOf(value);
     if ('bad' in found) return `paramMap.${key}: ${found.bad} is not a placeholder: write {{param.name}}`;
     const unknown = found.names.find((n) => !params.some((p) => p.name === n));
     if (unknown !== undefined) return `paramMap.${key}: {{param.${unknown}}} is not a declared parameter`;

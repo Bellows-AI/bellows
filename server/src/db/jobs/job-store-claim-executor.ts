@@ -38,6 +38,7 @@ import {
     RUNNER_MANAGED_KEYS,
     type SelectedConnection,
 } from '@factory-ai/core/contract';
+import { isRecord } from '../../guards.js';
 import type { Sql, TransactionSql } from 'postgres';
 import type { ClaimNamedKey } from '../provider-connection-store.js';
 import { resolveClaimReferences } from './job-store-claim-references.js';
@@ -562,9 +563,6 @@ function withClaimCredentials(
     const added = claimCredentialEnv({ ...claimEnv, ...configEnv }, type, mode, openRouterBaseUrl);
     return Object.keys(added).length === 0 ? claimEnv : { ...claimEnv, ...added };
 }
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-    typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /**
  * `NO_MODEL_MESSAGE` when the run would have no model key: judged by `hasModelKey` on the non-empty names of the env

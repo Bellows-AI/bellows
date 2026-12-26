@@ -1,3 +1,4 @@
+import { UUID } from '../identifiers.js';
 import { Transform } from 'node:stream';
 import { ATTACHMENT_FORMATS, ERROR_CODES, MAX_FILE_BYTES } from '@factory-ai/core/contract';
 import type { FastifyBaseLogger, FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
@@ -21,7 +22,6 @@ const HTTP_OK = 200;
 const HTTP_NOT_FOUND = 404;
 const HTTP_FORBIDDEN = 403;
 const CONTROL_BODY_LIMIT = 4096;
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ACCEPTED_TYPES: readonly string[] = ATTACHMENT_FORMATS.map((format) => format.mediaType);
 
 /** The SPA page that takes a file with a mouse (`web/src/pages/AttachmentUploadPage.tsx`); the capability rides the fragment. */

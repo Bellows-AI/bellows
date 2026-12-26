@@ -1,4 +1,5 @@
 import { ADMIN_ROLE } from '@factory-ai/core/contract';
+import { isRecord } from '../guards.js';
 
 /**
  * What GitHub says about one account's membership of one installation's organization, read with that
@@ -62,8 +63,6 @@ interface Answer {
     status: number;
     body: unknown;
 }
-
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
 
 /** The numeric id a 200 body's `organization` or `user` object carries, or undefined. */
 const idOf = (value: unknown): unknown => (isRecord(value) ? value.id : undefined);

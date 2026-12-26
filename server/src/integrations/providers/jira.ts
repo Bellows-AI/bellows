@@ -1,8 +1,9 @@
+import { isRecord } from '../../guards.js';
 import { CONTENT_TYPE_HEADER, JSON_CONTENT_TYPE } from '@factory-ai/core/contract';
 import { JIRA_API_ORIGIN, jiraApiBase, jiraScopesFor } from '@factory-ai/core/integrations';
 import type { DiscoveredIdentity, ExchangeResult, OAuthProviderHooks } from '../oauth-provider.js';
 import { combineRegistrations, type ProviderRegistration, type ProviderRegistry } from '../provider-registry.js';
-import { answerOf, isRecord, readCapped, sortedScopes } from './oauth-http.js';
+import { answerOf, readCapped, sortedScopes } from './oauth-http.js';
 
 /** Atlassian 3LO hooks for the outbound OAuth runtime (docs/connections.md). Client credentials come from config only. */
 export interface JiraHooksConfig {

@@ -1,3 +1,4 @@
+import { isRecord } from '../guards.js';
 /**
  * The single classifier of a Vault answer (docs/secrets.md): no call reads a status or a body any other way. A
  * verdict needs a recognised status for the operation and a body of the shape Vault documents for it; a success
@@ -45,11 +46,6 @@ const HTTP_STATUS_LIMIT = 600;
 const CAS_MISMATCH = /check-and-set parameter did not match/;
 const NO_ROUTE = /no handler for route/;
 
-type Json = Record<string, unknown>;
-
-const isObject = (value: unknown): value is Json =>
-    typeof value === 'object' && value !== null && !Array.isArray(value);
-
 function parse(text: string): unknown {
     try {
         return JSON.parse(text);
@@ -60,7 +56,7 @@ function parse(text: string): unknown {
 
 /** Vault's `errors` list, only when the body names one of strings. */
 function errorsOf(json: unknown): string[] | null {
-    const errors = isObject(json) ? json.errors : undefined;
+    const errors = isRecord(json) ? json.errors : undefined;
     return Array.isArray(errors) && errors.every((item) => typeof item === 'string') ? (errors as string[]) : null;
 }
 
@@ -74,15 +70,15 @@ function decode(encoded: unknown): Uint8Array | null {
 }
 
 const writeValue = (json: unknown): OkValue['write'] | null => {
-    const data = isObject(json) ? json.data : undefined;
-    return isObject(data) && data.version === OBJECT_VERSION ? { version: OBJECT_VERSION } : null;
+    const data = isRecord(json) ? json.data : undefined;
+    return isRecord(data) && data.version === OBJECT_VERSION ? { version: OBJECT_VERSION } : null;
 };
 
 function readValue(json: unknown): OkValue['read'] | null {
-    const outer = isObject(json) ? json.data : undefined;
-    const inner = isObject(outer) ? outer.data : undefined;
-    const meta = isObject(outer) ? outer.metadata : undefined;
-    if (!isObject(inner) || !isObject(meta) || meta.version !== OBJECT_VERSION || meta.destroyed === true) {
+    const outer = isRecord(json) ? json.data : undefined;
+    const inner = isRecord(outer) ? outer.data : undefined;
+    const meta = isRecord(outer) ? outer.metadata : undefined;
+    if (!isRecord(inner) || !isRecord(meta) || meta.version !== OBJECT_VERSION || meta.destroyed === true) {
         return null;
     }
     if (meta.deletion_time !== undefined && meta.deletion_time !== '') {
@@ -95,8 +91,8 @@ function readValue(json: unknown): OkValue['read'] | null {
 }
 
 function loginValue(json: unknown): OkValue['login'] | null {
-    const auth = isObject(json) ? json.auth : undefined;
-    if (!isObject(auth) || typeof auth.client_token !== 'string' || auth.client_token === '') {
+    const auth = isRecord(json) ? json.auth : undefined;
+    if (!isRecord(auth) || typeof auth.client_token !== 'string' || auth.client_token === '') {
         return null;
     }
     const lease = auth.lease_duration;
@@ -106,8 +102,8 @@ function loginValue(json: unknown): OkValue['login'] | null {
 }
 
 const hasMetadata = (json: unknown): boolean => {
-    const data = isObject(json) ? json.data : undefined;
-    return isObject(data) && 'metadata' in data;
+    const data = isRecord(json) ? json.data : undefined;
+    return isRecord(data) && 'metadata' in data;
 };
 
 const ok = <O extends VaultOp>(value: OkValue[O]): VaultAnswer<OkValue[O]> => ({ kind: 'ok', value });

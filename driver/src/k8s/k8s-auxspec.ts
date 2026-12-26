@@ -70,14 +70,6 @@ export function deleteJob(
         );
 }
 
-/** Delete one Secret by name, swallowing the answer — the same fire-and-forget shape as `deleteJob`. */
-export function deleteSecret(deps: K8sDeps, name: string): Promise<void> {
-    return deps.request('DELETE', `${secretsPath(deps.config.k8sNamespace)}/${name}`).then(
-        () => undefined,
-        () => undefined
-    );
-}
-
 /**
  * The label-scoped collection path every attempt of a job shares. The lease token never repeats,
  * so attempt-scoped names cannot find a previous attempt's leftovers — the `factory.job` label is

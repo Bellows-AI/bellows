@@ -7,6 +7,7 @@
  * hold no secret, so its resolved values ride the claim env instead (`routeClaudeSecrets`).
  */
 
+import { isRecord } from './guards.js';
 import { credentialsIn, ENV_SUBSTITUTION, PROVIDER_SUBSTITUTION, STORED_CREDENTIAL_PREFIX } from './deployment-mode.js';
 import { ENV_NAME, isReservedEnvName } from './env.js';
 import { CLAUDE_CODE, OPENCODE } from './executors.js';
@@ -65,9 +66,6 @@ export interface UsedName extends ReferencedName {
     /** A variable that resolves: the lower scope that also defines it and is shadowed. */
     readonly shadows?: 'workspace' | 'organization';
 }
-
-const isRecord = (value: unknown): value is Config =>
-    typeof value === 'object' && value !== null && !Array.isArray(value);
 
 const OPTIONS_API_KEY = 'apiKey';
 const OPTIONS_BASE_URL = 'baseURL';

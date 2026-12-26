@@ -1,3 +1,4 @@
+import { UUID } from '../identifiers.js';
 import {
     ADMIN_ROLE,
     CLOUD_CREDENTIAL_MESSAGE,
@@ -28,7 +29,7 @@ import { ProviderConnectionCapError } from '../db/provider-connection-store.js';
 import type { OrgRegistry } from '../orgs.js';
 import { MAX_AGENT_MODEL_LENGTH } from './jobs/job-limits.js';
 import { ExecutorProviderUnavailableError } from '../db/executor-connection-selection.js';
-import { HTTP_CONNECTION_REFUSED, isConnectionRefusal, lifecycleRefusal, UUID } from './executor-fields.js';
+import { HTTP_CONNECTION_REFUSED, isConnectionRefusal, lifecycleRefusal } from './executor-fields.js';
 import { guard } from '../error-handler.js';
 import { bad, body as jsonBody } from './helpers.js';
 import { validBase, validKey } from '../provider-keys/input-rules.js';

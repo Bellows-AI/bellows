@@ -1,3 +1,4 @@
+import { isRecord } from './guards.js';
 import { OPENCODE } from './executors.js';
 import { CONTENT_TYPE_HEADER } from './http.js';
 import { MODEL_KEYS } from './model-providers.js';
@@ -31,9 +32,6 @@ export const modelRouteSlugMessage = (id: string): string =>
 
 export const modelRouteUnroutedKeyMessage = (id: string, where: string): string =>
     `The provider "${id}" sets ${where}, where the gateway cannot replace a credential. Keep the key in the provider's options.apiKey, which the gateway routes, and remove the rest, in the executor configuration; then start a new task.`;
-
-const isRecord = (value: unknown): value is Config =>
-    typeof value === 'object' && value !== null && !Array.isArray(value);
 
 const nonEmpty = (value: unknown): value is string => typeof value === 'string' && value !== '';
 

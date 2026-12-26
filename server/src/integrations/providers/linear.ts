@@ -1,8 +1,9 @@
+import { isRecord } from '../../guards.js';
 import { CONTENT_TYPE_HEADER, JSON_CONTENT_TYPE } from '@factory-ai/core/contract';
 import { LINEAR_OPERATIONS, linearApiBase, linearScopesFor } from '@factory-ai/core/integrations';
 import type { DiscoveredIdentity, ExchangeResult, OAuthProviderHooks } from '../oauth-provider.js';
 import { combineRegistrations, type ProviderRegistration, type ProviderRegistry } from '../provider-registry.js';
-import { answerOf, isRecord, readCapped } from './oauth-http.js';
+import { answerOf, readCapped } from './oauth-http.js';
 
 /**
  * Linear OAuth2 hooks for the outbound OAuth runtime (docs/connections.md): `actor=user`, PKCE S256, form-encoded token

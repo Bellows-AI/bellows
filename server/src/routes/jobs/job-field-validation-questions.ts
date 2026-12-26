@@ -1,4 +1,5 @@
 import { ERROR_CODES } from '@factory-ai/core/contract';
+import { isRecord } from '../../guards.js';
 import type { AskedQuestion } from '../../db/jobs/job-store-questions.js';
 import {
     ANSWER_LIMIT,
@@ -25,9 +26,6 @@ const invalidQuestion = (message: string): { ok: false; code: string; message: s
     code: ERROR_CODES.INVALID_QUESTION,
     message,
 });
-
-const isRecord = (raw: unknown): raw is Record<string, unknown> =>
-    typeof raw === 'object' && raw !== null && !Array.isArray(raw);
 
 const boundedText = (raw: unknown, limit: number): raw is string =>
     typeof raw === 'string' && raw.trim().length > 0 && raw.length <= limit;
