@@ -206,9 +206,9 @@ describe('OnboardingPage explicit repository mode (issue 187)', () => {
         expect(reasonFor(html)).toBe('Choose at least one organization to continue.');
     });
 
-    it('the requested organization is marked with an accent pill (issue 284)', () => {
+    it('the requested organization is marked with an plain label (issue 284)', () => {
         const html = renderPage({ payload: { ...pending, org: '999999' } });
-        expect(html).toMatch(/<span class="pill pill-accent">Requested for this sign-in<\/span>/);
+        expect(html).toMatch(/<span class="muted">Requested for this sign-in<\/span>/);
     });
 });
 

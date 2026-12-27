@@ -115,12 +115,20 @@ describe('the task board section', () => {
     });
 
     it.each([
-        ['succeeded', {}, 'Succeeded · Needs review'],
-        ['failed', { status: 'failed' }, 'Failed · Needs review'],
+        ['succeeded', {}, 'Succeeded'],
+        ['failed', { status: 'failed' }, 'Failed'],
         ['marked done', { doneAt: '2026-08-21T13:50:00.000Z' }, 'Done'],
     ] as [string, Partial<Job>, string][])('renders %s as the taskStatusLabel', (_name, over, label) => {
         render([job(over)], null);
         expect(within(screen.getByRole('table')).getByText(label)).toBeTruthy();
+    });
+
+    it('renders status as a dot and text, hiding only a plain success from sight', () => {
+        render([job({ doneAt: '2026-08-21T13:50:00.000Z' }), job({ id: 'f', status: 'failed' })], null);
+        const table = screen.getByRole('table');
+        expect(table.querySelector('.pill')).toBeNull();
+        expect(within(table).getByText('Done').className).toContain('visually-hidden');
+        expect(within(table).getByText('Failed').className).toContain('is-failed');
     });
 
     it('never renders the raw job status', () => {

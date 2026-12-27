@@ -241,13 +241,6 @@
         text-transform: uppercase;
     }
 
-    .inbox-group-count {
-        font-weight: 500;
-        letter-spacing: 0;
-        margin-left: var(--space-2);
-        text-transform: none;
-    }
-
     .inbox-rows {
         display: flex;
         flex-direction: column;
@@ -334,26 +327,9 @@
         content: '› ';
     }
 
-    /* The pill wraps inside its track rather than clipping: "Succeeded · Needs review" is the
-       whole message and must stay readable. */
+    /* The status wraps inside its track rather than clipping: "Waiting for review" is the whole message. */
     .inbox-state {
         min-width: 0;
-    }
-
-    .inbox-state .pill {
-        max-width: 100%;
-        padding-block: var(--space-1);
-        white-space: normal;
-    }
-
-    /* Two status-table rows the pill tones do not carry alone: a review wait's edge, and the
-       done check in the run lamp's green. */
-    .inbox-state-waiting {
-        border-color: var(--line-strong);
-    }
-
-    .inbox-state-done > .icon {
-        color: var(--lamp-run);
     }
 
     .inbox-repo {
@@ -371,20 +347,6 @@
         gap: var(--space-2);
         line-height: 18px;
         min-width: 0;
-    }
-
-    .inbox-repo-name .icon {
-        color: var(--ink-muted);
-    }
-
-    .inbox-executor {
-        color: var(--ink-muted);
-        font-size: var(--text-xs);
-        line-height: 16px;
-        overflow: hidden;
-        padding-left: var(--space-6);
-        text-overflow: ellipsis;
-        white-space: nowrap;
     }
 
     .inbox-author {
@@ -425,7 +387,7 @@
     }
 
     /* Below the desktop tracks each row becomes a stacked card beside its mark: title and
-       summary, the pill, then repository, author and age. */
+       summary, the status, then repository, author and age. */
     @media (max-width: 900px) {
         .inbox-toolbar {
             margin-left: 0;
@@ -454,10 +416,6 @@
 
         .inbox-row > :not(.inbox-mark) {
             grid-column: 2;
-        }
-
-        .inbox-executor {
-            display: none;
         }
 
         .inbox-when {

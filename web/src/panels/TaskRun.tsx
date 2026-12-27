@@ -223,12 +223,12 @@ function RunNotes({ job }: { job: Job }) {
             {job.workflowNode !== null ? <span className="muted">node {job.workflowNode}</span> : null}
             <ActingForNote job={job} />
             {job.stoppedBy !== null ? (
-                <span className="pill chat-stop">
+                <span className="muted">
                     {job.status === 'stopped' ? 'stopped by' : 'stop requested by'} {job.stoppedBy.login}
                 </span>
             ) : null}
-            {job.doneAt !== null ? <span className="pill chat-done">done</span> : null}
-            {job.doneBy !== null ? <span className="pill chat-done">done by {job.doneBy.login}</span> : null}
+            {job.doneAt !== null ? <span className="muted">done</span> : null}
+            {job.doneBy !== null ? <span className="muted">done by {job.doneBy.login}</span> : null}
         </p>
     );
 }

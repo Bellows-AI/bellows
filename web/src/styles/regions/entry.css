@@ -619,7 +619,7 @@
        checked one takes the accent edge), the key with its Show toggle, the live check line in its lamp color, the
        agent and model side by side, and the primary with its reason under it. The step is ProviderWizard's
        three steps: the connection, then the default executor's card (`.executor-card`, dimmed and inert while
-       its `aria-disabled` waits for the key check) with its Default and scope chips. */
+       its `aria-disabled` waits for the key check) with its Default and scope text. */
     .model-label {
         font-size: var(--text-sm);
         font-weight: 600;
@@ -854,20 +854,6 @@
 
     .executor-card-head .name {
         font-weight: 600;
-    }
-
-    .chip {
-        border: 1px solid var(--line-strong);
-        border-radius: 999px;
-        color: var(--ink-muted);
-        font-size: var(--text-xs);
-        padding: 0 var(--space-2);
-    }
-
-    .chip.default {
-        background: var(--accent-wash);
-        border-color: var(--accent-border);
-        color: var(--accent);
     }
 
     .wait-note {

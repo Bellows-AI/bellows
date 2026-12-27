@@ -144,10 +144,8 @@ function SkillRow({
                         {skill.name}
                     </span>
                     {shadowed ? (
-                        <span className="pill-list">
-                            <span className="pill pill-warn" title="Only for you: other members still get this one">
-                                Shadowed for you
-                            </span>
+                        <span className="muted" title="Only for you: other members still get this one">
+                            Shadowed for you
                         </span>
                     ) : null}
                 </span>

@@ -4,14 +4,12 @@ import { AGENT_SOURCE_LABELS, INVOCATION_STATUS_LABELS, useInvocations } from '.
 import { RelativeTime } from '../components/RelativeTime.js';
 import { StateNote } from '../components/StateNote.js';
 
-const STATUS_PILL: Record<InvocationStatus, string> = {
-    queued: 'pill pill-done',
+/** The exceptions that keep a pill: a failure, a question and a live run. Every other outcome is plain text. */
+const STATUS_PILL: Partial<Record<InvocationStatus, string>> = {
     running: 'pill pill-ok',
-    succeeded: 'pill pill-ok',
     failed: 'pill pill-bad',
     blocked: 'pill pill-accent',
     question: 'pill pill-accent',
-    canceled: 'pill pill-done',
 };
 
 const REPLY_LABELS = { pending: 'Reply pending', delivered: 'Reply posted', failed: 'Reply failed' } as const;

@@ -85,23 +85,26 @@ describe('the task page header', () => {
         const html = renderHeader({ jobs: [job()] });
         expect(html).toContain('<section class="panel task-controls" aria-label="Task controls">');
         expect(html).not.toContain('page-header-meta');
-        expect(html).toMatch(/<span class="pill pill-accent" aria-live="polite">.*Succeeded · Needs review<\/span>/);
+        // A plain success keeps its label for screen readers only; no status here is a pill.
+        expect(html).toMatch(
+            /<span aria-live="polite"><span class="task-status">.*<span class="visually-hidden">Succeeded<\/span>/
+        );
         const running = renderHeader({ jobs: [job({ status: 'running', finishedAt: null, exitCode: null })] });
-        expect(running).toMatch(
-            /<span class="pill pill-ok" aria-live="polite"><span class="sidenav-dot sidenav-dot-running"/
-        );
+        expect(running).toMatch(/<span aria-live="polite"><span class="task-status">.*>Running<\/span>/);
         const waiting = { status: 'queued' as const, waitReason: 'review' as const, finishedAt: null, exitCode: null };
-        expect(renderHeader({ jobs: [job(waiting)] })).toContain('class="pill pill-done task-pill-wait"');
-        expect(renderHeader({ jobs: [job({ doneAt: '2026-09-01T13:00:00.000Z' })] })).toContain(
-            'class="pill pill-done task-pill-done"'
+        expect(renderHeader({ jobs: [job(waiting)] })).toMatch(
+            /<span class="task-status">.*>Waiting for review<\/span>/
         );
+        const done = renderHeader({ jobs: [job({ doneAt: '2026-09-01T13:00:00.000Z' })] });
+        expect(done).toMatch(/<span class="visually-hidden">Done<\/span>/);
+        expect(html).not.toMatch(/<span class="pill[^"]*"[^>]*>(<[^>]*>)*(Succeeded|Running|Done)/);
     });
 
     it('shows Needs answer ahead of Running while any question in the thread is answerable', () => {
         const live = { status: 'running' as const, finishedAt: null, exitCode: null };
         const asking = renderHeader({ jobs: [job(), job({ ...live, id: 'head', questions: [question()] })] });
         expect(asking).toMatch(
-            /<span class="pill pill-accent" aria-live="polite"><svg[\s\S]*?<\/svg>Needs answer<\/span>/
+            /<span aria-live="polite"><span class="task-status">.*<span class="is-answer">Needs answer<\/span>/
         );
         expect(asking).not.toContain('Running');
         const answered = question({ status: 'answered', answerable: false, answers: { 'Which database?': 'SQLite' } });

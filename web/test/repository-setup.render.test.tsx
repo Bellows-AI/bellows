@@ -100,8 +100,8 @@ describe('RepositorySetupList', () => {
             repos: [repo(), repo({ name: 'api', private: true })],
             shown: [repo(), repo({ name: 'api', private: true })],
         });
-        expect(html).toMatch(/<span class="pill">Public<\/span>/);
-        expect(html).toMatch(/<span class="pill">Private<\/span>/);
+        expect(html).toMatch(/<span class="muted">Public<\/span>/);
+        expect(html).toMatch(/<span class="muted">Private<\/span>/);
         expect(html).not.toContain('>private<');
         expect(html.match(/<td data-label="Repository">.*?<\/td>/)?.[0]).toContain('class="icon"');
         expect(html.match(/<td data-label="Branch">.*?<\/td>/)?.[0]).toContain('class="icon"');
@@ -141,7 +141,7 @@ describe('RepositorySetupList', () => {
             shown: [repo({ private: true })],
             configured: 'acme/web',
         });
-        expect(html).toContain('class="pill">Private<');
+        expect(html).toContain('class="muted">Private<');
         expect(html).toContain('aria-current="true"');
     });
 

@@ -18,14 +18,15 @@ import { PageHeader } from '../components/PageHeader.js';
 import { RelativeTime } from '../components/RelativeTime.js';
 import { RepoCombobox } from '../components/RepoCombobox.js';
 import { StateNote } from '../components/StateNote.js';
+import { TaskStatus } from '../components/TaskStatus.js';
 import { useTasksPage } from './TasksLayout.js';
 import { trackedRepos } from '../api/useRepos.js';
 import { inboxQueryString, QUERY_MAX } from '../api/useTasks.js';
 import type { InboxFilters, TaskNavigation, TaskSummary, UseTasks } from '../api/useTasks.js';
 import { groupByDay } from '../inbox-groups.js';
 import { taskTitleText } from '../task-title.js';
-import { taskDotClass, taskStatusLabel, taskTone } from '../task-tree.js';
-import type { TaskStatus, TaskTone } from '../task-tree.js';
+import { isPlainSuccess, taskDotClass, taskStatusLabel, taskTone } from '../task-tree.js';
+import type { TaskStatus as TaskState, TaskTone } from '../task-tree.js';
 
 /**
  * `/tasks` — the task inbox. Everything it renders comes from the ONE task poll the shell owns
@@ -74,24 +75,6 @@ const tabCount = (state: InboxFilters['state'], counts: TaskNavigation['counts']
             ? counts.past
             : counts.archived;
 
-/**
- * Each tone's pill, per the status table in `docs/design-system.md`: the pill class, then the
- * leading glyph — an icon, or the live lamp embedded for a run that is still moving. Waiting and
- * Done carry a region modifier: the waiting edge, the done check's green.
- */
-const STATE_PILL: Record<TaskTone, { className: string; mark: IconName | 'lamp' | null }> = {
-    none: { className: 'pill', mark: null },
-    answer: { className: 'pill pill-accent', mark: 'circle-dot' },
-    queued: { className: 'pill pill-done', mark: 'clock' },
-    running: { className: 'pill pill-ok', mark: 'lamp' },
-    stopping: { className: 'pill pill-done', mark: 'lamp' },
-    waiting: { className: 'pill pill-done inbox-state-waiting', mark: 'clock' },
-    review: { className: 'pill pill-accent', mark: 'circle-dot' },
-    failed: { className: 'pill pill-bad', mark: 'alert-circle' },
-    stopped: { className: 'pill pill-done', mark: 'minus-circle' },
-    done: { className: 'pill pill-done inbox-state-done', mark: 'check-circle' },
-};
-
 /** The URL for a filter set: `inboxQueryString` decides what a filter set serializes to — one
  * home, so a new filter key cannot be added to the poll and forgotten in the shareable link. */
 const filtersUrl = (filters: InboxFilters): string => {
@@ -114,7 +97,9 @@ function InboxTabs({ filters, counts }: { filters: InboxFilters; counts: TaskNav
         <nav className="tabs inbox-tabs" aria-label="Task state">
             {STATES.map((state) => {
                 const active = filters.state === state.value;
-                const count = counts === null ? null : tabCount(state.value, counts);
+                const total = counts === null ? null : tabCount(state.value, counts);
+                // A zero says nothing a missing count does not: only a positive count is drawn or named.
+                const count = total === null || total === 0 ? null : total;
                 return (
                     <Link
                         key={state.value}
@@ -404,20 +389,6 @@ function InboxChips({ filters }: { filters: InboxFilters }) {
     );
 }
 
-function StatePill({ status }: { status: TaskStatus }) {
-    const pill = STATE_PILL[taskTone(status)];
-    return (
-        <span className={pill.className}>
-            {pill.mark === 'lamp' ? (
-                <span className={`sidenav-dot ${taskDotClass(status)}`} aria-hidden="true" />
-            ) : pill.mark !== null ? (
-                <Icon name={pill.mark} size={14} />
-            ) : null}
-            {taskStatusLabel(status)}
-        </span>
-    );
-}
-
 function Author({ author }: { author: TaskSummary['author'] }) {
     if (author === null) {
         return (
@@ -453,7 +424,7 @@ function RowMark({ tone, dot }: { tone: TaskTone; dot: string }) {
 }
 
 function Row({ task }: { task: TaskSummary }) {
-    const status: TaskStatus = {
+    const status: TaskState = {
         status: task.status,
         cancelRequestedAt: task.cancelRequestedAt,
         doneAt: task.doneAt,
@@ -481,14 +452,12 @@ function Row({ task }: { task: TaskSummary }) {
                 ) : null}
             </span>
             <span className="inbox-state">
-                <StatePill status={status} />
+                <TaskStatus label={taskStatusLabel(status)} tone={tone} quiet={isPlainSuccess(status)} dot={false} />
             </span>
             <span className="inbox-repo">
                 <span className="inbox-repo-name">
-                    <Icon name="repo" size={14} />
                     <span className="inbox-cell-text">{task.repo ?? '—'}</span>
                 </span>
-                {task.executor !== null ? <span className="inbox-executor">{task.executor}</span> : null}
             </span>
             <Author author={task.author} />
             {/* The shared stamp component: relative label, precise UTC stamp as its title. */}
@@ -540,10 +509,7 @@ function InboxTaskListBody({
                 {groups.map((group) => (
                     // A day can recur in the list, so its first row's id keeps the key unique.
                     <section key={`${group.day}-${group.items[0]?.id}`} className="inbox-group" aria-label={group.day}>
-                        <h2 className="inbox-group-head">
-                            {group.day}
-                            <span className="inbox-group-count">{group.items.length}</span>
-                        </h2>
+                        <h2 className="inbox-group-head">{group.day}</h2>
                         <ul className="inbox-rows">
                             {group.items.map((task) => (
                                 <Row key={task.id} task={task} />

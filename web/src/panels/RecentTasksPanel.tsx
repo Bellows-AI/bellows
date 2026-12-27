@@ -4,24 +4,10 @@ import { DataTable } from '../components/DataTable.js';
 import { RelativeTime } from '../components/RelativeTime.js';
 import type { Job } from '../api/useJobs.js';
 import { tokens, wallClock } from '../format.js';
-import { type TaskTone, taskStatusLabel, taskTone } from '../task-tree.js';
+import { TaskStatus } from '../components/TaskStatus.js';
+import { isPlainSuccess, taskStatusLabel, taskTone } from '../task-tree.js';
 import { taskTitleText } from '../task-title.js';
 import { StateNote } from '../components/StateNote.js';
-
-/** Each tone's status pill (plan §1.2): accent is the user's turn, bad a failure, ok a live run,
- * done parked or finished — the label carries the meaning, the tone only reinforces it. */
-const STATUS_PILL: Record<TaskTone, string> = {
-    none: 'pill',
-    answer: 'pill pill-accent',
-    queued: 'pill pill-done',
-    running: 'pill pill-ok',
-    stopping: 'pill pill-done',
-    waiting: 'pill pill-done',
-    review: 'pill pill-accent',
-    failed: 'pill pill-bad',
-    stopped: 'pill pill-done',
-    done: 'pill pill-done',
-};
 
 /** The task's one-line identity: its stored title, else the root command's first non-empty line — the
  * agent's closing summary is outcome text, not task identity. Truncation is visual (a two-line clamp). */
@@ -42,7 +28,7 @@ const columns = (now: Date | undefined): DataTableColumn<Job>[] => [
     {
         key: 'status',
         label: 'Status',
-        cell: (job) => <span className={STATUS_PILL[taskTone(job)]}>{taskStatusLabel(job)}</span>,
+        cell: (job) => <TaskStatus label={taskStatusLabel(job)} tone={taskTone(job)} quiet={isPlainSuccess(job)} />,
         sortValue: (job) => taskStatusLabel(job),
     },
     {

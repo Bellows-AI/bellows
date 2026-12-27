@@ -21,15 +21,16 @@ const OUTCOME_ICON = { info: 'info', warn: 'alert-triangle', bad: 'alert-circle'
 const eventsOf = (row: SubscriptionView) => row.eventKinds.map((kind) => EVENT_KIND_LABELS[kind]).join(', ');
 const rowName = (row: SubscriptionView) => `${channelLabel(row.connectorKind)} for ${eventsOf(row)}`;
 
-/** An event's tag: its icon and tone. Purple is the Question tag's alone; an admin action stays neutral. */
-const EVENT_TAGS: Record<SubscriptionView['eventKinds'][number], { icon: IconName; tone: string }> = {
-    'task.ready': { icon: 'check-circle', tone: 'pill pill-ok' },
+/** An event's tag: its icon and tone. Only a failure, a warning and a question wear a pill; purple is the
+ * Question tag's alone, and every other event is plain text. */
+const EVENT_TAGS: Record<SubscriptionView['eventKinds'][number], { icon: IconName; tone?: string }> = {
+    'task.ready': { icon: 'check-circle' },
     'task.blocked': { icon: 'alert-triangle', tone: 'pill pill-warn' },
     'task.question': { icon: 'info', tone: 'pill pill-question' },
-    'task.admin_action': { icon: 'users', tone: 'pill' },
+    'task.admin_action': { icon: 'users' },
     'task.failed': { icon: 'x', tone: 'pill pill-bad' },
-    'task.canceled': { icon: 'x', tone: 'pill' },
-    'replay.finished': { icon: 'check-circle', tone: 'pill' },
+    'task.canceled': { icon: 'x' },
+    'replay.finished': { icon: 'check-circle' },
 };
 
 /**
@@ -129,13 +130,13 @@ export function NotificationSubscriptionsPanel({
                                     <td data-label="Repos">
                                         <div className="pill-list">
                                             {row.repos.length === 0 ? (
-                                                <span className="pill">
+                                                <span>
                                                     <Icon name="git-branch" size={14} />
                                                     All repositories
                                                 </span>
                                             ) : (
                                                 row.repos.map((repo) => (
-                                                    <span key={repo} className="pill" title={repo}>
+                                                    <span key={repo} title={repo}>
                                                         {repo}
                                                     </span>
                                                 ))

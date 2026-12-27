@@ -80,6 +80,10 @@ const COMPOSITE_PAIRS: readonly Composite[] = [
         [`pill-done on ${surface}`, '--lamp-done', [surface, '--done-wash']],
         [`pill-question on ${surface}`, '--question', [surface, '--question-wash']],
         [`pill-accent on ${surface}`, '--accent', [surface, '--accent-wash']],
+        // The task status text (`.task-status`): muted label, and the two emphasized ones on bare surfaces.
+        [`task-status on ${surface}`, '--ink-muted', [surface]],
+        [`task-status failed on ${surface}`, '--lamp-stop', [surface]],
+        [`task-status answer on ${surface}`, '--accent', [surface]],
         [`inbox-chip on ${surface}`, '--ink', [surface, '--accent-wash']],
         [`banner-warn on ${surface}`, '--ink', [surface, '--warn-wash']],
         [`banner-bad on ${surface}`, '--ink', [surface, '--bad-wash']],
@@ -89,13 +93,12 @@ const COMPOSITE_PAIRS: readonly Composite[] = [
     ['primary button hover', '--ink-inverse', ['--accent-hover']],
     ['primary button pressed', '--ink-inverse', ['--accent-pressed']],
     ['primary button disabled', '--ink-muted', ['--surface-strong']],
-    // The tinted verdict buttons (.chat-remove, .chat-stop, .chat-done, danger) rest transparent, so their
+    // The tinted verdict buttons (.chat-remove, .chat-stop, danger) rest transparent, so their
     // label is measured on each surface they sit on, then on their own hover wash.
     ...(
         [
             ['chat-remove / danger', '--lamp-stop', '--bad-wash'],
             ['chat-stop', '--lamp-wait', '--warn-wash'],
-            ['chat-done', '--lamp-run', '--ok-wash'],
         ] as const
     ).flatMap(([name, ink, wash]): Composite[] => [
         ...SITTING_ON.map((surface): Composite => [`${name} at rest on ${surface}`, ink, [surface]]),

@@ -81,7 +81,7 @@ export function SettingsSkillsPage() {
                 {PRECEDENCE.map((step, index) => (
                     <span key={step} className="skill-precedence-item">
                         {index > 0 ? <span aria-hidden="true">›</span> : null}
-                        <span className="pill">{step}</span>
+                        <span>{step}</span>
                     </span>
                 ))}
             </section>
