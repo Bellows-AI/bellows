@@ -19,8 +19,7 @@ import { SettingsIntegrationsCatalogPage } from './pages/SettingsIntegrationsCat
 import { SettingsIntegrationDetailPage } from './pages/SettingsIntegrationDetailPage.js';
 import { SettingsIntegrationsPage } from './pages/SettingsIntegrationsPage.js';
 import { SettingsLayout } from './pages/SettingsLayout.js';
-import { SettingsOrganizationPage } from './pages/SettingsOrganizationPage.js';
-import { SettingsOverviewPage } from './pages/SettingsOverviewPage.js';
+import { organizationRoutes } from './pages/SettingsOrganizationPage.js';
 import { SettingsProvidersPage } from './pages/SettingsProvidersPage.js';
 import { SettingsRepositoriesPage } from './pages/SettingsRepositoriesPage.js';
 import { SettingsWorkspacePage } from './pages/SettingsWorkspacePage.js';
@@ -77,11 +76,11 @@ export const appRoutes: RouteObject[] = createRoutesFromElements(
             }
         >
             <Route index element={<DashboardPage />} />
-            {/* The organization's settings tree (issues 150 and 180): one sidenav item — an
-                overview index, then four sections. */}
+            {/* The organization's settings tree (issues 150 and 180): one sidenav item and its
+                sections; the bare address opens Organization. */}
             <Route path="settings" element={<SettingsLayout />}>
-                <Route index element={<SettingsOverviewPage />} />
-                <Route path="organization" element={<SettingsOrganizationPage />} />
+                <Route index element={<Navigate to="/settings/organization" replace />} />
+                {organizationRoutes}
                 <Route path="workspace" element={<SettingsWorkspacePage />} />
                 <Route path="providers" element={<SettingsProvidersPage />} />
                 <Route path="integrations">

@@ -148,6 +148,7 @@ function ShellStub({ data, opts = {} }: { data: StatsPayload | null; opts?: Rend
                 setScope: () => {},
                 session: opts.session ?? null,
                 sessionLoading: false,
+                sessionError: null,
                 progress: opts.progress ?? null,
                 error: opts.error ?? null,
                 tasks: fakeTasks,
