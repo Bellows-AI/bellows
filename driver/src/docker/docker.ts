@@ -1,12 +1,4 @@
-import {
-    boardLabelArgs,
-    CLAIM_SEQ_MARK,
-    COMMAND_MARK,
-    JOB_LABEL,
-    LEASE_LABEL,
-    SERVICE_LABEL,
-    SESSION_MARK,
-} from '../labels.js';
+import { boardLabelArgs, attemptLabelArgs, COMMAND_MARK, SERVICE_LABEL, SESSION_MARK } from '../labels.js';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type DriverConfig, executorImage } from '../config.js';
@@ -300,19 +292,15 @@ export function dockerArgs(
         ...agentLaunchArgs(),
         '--name',
         containerName(job),
-        // Two labels, two jobs. `factory.job` is shared by every attempt of the job: it is what
+        // Three labels, three jobs. `factory.job` is shared by every attempt of the job: it is what
         // `docker ps --filter label=factory.job` finds a runner that outlived its driver by, and
         // what the re-claim fence sweeps by — the one identifier every attempt shares.
         // `factory.lease` is this attempt's alone, and it is what scopes every per-attempt
         // operation (kill, teardown, cleanup) to this attempt's containers: a stale attempt's
         // filters can only ever resolve its own fleet, never a replacement's.
-        '--label',
-        `${JOB_LABEL}=${job.id}`,
-        '--label',
-        `${LEASE_LABEL}=${job.leaseToken}`,
-        // What the claim that supersedes a dead driver adopts this run by.
-        '--label',
-        `${CLAIM_SEQ_MARK}=${job.claimSeq}`,
+        // The claim sequence is what the claim that supersedes a dead driver adopts this run by, and
+        // what the re-claim fence tells an older attempt from a newer one by.
+        ...attemptLabelArgs(job),
         ...(session ? ['--label', `${SESSION_MARK}=${session.id}`] : []),
         '--label',
         `${COMMAND_MARK}=${commandMark(job.command)}`,

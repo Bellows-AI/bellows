@@ -73,7 +73,7 @@ export const RULES = [
     [/^driver\/src\/scripts\/(supervisor\.cjs|node-eval-bootstrap\.cjs|task-init\.sh|task-checkout\.cjs|git-probe\.cjs|git-harden\.cjs)$/, FULL, 'runs inside every task'],
     [/^docker\/executor-common\/(ctl-agent\.cjs|factory-launch\.sh|factory-tool\.cjs|tool-bash\.sh)$/, FULL, 'copied into the stub runner image'],
     [/^docker\/init-databases\.sh$/, FULL, 'postgres bootstrap'],
-    [/^driver\/src\/(claim|config|index|strip-secret-store-env|runner|runner-plan\/runner-plan|executors|docker\/docker|docker\/docker-runner|docker\/docker-runner-support|docker\/docker-create-runner|loop\/loop|loop\/loop-run|loop\/loop-types|loop\/loop-helpers|supervisor\/helpers|http|container-scripts|exec-codes|labels|json-parse|timestamps|runner-classes|quantities|git-identity)\.ts$/, FULL, 'driver core every phase runs through'],
+    [/^driver\/src\/(claim|config|index|strip-secret-store-env|runner|runner-plan\/runner-plan|executors|docker\/docker|docker\/docker-runner|docker\/docker-fence|docker\/docker-runner-support|docker\/docker-create-runner|loop\/loop|loop\/loop-run|loop\/loop-types|loop\/loop-helpers|supervisor\/helpers|http|container-scripts|exec-codes|labels|json-parse|timestamps|runner-classes|quantities|git-identity)\.ts$/, FULL, 'driver core every phase runs through'],
     [/^server\/src\/(route-class|bridge-binding)\.ts$/, FULL, 'authentication every request passes: the route class and the bridged-caller binding'],
     [/^server\/src\/auth\/(caller-methods|task-caller)\.ts$/, ['mcp'], 'the MCP endpoint\'s task principal'],
     [/^server\/src\/(mcp\/|auth\/oauth|routes\/oauth)/, ['mcp'], 'MCP server and its OAuth authorization server'],

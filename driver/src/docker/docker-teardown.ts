@@ -7,7 +7,7 @@ import { awaitSupervisor } from './docker-group.js';
 import { killMarkName } from './docker-mailbox.js';
 import type { ExecDocker } from './docker-runner-support.js';
 import { alreadyOver, idLines, noSuchObject, readDocker } from './docker-runner-support.js';
-import { boardLabelArgs, JOB_LABEL, LEASE_LABEL, ROLE_LABEL, SERVICE_LABEL } from '../labels.js';
+import { attemptLabelArgs, boardLabelArgs, JOB_LABEL, LEASE_LABEL, ROLE_LABEL, SERVICE_LABEL } from '../labels.js';
 import { Inconclusive } from '../runner.js';
 import { forgetDeclaredServices } from '../services/services.js';
 import type { StepSink } from '../step-control.js';
@@ -59,10 +59,7 @@ export async function recordDockerKill(
             'volume',
             'create',
             ...boardLabelArgs(boardIdentity(config)),
-            '--label',
-            `${JOB_LABEL}=${job.id}`,
-            '--label',
-            `${LEASE_LABEL}=${job.leaseToken}`,
+            ...attemptLabelArgs(job),
             '--label',
             `${killMarkOf(kill.reason)}=${kill.detail}`,
             killMarkName(job, kill.reason),

@@ -278,7 +278,7 @@ export function labelDaemon({
                     .join('\n'),
             };
         }
-        // The fence's `--format` asks for each object's lease label beside its name or its id, as
+        // The fence's `--format` asks for each object's attempt labels beside its name or its id, as
         // docker renders it: a container's id is the daemon's 12 hex characters, never its name.
         const format = args[args.indexOf('--format') + 1] ?? '';
         const withLease = format.includes('factory.lease');
@@ -286,7 +286,11 @@ export function labelDaemon({
         return {
             stdout: [...entries.entries()]
                 .filter(([, labels]) => matches(labels, filters))
-                .map(([name, labels]) => (withLease ? `${first(name)}\t${labels['factory.lease'] ?? ''}` : first(name)))
+                .map(([name, labels]) =>
+                    withLease
+                        ? [first(name), labels['factory.lease'] ?? '', labels['factory.claim-seq'] ?? ''].join('\t')
+                        : first(name)
+                )
                 .join('\n'),
         };
     };

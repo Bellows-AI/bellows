@@ -692,7 +692,8 @@ supervisor_served() { # supervisor_served <job-id> <seconds> -> 0 once its super
 }
 
 first_runner() { # first_runner <job-id> [docker ps filter] -> the claim-1 runner container's id
-    docker ps -aq --filter "label=factory.job=$1" --filter "label=factory.claim-seq=1" ${2:+--filter "$2"}
+    docker ps -aq --filter "label=factory.job=$1" --filter "label=factory.claim-seq=1" \
+        --filter 'label=factory.role=agent' ${2:+--filter "$2"}
 }
 
 await_first_runner() { # await_first_runner <job-id> <status> [seconds] -> the container id, empty on timeout
