@@ -533,14 +533,6 @@
         padding: 1px var(--space-2);
     }
 
-    /* The user's verdict on a finished task. Same greens as a ready checkout: it is a good state, and
-       it is one no run can reach by itself. */
-    .chat-done {
-        background: transparent;
-        border-color: var(--ok-border);
-        color: var(--lamp-run);
-    }
-
     /* Stop wears the same amber as a queued run: a request in flight, not yet a verdict. The darkened
        pill is its request-landed state — the run is coming down but has not parked yet. */
     .chat-stop {
@@ -558,10 +550,6 @@
 
     /* The tinted verdicts hover on their own lamp's wash: their status text is measured on the
        washes, never on the strong surface every other button's hover fills with. */
-    button.chat-done:hover:not(:disabled) {
-        background: var(--ok-wash);
-    }
-
     button.chat-stop:hover:not(:disabled) {
         background: var(--warn-wash);
     }

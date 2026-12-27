@@ -98,7 +98,7 @@ function RepositoryRow({
                     <Icon name="repo" />
                     {key}
                 </span>{' '}
-                <span className="pill">{repo.private ? 'Private' : 'Public'}</span>
+                <span className="muted">{repo.private ? 'Private' : 'Public'}</span>
             </td>
             <td data-label="Branch">
                 <span className="repo-branch">

@@ -137,7 +137,7 @@ describe('TaskDetail — the follow-up composer states', () => {
             label: 'a task the user has already marked done offers no composer, and shows the verdict',
             args: { jobs: [job({ doneAt: '2026-09-01T13:00:00.000Z' })] },
             composer: false,
-            has: ['chat-done'],
+            has: ['<span class="muted">done</span>'],
         },
         // Only done closes a task: a run that never reported a session — an opencode
         // task, an agent-less workflow step — still takes a follow-up, which the board starts fresh.

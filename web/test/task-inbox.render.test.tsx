@@ -355,7 +355,7 @@ describe('TaskInboxPage rows', () => {
             nextCursor: null,
             initial: false,
         });
-        const [success, failed] = rowsOf(html);
+        const [success, failed] = rowsOf(html) as [string, string];
         expect(success).toContain('<span class="visually-hidden">Succeeded</span>');
         expect(success.match(/Succeeded/g)).toHaveLength(1);
         expect(failed).toContain('<span class="is-failed">Failed</span>');
@@ -438,7 +438,7 @@ describe('TaskInboxPage rows — grouping, executor, live line, edges', () => {
             nextCursor: null,
             initial: false,
         });
-        const [withExecutor, without] = rowsOf(html);
+        const [withExecutor] = rowsOf(html);
         expect(withExecutor).not.toContain('claude-k8s');
         expect(withExecutor).not.toContain('inbox-executor');
         expect(withExecutor).not.toContain('inbox-repo-name"><svg');

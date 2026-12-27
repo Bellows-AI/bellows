@@ -26,14 +26,14 @@ import { useIntegrationNotice } from '../settings/useIntegrationNotice.js';
 import { useSettingsPage } from './SettingsLayout.js';
 
 /**
- * What a state is called, and the pill it wears: Connected is the ok lamp, Needs reconnect asks for the member,
- * Needs attention asks an admin to replace the organization's token.
+ * What a state is called, and what it wears: Connected and Disconnected are plain text; Needs reconnect asks
+ * for the member and Needs attention asks an admin to replace the organization's token, so both keep a pill.
  */
 export const STATE_PILL: Record<ConnectionState, { text: string; className: string }> = {
-    connected: { text: 'Connected', className: 'pill pill-ok' },
+    connected: { text: 'Connected', className: 'muted' },
     'needs-reconnect': { text: 'Needs reconnect', className: 'pill pill-accent' },
     'needs-attention': { text: 'Needs attention', className: 'pill pill-accent' },
-    disconnected: { text: 'Disconnected', className: 'pill' },
+    disconnected: { text: 'Disconnected', className: 'muted' },
 };
 
 /** `/settings/integrations/<provider>/<connection id>`: the one address of a connection's page. */
@@ -273,7 +273,7 @@ export function SettingsIntegrationsPage() {
                                 <span className="integration-card-title">{provider.label}</span>
                                 <span className="integration-card-site">{provider.description}</span>
                             </span>
-                            <span className="pill">Organization</span>
+                            <span className="muted">Organization</span>
                         </li>
                     ))}
                 </ul>

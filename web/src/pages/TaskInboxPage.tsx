@@ -452,12 +452,7 @@ function Row({ task }: { task: TaskSummary }) {
                 ) : null}
             </span>
             <span className="inbox-state">
-                <TaskStatus
-                    label={taskStatusLabel(status)}
-                    tone={tone}
-                    quiet={isPlainSuccess(status)}
-                    dot={false}
-                />
+                <TaskStatus label={taskStatusLabel(status)} tone={tone} quiet={isPlainSuccess(status)} dot={false} />
             </span>
             <span className="inbox-repo">
                 <span className="inbox-repo-name">

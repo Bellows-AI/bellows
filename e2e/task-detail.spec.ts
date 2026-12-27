@@ -95,7 +95,7 @@ test.describe('the task detail actions', () => {
         await page.screenshot({ path: `${SHOTS}/task-detail-queued.png`, fullPage: true });
 
         await header(page).getByRole('button', { name: 'Stop run' }).click();
-        await expect(page.locator('.task-controls')).toContainText('Stopped · Needs review', { timeout: 10_000 });
+        await expect(page.locator('.task-controls')).toContainText('Stopped', { timeout: 10_000 });
         await expect(header(page).getByRole('button', { name: 'Mark done' })).toBeVisible();
 
         // Running: claimed the way a driver claims. The overflow offers Rename and Archive (which stops
@@ -623,7 +623,7 @@ test.describe('the task detail page', () => {
         });
         await page.goto(`/tasks/${failedGateThread[0]!.id}`);
 
-        await expect(page.locator('.task-controls')).toContainText('Failed · Needs review');
+        await expect(page.locator('.task-controls')).toContainText('Failed');
         await expect(page.locator('.task-controls')).toContainText('Verification failed');
 
         // A failed gate opens the Verification tile; its head still counts what happened.
@@ -830,7 +830,7 @@ test.describe('the attachments in the task history', () => {
 /** Stops the task the page shows (a queued stop lands directly) so no spec leaves a claimable task behind. */
 async function stopShownTask(page: Page): Promise<void> {
     await header(page).getByRole('button', { name: 'Stop run' }).click();
-    await expect(page.locator('.task-controls')).toContainText('Stopped · Needs review', { timeout: 10_000 });
+    await expect(page.locator('.task-controls')).toContainText('Stopped', { timeout: 10_000 });
 }
 
 test.describe('the task title', () => {

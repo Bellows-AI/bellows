@@ -220,7 +220,9 @@ test.describe('responsive and accessibility matrix (issue 287)', () => {
                     expect.soft(await unnamedScrollers(page), `${cell}: scroll outside a named region`).toEqual([]);
                 }
                 if (shot === LONG_INBOX) {
-                    expect.soft(await pillsOutsideRows(page), `${cell}: state pill hidden by long content`).toEqual([]);
+                    expect
+                        .soft(await statusOutsideRows(page), `${cell}: status text hidden by long content`)
+                        .toEqual([]);
                 }
                 const file = shotFile(shot, theme, viewport.width);
                 writeFileSync(
@@ -516,16 +518,19 @@ async function unnamedScrollers(page: Page): Promise<string[]> {
     }, NAMED_SCROLL_REGIONS);
 }
 
-/** The first inbox rows whose state pill is missing, collapsed, or pushed past the row's edge. */
-async function pillsOutsideRows(page: Page): Promise<string[]> {
+/** The first inbox rows whose status text is missing, collapsed, or pushed past the row's edge. */
+async function statusOutsideRows(page: Page): Promise<string[]> {
     const out: string[] = [];
     for (const [index, row] of (await page.locator('.inbox-row').all()).slice(0, 4).entries()) {
+        // A plain success's label is visually hidden on purpose: only a visible label is measured.
+        const label = row.locator('.inbox-state .task-status > :not(.visually-hidden)');
+        if ((await label.count()) === 0) continue;
         const rowBox = await row.boundingBox();
-        const pillBox = await row.locator('.pill').boundingBox();
+        const pillBox = await label.boundingBox();
         if (!rowBox || !pillBox) {
-            out.push(`row ${index}: no visible pill`);
+            out.push(`row ${index}: no status box`);
         } else if (pillBox.width <= 24 || pillBox.x + pillBox.width > rowBox.x + rowBox.width + 1) {
-            out.push(`row ${index}: pill ${Math.round(pillBox.width)}px wide at x ${Math.round(pillBox.x)}`);
+            out.push(`row ${index}: status ${Math.round(pillBox.width)}px wide at x ${Math.round(pillBox.x)}`);
         }
     }
     return out;

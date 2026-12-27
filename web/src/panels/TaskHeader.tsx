@@ -18,13 +18,7 @@ import {
     isWaitingForReview,
     threadOwnerOf,
 } from '../task-outcome.js';
-import {
-    isPlainSuccess,
-    taskStatusLabel,
-    taskSummary,
-    taskTone,
-    threadNeedsAnswer,
-} from '../task-tree.js';
+import { isPlainSuccess, taskStatusLabel, taskSummary, taskTone, threadNeedsAnswer } from '../task-tree.js';
 
 /** The composer's field — Ask for another pass lands the caret there instead of sending anything. */
 export const FOLLOW_UP_INPUT_ID = 'follow-up-command';

@@ -30,7 +30,7 @@ Classes defined here: `task-layout`, `task-main`, `task-thread`, `task-conversat
 `task-closed`, `task-meta-line`, `task-outcome-label`, `task-history-item`, `task-branch`,
 `task-copy`, `task-remove-title`, `task-remove-actions`, `task-rename-label`, `task-rename-field`, `msg-user`,
 `msg-meta`, `chat-exchange`, `chat-exit`, `chat-activity`, `chat-gate-list`,
-`chat-output`, `chat-resume`, `chat-done`, `chat-stop`, `chat-remove`, `run-summary`,
+`chat-output`, `chat-resume`, `chat-stop`, `chat-remove`, `run-summary`,
 `run-output`, `run-checking`, `run-spinner`, `run-well`, `gate-output-wrap`, `gate-result`, `question`,
 `question-set`,
 `question-chip`, `question-option`, `question-hint`, `question-other`, `question-error`,

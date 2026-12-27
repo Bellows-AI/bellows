@@ -60,7 +60,7 @@ const ledeOf = (isAdmin: boolean): string =>
             : 'Your admins can switch one off for the organization.'
     }`;
 
-/** The Needs cell: tools as plain pills, each connection as ok or "not connected" (never claimed when unread). */
+/** The Needs cell: tools and connections as plain text, a missing connection as a warning pill (never claimed when unread). */
 function Needs({ skill, connections }: { skill: CatalogSkill; connections: ConnectionsState }) {
     const labels = needsOf(skill.requires);
     const missing = connections === 'unknown' ? null : builtinHiddenNote(skill, connections);
@@ -68,7 +68,7 @@ function Needs({ skill, connections }: { skill: CatalogSkill; connections: Conne
     return (
         <span className="pill-list">
             {skill.requires.tools.map((tool) => (
-                <span key={tool} className="pill mono" title="Ships in both runner images">
+                <span key={tool} className="mono" title="Ships in both runner images">
                     {tool}
                 </span>
             ))}
@@ -77,7 +77,7 @@ function Needs({ skill, connections }: { skill: CatalogSkill; connections: Conne
                 return (
                     <span
                         key={label}
-                        className={absent ? 'pill pill-warn' : 'pill'}
+                        className={absent ? 'pill pill-warn' : undefined}
                         title={absent ? `Not loaded into tasks until ${label} is connected` : undefined}
                     >
                         {absent ? `${label} not connected` : label}

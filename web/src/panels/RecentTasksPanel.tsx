@@ -28,9 +28,7 @@ const columns = (now: Date | undefined): DataTableColumn<Job>[] => [
     {
         key: 'status',
         label: 'Status',
-        cell: (job) => (
-            <TaskStatus label={taskStatusLabel(job)} tone={taskTone(job)} quiet={isPlainSuccess(job)} />
-        ),
+        cell: (job) => <TaskStatus label={taskStatusLabel(job)} tone={taskTone(job)} quiet={isPlainSuccess(job)} />,
         sortValue: (job) => taskStatusLabel(job),
     },
     {

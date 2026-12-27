@@ -293,7 +293,7 @@ describe('the Skills page', () => {
         expect(await org.findByText('No skills yet.')).toBeTruthy();
     });
 
-    it('a shadowed org row shows the pill and the note; the personal row never does', async () => {
+    it('a shadowed org row shows the label and the note; the personal row never does', async () => {
         mount(
             ADMIN_ROLE,
             store({

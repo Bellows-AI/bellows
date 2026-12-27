@@ -63,7 +63,7 @@ function WorkflowRow({
         <tr>
             <td>{workflow.name}</td>
             <td>
-                <span className="pill">{workflow.scope}</span>
+                <span className="muted">{workflow.scope}</span>
             </td>
             <td>{taskTime(workflow.createdAt)}</td>
             <td>{taskTime(workflow.updatedAt)}</td>

@@ -706,7 +706,7 @@ describe('the stylesheet — sizing and motion (#189)', () => {
             const hover = all.find(([prelude]) => prelude.includes(`${variant}:hover:not(:disabled)`));
             expect(hover?.[1], `${variant} hover fill`).toContain('var(--surface-hover)');
         }
-        for (const verdict of ['.chat-done', '.chat-stop', '.chat-remove']) {
+        for (const verdict of ['.chat-stop', '.chat-remove']) {
             expect(body(verdict), `${verdict} rests transparent`).toMatch(/background\s*:\s*transparent/);
         }
         const ring = all.find(([prelude]) => /:where\([^)]*\bbutton\b[^)]*\):focus-visible/.test(prelude));

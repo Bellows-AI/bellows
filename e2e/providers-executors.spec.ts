@@ -548,7 +548,8 @@ test('deactivate → can’t run → reactivate: the card, the rows and the defa
         const provider = card(page, NAMES.org);
         await expect(provider).toContainText('Deactivated');
         await expect(provider).toContainText('The key is kept');
-        await expect(row(page, NAMES.org, EXEC.opus)).toContainText('Can’t run');
+        // The card says why once; the executor row is only dimmed.
+        await expect(row(page, NAMES.org, EXEC.opus)).not.toContainText('Can’t run');
         await expect(defaults(page, 'Organization default')).toContainText(
             `Can’t run: provider ${NAMES.org} is deactivated.`
         );
@@ -628,7 +629,8 @@ test('a rejected key: the card, the rows and the default say so, and Replace key
         await expect(provider).toContainText(
             'Anthropic refused this key on 2026-11-27 10:30:00 UTC: invalid x-api-key.'
         );
-        await expect(row(page, NAMES.org, EXEC.opus)).toContainText('Can’t run');
+        // The card says why once; the executor row is only dimmed.
+        await expect(row(page, NAMES.org, EXEC.opus)).not.toContainText('Can’t run');
         await expect(defaults(page, 'Organization default')).toContainText(
             `Can’t run: provider ${NAMES.org} is refusing its key.`
         );

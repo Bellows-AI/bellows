@@ -429,9 +429,17 @@ describe('the compact notification rows', () => {
 
     it('renders each event as a tag with its label and an aria-hidden icon', async () => {
         const { table } = await open(ALL_EVENTS);
+        const tags = Array.from(table.querySelectorAll<HTMLElement>('[data-label="Events"] .pill-list > span'));
+        expect(tags.map((tag) => tag.textContent)).toEqual(ALL_EVENTS.map((kind) => EVENT_KIND_LABELS[kind]));
+        for (const tag of tags) expect(tag.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
+    });
+
+    it('keeps a pill only on a warning, a failure and a question; every other event is plain text', async () => {
+        const { table } = await open([...ALL_EVENTS, 'task.failed', 'task.canceled']);
         const pills = Array.from(table.querySelectorAll<HTMLElement>('[data-label="Events"] .pill'));
-        expect(pills.map((pill) => pill.textContent)).toEqual(ALL_EVENTS.map((kind) => EVENT_KIND_LABELS[kind]));
-        for (const pill of pills) expect(pill.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
+        expect(pills.map((pill) => pill.textContent)).toEqual(
+            (['task.blocked', 'task.question', 'task.failed'] as const).map((kind) => EVENT_KIND_LABELS[kind])
+        );
     });
 
     it('tones the Question tag purple and only the Question tag', async () => {
@@ -440,14 +448,14 @@ describe('the compact notification rows', () => {
         expect(toned.map((pill) => pill.textContent)).toEqual([EVENT_KIND_LABELS['task.question']]);
     });
 
-    it('renders an all-repositories scope as one neutral tag, and named repos as one tag each', async () => {
+    it('renders an all-repositories scope as one plain label, and named repos as one each', async () => {
         const all = await open(['task.ready']);
-        const allTags = Array.from(all.table.querySelectorAll('[data-label="Repos"] .pill'));
+        const allTags = Array.from(all.table.querySelectorAll('[data-label="Repos"] .pill-list > span'));
         expect(allTags.map((pill) => pill.textContent)).toEqual(['All repositories']);
         cleanup();
 
         const named = await open(['task.ready'], ['acme/api', 'acme/web']);
-        const tags = Array.from(named.table.querySelectorAll<HTMLElement>('[data-label="Repos"] .pill'));
+        const tags = Array.from(named.table.querySelectorAll<HTMLElement>('[data-label="Repos"] .pill-list > span'));
         expect(tags.map((pill) => pill.textContent)).toEqual(['acme/api', 'acme/web']);
         expect(tags.map((pill) => pill.title)).toEqual(['acme/api', 'acme/web']);
     });

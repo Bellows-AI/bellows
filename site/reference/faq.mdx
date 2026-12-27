@@ -28,7 +28,7 @@ description: "Quick answers to common questions, and a symptom-to-fix guide for 
     Any. The agent works inside the Docker image you name in `.bellows.yaml`, so use an image with your toolchain, for example `golang:1.25`. See [Configure your repo](/guides/configure-repo).
   </Accordion>
   <Accordion title="How do I stop a run?">
-    Click **Stop** on the task, run `bellows job stop <id>`, or call the `stop_task` MCP tool. The task shows <span className="status status-stopping">Stopping</span>, then **Stopped · Needs review**. See [Task lifecycle](/guides/task-lifecycle).
+    Click **Stop** on the task, run `bellows job stop <id>`, or call the `stop_task` MCP tool. The task shows <span className="status status-stopping">Stopping</span>, then **Stopped**. See [Task lifecycle](/guides/task-lifecycle).
   </Accordion>
   <Accordion title="Can the agent read my Jira or Linear issues?">
     Yes, once you connect Jira or Linear under **Settings → Integrations**. Mention the issue key in the task. Comments need **Allow adding comments**. See [Connections](/guides/connections#jira) and [Linear](/guides/connections#linear).

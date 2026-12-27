@@ -113,9 +113,7 @@ function ExecutorRow({
                     <span className="provider-exec-reason muted">{row.suspendedReason}</span>
                 ) : null}
             </td>
-            <td data-label="Agent">
-                {executorTypeLabel(row.type)}
-            </td>
+            <td data-label="Agent">{executorTypeLabel(row.type)}</td>
             <td data-label="Model" className="mono">
                 {row.model ?? <span className="muted">{AGENT_DEFAULT_LABEL}</span>}
             </td>

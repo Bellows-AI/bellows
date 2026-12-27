@@ -94,7 +94,7 @@ function CardState({
     if (provider.availability === 'organization') {
         return (
             <>
-                <span className="pill">Organization</span>
+                <span className="muted">Organization</span>
                 <Link to="/settings/repos">Manage repositories</Link>
             </>
         );
