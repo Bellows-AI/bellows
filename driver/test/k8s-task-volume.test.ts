@@ -53,18 +53,20 @@ const CHECKPOINT: Extract<CheckpointRead, { state: 'found' }> = {
 
 /**
  * An apiserver for the thread's claims: the label LIST answers `listing` (a response, or a body), a
- * POST answers `create`, a DELETE answers `remove`. Every call is recorded.
+ * POST answers `create`, a DELETE answers `remove`, a PATCH answers `patch` or the patched claim. Every call is recorded.
  */
 function server({
     listing = { items: [] } as unknown,
     create = { status: 201, body: '{}' } as K8sResponse,
     remove = { status: 200, body: '{}' } as K8sResponse,
     checkpoint = CHECKPOINT as CheckpointRead,
+    patch,
 }: {
     listing?: unknown;
     create?: K8sResponse;
     remove?: K8sResponse;
     checkpoint?: CheckpointRead;
+    patch?: K8sResponse;
 } = {}) {
     const calls: { method: K8sMethod; path: string; body?: unknown }[] = [];
     const checkpoints = { checkpoint: vi.fn(async () => checkpoint) };
@@ -77,11 +79,13 @@ function server({
             if (method === 'GET') {
                 return isResponse(listing) ? listing : { status: 200, body: JSON.stringify(listing) };
             }
-            return method === 'POST' ? create : method === 'PATCH' ? { status: 200, body: '{}' } : remove;
+            if (method === 'PATCH') return patch ?? { status: 200, body: JSON.stringify(patched(path)) };
+            return method === 'POST' ? create : remove;
         },
     };
     return { calls, deps, checkpoints };
 }
+const patched = (path: string) => ({ metadata: { name: path.split('/').at(-1) } });
 const isResponse = (value: unknown): value is K8sResponse =>
     typeof value === 'object' && value !== null && 'status' in value && 'body' in value;
 const posts = <T extends { method: string }>(calls: T[]) => calls.filter((c) => c.method === 'POST');
@@ -260,6 +264,34 @@ describe('ensureTaskVolume', () => {
         await ensureTaskVolume(deps, job());
         expect(listed).toBe(2);
         expect(posts(calls)).toHaveLength(1);
+    });
+
+    it.each([
+        ['a claim being deleted since the listing', JSON.stringify(claim(2, true)), 'is being deleted'],
+        ['another claim', JSON.stringify(claim(1)), 'adopting the task volume'],
+        ['no claim', '{}', 'adopting the task volume'],
+        [
+            'a deletion time that is no time',
+            JSON.stringify({ metadata: { name: name(2), deletionTimestamp: 7 } }),
+            'adopting the task volume',
+        ],
+        ['no JSON', 'ok', 'adopting the task volume'],
+    ])('hands the claim back when the adoption patch answers %s', async (_name, body, message) => {
+        for (const listed of [claim(2), stuck(2)]) {
+            const { deps, calls } = server({
+                listing: { items: [listed] },
+                checkpoint: { state: 'none' },
+                patch: { status: 200, body },
+            });
+            await expect(ensureTaskVolume(deps, continuing())).rejects.toThrow(message);
+            expect(calls.map((c) => c.method)).toEqual(['GET', 'PATCH']);
+        }
+    });
+
+    it('adopts on an answer whose deletion time is null, which is how none is written', async () => {
+        const patch = { status: 200, body: JSON.stringify({ metadata: { name: name(2), deletionTimestamp: null } }) };
+        const { deps } = server({ listing: { items: [claim(2)] }, patch });
+        await expect(ensureTaskVolume(deps, continuing())).resolves.toBeUndefined();
     });
 
     it('fails a 409 whose volume is not there when listed again', async () => {

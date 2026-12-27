@@ -139,7 +139,7 @@ describe("the thread's task volume claim (issue #775)", () => {
             if (method === 'GET') {
                 return { status: 200, body: JSON.stringify({ items: reads++ === 0 ? [] : [JSON.parse(stored)] }) };
             }
-            if (method === 'PATCH') return { status: 200, body: '{}' };
+            if (method === 'PATCH') return { status: 200, body: stored };
             return { status: 409, body: '{"reason":"AlreadyExists"}' };
         });
         await sync(request);
