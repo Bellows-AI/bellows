@@ -104,6 +104,29 @@ test.describe('inline variables editor', () => {
         expect(problems.join('\n')).toBe('');
     });
 
+    for (const theme of ['light', 'dark']) {
+        test(`the Variables and Secrets tabs draw no box in the ${theme} theme`, async ({ page }) => {
+            await open(page);
+            await page.evaluate((t) => document.documentElement.setAttribute('data-theme', t), theme);
+            const editor = editorOf(page);
+            for (const name of [/^Variables/, /^Secrets/]) {
+                const tab = editor.getByRole('tab', { name });
+                const box = await tab.evaluate((el) => {
+                    const s = getComputedStyle(el);
+                    return {
+                        top: s.borderTopWidth,
+                        left: s.borderLeftWidth,
+                        right: s.borderRightWidth,
+                        shadow: s.boxShadow,
+                    };
+                });
+                expect(box, `${name} tab box`).toEqual({ top: '0px', left: '0px', right: '0px', shadow: 'none' });
+            }
+            await page.screenshot({ path: `${SHOTS}/env-tabs-${theme}.png`, fullPage: true });
+            await page.evaluate(() => document.documentElement.removeAttribute('data-theme'));
+        });
+    }
+
     test('add, edit and delete a variable by keyboard, with the row following each save', async ({ page }) => {
         const problems = watchConsole(page);
         await open(page);

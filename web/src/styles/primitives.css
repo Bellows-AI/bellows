@@ -306,8 +306,10 @@
     .tabs [role='tab'],
     .tabs [role='radio'] {
         background: transparent;
+        border: 0;
         border-bottom: 2px solid transparent;
         border-radius: 0;
+        box-shadow: none;
         color: var(--ink-muted);
         margin-bottom: -1px;
     }
