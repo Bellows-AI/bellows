@@ -13,6 +13,7 @@ import {
 } from '../api/skills.js';
 import { Icon } from '../components/Icon.js';
 import { UNSAVED_CHANGES_LABEL } from '../components/SettingsSaveActions.js';
+import { Skeleton } from '../components/Skeleton.js';
 import { StateNote } from '../components/StateNote.js';
 import { useGuardedDraft, useUnsavedChanges } from '../components/UnsavedChangesDialog.js';
 import type { SkillEditorTarget } from './SkillsSection.js';
@@ -365,7 +366,7 @@ function EditPanel({
         };
     }, [door, skill.id, round]);
 
-    if (loaded.status === 'loading') return <StateNote state="loading">Loading SKILL.md…</StateNote>;
+    if (loaded.status === 'loading') return <Skeleton shape="card" label="Loading SKILL.md…" />;
     if (loaded.status === 'error') return <StateNote state="error">{loaded.error}</StateNote>;
     return (
         <WritePanel

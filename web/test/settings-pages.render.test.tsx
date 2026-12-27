@@ -119,7 +119,7 @@ describe('Settings organization page', () => {
         expect(html).toContain('Admin');
         expect(html).not.toContain('bellows');
         expect(html).toContain('Loading environment…');
-        expect(html).toMatch(/<p class="state-note" role="status">Loading environment…/);
+        expect(html).toMatch(/role="status"><span class="visually-hidden">Loading environment…/);
         expect(html).not.toContain('env-editor');
         expect(html).not.toContain('No variables yet.');
         expectNoPlaceholder(html);

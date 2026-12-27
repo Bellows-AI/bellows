@@ -13,7 +13,7 @@ import { OAuthConnectionActions } from '../panels/OAuthConnectionActions.js';
 import { accessSentence, connectionState, consentAuthority } from '../settings/integration-providers.js';
 import { DISCONNECTED_STATE, useIntegrationNotice } from '../settings/useIntegrationNotice.js';
 import { integrationPath, STATE_PILL } from './SettingsIntegrationsPage.js';
-import { StateNote } from '../components/StateNote.js';
+import { Skeleton } from '../components/Skeleton.js';
 
 const OVERVIEW = '/settings/integrations';
 const ALREADY_DISCONNECTED = 'That connection was already disconnected.';
@@ -101,7 +101,7 @@ export function SettingsIntegrationDetailPage() {
                     {lifecycle.error}
                 </p>
             ) : null}
-            {read.state === 'loading' ? <StateNote state="loading">Loading integration…</StateNote> : null}
+            {read.state === 'loading' ? <Skeleton shape="card" label="Loading integration…" /> : null}
             {read.state === 'error' ? (
                 <p className="status error" role="alert">
                     {read.error}

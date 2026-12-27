@@ -15,6 +15,7 @@ import {
 import { repoCountText } from '../components/repository-setup.js';
 import { EnvVarsSection } from '../panels/EnvVarsSection.js';
 import { useSettingsPage } from './SettingsLayout.js';
+import { Skeleton } from '../components/Skeleton.js';
 import { StateNote } from '../components/StateNote.js';
 
 /** The list's transient postures, worded like the page has always worded them: a load in flight
@@ -46,7 +47,7 @@ function ConfiguredRepoEnv({
     /** A repository scope reaches every member's runs, so only an admin writes it (`PUT /api/env/repo`). */
     readOnly: boolean;
 }) {
-    if (env.loading && !env.data) return <StateNote state="loading">Loading environment…</StateNote>;
+    if (env.loading && !env.data) return <Skeleton shape="rows" label="Loading environment…" />;
     if (!env.data) return null;
     return (
         <EnvVarsSection

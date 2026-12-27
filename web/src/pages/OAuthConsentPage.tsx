@@ -3,6 +3,7 @@ import { useLocation } from 'react-router-dom';
 import { useOAuthConsent, type ConsentRequest } from '../api/useOAuthConsent.js';
 import { KeyValues } from '../components/KeyValues.js';
 import { PublicPageHeader } from '../components/PublicPageHeader.js';
+import { Skeleton } from '../components/Skeleton.js';
 import { StateNote } from '../components/StateNote.js';
 import { ThemeSelector } from '../components/ThemeSelector.js';
 import { PRODUCT_NAME } from '../brand.js';
@@ -137,7 +138,7 @@ export function OAuthConsentPage({ navigate = followRedirect }: { navigate?: (ur
     if (state.phase === 'loading') {
         return (
             <ConsentShell>
-                <StateNote state="loading">Loading the request…</StateNote>
+                <Skeleton shape="card" label="Loading the request…" />
             </ConsentShell>
         );
     }

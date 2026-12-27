@@ -4,6 +4,7 @@ import { useProviderConnections } from '../api/useProviderConnections.js';
 import { DraftReturnBanner } from '../components/DraftReturnBanner.js';
 import { OrgExecutorConfirmDialog } from '../components/OrgExecutorConfirmDialog.js';
 import { PageHeader } from '../components/PageHeader.js';
+import { Skeleton } from '../components/Skeleton.js';
 import { StateNote } from '../components/StateNote.js';
 import { PersonalExecutorRemoval } from '../panels/PersonalExecutorRemoval.js';
 import { DefaultExecutorNotice } from '../providers/DefaultExecutorNotice.js';
@@ -44,7 +45,7 @@ export function SettingsProvidersPage() {
 
     let body: ReactNode = null;
     if (data === null || rows === null) {
-        body = readError ? null : <StateNote state="loading">Loading providers and executors…</StateNote>;
+        body = readError ? null : <Skeleton shape="rows" label="Loading providers and executors…" />;
     } else if (empty && !readError) {
         body = (
             <section className="panel provider-card provider-empty-state" aria-labelledby="providers-empty-title">

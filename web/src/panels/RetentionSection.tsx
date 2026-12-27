@@ -1,5 +1,6 @@
 import { useEffect, useId, useState } from 'react';
 import { type Retention, readRetention } from '../api/retention.js';
+import { Skeleton } from '../components/Skeleton.js';
 import { StateNote } from '../components/StateNote.js';
 import { commitDate } from '../format.js';
 
@@ -28,7 +29,7 @@ export function RetentionSection() {
             {retention ? (
                 <RetentionText retention={retention} />
             ) : error ? null : (
-                <StateNote state="loading">Loading…</StateNote>
+                <Skeleton shape="rows" label="Loading…" />
             )}
         </section>
     );

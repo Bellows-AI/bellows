@@ -25,8 +25,8 @@ export function Skeleton({
                 {shape === 'card' ? (
                     <div className="skeleton-card" />
                 ) : (
-                    Array.from({ length: rows }, (_, index) => (
-                        <div key={index} className={`skeleton-row ${size}`} />
+                    [...new Array(rows).keys()].map((row) => (
+                        <div key={`row-${row}`} className={`skeleton-row ${size}`} />
                     ))
                 )}
             </div>

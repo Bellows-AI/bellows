@@ -113,7 +113,7 @@ describe('OnboardingPage', () => {
         const html = renderPage({});
         expect(html).toContain('Choose organizations and repositories');
         expect(html).toContain('onboarding-loading');
-        expect(html).toMatch(/<p class="state-note" role="status">Loading setup/);
+        expect(html).toMatch(/role="status"><span class="visually-hidden">Loading setup/);
         // A placeholder enables no action and invents no rows.
         expect(html).not.toContain('Continue');
         expectNoPlaceholder(html);

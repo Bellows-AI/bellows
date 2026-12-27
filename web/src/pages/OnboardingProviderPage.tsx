@@ -5,6 +5,7 @@ import { useProviderConnections } from '../api/useProviderConnections.js';
 import { type Session, useSession } from '../api/useSession.js';
 import { useWorkspace } from '../api/useWorkspace.js';
 import { Icon } from '../components/Icon.js';
+import { Skeleton } from '../components/Skeleton.js';
 import { StateNote } from '../components/StateNote.js';
 import { SetupActions } from '../onboarding/SetupActions.js';
 import { SetupFrame } from '../onboarding/SetupFrame.js';
@@ -141,7 +142,7 @@ function pendingView(read: DefaultExecutorRead, sessionError: string | null): Vi
                 </button>
             </>
         ) : (
-            <StateNote state="loading">Loading the provider setup…</StateNote>
+            <Skeleton shape="card" label="Loading the provider setup…" />
         ),
         action: {
             primary: 'Continue',

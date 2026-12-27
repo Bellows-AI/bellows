@@ -2,6 +2,7 @@ import { ADMIN_ROLE, type AgentView } from '@factory-ai/core/contract';
 import { Navigate, useParams } from 'react-router-dom';
 import { useAccessTokens } from '../api/useAccessTokens.js';
 import { useAgent } from '../api/useAgents.js';
+import { Skeleton } from '../components/Skeleton.js';
 import { StateNote } from '../components/StateNote.js';
 import { AccessTokensPanel } from '../panels/AccessTokensPanel.js';
 import { AgentConnectionsSection } from '../panels/AgentConnectionsSection.js';
@@ -59,7 +60,7 @@ export function SettingsAgentTabPage() {
                 isAdmin={isAdmin}
             />
             {read.status === 'loading' || session === null ? (
-                <StateNote state="loading">Loading the agent…</StateNote>
+                <Skeleton shape="card" label="Loading the agent…" />
             ) : null}
             {read.status === 'error' ? <StateNote state="error">{read.error}</StateNote> : null}
             {agent === null ? null : <AgentTabBody agent={agent} tab={tab} isAdmin={isAdmin} />}

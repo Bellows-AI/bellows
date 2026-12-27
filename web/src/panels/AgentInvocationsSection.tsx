@@ -2,6 +2,7 @@ import type { AgentView, InvocationStatus } from '@factory-ai/core/contract';
 import { Link } from 'react-router-dom';
 import { AGENT_SOURCE_LABELS, INVOCATION_STATUS_LABELS, useInvocations } from '../api/agent-ops.js';
 import { RelativeTime } from '../components/RelativeTime.js';
+import { Skeleton } from '../components/Skeleton.js';
 import { StateNote } from '../components/StateNote.js';
 
 /** The exceptions that keep a pill: a failure, a question and a live run. Every other outcome is plain text. */
@@ -25,7 +26,7 @@ export function AgentInvocationsSection({ agent }: { agent: AgentView }) {
                     Refresh
                 </button>
             </div>
-            {history.status === 'loading' ? <StateNote state="loading">Loading invocations…</StateNote> : null}
+            {history.status === 'loading' ? <Skeleton shape="rows" label="Loading invocations…" /> : null}
             {history.status === 'error' ? <StateNote state="error">{history.error}</StateNote> : null}
             {history.status === 'ok' && history.items.length === 0 ? (
                 <StateNote state="empty">No invocations yet.</StateNote>

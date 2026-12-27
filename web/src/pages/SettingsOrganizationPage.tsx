@@ -2,6 +2,7 @@ import { ADMIN_ROLE } from '@factory-ai/core/contract';
 import { roleLabel } from '../api/useSession.js';
 import { Icon } from '../components/Icon.js';
 import { PageHeader } from '../components/PageHeader.js';
+import { Skeleton } from '../components/Skeleton.js';
 import { StateNote } from '../components/StateNote.js';
 import { AuditLogSection } from '../panels/AuditLogSection.js';
 import { EnvVarsSection } from '../panels/EnvVarsSection.js';
@@ -62,7 +63,7 @@ export function SettingsOrganizationPage() {
                 posture; a retry is the page's next full render.
             */}
             {env.loading && !env.data ? (
-                <StateNote state="loading">Loading environment…</StateNote>
+                <Skeleton shape="rows" label="Loading environment…" />
             ) : env.data ? (
                 <EnvVarsSection
                     title="Organization variables"

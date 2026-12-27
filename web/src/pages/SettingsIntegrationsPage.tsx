@@ -19,7 +19,7 @@ import {
 } from '../providers/OrgJiraConnectionDialog.js';
 import { PageHeader } from '../components/PageHeader.js';
 import { ProviderMark } from '../components/ProviderMark.js';
-import { StateNote } from '../components/StateNote.js';
+import { Skeleton } from '../components/Skeleton.js';
 import { commitDate } from '../format.js';
 import { connectionState, type ConnectionState } from '../settings/integration-providers.js';
 import { useIntegrationNotice } from '../settings/useIntegrationNotice.js';
@@ -219,7 +219,7 @@ export function SettingsIntegrationsPage() {
                 actions={<Link to={BROWSE_PATH}>Browse integrations</Link>}
             />
             {notice ? <IntegrationNoticeBanner notice={notice} /> : null}
-            {read.state === 'loading' ? <StateNote state="loading">Loading integrations…</StateNote> : null}
+            {read.state === 'loading' ? <Skeleton shape="rows" label="Loading integrations…" /> : null}
             {read.state === 'error' ? (
                 <p className="status error" role="alert">
                     {read.error}

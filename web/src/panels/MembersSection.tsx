@@ -15,6 +15,7 @@ import { reportUnauthenticated } from '../api/unauthenticated.js';
 import type { Session } from '../api/useSession.js';
 import { InvitationsPanel, MemberRemoveDialog, RemovedMembersPanel } from './MemberAccessPanels.js';
 import { MembersPanel } from './MembersPanel.js';
+import { Skeleton } from '../components/Skeleton.js';
 import { StateNote } from '../components/StateNote.js';
 
 /**
@@ -125,7 +126,7 @@ export function MembersSection({ session }: { session: Session | null }) {
                 members === null ? (
                     <section className="panel">
                         <h2>Members</h2>
-                        <StateNote state="loading">Loading members…</StateNote>
+                        <Skeleton shape="rows" label="Loading members…" />
                     </section>
                 ) : (
                     <>
