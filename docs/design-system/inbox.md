@@ -29,7 +29,7 @@ Classes defined here: `inbox-new`, `inbox-tabs`, `inbox-tab`, `inbox-tab-count`,
 `inbox-search`, `inbox-toolbar-divider`, `inbox-trigger`, `inbox-trigger-value`, `is-applied`,
 `inbox-author-panel`, `inbox-author-field`, `inbox-chips`, `inbox-chip-remove`, `inbox-clear`,
 `inbox-list`, `inbox-group`, `inbox-group-head`, `inbox-group-count`, `inbox-rows`, `inbox-row`,
-`inbox-row-turn`, `inbox-row-failed`, `inbox-mark`, `inbox-title`, `inbox-summary`, `is-live`,
+`inbox-mark`, `inbox-title`, `inbox-summary`, `is-live`,
 `inbox-state`, `inbox-state-waiting`, `inbox-state-done`, `inbox-repo`, `inbox-repo-name`,
 `inbox-executor`, `inbox-author`, `inbox-cell-text`, `inbox-when`, `inbox-empty`, `inbox-error`,
 `inbox-footer`, `inbox-note`.

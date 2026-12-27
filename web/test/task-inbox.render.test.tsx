@@ -257,8 +257,7 @@ describe('TaskInboxPage rows', () => {
         const [row] = rowsOf(html);
         expect(row).toMatch(/<span class="pill pill-accent"><svg[\s\S]*?<\/svg>Needs answer<\/span>/);
         expect(row).not.toContain('Running');
-        // Its turn: the accent edge.
-        expect(row).toMatch(/^<li class="inbox-row inbox-row-turn">/);
+        expect(row).toMatch(/^<li class="inbox-row">/);
     });
 
     it('makes the title the one link to the detail view, with repo, author and a precise age', () => {
@@ -445,7 +444,7 @@ describe('TaskInboxPage rows — grouping, executor, live line, edges', () => {
             initial: false,
         });
         const classes = rowsOf(html).map((row) => row.match(/^<li class="([^"]*)"/)?.[1]);
-        expect(classes).toEqual(['inbox-row inbox-row-turn', 'inbox-row inbox-row-failed', 'inbox-row', 'inbox-row']);
+        expect(classes).toEqual(['inbox-row', 'inbox-row', 'inbox-row', 'inbox-row']);
     });
 });
 
