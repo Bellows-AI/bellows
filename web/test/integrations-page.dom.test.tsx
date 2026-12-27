@@ -60,11 +60,11 @@ describe('the Integrations page', () => {
         expect(screen.getByText('The services your tasks can use.')).toBeTruthy();
         await row('Jira');
         const list = screen.getByRole('list', { name: 'Integrations' });
-        expect(within(list).getAllByRole('listitem').map((item) => item.getAttribute('aria-label'))).toEqual([
-            'GitHub',
-            'Jira',
-            'Linear',
-        ]);
+        expect(
+            within(list)
+                .getAllByRole('listitem')
+                .map((item) => item.getAttribute('aria-label'))
+        ).toEqual(['GitHub', 'Jira', 'Linear']);
         expect(screen.queryByText(/Browse/)).toBeNull();
         expect(screen.queryByText('Available')).toBeNull();
     });
@@ -96,8 +96,12 @@ describe('the Integrations page', () => {
         stubFetch(handler({ board: { connections: [first, second] } }));
         renderPageAt(PATH);
 
-        const one = await screen.findByRole('link', { name: /Jira.*acme-example\.atlassian\.net.*dev@acme-example\.test/ });
-        const two = await screen.findByRole('link', { name: /Jira.*beta-example\.atlassian\.net.*ops@beta-example\.test/ });
+        const one = await screen.findByRole('link', {
+            name: /Jira.*acme-example\.atlassian\.net.*dev@acme-example\.test/,
+        });
+        const two = await screen.findByRole('link', {
+            name: /Jira.*beta-example\.atlassian\.net.*ops@beta-example\.test/,
+        });
         expect(one.getAttribute('href')).toBe(`/settings/integrations/jira/${first.id}`);
         expect(two.getAttribute('href')).toBe(`/settings/integrations/jira/${second.id}`);
         expect(one.className).toContain('row-link-target');
@@ -167,13 +171,14 @@ describe('the Integrations page', () => {
         expect(jira.queryByRole('button', { name: 'Connect' })).toBeNull();
     });
 
-    it('shows Checking… and no Connect while the connections read is pending', async () => {
+    it('holds a polite loading status, with no Jira row and no Connect, while the connections read is pending', async () => {
         stubFetch(handler({ connections: never }));
         renderPageAt(PATH);
-        const jira = await row('Jira');
-        expect(await jira.findByRole('button', { name: 'Checking…' })).toBeTruthy();
+        expect(await screen.findByRole('status')).toBeTruthy();
         await new Promise((resolve) => setTimeout(resolve, 50));
-        expect(jira.queryByRole('button', { name: 'Connect' })).toBeNull();
+        expect(screen.queryByRole('listitem', { name: 'Jira' })).toBeNull();
+        expect(screen.queryByRole('button', { name: /Connect/ })).toBeNull();
+        expect(screen.queryByRole('alert')).toBeNull();
     });
 
     it('says Not configured on this deployment, with no Connect, for an unconfigured provider only', async () => {
@@ -309,8 +314,10 @@ describe('the Integrations page', () => {
 
     it('reads the open-mode local caller', async () => {
         const calls = stubFetch(
-            boardHandler(settingsBoard({ connections: [connection('acme-example.atlassian.net')] }), ({ method, url }) =>
-                method === 'GET' && url === '/api/auth/me' ? (OPEN_BOARD_SESSION as never) : undefined
+            boardHandler(
+                settingsBoard({ connections: [connection('acme-example.atlassian.net')] }),
+                ({ method, url }) =>
+                    method === 'GET' && url === '/api/auth/me' ? (OPEN_BOARD_SESSION as never) : undefined
             )
         );
         renderPageAt(PATH);
@@ -366,11 +373,17 @@ describe('the organization connection row', () => {
 
         await row(/corp-example/);
         expect(screen.getAllByRole('listitem', { name: /^Jira/ })).toHaveLength(2);
-        expect(await within(await screen.findByRole('listitem', { name: 'Jira' })).findByRole('button', { name: 'Connect' })).toBeTruthy();
+        expect(
+            await within(await screen.findByRole('listitem', { name: 'Jira' })).findByRole('button', {
+                name: 'Connect',
+            })
+        ).toBeTruthy();
     });
 
     it('says Needs attention and who has to act when the token was rejected', async () => {
-        stubFetch(handler({ board: { connections: [orgConnection('corp-example.atlassian.net', { needsReconnect: true })] } }));
+        stubFetch(
+            handler({ board: { connections: [orgConnection('corp-example.atlassian.net', { needsReconnect: true })] } })
+        );
         renderPageAt(PATH);
 
         const org = await row(/corp-example/);
@@ -381,7 +394,10 @@ describe('the organization connection row', () => {
     it("a member reads the rejected token's sentence and has no menu", async () => {
         stubFetch(
             handler({
-                board: { role: MEMBER_ROLE, connections: [orgConnection('corp-example.atlassian.net', { needsReconnect: true })] },
+                board: {
+                    role: MEMBER_ROLE,
+                    connections: [orgConnection('corp-example.atlassian.net', { needsReconnect: true })],
+                },
             })
         );
         renderPageAt(PATH);
@@ -468,7 +484,10 @@ describe('the organization connection row', () => {
         await user.click(within(dialog).getByRole('button', { name: 'Replace token' }));
 
         await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-        expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({ email: 'svc-bot@example.com', token: 'stub-token-2' });
+        expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({
+            email: 'svc-bot@example.com',
+            token: 'stub-token-2',
+        });
     });
 
     it('an admin removes it from the row menu after confirming', async () => {

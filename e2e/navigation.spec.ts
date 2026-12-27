@@ -30,7 +30,6 @@ const PAGES: ReadonlyArray<[string, string]> = [
     ['/settings/providers', 'page-settings-providers'],
     ['/settings/organization', 'page-settings-organization'],
     ['/settings/integrations', 'page-settings-integrations'],
-    ['/settings/integrations/available', 'page-settings-integrations-available'],
     ['/account', 'page-account'],
 ];
 
@@ -60,11 +59,6 @@ async function routeAnchor(page: Page, path: string): Promise<void> {
         return;
     }
     await page.locator('main#main-content').waitFor();
-    if (path === '/settings/integrations/available') {
-        // The catalog is a card list, not a panel: its list is the settled layout.
-        await page.locator('.integration-list').first().waitFor();
-        return;
-    }
     // Every other routed page mounts its sections below the shell; a panel is the difference
     // between a skeleton and the layout the route settles into. The repositories page has no
     // panel: the tracked list is its settled layout.

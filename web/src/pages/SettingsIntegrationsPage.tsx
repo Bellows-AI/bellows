@@ -19,6 +19,7 @@ import { LinearConnectionDialog } from '../components/LinearConnectionDialog.js'
 import { PageHeader } from '../components/PageHeader.js';
 import { ProviderMark } from '../components/ProviderMark.js';
 import { RowActions, type RowAction } from '../components/RowActions.js';
+import { Skeleton } from '../components/Skeleton.js';
 import { connectionState, type ConnectionState } from '../settings/integration-providers.js';
 import { useIntegrationNotice } from '../settings/useIntegrationNotice.js';
 import { OrgJiraConnectionDialog, type OrgJiraDialogMode } from '../providers/OrgJiraConnectionDialog.js';
@@ -169,7 +170,7 @@ function ConnectState({
     connections: UseConnections;
     onConnect: () => void;
 }) {
-    if (connections.state === 'error') return null;
+    if (connections.state !== 'ok') return null;
     // An answer that names no entry for the provider did not answer the question: it reads as a failed check.
     const configured = config.state === 'ok' ? config.configured[provider.id] : undefined;
     const state = config.state === 'ok' && configured === undefined ? 'error' : config.state;
@@ -183,7 +184,7 @@ function ConnectState({
             </>
         );
     }
-    if (connections.state === 'loading' || state === 'loading') {
+    if (state === 'loading') {
         return (
             <button type="button" className="tertiary" disabled>
                 Checking…
@@ -200,7 +201,9 @@ function ConnectState({
 
 /** The row menu's Connect another, only once the deployment is known to be configured for the provider. */
 const connectAnother = (config: Config, provider: string, onConnect: () => void): RowAction[] =>
-    config.state === 'ok' && config.configured[provider] === true ? [{ label: 'Connect another', onSelect: onConnect }] : [];
+    config.state === 'ok' && config.configured[provider] === true
+        ? [{ label: 'Connect another', onSelect: onConnect }]
+        : [];
 
 /**
  * Settings → Integrations: one list, GitHub, Jira, Linear. A connected Jira or Linear service is one row per
@@ -247,13 +250,22 @@ export function SettingsIntegrationsPage() {
         });
         const unconnected =
             own.length === 0 ? (
-                <IntegrationRow key={id} provider={id} name={provider.label} label={provider.label} lines={[LOOKUP_LINE]}>
+                <IntegrationRow
+                    key={id}
+                    provider={id}
+                    name={provider.label}
+                    label={provider.label}
+                    lines={[LOOKUP_LINE]}
+                >
                     {open ? (
                         <ConnectState provider={provider} config={config} connections={connections} onConnect={open} />
                     ) : null}
-                    {connections.state === 'ok' ? (
-                        <RowActions rowName={provider.label} primary={null} actions={orgEntry} disabled={false} />
-                    ) : null}
+                    <RowActions
+                        rowName={provider.label}
+                        primary={null}
+                        actions={connections.state === 'ok' ? orgEntry : []}
+                        disabled={false}
+                    />
                 </IntegrationRow>
             ) : null;
         const organization = shared.map((connection) => {
@@ -271,11 +283,7 @@ export function SettingsIntegrationsPage() {
                     provider={id}
                     name={provider.label}
                     label={name}
-                    lines={[
-                        ORG_LINE,
-                        connection.site,
-                        ...(state === 'needs-attention' ? [rejectedLine(admin)] : []),
-                    ]}
+                    lines={[ORG_LINE, connection.site, ...(state === 'needs-attention' ? [rejectedLine(admin)] : [])]}
                 >
                     {state === 'needs-attention' ? (
                         <span className={STATE_PILL[state].className}>{STATE_PILL[state].text}</span>
@@ -306,12 +314,18 @@ export function SettingsIntegrationsPage() {
                     <IntegrationRow provider="github" name="GitHub" label="GitHub" lines={[ORG_LINE]}>
                         <Link to="/settings/repos">Manage repositories</Link>
                     </IntegrationRow>
-                    {serviceRows('jira')}
-                    {serviceRows('linear')}
+                    {connections.state === 'loading' ? null : serviceRows('jira')}
+                    {connections.state === 'loading' ? null : serviceRows('linear')}
                 </ul>
+                {connections.state === 'loading' ? <Skeleton shape="rows" label="Loading integrations…" /> : null}
             </section>
             {Object.keys(CONNECT_DIALOGS).map((id) => (
-                <ConnectDialog key={id} provider={id} open={openProvider === id} onClose={() => setOpenProvider(null)} />
+                <ConnectDialog
+                    key={id}
+                    provider={id}
+                    open={openProvider === id}
+                    onClose={() => setOpenProvider(null)}
+                />
             ))}
             <OrgJiraConnectionDialog mode={org.dialog} onClose={org.closeDialog} onSave={org.save} />
             <ConnectionDisconnectDialog

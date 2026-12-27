@@ -5,9 +5,7 @@ import { inSettings, inShell, renderPage, stubFetch, type FetchHandler } from '.
 import { boardHandler, connection, settingsBoard, type SettingsBoard } from './settings-board.js';
 
 const renderPageAt = (path: string) =>
-    renderPage(path, [
-        inShell(inSettings({ path: 'integrations', element: <SettingsIntegrationsPage /> })),
-    ]);
+    renderPage(path, [inShell(inSettings({ path: 'integrations', element: <SettingsIntegrationsPage /> }))]);
 
 /**
  * The Integrations rows across every state a provider can be in. The claims a card makes
@@ -63,7 +61,6 @@ const states: Array<[string, Reads, Claims]> = [
     ['not configured', { board: { jiraConfigured: false } }, NO_CLAIMS],
     ['config read failed', { config: { status: 500, body: { error: 'db down' } } }, NO_CLAIMS],
     ['config read pending', { config: never }, NO_CLAIMS],
-    ['list pending', { connections: never }, NO_CLAIMS],
     ['list failed', { connections: { status: 500, body: { error: 'db down' } } }, NO_CLAIMS],
 ];
 
@@ -102,7 +99,6 @@ const linearStates: Array<[string, Reads, Claims]> = [
     ],
     ['config read failed', { config: { status: 500, body: { error: 'db down' } } }, NO_CLAIMS],
     ['config read pending', { config: never }, NO_CLAIMS],
-    ['list pending', { connections: never }, NO_CLAIMS],
     ['list failed', { connections: { status: 500, body: { error: 'db down' } } }, NO_CLAIMS],
 ];
 
