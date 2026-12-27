@@ -139,6 +139,10 @@ describe('specs/task-delegation/requirements.yaml', () => {
         ]);
     });
 
+    it('removes a task only together with everything below it, and never under a running one', () => {
+        expect(rowsThat('remove_subtree')).toEqual([{ 'subtree.state': 'idle' }]);
+    });
+
     it('stops a run only for a stop above it, or a subtask whose caller ended', () => {
         expect(rowsThat('stop_below')).toEqual([
             { 'above.stop': 'asked', 'run.unfinished': true },

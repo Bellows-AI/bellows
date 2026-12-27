@@ -6,7 +6,7 @@
 # U1 to U4 and U11 were answered by the owner's own statement of the feature and not asked again.
 format: 1
 id: task-delegation
-revision: 9
+revision: 10
 review: pending
 origin: >-
   A running task without a repository can start and steer other tasks, and any task of the organization can be stopped
@@ -15,8 +15,9 @@ origin: >-
 scope: >-
   Calls a running attempt makes to the board with its gateway token, and which tools it is offered. The gate judges the
   token; the board judges each call of an admitted task and each call of a person; the catalog lists the tools; the
-  carrier judges what a run changes; the cascade takes a stop down to the tasks below, and ends a subtask with the run that asked for it. Left out:
-  what a person may do (only that these rules do not narrow it), what the invocation of an agent checks (disabled agent,
+  carrier judges what a run changes; the cascade takes a stop down to the tasks below, and ends a subtask with the run that asked for it;
+  the remover judges the removal of a task, by a person or by expiry. Left out:
+  what a person may do (only that these rules do not narrow it, but for a removal), what the invocation of an agent checks (disabled agent,
   repository, input), a request repeated under the same idempotency key, how a result is handed back, spend and tree-wide budgets, a grant per target
   repository, durable waits and wakes, how long a task's volume lasts, where a subtask's runner is placed, and
   AUTH_MODE=none, where every route is open.
@@ -142,8 +143,7 @@ inputs:
     meaning: >-
       Whether a person or a coordinator stopped a task above this one, at any distance along the parent links, while
       this run was queued, waiting or running. none: no such stop. A task above that finished, failed, lost its runner or
-      was ended by a limit of the plan is none, and so is a stop that is older than this run. A stop still counts when
-      the stopped task was removed after it. unconfirmed: the read that would tell failed.
+      was ended by a limit of the plan is none, and so is a stop that is older than this run. unconfirmed: the read that would tell failed.
   - id: asker.run
     type: enum
     values: [going, ended, unconfirmed]
@@ -154,6 +154,13 @@ inputs:
   - id: run.unfinished
     type: bool
     meaning: The run of the task below is queued, waiting or running.
+  - id: subtree.state
+    type: enum
+    values: [idle, running, kept, unconfirmed]
+    meaning: >-
+      A task to be removed and everything below it, taken together. running: a run of one of them is running. kept: none
+      is running, but one of them may not be removed by the rules that hold for it alone, as a task of a batch, or for an
+      expiry one that is archived or not past the window yet. idle: neither. unconfirmed: the read that would tell failed.
 
 events:
   - id: attempt_stopped
@@ -170,10 +177,13 @@ events:
     changes: [attempt.seen, attempt.at_commit, user.allowed]
   - id: board_unreadable
     meaning: The database does not answer, or answers something that proves nothing.
-    changes: [attempt.seen, attempt.at_commit, call.target, above.stop, asker.run]
+    changes: [attempt.seen, attempt.at_commit, call.target, above.stop, asker.run, subtree.state]
   - id: asker_ended
     meaning: The run that asked for a subtask ends without a stop.
     changes: [asker.run]
+  - id: run_below_changed
+    meaning: A run of a task to be removed, or of one below it, starts or ends.
+    changes: [subtree.state]
   - id: stopped_above
     meaning: A task above this one is stopped, by a person or by a coordinator.
     changes: [above.stop, attempt.at_commit]
@@ -192,7 +202,7 @@ actions:
     by: board
     meaning: >-
       Do what was asked, under the rules that hold for a person too: a running task takes no follow-up and a finished one
-      no stop. A create or a spawn records the caller's thread as the parent. A spawned subtask gets its parent's volume
+      no stop. The removal of a task is judged by the remover. A create or a spawn records the caller's thread as the parent. A spawned subtask gets its parent's volume
       read-only, with the files as they are at each moment, and scratch space of its own. For a coordinator that names a
       repository, a checkout of it is added, which the subtask cannot change either.
     changes: [tree.room, call.target]
@@ -225,6 +235,12 @@ actions:
   - id: look_again
     by: cascade
     meaning: Change nothing now and read again later, since the answer proved nothing.
+  - id: remove_subtree
+    by: remover
+    meaning: Remove the task and everything below it in one transaction, each as a removal of it alone would.
+  - id: refuse_removal
+    by: remover
+    meaning: Remove nothing. A person is told which task is in the way; an expiry tries again at its next pass.
 
 assumptions:
   - id: A1
@@ -232,7 +248,7 @@ assumptions:
   - id: A2
     statement: A job whose lease lapsed is claimed again while drivers run, unless it was stopped, removed or has no attempts left or its user left the organization, and its new attempt gets a working token.
   - id: A3
-    statement: The parent of a task is written only by the board from the caller's token and never changes, except that it is cleared when the parent is removed.
+    statement: The parent of a task is written only by the board from the caller's token and never changes.
   - id: A4
     statement: The board's rules see a call as a task's only after the gate admitted its token.
   - id: A5
@@ -242,7 +258,9 @@ assumptions:
   - id: A7
     statement: The volume of a task is not deleted while a subtask of it is queued, waiting or running. When a recovery replaces it, the subtask is interrupted and runs again on the new one.
   - id: A8
-    statement: The cascade looks again at every unfinished run that has a parent, or had one that was removed, until the run ends, and a read that failed answers in the end.
+    statement: The cascade looks again at every unfinished run that has a parent until the run ends, and a read that failed answers in the end.
+  - id: A9
+    statement: A claim, and a write that starts or continues a run, waits for a removal that holds the job row of the task or of one above it.
 
 guarantees:
   - id: R1
@@ -314,7 +332,7 @@ guarantees:
     when: { caller.kind: [coordinator, task], call.kind: other }
     must: refuse_call
   - id: R15
-    statement: The board SHALL NOT refuse a person anything because of these rules.
+    statement: The board SHALL NOT refuse a person anything because of these rules, except a removal that R44 or R45 refuses.
     sources: U11
     when: { caller.kind: person, user.allowed: true }
     must: perform
@@ -460,6 +478,23 @@ guarantees:
     sources: [U1, U2, U5, U13]
     when: { run.writes: other_credential }
     must: refuse_write
+  - id: R43
+    statement: The remover SHALL remove everything below a task together with it, so that no task is left without its parent.
+    sources: U23
+    assumes: [A3, A9]
+    when: { subtree.state: idle }
+    must: remove_subtree
+  - id: R44
+    statement: The remover SHALL NOT remove a task while a run of it or of a task below it is running.
+    sources: U23
+    assumes: A9
+    when: { subtree.state: running }
+    must: refuse_removal
+  - id: R45
+    statement: The remover SHALL NOT remove a task when one below it has to be kept, or when it could not read what is below.
+    sources: [S6, U23]
+    when: { subtree.state: [kept, unconfirmed] }
+    must: refuse_removal
 
 scenarios:
   - id: R1.S1
@@ -628,6 +663,18 @@ scenarios:
     after: board_unreadable
     when: { above.stop: unconfirmed, run.unfinished: true }
     then: look_again
+  - id: R43.S1
+    name: A person removes a finished coordinator whose tasks have finished too
+    when: { subtree.state: idle }
+    then: remove_subtree
+  - id: R44.S1
+    name: A person removes a finished coordinator while a task it started still runs
+    when: { subtree.state: running }
+    then: refuse_removal
+  - id: R45.S1
+    name: A coordinator is past the retention window and a task it started is not
+    when: { subtree.state: kept }
+    then: refuse_removal
 
 # One row per case; no two rows of an actor cover the same case. The checker does not prove that no case is missing.
 decisions:
@@ -916,6 +963,21 @@ decisions:
     when: { run.unfinished: false }
     then: leave_alone
     because: R35
+  - id: D63
+    by: remover
+    when: { subtree.state: idle }
+    then: remove_subtree
+    because: R43
+  - id: D64
+    by: remover
+    when: { subtree.state: running }
+    then: refuse_removal
+    because: R44
+  - id: D65
+    by: remover
+    when: { subtree.state: [kept, unconfirmed] }
+    then: refuse_removal
+    because: R45
 
 unknowns:
   - id: U1
@@ -1104,3 +1166,14 @@ unknowns:
     decided: >-
       It is stopped, as a declared review today. A caller that wants the result waits for it within its run. A run that
       waits or moves to another runner has not ended. A task that a coordinator started still runs on.
+  - id: U23
+    question: What happens to the tasks below when a task is removed?
+    today: They are kept and lose the link to it. A task is not removed while one of its own runs is running.
+    options:
+      - They become independent, as today.
+      - They move up to the task above the removed one.
+      - They are removed with it.
+      - The task cannot be removed while anything below it is unfinished.
+    decided: >-
+      They are removed with it. As for the task itself today, nothing is removed while a run of any of them is running.
+      An expiry waits until all of them are past the window.
