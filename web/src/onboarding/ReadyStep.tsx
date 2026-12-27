@@ -8,7 +8,8 @@ import { useSession } from '../api/useSession.js';
 import type { UseWorkspace } from '../api/useWorkspace.js';
 import { ComposerDraftProvider, draftOwner, useComposerDraftStore } from '../composer-draft.js';
 import { StateNote } from '../components/StateNote.js';
-import { TaskComposer, TaskComposerSkeleton } from '../panels/TaskComposer.js';
+import { Skeleton } from '../components/Skeleton.js';
+import { TaskComposer } from '../panels/TaskComposer.js';
 import { initialComposerState } from '../task-composer.js';
 import type { DefaultExecutorRead } from '../providers/default-executor.js';
 import { composerExecutorOptions } from '../workspace/executors.js';
@@ -145,7 +146,7 @@ function FirstTaskComposer({
         setGeneration((count) => count + 1);
     };
 
-    if (!seeded) return <TaskComposerSkeleton />;
+    if (!seeded) return <Skeleton shape="card" label="Loading your draft…" />;
     return (
         <TaskComposer
             key={generation}
@@ -200,7 +201,7 @@ export function ReadyStep({ provider, workspace }: { provider: DefaultExecutorRe
         task = (
             <ComposerDraftProvider session={session}>
                 {sessionLoading ? (
-                    <TaskComposerSkeleton />
+                    <Skeleton shape="card" label="Loading your draft…" />
                 ) : (
                     <FirstTaskComposer repos={repos} workspace={workspace} owner={draftOwner(session)} />
                 )}

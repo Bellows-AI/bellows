@@ -1767,6 +1767,26 @@
         color: var(--lamp-stop);
     }
 
+    /* The loading stand-in: static blocks sized like the rows or card they replace, no animation. */
+    .skeleton-row,
+    .skeleton-card {
+        background: var(--surface-strong);
+        border-radius: var(--radius-lg);
+    }
+
+    .skeleton-row {
+        height: 36px;
+        margin-bottom: var(--space-2);
+    }
+
+    .skeleton-row.list {
+        height: 64px;
+    }
+
+    .skeleton-card {
+        height: 160px;
+    }
+
     ul.usage-coverage {
         list-style: none;
         padding: 0;

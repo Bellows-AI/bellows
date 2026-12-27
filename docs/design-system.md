@@ -64,7 +64,7 @@ New and changed UI follows these rules:
 - A problem is said on the row it affects, with the link or action that fixes it — `web/src/panels/BuiltinSkillsSection.tsx`.
 - Plain words only: no internal vocabulary, no hash or id a person cannot act on — `web/src/task-tree.ts`.
 - A row with a detail view opens it from anywhere in the row, through one real link or button stretched over it; its other controls keep their own clicks — `.inbox-title` in `web/src/styles/regions/inbox.css`.
-- Loading holds the shape of what it replaces, so nothing moves when it lands; an error or an empty list is a `StateNote`, never a skeleton — `web/src/components/StateNote.tsx`.
+- Loading holds the shape of what it replaces, so nothing moves when it lands; a first read is a `Skeleton`, an error or an empty list is a `StateNote`, never a skeleton — `web/src/components/Skeleton.tsx`, `web/src/components/StateNote.tsx`.
 - A dialog never opens on top of another dialog — `web/src/components/ConfirmDialog.tsx`.
 
 ## Stated limits
@@ -103,13 +103,14 @@ Token usage: `usage-figures`, `usage-figure`, `usage-figure-label`, `usage-preci
 `usage-variants`, `usage-child-row`, `usage-diagnostics`, `usage-state-note`.
 
 Shared state line: `state-note` (+ `error`) via `StateNote.tsx` — loading `role=status`, error `role=alert`, empty plain; `web/test/state-note.dom.test.tsx`.
+Loading stand-in: `skeleton`, `skeleton-row` (`table` or `list` height), `skeleton-card` via `Skeleton.tsx` — one polite status, static blocks; `web/test/skeleton.dom.test.tsx`.
 Scrollable table or log wells: `ScrollRegion.tsx` (focusable, named); `web/test/scroll-region.dom.test.tsx`.
 
 ## Shared UI units
 
 `AppBar.tsx`, `AppShell.tsx`, `Avatar.tsx`, `ConfirmDialog.tsx`, `DraftReturnBanner.tsx`, `Icon.tsx`, `KeyValues.tsx`,
 `MobileNavDialog.tsx`, `NavItems.tsx`, `OrgSelector.tsx`, `PatModeBanner.tsx`, `PageHeader.tsx`, `RelativeTime.tsx`, `RouteError.tsx`,
-`ScrollRegion.tsx`, `SideNav.tsx`, `StateNote.tsx`, `StatusBanner.tsx`, `ThemeSelector.tsx`, `UserMenu.tsx` (all `web/src/components/`);
+`ScrollRegion.tsx`, `SideNav.tsx`, `Skeleton.tsx`, `StateNote.tsx`, `StatusBanner.tsx`, `ThemeSelector.tsx`, `UserMenu.tsx` (all `web/src/components/`);
 `SettingsLayout.tsx`, `TasksLayout.tsx` (`web/src/pages/`).
 
 ## Lanes

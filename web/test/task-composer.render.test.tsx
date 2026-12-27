@@ -60,8 +60,8 @@ describe('the tasks pages', () => {
     it('holds the composer behind a skeleton until the session is known, so nothing restores early', () => {
         const html = renderPage('/tasks', true);
         expect(html).toContain('<h1>New task</h1>');
-        expect(html).toContain('composer-skeleton');
-        expect(html).toContain('aria-busy="true"');
+        expect(html).toContain('skeleton-card');
+        expect(html).toContain('Loading your draft…');
         expect(html).not.toContain('<textarea');
         expect(html).not.toContain('Loading your workspace');
     });
