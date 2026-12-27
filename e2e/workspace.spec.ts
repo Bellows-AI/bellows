@@ -109,7 +109,7 @@ test('no settings action word wraps at 1024px', async ({ page }) => {
         );
 
     for (const [path, ready] of [
-        ['/settings/organization', 'Organization variables'],
+        ['/settings/organization/variables', 'Organization variables'],
         ['/settings/workspace', 'Workspace variables'],
         ['/settings/providers', 'Providers and executors'],
     ] as const) {

@@ -53,8 +53,8 @@ async function openSelector(page: Page, label: 'Repository' | 'Executor') {
  */
 async function detourToSettings(page: Page) {
     await page.locator('.sidenav-link', { hasText: 'Settings' }).click();
-    await expect(page).toHaveURL(/\/settings$/);
-    await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible();
+    await expect(page).toHaveURL(/\/settings\/organization\/[a-z-]+$/);
+    await expect(page.getByRole('heading', { level: 1, name: 'Organization' })).toBeVisible();
 }
 
 test.describe('the guided task composer', () => {

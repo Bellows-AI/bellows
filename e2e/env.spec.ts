@@ -10,7 +10,7 @@ const SHOTS = 'artifacts/ui';
  * jsdom; only a browser proves the keyboard path, the `.env` round trip through real textarea
  * input, the unsaved-changes guard on in-app navigation, and that the save bar stays reachable with
  * many rows (jsdom has no layout). The three scopes live in the settings tree: Organization at
- * /settings/organization, Workspace at /settings/workspace, Per repository at /settings/repos. */
+ * /settings/organization/variables, Workspace at /settings/workspace, Per repository at /settings/repos. */
 
 /** The Organization scope's editor — the section on the Organization page. */
 function editorOf(page: Page) {
@@ -18,8 +18,8 @@ function editorOf(page: Page) {
 }
 
 async function open(page: Page) {
-    await page.goto('/settings/organization');
-    await expect(page.getByRole('heading', { name: 'Organization variables' })).toBeVisible({ timeout: 60_000 });
+    await page.goto('/settings/organization/variables');
+    await expect(page.getByRole('region', { name: 'Organization variables' })).toBeVisible({ timeout: 60_000 });
 }
 
 /**
@@ -312,12 +312,38 @@ test.describe('inline variables editor', () => {
         // The safe answer keeps the draft exactly as it was.
         await page.getByRole('button', { name: 'Continue editing' }).click();
         await expect(page.getByText('Discard unsaved changes?')).toBeHidden();
-        await expect(page).toHaveURL(/\/settings\/organization$/);
+        await expect(page).toHaveURL(/\/settings\/organization\/variables$/);
         await expect(editor.getByText('E2E_GUARD_VAR')).toBeVisible();
 
         await page.getByRole('link', { name: 'Workspace', exact: true }).first().click();
         await page.getByRole('button', { name: 'Discard changes' }).click();
         await expect(page).toHaveURL(/\/settings\/workspace$/);
+        expect(problems.join('\n')).toBe('');
+    });
+
+    test('switching Organization tabs with a dirty draft asks, and Keep editing stays on Variables', async ({
+        page,
+    }) => {
+        const problems = watchConsole(page);
+        await open(page);
+        await clearScope(page);
+
+        const editor = editorOf(page);
+        await editor.getByRole('button', { name: 'New variable' }).click();
+        await editor.getByLabel('Variable name').fill('E2E_TAB_VAR');
+        await page.keyboard.press('Enter');
+
+        // The tabs are real navigations, so the settings area's blocker sees them. This board is open, so its
+        // other tab is Notifications; the Members tab of a GitHub board is the same link.
+        await page
+            .getByRole('navigation', { name: 'Organization' })
+            .getByRole('link', { name: 'Notifications' })
+            .click();
+        await expect(page.getByText('Discard unsaved changes?')).toBeVisible();
+        await page.getByRole('button', { name: 'Continue editing' }).click();
+        await expect(page.getByText('Discard unsaved changes?')).toBeHidden();
+        await expect(page).toHaveURL(/\/settings\/organization\/variables$/);
+        await expect(editor.getByText('E2E_TAB_VAR')).toBeVisible();
         expect(problems.join('\n')).toBe('');
     });
 

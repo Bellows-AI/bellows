@@ -89,7 +89,7 @@ const HELD: readonly Held[] = [
     },
     {
         route: 'settings-organization',
-        path: '/settings/organization',
+        path: '/settings/organization/variables',
         read: /\/api\/env/,
         loading: 'Loading environment…',
     },

@@ -6,7 +6,7 @@ import { throughSignIn } from './signin.js';
 
 /**
  * The organization's audit log, end to end on the `auth` board: the admin's own sign-in is a row on the Organization
- * page, and Export saves the picked days as NDJSON holding it. Captured at desktop and phone width.
+ * page's Audit log tab, and Export saves the picked days as NDJSON holding it. Captured at desktop and phone width.
  */
 
 const SHOTS = 'artifacts/ui';
@@ -14,7 +14,7 @@ const SHOTS = 'artifacts/ui';
 test('an admin reads the audit log and exports it', async ({ page }) => {
     await throughSignIn(page);
     await setRole(ADMIN_ROLE);
-    await page.goto('/settings/organization');
+    await page.goto('/settings/organization/audit-log');
 
     const section = page.getByRole('region', { name: 'Audit log' });
     const events = section.getByRole('region', { name: 'Audit events' });

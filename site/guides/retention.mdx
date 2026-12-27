@@ -13,7 +13,7 @@ Your organization's plan sets how long a finished task is kept. The window start
 | Bellows Cloud, no paid plan | The operator's default plan window |
 | Self-hosted, no plan | Forever, unless the operator sets a default window |
 
-**Settings → Organization** shows your window. A finished task's page shows the date it will be deleted.
+An admin sees the window under **Settings → Organization**, tab **Audit log**, below the log. Every member sees the date a finished task will be deleted on that task's page.
 
 An [archived task](/guides/run-tasks#task-actions) is never deleted by the window: its thread, runs, logs and files are kept until you unarchive it. A task that is still queued, running, waiting for your answer or waiting on a pull request is never deleted. Neither is a task interrupted because the organization was suspended: it resumes when the organization is reactivated. While the organization is suspended, nothing is deleted.
 
@@ -40,7 +40,7 @@ To keep a copy of a task before its window ends, download the [organization expo
 ## Changing plans
 
 - **A longer window applies at once.**
-- **A shorter window applies 30 days after the change.** Settings → Organization shows the new window and the date it takes effect, and the change is written to the audit log as `org.retention_downgrade`. Download an export in that time to keep anything older.
+- **A shorter window applies 30 days after the change.** **Settings → Organization**, tab **Audit log**, shows the new window and the date it takes effect, and the change is written to the audit log as `org.retention_downgrade`. Download an export in that time to keep anything older.
 
 ## Backups
 

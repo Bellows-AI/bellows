@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { ADMIN_ROLE, type Role } from '@factory-ai/core/contract';
 import { ENV_ADMIN_NOTE } from '../web/src/panels/EnvVarsSection.js';
-import { MEMBER_NOTE, NO_SUBSCRIPTIONS_NOTE } from '../web/src/panels/NotificationSubscriptionsPanel.js';
+import { MEMBER_NOTE, ORG_NO_SUBSCRIPTIONS_NOTE } from '../web/src/panels/NotificationSubscriptionsPanel.js';
 import { FORBIDDEN, useTheme, watchConsole } from './page-health.js';
 import { controlsOutsideViewport, noHorizontalOverflow } from './viewport.js';
 
@@ -123,22 +123,28 @@ for (const width of WIDTHS) {
                 await serveOrg(page, ADMIN_ROLE, [subscription]);
                 await page.goto('/settings/organization');
 
-                const identity = page.locator('.org-identity');
-                await expect(identity).toContainText(LONG_ORG);
-                await expect(identity.locator('.pill')).toHaveText('Admin');
+                // The bare address opens the first tab; the page names no organization and no role.
+                await expect(page).toHaveURL(/\/settings\/organization\/members$/);
+                await expect(page.locator('.org-identity')).toHaveCount(0);
+                const tabs = page.getByRole('navigation', { name: 'Organization' });
+                await expect(tabs.getByRole('link')).toHaveText(['Members', 'Notifications', 'Variables', 'Audit log']);
 
                 const roster = page.getByRole('region', { name: 'Organization members' });
                 await expect(roster).toBeVisible();
                 await expect(roster.getByRole('combobox', { name: `Role for ${LONG_LOGIN}` })).toBeEnabled();
                 await expect(roster.getByRole('combobox', { name: 'Role for teammate' })).toBeEnabled();
+                await assertFits(page, width);
 
+                await tabs.getByRole('link', { name: 'Notifications' }).click();
                 const notifications = page.getByRole('region', { name: 'Organization notifications' });
                 await expect(notifications.getByRole('button', { name: 'Add notification' })).toBeVisible();
                 await expect(
                     notifications.getByRole('table', { name: 'Organization notification subscriptions' })
                 ).toBeVisible();
                 await expect(notifications.getByText(MEMBER_NOTE)).toHaveCount(0);
+                await assertFits(page, width);
 
+                await tabs.getByRole('link', { name: 'Variables' }).click();
                 const editor = page.locator('section.env-editor', {
                     has: page.getByRole('heading', { name: 'Organization variables' }),
                 });
@@ -165,20 +171,19 @@ for (const width of WIDTHS) {
                     if (request.url().endsWith('/api/org/members')) rosterReads += 1;
                 });
                 await serveOrg(page, 'member', []);
-                await page.goto('/settings/organization');
+                await page.goto('/settings/organization/members');
 
-                const identity = page.locator('.org-identity');
-                await expect(identity).toContainText(LONG_ORG);
-                await expect(identity.locator('.pill')).toHaveText('Member');
-
-                await expect(page.getByText(/Member roles are managed by your organization/)).toBeVisible();
+                // A member has no Members or Audit log tab, and a forbidden address lands on the first they may use.
+                await expect(page).toHaveURL(/\/settings\/organization\/notifications$/);
+                const tabs = page.getByRole('navigation', { name: 'Organization' });
+                await expect(tabs.getByRole('link')).toHaveText(['Notifications', 'Variables']);
                 await expect(page.getByRole('region', { name: 'Organization members' })).toHaveCount(0);
 
                 const notifications = page.getByRole('region', { name: 'Organization notifications' });
                 await expect(notifications.getByText(MEMBER_NOTE)).toBeVisible();
-                await expect(notifications.getByText(NO_SUBSCRIPTIONS_NOTE)).toBeVisible();
+                await expect(notifications.getByText(ORG_NO_SUBSCRIPTIONS_NOTE)).toBeVisible();
                 await expect(notifications.getByRole('button', { name: 'Add notification' })).toHaveCount(0);
-                await expect(page.getByRole('heading', { name: 'Organization variables' })).toBeVisible();
+                await tabs.getByRole('link', { name: 'Variables' }).click();
                 // The org env scope is an admin's to write: a member reads it with no New or Raw editor control.
                 const orgEnv = page.getByRole('region', { name: 'Organization variables' });
                 await expect(orgEnv.getByText(ENV_ADMIN_NOTE)).toBeVisible();

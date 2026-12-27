@@ -10,7 +10,7 @@ How long an organization's task history is kept: its plan's window, after which 
 | The fence: the stamp refuses follow-up, retry, reopen and every object write to the thread | `server/src/db/connection-bindings.ts` (`lockThreadRootInTx`), `server/src/db/object-write-fence.ts` (`fencedPut`) | `server/test-db/org-retention.fence.test.ts`, `server/test/org-retention.fence-structure.test.ts` |
 | A thread's rows go through the Remove path | `server/src/db/jobs/job-store-thread-actions.ts` (`removeLockedThreadInTx`) | `server/test-db/job-store.stop-remove.test.ts`, `server/test-db/org-retention.test.ts` |
 | One knob per deployment | `server/src/config-artifacts.ts` (`refuseSecondRetentionKnob`), `charts/factory/templates/validate.yaml`, `server/src/skills/skill-collector.ts` | `server/test/config.plan-defaults.test.ts`, `scripts/test-k8s.sh` |
-| The window in the UI: `GET /api/org/retention`, a section of Settings → Organization, a deletion date under a finished task's header | `server/src/routes/org-retention.ts`, `web/src/panels/RetentionSection.tsx`, `web/src/components/TaskDeletionNote.tsx` | `web/test/retention.render.test.tsx`, `npm run verify:ui` |
+| The window in the UI: `GET /api/org/retention`, a section under Settings → Organization → Audit log (admins), a deletion date under a finished task's header | `server/src/routes/org-retention.ts`, `web/src/panels/RetentionSection.tsx`, `web/src/components/TaskDeletionNote.tsx` | `web/test/retention.render.test.tsx`, `npm run verify:ui` |
 | What members and admins read | `site/guides/retention.mdx` | `server/test/site-docs.test.ts` |
 
 ## Data classes

@@ -312,7 +312,7 @@ test.describe('polish (issue 189)', () => {
 
 test('data cells and status lines read in Inter with tabular figures, never mono', async ({ page }) => {
     let cells = 0;
-    for (const route of ['/', '/settings/organization']) {
+    for (const route of ['/', '/settings/organization/notifications']) {
         await page.goto(route);
         await page.waitForLoadState('networkidle');
         // The dashboard's data table (By model, collapsed) mounts once the stats read lands.

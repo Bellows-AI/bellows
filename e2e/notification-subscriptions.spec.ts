@@ -31,7 +31,7 @@ interface Scope {
 
 const ORG: Scope = {
     name: 'organization',
-    page: '/settings/organization',
+    page: '/settings/organization/notifications',
     api: '/api/org/notification-subscriptions',
     heading: 'Organization notifications',
     tableLabel: 'Organization notification subscriptions',
