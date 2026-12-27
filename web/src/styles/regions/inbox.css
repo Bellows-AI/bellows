@@ -259,15 +259,10 @@
         grid-template-columns: 20px minmax(12rem, 1fr) 200px minmax(0, 180px) minmax(0, 144px) 96px;
         min-height: 64px;
         padding: var(--space-3) var(--space-4);
-        position: relative;
     }
 
     .inbox-row + .inbox-row {
         border-top: 1px solid var(--line);
-    }
-
-    .inbox-row:hover {
-        background: var(--surface-raised);
     }
 
     .inbox-mark {
@@ -298,17 +293,6 @@
         font-weight: 600;
         line-height: 20px;
         text-decoration: none;
-    }
-
-    /* The title stays the row's one link; its box stretches over the row so the row clicks. */
-    .inbox-title > a::after {
-        content: '';
-        inset: 0;
-        position: absolute;
-    }
-
-    .inbox-row:hover .inbox-title > a {
-        color: var(--accent);
     }
 
     .inbox-summary {

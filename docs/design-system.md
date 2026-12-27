@@ -63,7 +63,7 @@ New and changed UI follows these rules:
 - At most one sentence describes a page, and a section has none; explanations live in `site/`. The consequence of an irreversible action or an access change always stays — `web/src/components/PageHeader.tsx`, `web/src/components/ConfirmDialog.tsx`.
 - A problem is said on the row it affects, with the link or action that fixes it — `web/src/panels/BuiltinSkillsSection.tsx`.
 - Plain words only: no internal vocabulary, no hash or id a person cannot act on — `web/src/task-tree.ts`.
-- A row with a detail view opens it from anywhere in the row, through one real link or button stretched over it; its other controls keep their own clicks — `.inbox-title` in `web/src/styles/regions/inbox.css`.
+- A row with a detail view opens it from anywhere in the row, through one real link or button stretched over it; its other controls keep their own clicks — `.row-link`, `.row-link-target` in `web/src/styles/primitives.css`; a row without a detail page wears neither.
 - Loading holds the shape of what it replaces, so nothing moves when it lands; a first read is a `Skeleton`, an error or an empty list is a `StateNote`, never a skeleton — `web/src/components/Skeleton.tsx`, `web/src/components/StateNote.tsx`.
 - A dialog never opens on top of another dialog — `web/src/components/ConfirmDialog.tsx`.
 
@@ -88,7 +88,7 @@ Controls and overlays: `action-row`, `visually-hidden`, `primary`, `tertiary`, `
 `popover-search-select`, `popover-head`, `popover-search`, `popover-search-input`, `popover-list`, `popover-match`,
 `popover-prefix`, `popover-action`, `popover-error`,
 `theme-field`, `theme-label`, `org-selector`, `org-select-name`, `user-menu-button`, `user-menu-login`,
-`user-menu-panel`, `avatar-fallback`, `avatar-lg`, `task-avatar`, `row-actions-trigger`,
+`user-menu-panel`, `avatar-fallback`, `avatar-lg`, `task-avatar`, `row-actions-trigger`, `row-link`, `row-link-target`,
 `dialog-layer`, `dialog-backdrop`, `dialog-position`, `lamp-glow`.
 
 Surfaces and feedback: `panel-flat`, `panel-head`, `status`, `alert`, `error`, `muted`,

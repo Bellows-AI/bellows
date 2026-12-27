@@ -438,12 +438,12 @@ function Row({ task }: { task: TaskSummary }) {
     const name = taskTitleText(task);
     const live = task.status === 'running' && summary !== null;
     return (
-        <li className="inbox-row">
+        <li className="inbox-row row-link">
             <span className="inbox-mark" aria-hidden="true">
                 <RowMark tone={tone} dot={taskDotClass(status)} />
             </span>
             <span className="inbox-title">
-                <Link to={`/tasks/${task.id}`} title={name}>
+                <Link className="row-link-target" to={`/tasks/${task.id}`} title={name}>
                     {name}
                 </Link>
                 {summary !== null ? (

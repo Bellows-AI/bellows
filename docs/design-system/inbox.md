@@ -24,7 +24,7 @@ contracts: [../design-system.md](../design-system.md).
   pick, and chip removal and "Clear filters" are links, so Back undoes them.
 - The toolbar wears the composer's quiet `select-trigger`; heading, tabs, search icon and list
   share one left edge.
-- The title is the row's one link; its `::after` stretches over the row so the whole row clicks.
+- The title is the row's one link (`row-link-target`, the shared `row-link` primitive in `primitives.css`); it stretches over the row so the whole row clicks.
 
 Classes defined here: `inbox-new`, `inbox-tabs`, `inbox-tab`, `inbox-tab-count`, `inbox-toolbar`,
 `inbox-search`, `inbox-toolbar-divider`, `inbox-trigger`, `inbox-trigger-value`, `is-applied`,
