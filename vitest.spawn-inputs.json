@@ -76,6 +76,18 @@
         "plugins/dev-toolkit/",
         "scripts/"
     ],
+    "core/test/spec-solve.test.ts": [
+        "AGENTS.md",
+        "core/test/fixtures/spec-requirements/",
+        "core/test/fixtures/spec-solve/",
+        "docs/workspace.md",
+        "driver/src/k8s/k8s-task-volume.ts",
+        "driver/src/reaper.ts",
+        "package.json",
+        "scripts/spec-requirements.mjs",
+        "scripts/spec-solve.mjs",
+        "specs/"
+    ],
     "core/test/test-changed.git.test.ts": [
         "scripts/*",
         "server/test-db/harness.ts"
