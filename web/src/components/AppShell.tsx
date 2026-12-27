@@ -117,10 +117,7 @@ export function AppShell() {
             <a className="skip-link" href="#main-content">
                 Skip to main content
             </a>
-            <SideNav
-                navigation={onTasks ? tasks.navigation : null}
-                onNavigate={() => setNavOpen(false)}
-            />
+            <SideNav navigation={onTasks ? tasks.navigation : null} onNavigate={() => setNavOpen(false)} />
             <div className="shell-main">
                 <AppBar
                     meta={data?.meta ?? null}
