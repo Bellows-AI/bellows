@@ -5,6 +5,18 @@ description: "What changed in each Bellows release, in plain words."
 
 User-facing changes only. Self-hosting upgrade notes live in the release notes on [GitHub](https://github.com/Bellows-AI/bellows/releases).
 
+<Update label="v0.1.18" description="2026-12-27">
+  **Improved**
+  - **Signing in asks for less.** GitHub no longer asks you to let Bellows "Act on your behalf": sign-in reads your public profile only. You authorize once more at your next sign-in. Self-hosted deployments switch to a separate OAuth App for this. See [Create the GitHub App](/self-host/github-app).
+  - Only active members of a GitHub organization can sign in to it. Outside collaborators cannot, and an App installed on a personal account admits that account only.
+  - The batch page and the MCP tools agree on when a batch needs you, and waiting on a batch over MCP ends as soon as one of its tasks does.
+
+  **Fixed**
+  - A Jira or Linear connection you just reconnected is no longer disconnected by a late answer about the old one.
+  - Fetching in the checkout during a run no longer lets a publish discard commits somebody else pushed.
+  - On Kubernetes, a task keeps its newest work in more cases when a node or a volume is lost.
+</Update>
+
 <Update label="v0.1.17" description="2026-12-22">
   **Improved**
   - The Claude Code and OpenCode runner images carry fewer known vulnerabilities: npm runs on fixed versions of the packages it bundles, and the Atlassian CLI is updated.
