@@ -6,7 +6,7 @@
 # U1 to U4 and U11 were answered by the owner's own statement of the feature and not asked again.
 format: 1
 id: task-delegation
-revision: 7
+revision: 8
 review: pending
 origin: >-
   A running task without a repository can start and steer other tasks, and any task of the organization can be stopped
@@ -220,7 +220,7 @@ assumptions:
   - id: A1
     statement: A runner holds no credential for the board's person routes except its gateway token, so refusing the token there refuses the task.
   - id: A2
-    statement: A job whose lease lapsed is claimed again while drivers run, unless it was stopped, removed or has no attempts left, and its new attempt gets a working token.
+    statement: A job whose lease lapsed is claimed again while drivers run, unless it was stopped, removed or has no attempts left or its user left the organization, and its new attempt gets a working token.
   - id: A3
     statement: The parent of a task is written only by the board from the caller's token and never changes, except that it is cleared when the parent is removed.
   - id: A4
@@ -232,7 +232,7 @@ assumptions:
   - id: A7
     statement: The volume of a task is not deleted while a subtask of it is queued, waiting or running. When a recovery replaces it, the subtask is interrupted and runs again on the new one.
   - id: A8
-    statement: The cascade looks again at every unfinished run that has a parent until the run ends, and a read that failed answers in the end.
+    statement: The cascade looks again at every unfinished run that has a parent, or had one that was removed, until the run ends, and a read that failed answers in the end.
 
 guarantees:
   - id: R1
@@ -309,7 +309,7 @@ guarantees:
     when: { caller.kind: person, user.allowed: true }
     must: perform
   - id: R16
-    statement: A coordinator or a task whose runner was lost SHALL eventually be admitted again, through its next attempt, unless it was stopped, removed or has no attempts left.
+    statement: A coordinator or a task whose runner was lost SHALL eventually be admitted again, through its next attempt, unless it was stopped, removed or has no attempts left or its user left the organization.
     sources: S8
     assumes: A2
     when: { call.door: mcp, attempt.seen: moving, root.role: [coordinator, task], attempt.kind: turn }
@@ -413,17 +413,22 @@ guarantees:
     when: { above.stop: asked, run.unfinished: true }
     must: stop_below
   - id: R36
-    statement: The cascade SHALL NOT stop a run unless it read that a task above was stopped during that run.
+    statement: The cascade SHALL NOT stop a run when it could not read whether a task above was stopped.
     sources: [S6, U21]
-    when: { above.stop: [none, unconfirmed] }
+    when: { above.stop: unconfirmed }
     must_not: stop_below
-    open: U22
   - id: R37
     statement: The cascade SHALL read again when it could not read whether a task above an unfinished run was stopped.
     sources: [S6, U21]
     assumes: A8
     when: { above.stop: unconfirmed, run.unfinished: true }
     must: look_again
+  - id: R39
+    statement: The cascade SHALL NOT stop a run when it read that no task above was stopped during that run.
+    sources: U21
+    when: { above.stop: none }
+    must_not: stop_below
+    open: U22
   - id: R38
     statement: The carrier SHALL NOT let a run act with the credential of another run, the task it helps included.
     sources: [U1, U2, U5, U13]
@@ -572,7 +577,7 @@ scenarios:
     after: stopped_above
     when: { above.stop: asked, run.unfinished: true }
     then: stop_below
-  - id: R36.S1
+  - id: R39.S1
     name: A coordinator loses its runner while its tasks run
     after: runner_lost
     when: { above.stop: none, run.unfinished: true }
@@ -844,7 +849,7 @@ decisions:
     by: cascade
     when: { above.stop: none, run.unfinished: true }
     then: leave_alone
-    because: R36
+    because: R39
     open: U22
   - id: D58
     by: cascade

@@ -124,6 +124,8 @@ describe('specs/task-delegation/requirements.yaml', () => {
             (when) => when['caller.kind'] !== 'person' && [when['call.kind']].flat().includes('read')
         );
         expect(reads.map((when) => when['call.target'])).toEqual([['none', 'own', 'subtree']]);
+        const refused = rowsThat('refuse_call').filter((when) => when['call.kind'] === 'read');
+        expect(refused.map((when) => when['call.target'])).toContain('other');
     });
 
     it('lets a task with a repository start only subtasks, on its repository, which change neither its files nor anything outside', () => {
