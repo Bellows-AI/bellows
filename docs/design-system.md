@@ -56,7 +56,7 @@ never utilities, and every color it renders resolves through a token.
 
 New and changed UI follows these rules:
 
-- No colored left borders or inset left stripes; 1px `--line` dividers are structure, not status — `web/src/styles/primitives.css`, `web/src/styles/regions/`.
+- No colored left borders or inset left stripes; 1px `--line` dividers are structure, not status — `web/test/styles.test.ts` ("no rule draws a left stripe"), `web/src/styles/primitives.css`.
 - A `pill` marks an exception: a failure, a warning, a question or a live run. Type, scope, defaults and ordinary outcomes are plain text — `.pill` in `web/src/styles/primitives.css`.
 - A state is said once per row. A label hidden from sight stays for screen readers through `visually-hidden` — `web/src/pages/TaskInboxPage.tsx`.
 - At most one sentence describes a page, and a section has none; explanations live in `site/`. The consequence of an irreversible action or an access change always stays — `web/src/components/PageHeader.tsx`, `web/src/components/ConfirmDialog.tsx`.
