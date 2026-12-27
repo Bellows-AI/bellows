@@ -125,6 +125,16 @@ test.describe('appearance', () => {
     });
 });
 
+test.describe('an old batch link', () => {
+    test('an old batch link opens the dashboard', async ({ page }) => {
+        for (const path of ['/batches', '/batches/new', `/batches/${crypto.randomUUID()}`]) {
+            await page.goto(path);
+            await expect(page).toHaveURL(/\/$/);
+            await expect(page.getByRole('heading', { name: 'Usage overview' })).toBeVisible();
+        }
+    });
+});
+
 test.describe('the desktop shell', () => {
     test('the persistent nav holds 224px and the 48px app bar sticks without an h1', async ({ page }) => {
         await page.goto('/');

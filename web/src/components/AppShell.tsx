@@ -119,7 +119,6 @@ export function AppShell() {
             </a>
             <SideNav
                 navigation={onTasks ? tasks.navigation : null}
-                session={session}
                 onNavigate={() => setNavOpen(false)}
             />
             <div className="shell-main">
@@ -149,7 +148,6 @@ export function AppShell() {
                 onNavigate={() => setNavOpen(false)}
                 navigation={onTasks ? tasks.navigation : null}
                 meta={data?.meta ?? null}
-                session={session}
             />
         </div>
     );
