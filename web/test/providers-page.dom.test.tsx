@@ -64,6 +64,30 @@ describe('the providers page list', () => {
         expect(within(await card('Gateway')).getByText(/gateway\.example\/v1/)).toBeTruthy();
     });
 
+    it('writes scope, agent type and the default marks as plain text, not pills', async () => {
+        stubFetch(boardHandler(twoProviders()));
+        renderProviderPage(PAGE);
+
+        const anthropic = await card('Anthropic');
+        const row = within(anthropic).getByRole('row', { name: /Claude Code · Sonnet/ });
+        for (const text of ['Organization', 'Org default', 'Claude Code']) {
+            const found = within(anthropic).getAllByText(text)[0]!;
+            expect(found.closest('.pill'), text).toBeNull();
+        }
+        expect(within(row).getByText('Org default').closest('.pill')).toBeNull();
+    });
+
+    it('keeps the pill on a suspended executor', async () => {
+        const board = twoProviders();
+        board.orgExecutors[1] = { ...board.orgExecutors[1]!, suspended: true, suspendedReason: 'Paused by an admin.' };
+        stubFetch(boardHandler(board));
+        renderProviderPage(PAGE);
+
+        const anthropic = await card('Anthropic');
+        const row = within(anthropic).getByRole('row', { name: /Claude Code · Opus/ });
+        expect(within(row).getByText('Suspended').className).toContain('pill-warn');
+    });
+
     it('filters by scope: Organization hides personal providers, Personal hides organization ones', async () => {
         stubFetch(boardHandler(twoProviders()));
         const user = userEvent.setup();

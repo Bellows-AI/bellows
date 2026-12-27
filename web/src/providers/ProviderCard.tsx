@@ -13,7 +13,6 @@ import {
     canDeactivate,
     canManage,
     CANT_RUN_EFFECT,
-    CANT_RUN_EXECUTOR_PILL,
     BUDGET_EXHAUSTED_EFFECT,
     KEY_REJECTED_EFFECT,
     cantRunSentence,
@@ -102,16 +101,11 @@ function ExecutorRow({
             <td data-label="Executor">
                 <span className="pill-list provider-exec-name">
                     <span title={row.name}>{row.name}</span>
-                    {row.mine ? <span className="pill">Your default</span> : null}
-                    {row.orgDefault ? <span className="pill">Org default</span> : null}
+                    {row.mine ? <span className="muted">Your default</span> : null}
+                    {row.orgDefault ? <span className="muted">Org default</span> : null}
                     {row.suspended ? (
                         <span className="pill pill-warn" title={row.suspendedReason ?? undefined}>
                             Suspended
-                        </span>
-                    ) : null}
-                    {row.cantRun ? (
-                        <span className="pill pill-warn" title={cantRunCause(row.providerName, row.cantRun.reason)}>
-                            {CANT_RUN_EXECUTOR_PILL}
                         </span>
                     ) : null}
                 </span>
@@ -120,7 +114,7 @@ function ExecutorRow({
                 ) : null}
             </td>
             <td data-label="Agent">
-                <span className="pill">{executorTypeLabel(row.type)}</span>
+                {executorTypeLabel(row.type)}
             </td>
             <td data-label="Model" className="mono">
                 {row.model ?? <span className="muted">{AGENT_DEFAULT_LABEL}</span>}
@@ -361,7 +355,7 @@ export function ProviderCard({
                         {connection.hasKey ? 'key stored' : 'no key'}
                     </span>
                 </div>
-                <span className="pill">{SCOPE_LABEL[connection.scope]}</span>
+                <span className="muted">{SCOPE_LABEL[connection.scope]}</span>
                 {pills.map((pill) => (
                     <span key={pill} className="pill pill-warn">
                         {pill}
