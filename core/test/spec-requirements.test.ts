@@ -139,8 +139,11 @@ describe('specs/task-delegation/requirements.yaml', () => {
         ]);
     });
 
-    it('stops a run only when a stop above it was read', () => {
-        expect(rowsThat('stop_below')).toEqual([{ 'above.stop': 'asked', 'run.unfinished': true }]);
+    it('stops a run only for a stop above it, or a subtask whose caller ended', () => {
+        expect(rowsThat('stop_below')).toEqual([
+            { 'above.stop': 'asked', 'run.unfinished': true },
+            { 'root.role': 'subtask', 'above.stop': 'none', 'asker.run': 'ended', 'run.unfinished': true },
+        ]);
     });
 });
 

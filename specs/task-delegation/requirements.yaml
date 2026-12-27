@@ -6,7 +6,7 @@
 # U1 to U4 and U11 were answered by the owner's own statement of the feature and not asked again.
 format: 1
 id: task-delegation
-revision: 8
+revision: 9
 review: pending
 origin: >-
   A running task without a repository can start and steer other tasks, and any task of the organization can be stopped
@@ -15,7 +15,7 @@ origin: >-
 scope: >-
   Calls a running attempt makes to the board with its gateway token, and which tools it is offered. The gate judges the
   token; the board judges each call of an admitted task and each call of a person; the catalog lists the tools; the
-  carrier judges what a run changes; the cascade takes a stop down to the tasks below. Left out:
+  carrier judges what a run changes; the cascade takes a stop down to the tasks below, and ends a subtask with the run that asked for it. Left out:
   what a person may do (only that these rules do not narrow it), what the invocation of an agent checks (disabled agent,
   repository, input), a request repeated under the same idempotency key, how a result is handed back, spend and tree-wide budgets, a grant per target
   repository, durable waits and wakes, how long a task's volume lasts, where a subtask's runner is placed, and
@@ -144,6 +144,13 @@ inputs:
       this run was queued, waiting or running. none: no such stop. A task above that finished, failed, lost its runner or
       was ended by a limit of the plan is none, and so is a stop that is older than this run. A stop still counts when
       the stopped task was removed after it. unconfirmed: the read that would tell failed.
+  - id: asker.run
+    type: enum
+    values: [going, ended, unconfirmed]
+    meaning: >-
+      The run that asked for this run of a subtask, by a spawn, a follow-up or a retry. going: it is queued, waiting or
+      running, also while it moves to another runner, or a person asked. ended: it finished, failed, was ended by a
+      limit or has no attempts left. unconfirmed: the read that would tell failed.
   - id: run.unfinished
     type: bool
     meaning: The run of the task below is queued, waiting or running.
@@ -163,7 +170,10 @@ events:
     changes: [attempt.seen, attempt.at_commit, user.allowed]
   - id: board_unreadable
     meaning: The database does not answer, or answers something that proves nothing.
-    changes: [attempt.seen, attempt.at_commit, call.target, above.stop]
+    changes: [attempt.seen, attempt.at_commit, call.target, above.stop, asker.run]
+  - id: asker_ended
+    meaning: The run that asked for a subtask ends without a stop.
+    changes: [asker.run]
   - id: stopped_above
     meaning: A task above this one is stopped, by a person or by a coordinator.
     changes: [above.stop, attempt.at_commit]
@@ -424,11 +434,27 @@ guarantees:
     when: { above.stop: unconfirmed, run.unfinished: true }
     must: look_again
   - id: R39
-    statement: The cascade SHALL NOT stop a run when it read that no task above was stopped during that run.
-    sources: U21
-    when: { above.stop: none }
+    statement: The cascade SHALL NOT stop a run that is no subtask's when it read that no task above was stopped during that run.
+    sources: [U21, U22]
+    when: { root.role: [coordinator, task, agent], above.stop: none }
     must_not: stop_below
-    open: U22
+  - id: R40
+    statement: The cascade SHALL stop an unfinished subtask when the run that asked for it has ended, however it ended.
+    sources: U22
+    assumes: A8
+    when: { root.role: subtask, above.stop: none, asker.run: ended, run.unfinished: true }
+    must: stop_below
+  - id: R41
+    statement: The cascade SHALL NOT stop a subtask while the run that asked for it goes on, a lost runner included, and no task above was stopped.
+    sources: [S6, U22]
+    when: { root.role: subtask, above.stop: none, asker.run: [going, unconfirmed] }
+    must_not: stop_below
+  - id: R42
+    statement: The cascade SHALL read again when it could not read whether the run that asked for an unfinished subtask has ended.
+    sources: [S6, U22]
+    assumes: A8
+    when: { root.role: subtask, above.stop: none, asker.run: unconfirmed, run.unfinished: true }
+    must: look_again
   - id: R38
     statement: The carrier SHALL NOT let a run act with the credential of another run, the task it helps included.
     sources: [U1, U2, U5, U13]
@@ -578,10 +604,25 @@ scenarios:
     when: { above.stop: asked, run.unfinished: true }
     then: stop_below
   - id: R39.S1
-    name: A coordinator loses its runner while its tasks run
-    after: runner_lost
-    when: { above.stop: none, run.unfinished: true }
+    name: A coordinator finishes while a task it started runs
+    after: asker_ended
+    when: { root.role: task, above.stop: none, run.unfinished: true }
     then: leave_alone
+  - id: R40.S1
+    name: A task finishes without waiting for the review it asked for
+    after: asker_ended
+    when: { root.role: subtask, above.stop: none, asker.run: ended, run.unfinished: true }
+    then: stop_below
+  - id: R41.S1
+    name: A task loses its runner while its review runs
+    after: runner_lost
+    when: { root.role: subtask, above.stop: none, asker.run: going, run.unfinished: true }
+    then: leave_alone
+  - id: R42.S1
+    name: The database fails while the cascade looks whether the caller of a review has ended
+    after: board_unreadable
+    when: { root.role: subtask, above.stop: none, asker.run: unconfirmed, run.unfinished: true }
+    then: look_again
   - id: R36.S2
     name: The database fails while the cascade looks for a stop above
     after: board_unreadable
@@ -847,10 +888,24 @@ decisions:
     because: R35
   - id: D56
     by: cascade
-    when: { above.stop: none, run.unfinished: true }
+    when: { root.role: [coordinator, task, agent], above.stop: none, run.unfinished: true }
     then: leave_alone
     because: R39
-    open: U22
+  - id: D60
+    by: cascade
+    when: { root.role: subtask, above.stop: none, asker.run: going, run.unfinished: true }
+    then: leave_alone
+    because: R41
+  - id: D61
+    by: cascade
+    when: { root.role: subtask, above.stop: none, asker.run: ended, run.unfinished: true }
+    then: stop_below
+    because: R40
+  - id: D62
+    by: cascade
+    when: { root.role: subtask, above.stop: none, asker.run: unconfirmed, run.unfinished: true }
+    then: look_again
+    because: [R41, R42]
   - id: D58
     by: cascade
     when: { above.stop: unconfirmed, run.unfinished: true }
@@ -1035,8 +1090,8 @@ unknowns:
       - Its subtasks are stopped, and the tasks it started run on.
       - Everything below it is stopped.
     decided: >-
-      Everything below it is stopped. A task above that ends in any other way stops nothing, a limit of the plan
-      included, and a run started after the stop is not touched by it.
+      Everything below it is stopped. A task above that ends in any other way, a limit of the plan included, stops no
+      task; U22 says what happens to its subtasks. A run started after the stop is not touched by it.
   - id: U22
     question: What happens to a running subtask when the run of its parent finishes, fails or is ended by a limit, without a stop?
     today: >-
@@ -1046,3 +1101,6 @@ unknowns:
       - It is stopped, as a declared review today.
       - It runs on, and its result is there for the parent's next run.
       - It runs on when the parent finished, and is stopped when the parent failed or was ended by a limit.
+    decided: >-
+      It is stopped, as a declared review today. A caller that wants the result waits for it within its run. A run that
+      waits or moves to another runner has not ended. A task that a coordinator started still runs on.
