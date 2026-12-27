@@ -9,7 +9,7 @@ import type { UseWorkspace } from '../src/api/useWorkspace.js';
 import type { Session } from '../src/api/useSession.js';
 import { ENV_ADMIN_NOTE } from '../src/panels/EnvVarsSection.js';
 import { SettingsProvidersPage } from '../src/pages/SettingsProvidersPage.js';
-import { SettingsOrganizationPage } from '../src/pages/SettingsOrganizationPage.js';
+import { organizationRoutes } from '../src/pages/SettingsOrganizationPage.js';
 import { SettingsRepositoriesPage } from '../src/pages/SettingsRepositoriesPage.js';
 import { SettingsWorkflowsPage } from '../src/pages/SettingsWorkflowsPage.js';
 import { SettingsWorkspacePage } from '../src/pages/SettingsWorkspacePage.js';
@@ -83,6 +83,7 @@ const render = (
                 context={{
                     session: overrides.session ?? session,
                     sessionLoading: false,
+                    sessionError: null,
                     workspace: { ...idleWorkspace, ...overrides.workspace },
                     repos: { ...idleRepos, ...overrides.repos },
                     env: { ...idleEnv, ...overrides.env },
@@ -96,7 +97,7 @@ const render = (
             <Routes>
                 <Route element={<SettingsArea />}>
                     <Route path="settings">
-                        <Route path="organization" element={<SettingsOrganizationPage />} />
+                        {organizationRoutes}
                         <Route path="workspace" element={<SettingsWorkspacePage />} />
                         <Route path="repos" element={<SettingsRepositoriesPage />} />
                         <Route path="providers" element={<SettingsProvidersPage />} />
@@ -109,15 +110,10 @@ const render = (
 };
 
 describe('Settings organization page', () => {
-    it('renders identity and scope context, and holds the core editor back until the environment arrives', () => {
-        // The stub is gone (issue 180): the page answers "who am I and what is this scope" before
-        // any editor. The summary still mounts only on data: the dialog it opens seeds its draft
-        // once per mount, so an early mount would freeze empty rows over the stored ones.
-        const html = render('/settings/organization');
-        expect(html).toContain('Bellows AI');
-        expect(html).toContain('Your role');
-        expect(html).toContain('Admin');
-        expect(html).not.toContain('bellows');
+    it('holds the core editor back until the environment arrives', () => {
+        // The editor still mounts only on data: it seeds its draft once per mount, so an early
+        // mount would freeze empty rows over the stored ones.
+        const html = render('/settings/organization/variables');
         expect(html).toContain('Loading environment…');
         expect(html).toMatch(/role="status"><span class="visually-hidden">Loading environment…/);
         expect(html).not.toContain('env-editor');
@@ -125,20 +121,21 @@ describe('Settings organization page', () => {
         expectNoPlaceholder(html);
     });
 
-    it('shows identity as a compact header row, and keeps one h1 over h2 sections', () => {
-        const html = render('/settings/organization');
-        expect(html).not.toMatch(/<section class="panel">[\s\S]*Your role/);
-        expect(html).toMatch(
-            /class="org-identity"[^>]*>[\s\S]*<svg[\s\S]*Bellows AI[\s\S]*Your role[\s\S]*pill[^>]*>Admin/
-        );
+    it('has no description, organization name or role line, and keeps one h1 over its tab strip', () => {
+        const html = render('/settings/organization/variables');
+        expect(html).not.toContain('page-header-description');
+        expect(html).not.toContain('org-identity');
+        expect(html).not.toContain('Your role');
+        expect(html).not.toContain('Bellows AI');
         expect(html.match(/<h1[ >]/g)).toHaveLength(1);
+        expect(html).toMatch(/<nav class="tabs" aria-label="Organization">/);
         expect(html).not.toMatch(/<h[3-6][ >]/);
     });
 
     it('shows a member the org scope read-only — the server answers their write 403', () => {
         // `PUT /api/env/org` is an admin route (routes.env.test.ts), so a member reads the rows with no write
         // control beside the sentence naming who manages them.
-        const html = render('/settings/organization', {
+        const html = render('/settings/organization/variables', {
             session: { ...session, role: 'member' },
             env: {
                 loading: false,
@@ -164,7 +161,7 @@ describe('Settings organization page', () => {
     });
 
     it('renders the variable and secret counts on the tabs once the environment arrives', () => {
-        const html = render('/settings/organization', {
+        const html = render('/settings/organization/variables', {
             env: {
                 loading: false,
                 data: {
@@ -188,7 +185,7 @@ describe('Settings organization page', () => {
     it('renders no editor after a failed environment read — the error is the whole story', () => {
         // loading is false and data is null: the ternary's "else" arm. An editor mounted here
         // would be an ENABLED empty draft whose save wipes whatever is stored.
-        const html = render('/settings/organization', {
+        const html = render('/settings/organization/variables', {
             env: { loading: false, error: 'The environment request failed' },
         });
         expect(html).toContain('The environment request failed');
@@ -199,7 +196,7 @@ describe('Settings organization page', () => {
     });
 
     it('carries the members section for an admin of a github-mode deployment (issue 410)', () => {
-        const html = render('/settings/organization', {
+        const html = render('/settings/organization/members', {
             session: { ...session, mode: 'github', role: 'admin' },
         });
         // Effects never fire under a static render: the section is at its loading posture, which
@@ -208,16 +205,16 @@ describe('Settings organization page', () => {
     });
 
     it('renders no member table for a member — the roster read is admin-gated, so the section fetches nothing', () => {
-        const html = render('/settings/organization', {
+        const html = render('/settings/organization/members', {
             session: { ...session, mode: 'github', role: 'member' },
         });
-        expect(html).toContain('Member roles are managed by your organization');
+        expect(html).not.toContain('Member roles are managed');
         expect(html).not.toContain('<table');
         expect(html).not.toContain('Loading members…');
     });
 
     it('renders no members section at all under AUTH_MODE=none — no session, no role', () => {
-        const html = render('/settings/organization', { session: { ...session, mode: 'none' } });
+        const html = render('/settings/organization/members', { session: { ...session, mode: 'none' } });
         expect(html).not.toContain('Member roles are managed');
         expect(html).not.toContain('Loading members…');
     });
@@ -290,7 +287,7 @@ describe('Settings workspace page', () => {
 
     it('mounts exactly one inline editor on the workspace and organization pages, with no precedence sentence', () => {
         const env = { loading: false, data: { org: [], workspace: [], repos: [] } };
-        for (const path of ['/settings/workspace', '/settings/organization']) {
+        for (const path of ['/settings/workspace', '/settings/organization/variables']) {
             const html = render(path, { env });
             expect(html.match(/<section class="env-editor"/g), path).toHaveLength(1);
             expect(html, path).not.toContain('rightmost scope wins');
@@ -461,7 +458,7 @@ describe('settings scope context (issue 182 invariants)', () => {
     };
 
     it('renders the org editor under its scope title, counting the stored rows on the tabs', () => {
-        const html = render('/settings/organization', { env: { loading: false, data: envData } });
+        const html = render('/settings/organization/variables', { env: { loading: false, data: envData } });
         expect(html).toContain('>Organization variables</h2>');
         expect(html).toMatch(/>Variables<span class="env-tab-count">0<\/span>/);
         expect(html).toMatch(/>Secrets<span class="env-tab-count">1<\/span>/);

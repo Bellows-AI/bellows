@@ -99,8 +99,8 @@ export const COMPOSER_SHOT: Shot = {
 };
 
 export const SETTINGS_SHOTS: readonly Shot[] = [
-    onOpenBoard('settings-overview', '/settings', 'Overview'),
-    onOpenBoard('settings-organization', '/settings/organization', 'Organization'),
+    onOpenBoard('settings-organization-notifications', '/settings/organization/notifications', 'Organization'),
+    onOpenBoard('settings-organization-variables', '/settings/organization/variables', 'Organization'),
     onOpenBoard('settings-workspace', '/settings/workspace', 'Workspace'),
     onOpenBoard('settings-repos', '/settings/repos', 'Repositories'),
     onOpenBoard('settings-providers', '/settings/providers', 'Providers and executors'),

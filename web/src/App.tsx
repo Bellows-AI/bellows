@@ -19,8 +19,7 @@ import { SettingsIntegrationsCatalogPage } from './pages/SettingsIntegrationsCat
 import { SettingsIntegrationDetailPage } from './pages/SettingsIntegrationDetailPage.js';
 import { SettingsIntegrationsPage } from './pages/SettingsIntegrationsPage.js';
 import { SettingsLayout } from './pages/SettingsLayout.js';
-import { SettingsOrganizationPage } from './pages/SettingsOrganizationPage.js';
-import { SettingsOverviewPage } from './pages/SettingsOverviewPage.js';
+import { organizationRoutes } from './pages/SettingsOrganizationPage.js';
 import { SettingsProvidersPage } from './pages/SettingsProvidersPage.js';
 import { SettingsRepositoriesPage } from './pages/SettingsRepositoriesPage.js';
 import { SettingsWorkspacePage } from './pages/SettingsWorkspacePage.js';
@@ -39,7 +38,7 @@ import { TasksLayout } from './pages/TasksLayout.js';
  * Two areas nest the same way, each layout owning the polls its pages share: `TasksLayout` owns
  * the workspace poll for `/tasks` and its children — the inbox, the composer, a task's detail —
  * and `SettingsLayout` owns the workspace and environment polls for `/settings/*`. Each index
- * route is its area's default pane: the inbox for tasks, the configuration overview for settings.
+ * route is its area's default pane: the inbox for tasks, Organization for settings.
  *
  * Deep links work with no server change — `server/src/app.ts` already serves index.html for any
  * non-`/api/` 404, and `requirementFor()` treats every path outside `/api/` as open, so
@@ -77,11 +76,11 @@ export const appRoutes: RouteObject[] = createRoutesFromElements(
             }
         >
             <Route index element={<DashboardPage />} />
-            {/* The organization's settings tree (issues 150 and 180): one sidenav item — an
-                overview index, then four sections. */}
+            {/* The organization's settings tree (issues 150 and 180): one sidenav item and its
+                sections; the bare address opens Organization. */}
             <Route path="settings" element={<SettingsLayout />}>
-                <Route index element={<SettingsOverviewPage />} />
-                <Route path="organization" element={<SettingsOrganizationPage />} />
+                <Route index element={<Navigate to="/settings/organization" replace />} />
+                {organizationRoutes}
                 <Route path="workspace" element={<SettingsWorkspacePage />} />
                 <Route path="providers" element={<SettingsProvidersPage />} />
                 <Route path="integrations">

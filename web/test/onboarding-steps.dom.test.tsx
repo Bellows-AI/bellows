@@ -53,8 +53,8 @@ describe('the first-sign-in redirect', () => {
         tools.unmount();
 
         board(() => open({ done: ['provider'], skipped: ['tools'] }));
-        const ready = renderApp('/settings');
-        await waitFor(() => expect(at(ready.router)).toBe('/onboarding/ready?returnTo=%2Fsettings'));
+        const ready = renderApp('/settings/workspace');
+        await waitFor(() => expect(at(ready.router)).toBe('/onboarding/ready?returnTo=%2Fsettings%2Fworkspace'));
     });
 
     it('leaves a completed member where they are', async () => {

@@ -380,7 +380,7 @@ test.describe('responsive and accessibility matrix (issue 287)', () => {
 
             // The inline variables editor keeps its row editor and save bar inside the viewport; leaving
             // the page with a dirty draft asks through the one unsaved-changes dialog.
-            await page.goto('/settings/organization');
+            await page.goto('/settings/organization/variables');
             const editor = page.locator('section.env-editor', {
                 has: page.getByRole('heading', { name: 'Organization variables' }),
             });

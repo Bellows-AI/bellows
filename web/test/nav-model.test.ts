@@ -46,10 +46,8 @@ describe('nav model', () => {
         expect(NAV_ITEMS.map((item) => item.label)).toEqual(['Dashboard', 'Tasks', 'Settings']);
     });
 
-    it('carries the Settings tree, Overview first, in the order the sections ship', () => {
+    it('carries the Settings tree, Organization first and no Overview, in the order the sections ship', () => {
         expect(SETTINGS_SECTIONS.map((item) => [item.to, item.label, item.end ?? false])).toEqual([
-            // The overview is end-matched, so it never stays lit on a section page.
-            ['/settings', 'Overview', true],
             ['/settings/organization', 'Organization', false],
             ['/settings/workspace', 'Workspace', false],
             ['/settings/providers', 'Providers and executors', false],
@@ -60,7 +58,7 @@ describe('nav model', () => {
         ]);
     });
 
-    it('never lets the parent Settings link claim the page — the Overview child owns it (#274)', () => {
+    it('never lets the parent Settings link claim the page — a section child owns it (#274)', () => {
         expect(ariaCurrentFor({ to: '/settings', label: 'Settings' })).toBe('false');
         // Every other item lets the router decide.
         expect(ariaCurrentFor({ to: '/', label: 'Dashboard' })).toBeUndefined();

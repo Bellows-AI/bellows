@@ -25,7 +25,6 @@ const PAGES: ReadonlyArray<[string, string]> = [
     ['/', 'page-dashboard'],
     ['/tasks', 'page-inbox'],
     ['/tasks/new', 'page-composer'],
-    ['/settings', 'page-settings-overview'],
     ['/settings/workspace', 'page-settings-workspace'],
     ['/settings/repos', 'page-settings-repos'],
     ['/settings/providers', 'page-settings-providers'],
@@ -67,12 +66,10 @@ async function routeAnchor(page: Page, path: string): Promise<void> {
         return;
     }
     // Every other routed page mounts its sections below the shell; a panel is the difference
-    // between a skeleton and the layout the route settles into. The settings overview and the
-    // repositories page have no panel: the compact rows and the tracked list are their settled layout.
+    // between a skeleton and the layout the route settles into. The repositories page has no
+    // panel: the tracked list is its settled layout.
     await page
-        .locator(
-            'main .composer, main section.panel, main .settings-rows, main section[aria-label="Tracked repositories"]'
-        )
+        .locator('main .composer, main section.panel, main section[aria-label="Tracked repositories"]')
         .first()
         .waitFor();
 }
@@ -171,14 +168,14 @@ test.describe('the desktop shell', () => {
                 if (width > 900) await expect(page.locator('.sidenav-count')).toBeVisible();
                 await page.screenshot({ path: `${SHOTS}/shell-${theme}-${width}.png` });
                 if (width > 900) continue;
-                // At 390 the drawer is the navigation: open it on /settings, where the Overview
+                // At 390 the drawer is the navigation: open it on /settings/workspace, where the Workspace
                 // item is the current page, and capture the restyled panel.
-                await page.goto('/settings');
+                await page.goto('/settings/workspace');
                 await page.locator('.appbar-trigger').click();
                 const panel = page.locator('.mobile-nav');
                 await expect(panel).toBeVisible();
                 await expect(panel.locator('.sidenav-link .icon')).toHaveCount(3);
-                await expect(panel.locator('[aria-current="page"]')).toHaveText('Overview');
+                await expect(panel.locator('[aria-current="page"]')).toHaveText('Workspace');
                 await expect(panel.locator('.sidenav-count')).toHaveCount(0);
                 await page.screenshot({ path: `${SHOTS}/drawer-settings-${theme}-${width}.png` });
                 await page.keyboard.press('Escape');

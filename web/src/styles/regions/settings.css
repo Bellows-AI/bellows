@@ -264,6 +264,26 @@
         padding: 0;
     }
 
+    /* The audit log's From, To and Export on one row: the fields align to the button's baseline. */
+    .audit-range {
+        align-items: flex-end;
+        display: flex;
+        flex-wrap: wrap;
+        gap: var(--space-4);
+        margin-bottom: var(--space-3);
+    }
+
+    .audit-range > .picker-field {
+        margin: 0;
+    }
+
+    /* The sign-in link printed after a refused clipboard: selectable text that wraps instead of widening the panel. */
+    .invite-link-fallback {
+        margin: var(--space-2) 0 0;
+        overflow-wrap: anywhere;
+        user-select: all;
+    }
+
     .picker-help {
         color: var(--ink-muted);
         font-size: var(--text-sm);
@@ -958,7 +978,9 @@
         gap: 10px;
     }
 
-    .pill-list .pill {
+    /* A long name clips with an ellipsis (its full text rides in `title`), pill or plain text alike. */
+    .pill-list .pill,
+    .pill-list-item {
         max-width: 24ch;
         overflow: hidden;
         text-overflow: ellipsis;
@@ -1362,92 +1384,6 @@
     .settings-content .page-header-leading h1 {
         font-size: var(--text-5xl);
         line-height: 34px;
-    }
-
-    .settings-group {
-        margin: 0 0 var(--space-6);
-    }
-
-    /* Organization identity: one compact row under the page header, no raised box. */
-    .org-identity {
-        align-items: center;
-        display: flex;
-        flex-wrap: wrap;
-        gap: var(--space-2) var(--space-3);
-        margin: 0 0 var(--space-6);
-    }
-
-    .org-identity-name {
-        font-size: var(--text-lg);
-        min-width: 0;
-        overflow-wrap: anywhere;
-    }
-
-    .settings-rows {
-        list-style: none;
-        margin: 0;
-        padding: 0;
-    }
-
-    .settings-row-item + .settings-row-item {
-        border-top: 1px solid var(--line);
-    }
-
-    .settings-row {
-        align-items: center;
-        color: inherit;
-        display: flex;
-        gap: var(--space-3);
-        min-height: var(--touch);
-        padding: 10px var(--space-4);
-        text-decoration: none;
-    }
-
-    a.settings-row:hover {
-        background: var(--surface-strong);
-    }
-
-    .settings-row-icon,
-    .settings-row-chevron {
-        color: var(--ink-muted);
-        display: inline-flex;
-        flex: none;
-    }
-
-    .settings-row-text {
-        display: flex;
-        flex: 1;
-        flex-direction: column;
-        gap: 2px;
-        min-width: 0;
-    }
-
-    .settings-row-text h3 {
-        font-size: var(--text-md);
-        line-height: 22px;
-        margin: 0;
-    }
-
-    .settings-row-status,
-    .settings-row-fact {
-        color: var(--ink-muted);
-        font-size: var(--text-sm);
-        margin: 0;
-        /* Root paths and git errors are long; a word that cannot wrap must not widen the page. */
-        overflow-wrap: anywhere;
-    }
-
-    .settings-row-status.pill {
-        width: fit-content;
-    }
-
-    /* The environment's per-scope edits: siblings of the row's link, indented under its text. */
-    .settings-row-scopes {
-        color: var(--ink-muted);
-        font-size: var(--text-sm);
-        list-style: none;
-        margin: 0;
-        padding: 0 var(--space-4) 10px 44px;
     }
 
     .scope-context {

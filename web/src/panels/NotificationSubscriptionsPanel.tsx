@@ -8,6 +8,7 @@ export const ADD_SUBSCRIPTION_LABEL = 'Add notification';
 export const SEND_TEST_LABEL = 'Send test notification';
 export const MEMBER_NOTE = "Organization notifications are managed by your organization's admins.";
 export const NO_SUBSCRIPTIONS_NOTE = 'No notification channels yet.';
+export const ORG_NO_SUBSCRIPTIONS_NOTE = 'No notifications yet.';
 export const EMPTY_WRITER_NOTE = 'Add one to send task events to a chat channel.';
 
 /** A row's last test verdict: the sentence and the banner it is shown in (`info` delivered, `warn` retryable, `bad` refused or failed). */
@@ -43,6 +44,7 @@ export function NotificationSubscriptionsPanel({
     heading,
     tableLabel,
     intro,
+    emptyNote,
     subscriptions,
     canWrite,
     busy,
@@ -56,7 +58,10 @@ export function NotificationSubscriptionsPanel({
 }: {
     heading: string;
     tableLabel: string;
-    intro: string;
+    /** The line under the heading; absent says nothing there. */
+    intro?: string;
+    /** The empty list's whole sentence; absent says the channel note, with the writer's hint. */
+    emptyNote?: string;
     /** The scope's rows, as the last confirmed read gave them. */
     subscriptions: readonly SubscriptionView[];
     canWrite: boolean;
@@ -87,12 +92,12 @@ export function NotificationSubscriptionsPanel({
                     </button>
                 ) : null}
             </div>
-            <p className="muted">{intro}</p>
+            {intro ? <p className="muted">{intro}</p> : null}
             {canWrite ? null : <p className="muted">{MEMBER_NOTE}</p>}
             {error ? <StateNote state="error">{error}</StateNote> : null}
             {subscriptions.length === 0 ? (
                 <StateNote state="empty">
-                    {canWrite ? `${NO_SUBSCRIPTIONS_NOTE} ${EMPTY_WRITER_NOTE}` : NO_SUBSCRIPTIONS_NOTE}
+                    {emptyNote ?? (canWrite ? `${NO_SUBSCRIPTIONS_NOTE} ${EMPTY_WRITER_NOTE}` : NO_SUBSCRIPTIONS_NOTE)}
                 </StateNote>
             ) : (
                 <section className="table-wrap">
@@ -136,7 +141,7 @@ export function NotificationSubscriptionsPanel({
                                                 </span>
                                             ) : (
                                                 row.repos.map((repo) => (
-                                                    <span key={repo} title={repo}>
+                                                    <span key={repo} className="pill-list-item" title={repo}>
                                                         {repo}
                                                     </span>
                                                 ))

@@ -14,6 +14,8 @@ export interface AuditEvent {
     actorLogin: string | null;
     action: string;
     target: string | null;
+    /** The target's name, resolved by the server; null when none resolves, absent from an older server's rows. */
+    targetName?: string | null;
     detail: Record<string, unknown>;
 }
 

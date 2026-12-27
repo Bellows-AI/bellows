@@ -27,6 +27,8 @@ export interface EnvVarsSectionProps {
     title: string;
     /** The title is an identifier (a repository's owner/name) and sets in the mono face. */
     monoTitle?: boolean;
+    /** The title stays the editor's accessible name but is not drawn (a page whose tab already says it). */
+    hideTitle?: boolean;
     /** The scope's stored rows. A secret's value is null (write-only) and is never rendered. */
     vars: readonly EnvStoredRow[];
     /** The whole-list PUT; its echo becomes the new baseline. */
@@ -394,7 +396,12 @@ export function EnvVarsSection(props: EnvVarsSectionProps) {
     const { rows, baseline } = editor.rowsState;
     return (
         <section className="env-editor" aria-labelledby={`${uid}-title`}>
-            <h2 id={`${uid}-title`} className={props.monoTitle ? 'env-editor-title mono' : 'env-editor-title'}>
+            <h2
+                id={`${uid}-title`}
+                className={
+                    props.hideTitle ? 'visually-hidden' : props.monoTitle ? 'env-editor-title mono' : 'env-editor-title'
+                }
+            >
                 {props.title}
             </h2>
             {editor.readOnly ? <p className="muted">{ENV_ADMIN_NOTE}</p> : null}
