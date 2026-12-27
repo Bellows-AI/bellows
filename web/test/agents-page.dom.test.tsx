@@ -162,14 +162,21 @@ describe('the agents list', () => {
         expect(second?.textContent).toContain('acme/web +1');
         expect(second?.textContent).toContain('Executor default');
         expect(screen.getByRole('button', { name: 'New agent' })).toBeTruthy();
-        expect(within(table).getAllByRole('button', { name: 'Edit' })).toHaveLength(2);
+        expect(within(table).queryByRole('button', { name: 'Edit' })).toBeNull();
+        for (const row of [first, second]) {
+            expect(row?.classList.contains('row-link')).toBe(true);
+            expect(within(row!).getAllByRole('link')).toHaveLength(1);
+        }
+        expect(within(first!).getByRole('link').getAttribute('href')).toMatch(/^\/settings\/agents\/.+/);
+        expect(within(first!).getByRole('link').classList.contains('row-link-target')).toBe(true);
     });
 
     it('shows a member the list read-only', async () => {
         mount(MEMBER_ROLE, { agents: [agent()] });
         const table = await screen.findByRole('table', { name: 'Agents' });
         expect(screen.queryByRole('button', { name: 'New agent' })).toBeNull();
-        expect(within(table).getByRole('button', { name: 'View' })).toBeTruthy();
+        expect(within(table).queryByRole('button', { name: 'View' })).toBeNull();
+        expect(within(table).getAllByRole('link')).toHaveLength(1);
         expect((screen.getByRole('switch', { name: 'Enable Triage' }) as HTMLInputElement).disabled).toBe(true);
         expect(screen.queryByRole('button', { name: /^Actions for/ })).toBeNull();
     });

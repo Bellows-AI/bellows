@@ -141,7 +141,17 @@ test('an admin creates, edits, disables and deletes an agent', async ({ page }) 
     await expect(toggle).not.toBeChecked();
     await expect.poll(() => held[0]?.enabled).toBe(false);
 
-    await page.getByRole('row').filter({ hasText: 'Triage issues' }).getByRole('button', { name: 'Edit' }).click();
+    // The whole row opens the agent; the switch and the menu keep their own clicks.
+    await expect(toggle).not.toBeChecked();
+    await toggle.click();
+    await expect(toggle).toBeChecked();
+    await expect(page).toHaveURL(/\/settings\/agents$/);
+    await page.getByRole('button', { name: 'Actions for Triage issues' }).click();
+    await expect(page.getByRole('menuitem', { name: 'Delete' })).toBeVisible();
+    await expect(page).toHaveURL(/\/settings\/agents$/);
+    await page.keyboard.press('Escape');
+    await page.getByRole('row').filter({ hasText: 'Triage issues' }).getByRole('cell').nth(1).click();
+    await expect(page).toHaveURL(/\/settings\/agents\/[^/]+$/);
     await page.getByLabel('Name', { exact: true }).fill('Triage and label');
     await page.getByRole('button', { name: 'Save agent' }).click();
     await expect(page.getByRole('row').filter({ hasText: 'Triage and label' })).toBeVisible();
