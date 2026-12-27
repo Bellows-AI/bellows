@@ -5,14 +5,15 @@ import { THEMES } from './screenshot-matrix.js';
 
 const SHOTS = 'artifacts/ui';
 
-/** Holds `pattern` until `release()`, so the first read's skeleton is on screen for as long as the test needs. */
-async function hold(page: Page, pattern: RegExp): Promise<() => void> {
+/** Holds `pattern` (after letting the first `skip` reads through) until `release()`, so the first read's skeleton is on screen for as long as the test needs. */
+async function hold(page: Page, pattern: RegExp, skip = 0): Promise<() => void> {
     let release: () => void = () => {};
     const held = new Promise<void>((resolve) => {
         release = resolve;
     });
+    let seen = 0;
     await page.route(pattern, async (route) => {
-        await held;
+        if (seen++ >= skip) await held;
         await route.fallback();
     });
     return release;
@@ -42,10 +43,10 @@ for (const theme of THEMES) {
             expect(Math.abs(after - before), 'the content did not move when the read landed').toBeLessThanOrEqual(2);
         });
 
-        test('a held session read holds the composer at its page height, and the composer lands in its place', async ({
+        test('a held shell session read holds the composer at its page height, and the composer lands in its place', async ({
             page,
         }) => {
-            const release = await hold(page, /\/api\/auth\/me/);
+            const release = await hold(page, /\/api\/auth\/me/, 1);
             await page.goto('/tasks/new');
             const card = page.locator('.skeleton-card').first();
             await expect(card).toBeVisible();
