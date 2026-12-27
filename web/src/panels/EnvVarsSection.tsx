@@ -398,7 +398,9 @@ export function EnvVarsSection(props: EnvVarsSectionProps) {
         <section className="env-editor" aria-labelledby={`${uid}-title`}>
             <h2
                 id={`${uid}-title`}
-                className={props.hideTitle ? 'visually-hidden' : props.monoTitle ? 'env-editor-title mono' : 'env-editor-title'}
+                className={
+                    props.hideTitle ? 'visually-hidden' : props.monoTitle ? 'env-editor-title mono' : 'env-editor-title'
+                }
             >
                 {props.title}
             </h2>

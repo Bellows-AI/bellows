@@ -18,7 +18,11 @@ import {
 } from '../components/NotificationSubscriptionDialog.js';
 import { Skeleton } from '../components/Skeleton.js';
 import { StateNote } from '../components/StateNote.js';
-import { NotificationSubscriptionsPanel, ORG_NO_SUBSCRIPTIONS_NOTE, type TestOutcome } from './NotificationSubscriptionsPanel.js';
+import {
+    NotificationSubscriptionsPanel,
+    ORG_NO_SUBSCRIPTIONS_NOTE,
+    type TestOutcome,
+} from './NotificationSubscriptionsPanel.js';
 
 const COPY: Record<SubscriptionScope, { heading: string; tableLabel: string; intro?: string; emptyNote?: string }> = {
     org: {

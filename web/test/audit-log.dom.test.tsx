@@ -7,8 +7,7 @@ import { organizationRoute } from './organization-route.js';
 import { inSettings, inShell, renderPage, stubFetch, stubObjectUrls, type FetchCall } from './dom.js';
 import { boardHandler, type SettingsBoard, settingsBoard } from './settings-board.js';
 
-const renderPageAt = (path: string) =>
-    renderPage(path, [inShell(inSettings(organizationRoute))]);
+const renderPageAt = (path: string) => renderPage(path, [inShell(inSettings(organizationRoute))]);
 
 /**
  * The audit log section on /settings/organization over a stubbed board: an admin reads the picked days newest first

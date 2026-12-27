@@ -80,9 +80,8 @@ describe('the organization tabs', () => {
     });
 
     it('holds a pending session as loading and does not redirect', async () => {
-        stubBoard(
-            settingsBoard({ role: MEMBER_ROLE }),
-            ({ url }) => (url === '/api/auth/me' ? new Promise(() => undefined) : undefined)
+        stubBoard(settingsBoard({ role: MEMBER_ROLE }), ({ url }) =>
+            url === '/api/auth/me' ? new Promise(() => undefined) : undefined
         );
         const { router } = renderAt('/settings/organization/members');
         expect(await screen.findByText('Loading the organization…')).toBeTruthy();

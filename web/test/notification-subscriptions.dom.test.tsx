@@ -21,12 +21,7 @@ import { boardHandler, settingsBoard, subscription } from './settings-board.js';
 
 const renderPageAt = (path: string) =>
     renderPage(path, [
-        inShell(
-            inSettings(
-                organizationRoute,
-                { path: 'workspace', element: <SettingsWorkspacePage /> }
-            )
-        ),
+        inShell(inSettings(organizationRoute, { path: 'workspace', element: <SettingsWorkspacePage /> })),
     ]);
 
 /**

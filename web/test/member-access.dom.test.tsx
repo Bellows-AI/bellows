@@ -7,8 +7,7 @@ import { organizationRoute } from './organization-route.js';
 import { inSettings, inShell, renderPage, stubFetch, type FetchCall } from './dom.js';
 import { boardHandler, settingsBoard } from './settings-board.js';
 
-const renderPageAt = (path: string) =>
-    renderPage(path, [inShell(inSettings(organizationRoute))]);
+const renderPageAt = (path: string) => renderPage(path, [inShell(inSettings(organizationRoute))]);
 
 /**
  * An admin's member access controls on /settings/organization over a stubbed board: remove behind a confirmation,

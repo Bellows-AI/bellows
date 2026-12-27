@@ -7,8 +7,7 @@ import { organizationRoute } from './organization-route.js';
 import { inSettings, inShell, OPEN_BOARD_SESSION, renderPage, stubFetch, type FetchCall } from './dom.js';
 import { boardHandler, type SettingsBoard, settingsBoard } from './settings-board.js';
 
-const renderPageAt = (path: string) =>
-    renderPage(path, [inShell(inSettings(organizationRoute))]);
+const renderPageAt = (path: string) => renderPage(path, [inShell(inSettings(organizationRoute))]);
 
 /**
  * The members section on /settings/organization over a stubbed board: the admin-only roster, the

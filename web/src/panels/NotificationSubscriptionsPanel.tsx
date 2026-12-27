@@ -97,8 +97,7 @@ export function NotificationSubscriptionsPanel({
             {error ? <StateNote state="error">{error}</StateNote> : null}
             {subscriptions.length === 0 ? (
                 <StateNote state="empty">
-                    {emptyNote ??
-                        (canWrite ? `${NO_SUBSCRIPTIONS_NOTE} ${EMPTY_WRITER_NOTE}` : NO_SUBSCRIPTIONS_NOTE)}
+                    {emptyNote ?? (canWrite ? `${NO_SUBSCRIPTIONS_NOTE} ${EMPTY_WRITER_NOTE}` : NO_SUBSCRIPTIONS_NOTE)}
                 </StateNote>
             ) : (
                 <section className="table-wrap">
