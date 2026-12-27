@@ -6,7 +6,7 @@
 # U1 to U4 and U11 were answered by the owner's own statement of the feature and not asked again.
 format: 1
 id: task-delegation
-revision: 5
+revision: 6
 review: pending
 origin: >-
   A running task without a repository can start and steer other tasks, and any task of the organization can be stopped
@@ -209,7 +209,10 @@ actions:
     meaning: Stop the run as a person's stop of it would. It is judged from recorded state, so a restart repeats it.
   - id: leave_alone
     by: cascade
-    meaning: Change nothing. After an answer that proves nothing, ask again later.
+    meaning: Change nothing.
+  - id: look_again
+    by: cascade
+    meaning: Change nothing now and read again later, since the answer proved nothing.
 
 assumptions:
   - id: A1
@@ -413,11 +416,11 @@ guarantees:
     when: { above.stop: [none, unconfirmed] }
     must_not: stop_below
   - id: R37
-    statement: A run whose stop above could not be read SHALL eventually be stopped, when there was one.
-    sources: U21
+    statement: The cascade SHALL read again when it could not read whether a task above an unfinished run was stopped.
+    sources: [S6, U21]
     assumes: A8
     when: { above.stop: unconfirmed, run.unfinished: true }
-    eventually: stop_below
+    must: look_again
 
 scenarios:
   - id: R1.S1
@@ -561,7 +564,7 @@ scenarios:
     name: The database fails while the cascade looks for a stop above
     after: board_unreadable
     when: { above.stop: unconfirmed, run.unfinished: true }
-    then: leave_alone
+    then: look_again
 
 # One row per case; no two rows of an actor cover the same case. The checker does not prove that no case is missing.
 decisions:
@@ -817,8 +820,13 @@ decisions:
     because: R35
   - id: D56
     by: cascade
-    when: { above.stop: [none, unconfirmed], run.unfinished: true }
+    when: { above.stop: none, run.unfinished: true }
     then: leave_alone
+    because: R36
+  - id: D58
+    by: cascade
+    when: { above.stop: unconfirmed, run.unfinished: true }
+    then: look_again
     because: [R36, R37]
   - id: D57
     by: cascade
