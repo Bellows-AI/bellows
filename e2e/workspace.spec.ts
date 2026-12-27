@@ -72,12 +72,12 @@ test('the workspace page carries no checkout state; the repositories page lists 
     for (const gone of ['Checkout status', 'Last commit', 'ORG_WORKSPACE_ROOT', 'Not checked out']) {
         expect(reposText, gone).not.toContain(gone);
     }
-    // The compact table keeps its cells in the sans face: branch, tag and Configure never inherit the
+    // The compact table keeps its cells in the sans face: branch, visibility text and Configure never inherit the
     // monospace the shared table once gave non-first cells.
     const firstRow = tracked.locator('tbody tr').first();
     for (const target of [
         firstRow.locator('td[data-label="Branch"]'),
-        firstRow.locator('.pill'),
+        firstRow.locator('td[data-label="Repository"] .muted'),
         firstRow.getByRole('button', { name: 'Configure' }),
     ]) {
         expect(await target.evaluate((node) => getComputedStyle(node).fontFamily)).not.toMatch(

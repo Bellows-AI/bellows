@@ -277,6 +277,13 @@
         margin: 0;
     }
 
+    /* The sign-in link printed after a refused clipboard: selectable text that wraps instead of widening the panel. */
+    .invite-link-fallback {
+        margin: var(--space-2) 0 0;
+        overflow-wrap: anywhere;
+        user-select: all;
+    }
+
     .picker-help {
         color: var(--ink-muted);
         font-size: var(--text-sm);
@@ -971,7 +978,9 @@
         gap: 10px;
     }
 
-    .pill-list .pill {
+    /* A long name clips with an ellipsis (its full text rides in `title`), pill or plain text alike. */
+    .pill-list .pill,
+    .pill-list-item {
         max-width: 24ch;
         overflow: hidden;
         text-overflow: ellipsis;

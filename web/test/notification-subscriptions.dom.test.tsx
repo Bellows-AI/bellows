@@ -422,6 +422,14 @@ describe('the compact notification rows', () => {
         'task.admin_action',
     ];
 
+    it('marks a plain-text repository name for the pill list\u2019s clip, keeping the full name in its title', async () => {
+        const long = `acme/${'a-very-long-repository-name-'.repeat(4)}`;
+        const { table } = await open(['task.ready'], [long]);
+        const name = within(table).getByTitle(long);
+        expect(name.classList.contains('pill-list-item')).toBe(true);
+        expect(name.textContent).toBe(long);
+    });
+
     it('renders each event as a tag with its label and an aria-hidden icon', async () => {
         const { table } = await open(ALL_EVENTS);
         const tags = Array.from(table.querySelectorAll<HTMLElement>('[data-label="Events"] .pill-list > span'));

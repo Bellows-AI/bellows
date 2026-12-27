@@ -1,7 +1,7 @@
 import { ADMIN_ROLE, MEMBER_ROLE, type Role } from '@factory-ai/core/contract';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { Invitations, MemberView, RemovedMember } from '../src/api/orgMembers.js';
 import { organizationRoute } from './organization-route.js';
 import { inSettings, inShell, renderPage, stubFetch, type FetchCall } from './dom.js';
@@ -142,5 +142,24 @@ describe('an admin’s member access controls', () => {
         expect(await screen.findByText(/GitHub's member list is unavailable: member list answered 403/)).toBeTruthy();
         expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Copy invite link' }).disabled).toBe(false);
         expect(screen.queryByRole('region', { name: 'Not signed in yet' })).toBeNull();
+    });
+
+    it('prints the link as selectable text when the clipboard refuses, and not before', async () => {
+        stubOrg({
+            members: [member('u1', 'e2e-member', ADMIN_ROLE)],
+            removed: [],
+            invitations: { signInUrl: SIGN_IN, github: { state: 'listed', people: [] } },
+        });
+        const user = userEvent.setup();
+        renderPageAt('/settings/organization/members');
+
+        const button = await screen.findByRole('button', { name: 'Copy invite link' });
+        expect(screen.queryByText(SIGN_IN)).toBeNull();
+        vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValue(new Error('denied'));
+        await user.click(button);
+
+        expect(await screen.findByText(SIGN_IN)).toBeTruthy();
+        expect(screen.getByText(/Copy this link:/)).toBeTruthy();
+        expect(screen.getByRole('button', { name: 'Copy invite link' })).toBeTruthy();
     });
 });

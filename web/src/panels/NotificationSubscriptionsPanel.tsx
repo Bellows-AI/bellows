@@ -141,7 +141,7 @@ export function NotificationSubscriptionsPanel({
                                                 </span>
                                             ) : (
                                                 row.repos.map((repo) => (
-                                                    <span key={repo} title={repo}>
+                                                    <span key={repo} className="pill-list-item" title={repo}>
                                                         {repo}
                                                     </span>
                                                 ))
