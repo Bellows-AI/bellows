@@ -5,6 +5,7 @@ import { AccessTokenDialog } from './AccessTokenDialog.js';
 import { ConfirmDialog } from '../components/ConfirmDialog.js';
 import { taskTime } from '../format.js';
 import { StateNote } from '../components/StateNote.js';
+import { Skeleton } from '../components/Skeleton.js';
 
 /** One token row: its label and timestamps, and Revoke — or the fact that it already is one.
  * Split out of `AccessTokensPanel` so its own conditional cell does not add to the panel's
@@ -56,7 +57,7 @@ function TokenList({
     onNew: () => void;
     onRevoke: (id: string) => void;
 }) {
-    if (loading) return <p className="muted">Loading…</p>;
+    if (loading) return <Skeleton shape="rows" label="Loading…" />;
     if (tokens.length === 0 && failed) return null;
     if (tokens.length === 0) {
         return (

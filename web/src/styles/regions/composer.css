@@ -230,28 +230,6 @@
         padding: var(--space-2);
     }
 
-    /* The composer's stand-in while the session is checked: static blocks, no shimmer. */
-    .composer-skeleton {
-        display: flex;
-        flex-direction: column;
-        gap: var(--space-3);
-    }
-
-    .composer-skeleton-block,
-    .composer-skeleton-line {
-        background: var(--surface-sunken);
-        border-radius: var(--radius-lg);
-    }
-
-    .composer-skeleton-block {
-        height: 160px;
-    }
-
-    .composer-skeleton-line {
-        height: 40px;
-        width: 50%;
-    }
-
     /* The guided composer (issue 176, compacted by 228): label-above-control fields, the
        plain-language helper and error lines, and the Format details that hold a parameter's raw
        rule. */

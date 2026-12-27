@@ -4,7 +4,8 @@ import type { QueueTaskInput } from '../api/taskWrites.js';
 import { trackedRepos } from '../api/useRepos.js';
 import { useComposerDraftStore } from '../composer-draft.js';
 import { PageHeader } from '../components/PageHeader.js';
-import { TaskComposer, TaskComposerSkeleton } from '../panels/TaskComposer.js';
+import { Skeleton } from '../components/Skeleton.js';
+import { TaskComposer } from '../panels/TaskComposer.js';
 import { composerExecutorOptions } from '../workspace/executors.js';
 import { useTasksPage } from './TasksLayout.js';
 import { StateNote } from '../components/StateNote.js';
@@ -55,7 +56,7 @@ export function TaskComposerPage() {
             <PageHeader eyebrow="Tasks" title="New task" />
             {tasks.error ? <StateNote state="error">{tasks.error}</StateNote> : null}
             {sessionLoading ? (
-                <TaskComposerSkeleton />
+                <Skeleton shape="card" size="page" label="Loading your draft…" />
             ) : (
                 <TaskComposer
                     repos={tracked.repos}

@@ -18,6 +18,7 @@ import {
 import { ConfirmDialog } from '../components/ConfirmDialog.js';
 import { RowActions } from '../components/RowActions.js';
 import { SearchSelect } from '../components/SearchSelect.js';
+import { Skeleton } from '../components/Skeleton.js';
 import { StateNote } from '../components/StateNote.js';
 
 const problemOf = (write: AgentTriggerWrite): string | null => {
@@ -232,7 +233,7 @@ export function AgentTriggersSection({ agent, canWrite }: { agent: AgentView; ca
                     }}
                 />
             )}
-            {list.status === 'loading' ? <StateNote state="loading">Loading triggers…</StateNote> : null}
+            {list.status === 'loading' ? <Skeleton shape="rows" label="Loading triggers…" /> : null}
             {list.status === 'error' ? (
                 <>
                     <StateNote state="error">{list.error}</StateNote>

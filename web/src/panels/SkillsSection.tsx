@@ -13,6 +13,7 @@ import { Avatar } from '../components/Avatar.js';
 import { ConfirmDialog } from '../components/ConfirmDialog.js';
 import { Icon } from '../components/Icon.js';
 import { RowActions, type RowAction } from '../components/RowActions.js';
+import { Skeleton } from '../components/Skeleton.js';
 import { StateNote } from '../components/StateNote.js';
 import { managedHiddenNote, shadowedForMe, versionLabel } from '../settings/skill-rows.js';
 import type { SkillList } from '../settings/useSkillLists.js';
@@ -254,7 +255,7 @@ function HeadActions({
 }
 
 function ListNote({ list, hasRows }: { list: SkillList; hasRows: boolean }) {
-    if (list.status === 'loading') return <StateNote state="loading">Loading skills…</StateNote>;
+    if (list.status === 'loading') return <Skeleton shape="rows" label="Loading skills…" />;
     if (list.status === 'error') return <StateNote state="error">{list.error}</StateNote>;
     return !hasRows ? <StateNote state="empty">{NO_SKILLS}</StateNote> : null;
 }

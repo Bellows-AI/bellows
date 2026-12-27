@@ -2,6 +2,7 @@ import { ADMIN_ROLE } from '@factory-ai/core/contract';
 import { useEffect, useId, useState } from 'react';
 import { type AuditEvent, type AuditLog, readAuditLog, saveAuditLog } from '../api/audit.js';
 import type { Session } from '../api/useSession.js';
+import { Skeleton } from '../components/Skeleton.js';
 import { StateNote } from '../components/StateNote.js';
 import { taskTime } from '../format.js';
 
@@ -136,7 +137,7 @@ function AuditBody({
 }) {
     if (backwards) return <StateNote state="error">The start date is after the end date.</StateNote>;
     if (error) return <StateNote state="error">{error}</StateNote>;
-    if (!log) return loading ? <StateNote state="loading">Loading the audit log…</StateNote> : null;
+    if (!log) return loading ? <Skeleton shape="rows" label="Loading the audit log…" /> : null;
     if (log.events.length === 0) return <StateNote state="empty">Nothing was recorded in these days.</StateNote>;
     const newest = [...log.events].reverse().slice(0, PREVIEW);
     return (

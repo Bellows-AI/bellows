@@ -19,6 +19,7 @@ import { TaskOutcome } from './TaskOutcome.js';
 import { type OnAnswer, TaskRun, Verification } from './TaskRun.js';
 import { TaskSection } from './TaskSection.js';
 import { ScrollRegion } from '../components/ScrollRegion.js';
+import { Skeleton } from '../components/Skeleton.js';
 
 /** No run's activity has been answered yet — every run reads as loading. */
 const NO_ACTIVITY: ThreadActivity = {};
@@ -403,7 +404,7 @@ export function TaskDetail({
                     {error !== null ? (
                         <ThreadError message={error} onRetry={onRetry} />
                     ) : (
-                        <p className="muted">Loading the task…</p>
+                        <Skeleton shape="card" size="form" label="Loading the task…" />
                     )}
                 </section>
             </>

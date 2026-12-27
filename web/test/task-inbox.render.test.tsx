@@ -583,7 +583,7 @@ describe('TaskInboxPage states and tabs', () => {
 
     it('says loading, no-results and a failed first page through the shared state note', () => {
         const loading = renderInbox({ navigation: null, items: null, nextCursor: null, initial: true });
-        expect(loading).toContain('<p class="state-note" role="status">Loading tasks…</p>');
+        expect(loading).toContain('role="status"><span class="visually-hidden">Loading tasks…</span>');
         const none = renderInbox({
             navigation: navigation({ review: 3 }),
             items: [],

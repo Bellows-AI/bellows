@@ -23,6 +23,7 @@ import { Icon } from '../components/Icon.js';
 import { OnboardingOrganization } from '../components/OnboardingOrganization.js';
 import { PublicPageHeader } from '../components/PublicPageHeader.js';
 import { SetupStepper } from '../onboarding/SetupStepper.js';
+import { Skeleton } from '../components/Skeleton.js';
 import { StateNote } from '../components/StateNote.js';
 import { ThemeSelector } from '../components/ThemeSelector.js';
 import { PRODUCT_NAME } from '../brand.js';
@@ -552,14 +553,7 @@ function OnboardingLoadState({ loadFailed, onRetry }: { loadFailed: boolean; onR
             </>
         );
     }
-    return (
-        <div className="onboarding-loading">
-            <div className="onboarding-loading-line" aria-hidden="true" />
-            <div className="onboarding-loading-line" aria-hidden="true" />
-            <div className="onboarding-loading-line" aria-hidden="true" />
-            <StateNote state="loading">Loading setup…</StateNote>
-        </div>
-    );
+    return <Skeleton shape="card" size="form" label="Loading setup…" />;
 }
 
 /**

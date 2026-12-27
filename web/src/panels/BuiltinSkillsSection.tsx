@@ -4,6 +4,7 @@ import { listConnections } from '../api/connections.js';
 import { getBuiltin, listCatalog, setBuiltinEnabled, type BuiltinSkill, type CatalogSkill } from '../api/skills.js';
 import { ConfirmDialog } from '../components/ConfirmDialog.js';
 import { Icon } from '../components/Icon.js';
+import { Skeleton } from '../components/Skeleton.js';
 import { StateNote } from '../components/StateNote.js';
 import { builtinHiddenNote, needsOf, type ConnectionsState } from '../settings/skill-rows.js';
 import { SkillViewFrame } from './SkillView.js';
@@ -106,7 +107,7 @@ function BuiltinView({ name, onClose }: { name: string; onClose: () => void }) {
         };
     }, [name]);
 
-    if (loaded.status === 'loading') return <StateNote state="loading">Loading skill…</StateNote>;
+    if (loaded.status === 'loading') return <Skeleton shape="card" size="form" label="Loading skill…" />;
     if (loaded.status === 'error') {
         return (
             <>
@@ -158,7 +159,7 @@ function SectionNotes({
                     <Link to="/settings/integrations">Set up in Integrations →</Link>
                 </p>
             ) : null}
-            {catalog.status === 'loading' ? <StateNote state="loading">Loading skills…</StateNote> : null}
+            {catalog.status === 'loading' ? <Skeleton shape="rows" label="Loading skills…" /> : null}
             {catalog.status === 'error' ? <StateNote state="error">{catalog.error}</StateNote> : null}
         </>
     );

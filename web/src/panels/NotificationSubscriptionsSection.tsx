@@ -16,6 +16,7 @@ import {
     DeleteSubscriptionDialog,
     NotificationSubscriptionDialog,
 } from '../components/NotificationSubscriptionDialog.js';
+import { Skeleton } from '../components/Skeleton.js';
 import { StateNote } from '../components/StateNote.js';
 import { NotificationSubscriptionsPanel, type TestOutcome } from './NotificationSubscriptionsPanel.js';
 
@@ -141,7 +142,7 @@ export function NotificationSubscriptionsSection({
                 {error ? (
                     <StateNote state="error">{error}</StateNote>
                 ) : (
-                    <StateNote state="loading">Loading notifications…</StateNote>
+                    <Skeleton shape="rows" label="Loading notifications…" />
                 )}
             </section>
         );

@@ -5,7 +5,7 @@ primitives and the system contracts: [../design-system.md](../design-system.md).
 
 | Concern | Code | Test |
 | --- | --- | --- |
-| The new-task page: the chat input with the context chips in its control row (no title field; the title derives from it), a note atop each listbox, counter only near the limit, skeleton; the whole page is the drop zone | `web/src/panels/TaskComposer.tsx`, `web/src/pages/TaskComposerPage.tsx` | `web/test/task-composer.render.test.tsx`, `web/test/styles.test.ts`, `e2e/composer.spec.ts` |
+| The new-task page: the chat input with the context chips in its control row (no title field; the title derives from it), a note atop each listbox, counter only near the limit, a card `Skeleton` while the session is checked; the whole page is the drop zone | `web/src/panels/TaskComposer.tsx`, `web/src/pages/TaskComposerPage.tsx` | `web/test/task-composer.render.test.tsx`, `web/test/styles.test.ts`, `e2e/composer.spec.ts` |
 | Validation, blockers, readiness derivation | `web/src/task-composer.ts` | `web/test/task-composer-logic.test.ts` |
 | Draft persistence and restore | `web/src/use-composer-draft.ts` | `web/test/composer-draft.test.tsx` |
 | The shell's draft store: new-task fields and files, follow-up drafts per thread root, object-URL revocation | `web/src/composer-draft.tsx` | `web/test/composer-draft.test.tsx`, `web/test/composer-draft.dom.test.tsx` |
@@ -40,8 +40,7 @@ Classes defined here: `chat-input`, `chat-input-field`, `chat-input-box`, `chat-
 `composer-context-item`, `composer-context-value`,
 `composer-skill-menu`, `composer-skill-list`, `composer-skill-option`, `composer-skill-name`, `composer-skill-match`,
 `composer-skill-source`, `composer-skill-tip`, `composer-trigger-missing`,
-`composer-notices-body`, `composer-notices-dismiss`, `composer-skeleton-block`,
-`composer-skeleton-line`, `task-compose`, `task-compose-body`, `task-compose-inline`, `attachment-add`,
+`composer-notices-body`, `composer-notices-dismiss`, `task-compose`, `task-compose-body`, `task-compose-inline`, `attachment-add`,
 `attachment-list`, `attachment-chip`, `attachment-tile`, `attachment-spinner`,
 `attachment-media`, `attachment-thumb`, `attachment-body`, `attachment-name`, `attachment-meta`, `attachment-state`,
 `attachment-action`, `attachment-retry`, `attachment-remove`, `attachment-download`,

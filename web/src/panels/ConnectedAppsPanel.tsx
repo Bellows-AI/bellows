@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useOAuthGrants, type OAuthGrantView } from '../api/useOAuthGrants.js';
 import { ConfirmDialog } from '../components/ConfirmDialog.js';
+import { Skeleton } from '../components/Skeleton.js';
 import { StateNote } from '../components/StateNote.js';
 import { taskTime } from '../format.js';
 import { clientIdentity, scopeLabel } from '../oauth-client.js';
@@ -88,7 +89,7 @@ export function ConnectedAppsPanel({ grants, loading, error, onRevoke }: Connect
             </p>
             {error ? <StateNote state="error">{error}</StateNote> : null}
             {failure ? <StateNote state="error">{failure}</StateNote> : null}
-            {loading && grants === null ? <StateNote state="loading">Loading…</StateNote> : null}
+            {loading && grants === null ? <Skeleton shape="rows" label="Loading…" /> : null}
             {grants !== null && grants.length === 0 && !error ? (
                 <StateNote state="empty">No apps are connected.</StateNote>
             ) : null}

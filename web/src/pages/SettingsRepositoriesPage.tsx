@@ -15,13 +15,13 @@ import {
 import { repoCountText } from '../components/repository-setup.js';
 import { EnvVarsSection } from '../panels/EnvVarsSection.js';
 import { useSettingsPage } from './SettingsLayout.js';
+import { Skeleton } from '../components/Skeleton.js';
 import { StateNote } from '../components/StateNote.js';
 
 /** The list's transient postures, worded like the page has always worded them: a load in flight
  * says so, and a hard failure is named rather than rendered as an empty list. */
 function listNoticeOf(found: UseRepoSearch): RepositoryListNoticesProps['listNotice'] {
     if (found.status === 'error') return { state: 'error', text: `Could not reach GitHub: ${found.error}` };
-    if (found.status === 'loading') return { state: 'loading', text: 'Loading repositories…' };
     return null;
 }
 
@@ -46,7 +46,7 @@ function ConfiguredRepoEnv({
     /** A repository scope reaches every member's runs, so only an admin writes it (`PUT /api/env/repo`). */
     readOnly: boolean;
 }) {
-    if (env.loading && !env.data) return <StateNote state="loading">Loading environment…</StateNote>;
+    if (env.loading && !env.data) return <Skeleton shape="rows" label="Loading environment…" />;
     if (!env.data) return null;
     return (
         <EnvVarsSection
@@ -102,6 +102,9 @@ export function SettingsRepositoriesPage() {
     const [search, setSearch] = useState('');
     const { configured, headingRef, configure } = useConfiguredRepoDetail();
     const found = useRepoSearch(search, true);
+    // Only the first read stands a skeleton in the list; a later search keeps its place quiet.
+    const answered = useRef(false);
+    if (found.status !== 'loading') answered.current = true;
     const [owner, name] = configured?.split('/') ?? [];
     const scope = env.data?.repos.find((s) => s.owner === owner && s.name === name);
 
@@ -134,6 +137,7 @@ export function SettingsRepositoriesPage() {
                 configured={configured}
                 onConfigure={configure}
                 loaded={found.status === 'ready'}
+                firstRead={found.status === 'loading' && !answered.current}
                 countText={repoCountText({
                     shown: found.repos.length,
                     total: found.total,
