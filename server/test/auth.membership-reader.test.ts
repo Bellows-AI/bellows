@@ -118,12 +118,12 @@ describe('the GitHub membership read', () => {
         expect(github.calls).toEqual([]);
     });
 
-    it('takes a user-account installation’s account as its owner, and asks GitHub nothing', async () => {
+    it('admits only its own account to a user-account installation, and asks GitHub nothing', async () => {
         const { github, reader } = rig();
         const account = target({ accountType: 'User', accountId: USER_ID });
         expect(await reader.read(account)).toEqual({ kind: 'active', owner: true });
         const other = target({ accountType: 'User', accountId: USER_ID + 1 });
-        expect((await reader.read(other)).kind).toBe('unknown');
+        expect(await reader.read(other)).toEqual({ kind: 'not-member' });
         expect(github.calls).toEqual([]);
     });
 

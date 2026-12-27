@@ -41,7 +41,7 @@ See also [organizations.md](organizations.md), [configuration.md](configuration.
   `admin`. Demoting the last admin is `409 LAST_ADMIN`. `server/test/routes.org-members.test.ts`,
   `server/test-db/auth-membership.test.ts`.
 - **Only a confirmed non-membership revokes.** A 200 counts only with the asked `user.id` and `organization.id`, a 404
-  once org login and user id are confirmed (a renamed login re-asked once); anything else is `unknown`, stamps
+  once org login and user id are confirmed (a renamed login re-asked once); on a user installation, anybody but its own account; anything else is `unknown`, stamps
   `checked_at`, revokes nothing. A stale check alone never refuses. `server/test/auth.membership-reader.test.ts`.
 - **Every membership deletion is `endMemberships`** (sign-in sweep, webhook, re-check, admin removal): membership, sessions in that org, personal tokens and OAuth grant families there, in one transaction, so a later membership revives no old credential. Onboarding writes an allowlist only for an org the sign-in admitted. `server/test-db/auth-membership.test.ts`.
 - **An admin's removal is a block row** (`org_membership_removal`): sign-in admits no blocked `(org, user)` until a
