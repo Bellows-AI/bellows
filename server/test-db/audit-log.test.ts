@@ -521,3 +521,116 @@ describe.skipIf(!enabled)('GET /api/audit', () => {
         }
     });
 });
+
+describe.skipIf(!enabled)('a row names its target', () => {
+    const range = { from: new Date('2000-01-01T00:00:00Z'), to: new Date('2100-01-01T00:00:00Z') };
+
+    /** Inserts one row of the org and returns what the export answers for it. */
+    async function nameOf(orgId: string, action: string, target: string | null, detail = {}): Promise<string | null> {
+        const marker = randomUUID();
+        await sql`
+            insert into audit_event (org_id, actor_kind, actor_id, action, target, detail)
+            values (${orgId}, 'user', ${admin.userId}, ${action}, ${target}, ${sql.json({ ...detail, marker })})
+        `;
+        for await (const row of auth.auditEvents(orgId, range)) {
+            if (row.detail.marker === marker) return row.targetName;
+        }
+        throw new Error('the row was not exported');
+    }
+
+    const login = async (userId: string) =>
+        (await sql<{ github_login: string }[]>`select github_login from app_user where id = ${userId}::uuid`)[0]!
+            .github_login;
+
+    it('a sign-in names no target', async () => {
+        expect(await nameOf(org, 'auth.sign_in', member.userId)).toBeNull();
+    });
+
+    it('a member action names the login of a current or removed member only', async () => {
+        const memberLogin = await login(member.userId);
+        for (const action of ['member.role', 'member.remove', 'member.restore']) {
+            expect(await nameOf(org, action, member.userId)).toBe(memberLogin);
+        }
+        const gone = await personIn(org);
+        await sql`delete from org_membership where org_id = ${org} and user_id = ${gone.userId}::uuid`;
+        await sql`insert into org_membership_removal (org_id, user_id) values (${org}, ${gone.userId}::uuid)`;
+        expect(await nameOf(org, 'member.remove', gone.userId)).toBe(await login(gone.userId));
+    });
+
+    it('a user known only to another organization stays unnamed', async () => {
+        const stranger = await personIn(otherOrg);
+        expect(await nameOf(org, 'member.role', stranger.userId)).toBeNull();
+        expect(await nameOf(org, 'env.write', `workspace/${stranger.userId}`)).toBeNull();
+    });
+
+    it('a token names its detail label, else its stored label, and never another organization’s', async () => {
+        const mint = async (orgId: string, label: string) =>
+            (
+                await auth.createAccessToken({
+                    kind: 'org',
+                    orgId,
+                    userId: null,
+                    createdBy: admin.userId,
+                    label,
+                    tokenHash: hashToken(`oat_${randomUUID()}`),
+                })
+            ).id;
+        const mine = await mint(org, 'ci-stored');
+        expect(await nameOf(org, 'token.org.mint', mine)).toBe('ci-stored');
+        expect(await nameOf(org, 'token.org.revoke', mine, { label: 'ci-detail' })).toBe('ci-detail');
+        expect(await nameOf(org, 'token.personal.revoke', await mint(otherOrg, 'theirs'))).toBeNull();
+    });
+
+    it('an agent token names its stored label, and its detail label once the token is gone', async () => {
+        const [agent] = await sql<{ id: string }[]>`
+            insert into agent (org_id, slug, name, prompt_template, repos, repo, executor)
+            values (${org}, ${`a-${randomUUID().slice(0, 8)}`}, 'a', 'p', ${['acme/web']}, 'acme/web', 'docker')
+            returning id
+        `;
+        const [token] = await sql<{ id: string }[]>`
+            insert into agent_token (org_id, agent_id, label, token_hash)
+            values (${org}, ${agent!.id}, 'agent-stored', ${hashToken(randomUUID())}) returning id
+        `;
+        expect(await nameOf(org, 'token.agent.mint', token!.id)).toBe('agent-stored');
+        expect(await nameOf(org, 'token.agent.revoke', randomUUID(), { label: 'agent-detail' })).toBe('agent-detail');
+        expect(await nameOf(otherOrg, 'token.agent.mint', token!.id)).toBeNull();
+    });
+
+    it('a connection names its detail site, else its stored site', async () => {
+        const made = await oauthConnection(sql, org, member.userId, { site: 'acme.atlassian.net' });
+        expect(await nameOf(org, 'connection.connect', made.id)).toBe('acme.atlassian.net');
+        expect(await nameOf(org, 'agent.connection.revoke', made.id, { site: 'old.atlassian.net' })).toBe(
+            'old.atlassian.net'
+        );
+        expect(await nameOf(otherOrg, 'connection.disconnect', made.id)).toBeNull();
+    });
+
+    it('an env write names the org, the repository or the workspace owner', async () => {
+        expect(await nameOf(org, 'env.write', 'org')).toBe(org);
+        expect(await nameOf(org, 'env.write', 'repo/acme/web')).toBe('acme/web');
+        expect(await nameOf(org, 'env.write', `workspace/${member.userId}`)).toBe(await login(member.userId));
+    });
+
+    it('a task names its title, else the first line of its command cut to 120 characters', async () => {
+        const store = jobStoreOf({ sql, orgId: org });
+        const titled = await mustCreate(store.create('first line\nsecond', member.userId, { repo: null, executor: null }));
+        expect(await nameOf(org, 'task.admin_action', titled.id)).toBe('first line');
+        await sql`update job set title = 'Named', title_origin = 'user' where id = ${titled.id}`;
+        expect(await nameOf(org, 'task.admin_action', titled.id)).toBe('Named');
+        const long = await mustCreate(store.create('x'.repeat(200), member.userId, { repo: null, executor: null }));
+        expect(await nameOf(org, 'task.admin_action', long.id)).toBe('x'.repeat(120));
+        expect(await nameOf(otherOrg, 'task.admin_action', titled.id)).toBeNull();
+    });
+
+    it('an organization action names the organization', async () => {
+        expect(await nameOf(org, 'org.export', org)).toBe(org);
+        expect(await nameOf(org, 'org.suspend', otherOrg)).toBe(org);
+    });
+
+    it('an unresolved id, a malformed target, a null target and an unknown action name nothing', async () => {
+        expect(await nameOf(org, 'member.role', randomUUID())).toBeNull();
+        expect(await nameOf(org, 'member.role', 'not-a-uuid')).toBeNull();
+        expect(await nameOf(org, 'task.admin_action', null)).toBeNull();
+        expect(await nameOf(org, 'test.hour', member.userId)).toBeNull();
+    });
+});

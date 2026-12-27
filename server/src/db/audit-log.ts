@@ -67,6 +67,8 @@ export interface AuditEventView {
     actorLogin: string | null;
     action: string;
     target: string | null;
+    /** The name the target has now, or null when it no longer exists or has none; `target` is always the id. */
+    targetName: string | null;
     detail: Record<string, unknown>;
 }
 
@@ -84,8 +86,15 @@ interface Row {
     actor_login: string | null;
     action: string;
     target: string | null;
+    target_name: string | null;
     detail: Record<string, unknown>;
 }
+
+/** Longest task name a row carries, cut from the first line of its command. */
+const TASK_NAME_LENGTH = 120;
+
+/** A target that is a uuid, whole. `target` is free text, so a cast without the guard could end the stream. */
+const UUID_PATTERN = '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$';
 
 /** Rows per cursor fetch: the export holds one batch in memory, never the range. */
 const BATCH = 200;
@@ -96,9 +105,47 @@ const BATCH = 200;
  */
 export async function* readAuditEvents(sql: Sql, orgId: string, range: AuditRange): AsyncGenerator<AuditEventView> {
     const cursor = sql<Row[]>`
-        select a.id, a.at, a.actor_kind, a.actor_id, u.github_login as actor_login, a.action, a.target, a.detail
+        select a.id, a.at, a.actor_kind, a.actor_id, u.github_login as actor_login, a.action, a.target,
+               n.name as target_name, a.detail
         from audit_event a
         left join app_user u on a.actor_kind = 'user' and u.id::text = a.actor_id
+        cross join lateral (
+            select case when a.target ~* ${UUID_PATTERN} then a.target::uuid end as target_id,
+                   case when a.target ~* ${'^workspace/' + UUID_PATTERN.slice(1)}
+                        then substr(a.target, 11)::uuid end as workspace_id
+        ) t
+        -- Names are read on the cross-organization pool, which row-level security does not bind: every lookup
+        -- names the row's own organization, and a login resolves only through that organization's membership.
+        cross join lateral (
+            select case
+                when a.action in ('member.role', 'member.remove', 'member.restore') then (
+                    select l.github_login from app_user l where l.id = t.target_id and (
+                        exists (select 1 from org_membership m where m.org_id = a.org_id and m.user_id = l.id)
+                        or exists (select 1 from org_membership_removal r where r.org_id = a.org_id and r.user_id = l.id)))
+                when a.action like 'token.personal.%' or a.action like 'token.org.%' then coalesce(
+                    a.detail->>'label',
+                    (select k.label from access_token k where k.org_id = a.org_id and k.id = t.target_id))
+                when a.action like 'token.agent.%' then coalesce(
+                    a.detail->>'label',
+                    (select k.label from agent_token k where k.org_id = a.org_id and k.id = t.target_id))
+                when a.action like 'connection.%' or a.action like 'agent.connection.%' then coalesce(
+                    a.detail->>'site',
+                    (select c.site from connector_connection c where c.org_id = a.org_id and c.id = t.target_id))
+                when a.action = 'env.write' then case
+                    when a.target = 'org' then (select o.name from organization o where o.id = a.org_id)
+                    when a.target ~ '^repo/[^/]+/[^/]+$' then substr(a.target, 6)
+                    when t.workspace_id is not null then (
+                        select l.github_login from app_user l where l.id = t.workspace_id and (
+                            exists (select 1 from org_membership m where m.org_id = a.org_id and m.user_id = l.id)
+                            or exists (select 1 from org_membership_removal r
+                                       where r.org_id = a.org_id and r.user_id = l.id)))
+                    end
+                when a.action = 'task.admin_action' then (
+                    select coalesce(nullif(j.title, ''), left(split_part(j.command, E'\n', 1), ${TASK_NAME_LENGTH}))
+                    from job j where j.org_id = a.org_id and j.id = t.target_id)
+                when a.action like 'org.%' then (select o.name from organization o where o.id = a.org_id)
+            end as name
+        ) n
         where a.org_id = ${orgId} and a.at >= ${range.from} and a.at < ${range.to}
         order by a.at, a.id
     `.cursor(BATCH);
@@ -112,6 +159,7 @@ export async function* readAuditEvents(sql: Sql, orgId: string, range: AuditRang
                 actorLogin: row.actor_login,
                 action: row.action,
                 target: row.target,
+                targetName: row.target_name,
                 detail: row.detail,
             };
         }
