@@ -6,7 +6,7 @@
 # U1 to U4 and U11 were answered by the owner's own statement of the feature and not asked again.
 format: 1
 id: task-delegation
-revision: 4
+revision: 5
 review: pending
 origin: >-
   A running task without a repository can start and steer other tasks, and any task of the organization can be stopped
@@ -14,10 +14,11 @@ origin: >-
   of them has a repository.
 scope: >-
   Calls a running attempt makes to the board with its gateway token, and which tools it is offered. The gate judges the
-  token; the board judges each call of an admitted task and each call of a person; the catalog lists the tools. Left out:
+  token; the board judges each call of an admitted task and each call of a person; the catalog lists the tools; the
+  carrier judges what a run changes; the cascade takes a stop down to the tasks below. Left out:
   what a person may do (only that these rules do not narrow it), what the invocation of an agent checks (disabled agent,
   repository, input), a request repeated under the same idempotency key, how a result is handed back, spend and tree-wide budgets, a grant per target
-  repository, durable waits and wakes, and
+  repository, durable waits and wakes, how long a task's volume lasts, where a subtask's runner is placed, and
   AUTH_MODE=none, where every route is open.
 
 sources:
@@ -124,18 +125,26 @@ inputs:
     values: [in_reach, out_of_reach]
     meaning: >-
       The repository a subtask is asked to run on. in_reach: for a task its own, which is also the default; for a
-      coordinator any one the call names. out_of_reach: another one for a task, or none named by a coordinator.
-  - id: spawn.commit
-    type: enum
-    values: [fixed, missing, unconfirmed]
-    meaning: >-
-      The one commit a subtask runs on. fixed: it is known and a runner can fetch it. missing: there is none, as when
-      the caller's work was never saved as a commit. unconfirmed: the read that would tell failed.
+      coordinator any one the call names, or none. out_of_reach: another one than its own for a task.
   - id: run.writes
-    type: bool
+    type: enum
+    values: [nothing, scratch, parent_volume, outside]
     meaning: >-
-      A run asks for a change outside its own workspace, such as a push, a pull request, a comment or a write through a
-      connection. Handing its result to the task that started it is not one.
+      What a run asks to change. scratch: files of its own; for any run but a subtask's that is its whole workspace.
+      parent_volume: the volume of the task that started it, which only a subtask is given. outside: anything else, such
+      as a push, a pull request, a comment or a write through a connection. nothing: no change; handing its result to the
+      task that started it is none.
+  - id: above.stop
+    type: enum
+    values: [asked, none, unconfirmed]
+    meaning: >-
+      Whether a person or a coordinator stopped a task above this one, at any distance along the parent links, while
+      this run was queued, waiting or running. none: no such stop. A task above that finished, failed, lost its runner or
+      was ended by a limit of the plan is none, and so is a stop that is older than this run. unconfirmed: the read that
+      would tell failed.
+  - id: run.unfinished
+    type: bool
+    meaning: The run of the task below is queued, waiting or running.
 
 events:
   - id: attempt_stopped
@@ -152,7 +161,10 @@ events:
     changes: [attempt.seen, attempt.at_commit, user.allowed]
   - id: board_unreadable
     meaning: The database does not answer, or answers something that proves nothing.
-    changes: [attempt.seen, attempt.at_commit, call.target]
+    changes: [attempt.seen, attempt.at_commit, call.target, above.stop]
+  - id: stopped_above
+    meaning: A task above this one is stopped, by a person or by a coordinator.
+    changes: [above.stop]
 
 actions:
   - id: admit
@@ -168,7 +180,9 @@ actions:
     by: board
     meaning: >-
       Do what was asked, under the rules that hold for a person too: a running task takes no follow-up and a finished one
-      no stop. A create or a spawn records the caller's thread as the parent.
+      no stop. A create or a spawn records the caller's thread as the parent. A spawned subtask gets its parent's volume
+      read-only, with the files as they are at each moment, and scratch space of its own. For a coordinator that names a
+      repository, a checkout of it is added, which the subtask cannot change either.
     changes: [tree.room, call.target]
   - id: refuse_call
     by: board
@@ -189,7 +203,13 @@ actions:
     by: carrier
     meaning: >-
       Refuse the change. The carrier is whatever would make it: the credential gateway for the agent's own calls, the
-      driver for what is published after the run.
+      driver for what is published after the run, the mount for files.
+  - id: stop_below
+    by: cascade
+    meaning: Stop the run as a person's stop of it would. It is judged from recorded state, so a restart repeats it.
+  - id: leave_alone
+    by: cascade
+    meaning: Change nothing. After an answer that proves nothing, ask again later.
 
 assumptions:
   - id: A1
@@ -204,6 +224,10 @@ assumptions:
     statement: A stop, a settle and a new claim all change the caller's job row, so they wait for a transaction that holds it.
   - id: A6
     statement: How a thread was started is written by the board when it starts and never changes.
+  - id: A7
+    statement: The volume of a task is not deleted while a subtask of it is queued or running.
+  - id: A8
+    statement: The cascade looks again at every unfinished run that has a parent until the run ends, and a read that failed answers in the end.
 
 guarantees:
   - id: R1
@@ -321,7 +345,7 @@ guarantees:
   - id: R23
     statement: The board SHALL NOT refuse for good a write whose attempt is moving, or could not be read, when it commits.
     sources: [S6, S8, U9]
-    when: { caller.kind: [coordinator, task], attempt.kind: turn, attempt.at_commit: [moving, unreadable], call.kind: [spawn, follow_up, stop, retry], call.target: subtree, user.allowed: true, tree.room: free, spawn.repo: in_reach, spawn.commit: fixed }
+    when: { caller.kind: [coordinator, task], attempt.kind: turn, attempt.at_commit: [moving, unreadable], call.kind: [spawn, follow_up, stop, retry], call.target: subtree, user.allowed: true, tree.room: free, spawn.repo: in_reach }
     must: answer_unavailable
   - id: R24
     statement: The board SHALL NOT show a task any task but its own thread and its subtree.
@@ -341,28 +365,24 @@ guarantees:
     must: refuse_call
   - id: R27
     statement: The board SHALL let a coordinator or a task start a subtask within its reach while there is room.
-    sources: [U4, U13, U16, U17]
-    when: { caller.kind: [coordinator, task], attempt.kind: turn, attempt.at_commit: live, call.kind: spawn, user.allowed: true, tree.room: free, spawn.repo: in_reach, spawn.commit: fixed }
+    sources: [U4, U13, U16, U17, U20]
+    assumes: A7
+    when: { caller.kind: [coordinator, task], attempt.kind: turn, attempt.at_commit: live, call.kind: spawn, user.allowed: true, tree.room: free, spawn.repo: in_reach }
     must: perform
   - id: R28
-    statement: The board SHALL NOT start a subtask on another repository than the calling task's, nor without one.
-    sources: [U13, U14]
+    statement: The board SHALL NOT start a subtask of a task on another repository than that task's.
+    sources: [U13, U14, U20]
     when: { caller.kind: [coordinator, task], call.kind: spawn, spawn.repo: out_of_reach }
     must: refuse_call
-  - id: R29
-    statement: The board SHALL NOT start a subtask without one commit that it runs on for as long as it lives.
-    sources: U15
-    when: { caller.kind: [coordinator, task], call.kind: spawn, spawn.commit: [missing, unconfirmed] }
-    must_not: perform
   - id: R30
-    statement: The carrier SHALL NOT carry out a change that a subtask asks for.
+    statement: The carrier SHALL NOT carry out a change outside that a subtask asks for.
     sources: U15
     assumes: A6
-    when: { root.role: subtask, run.writes: true }
+    when: { root.role: subtask, run.writes: outside }
     must: refuse_write
   - id: R31
-    statement: The carrier SHALL NOT refuse anything else because of these rules.
-    sources: U15
+    statement: The carrier SHALL NOT refuse anything else because of these rules, such as a parent's change to its own files while a subtask reads them.
+    sources: [U15, U19]
     when: { root.role: [coordinator, task, agent] }
     must: carry_out
   - id: R32
@@ -370,6 +390,34 @@ guarantees:
     sources: U13
     when: { caller.kind: task, call.kind: create }
     must: hide
+  - id: R33
+    statement: The carrier SHALL NOT let a subtask change the volume of the task that started it.
+    sources: [U18, U20]
+    assumes: A6
+    when: { root.role: subtask, run.writes: parent_volume }
+    must: refuse_write
+  - id: R34
+    statement: The carrier SHALL let a subtask write to its own scratch space, so that it can build and run tests.
+    sources: [U15, U18]
+    when: { root.role: subtask, run.writes: scratch }
+    must: carry_out
+  - id: R35
+    statement: The cascade SHALL stop every unfinished run below a task that is stopped, subtasks and tasks alike.
+    sources: U21
+    assumes: [A3, A5]
+    when: { above.stop: asked, run.unfinished: true }
+    must: stop_below
+  - id: R36
+    statement: The cascade SHALL NOT stop a run unless it read that a task above was stopped during that run.
+    sources: [S6, U21]
+    when: { above.stop: [none, unconfirmed] }
+    must_not: stop_below
+  - id: R37
+    statement: A run whose stop above could not be read SHALL eventually be stopped, when there was one.
+    sources: U21
+    assumes: A8
+    when: { above.stop: unconfirmed, run.unfinished: true }
+    eventually: stop_below
 
 scenarios:
   - id: R1.S1
@@ -457,7 +505,7 @@ scenarios:
   - id: R23.S1
     name: The lease lapses between the gate and the write
     after: [admit, runner_lost]
-    when: { caller.kind: coordinator, attempt.kind: turn, attempt.at_commit: moving, call.kind: spawn, spawn.repo: in_reach, spawn.commit: fixed, user.allowed: true, tree.room: free }
+    when: { caller.kind: coordinator, attempt.kind: turn, attempt.at_commit: moving, call.kind: spawn, spawn.repo: in_reach, user.allowed: true, tree.room: free }
     then: answer_unavailable
   - id: R24.S1
     name: A coordinator asks for the result of a task somebody else started
@@ -468,8 +516,8 @@ scenarios:
     when: { caller.kind: task, attempt.kind: turn, call.kind: create }
     then: refuse_call
   - id: R27.S1
-    name: A coding task asks another executor to review the commit it just made
-    when: { caller.kind: task, attempt.kind: turn, attempt.at_commit: live, call.kind: spawn, user.allowed: true, tree.room: free, spawn.repo: in_reach, spawn.commit: fixed }
+    name: A coding task asks another executor to review the change it has not committed yet
+    when: { caller.kind: task, attempt.kind: turn, attempt.at_commit: live, call.kind: spawn, user.allowed: true, tree.room: free, spawn.repo: in_reach }
     then: perform
   - id: R9.S2
     name: A task asks for a subtask on an executor its user may not use
@@ -477,20 +525,43 @@ scenarios:
     then: refuse_call
   - id: R27.S2
     name: A task that a coordinator started asks for a review at the depth cap, with fewer children than the cap
-    when: { caller.kind: task, attempt.kind: turn, attempt.at_commit: live, call.kind: spawn, user.allowed: true, tree.room: free, spawn.repo: in_reach, spawn.commit: fixed }
+    when: { caller.kind: task, attempt.kind: turn, attempt.at_commit: live, call.kind: spawn, user.allowed: true, tree.room: free, spawn.repo: in_reach }
     then: perform
   - id: R28.S1
     name: A coding task asks for a subtask on another repository
     when: { caller.kind: task, attempt.kind: turn, call.kind: spawn, spawn.repo: out_of_reach }
     then: refuse_call
-  - id: R29.S1
-    name: A coding task asks for a review before it has saved a commit
-    when: { caller.kind: task, attempt.kind: turn, call.kind: spawn, user.allowed: true, tree.room: free, spawn.repo: in_reach, spawn.commit: missing }
-    then: refuse_call
   - id: R30.S1
     name: A reviewing subtask pushes a fix
-    when: { root.role: subtask, run.writes: true }
+    when: { root.role: subtask, run.writes: outside }
     then: refuse_write
+  - id: R27.S3
+    name: A coordinator asks for a check of the plan on its volume and names no repository
+    when: { caller.kind: coordinator, attempt.kind: turn, attempt.at_commit: live, call.kind: spawn, user.allowed: true, tree.room: free, spawn.repo: in_reach }
+    then: perform
+  - id: R33.S1
+    name: A reviewing subtask edits a file of the change while its parent keeps working on it
+    when: { root.role: subtask, run.writes: parent_volume }
+    then: refuse_write
+  - id: R34.S1
+    name: A subtask copies the files to its scratch space and runs the tests there
+    when: { root.role: subtask, run.writes: scratch }
+    then: carry_out
+  - id: R35.S1
+    name: A person stops a coordinator while a task it started has a review running
+    after: stopped_above
+    when: { above.stop: asked, run.unfinished: true }
+    then: stop_below
+  - id: R36.S1
+    name: A coordinator loses its runner while its tasks run
+    after: runner_lost
+    when: { above.stop: none, run.unfinished: true }
+    then: leave_alone
+  - id: R36.S2
+    name: The database fails while the cascade looks for a stop above
+    after: board_unreadable
+    when: { above.stop: unconfirmed, run.unfinished: true }
+    then: leave_alone
 
 # One row per case; no two rows of an actor cover the same case. The checker does not prove that no case is missing.
 decisions:
@@ -609,29 +680,19 @@ decisions:
     when: { caller.kind: [coordinator, task], attempt.kind: turn, call.kind: spawn, spawn.repo: in_reach, user.allowed: true, tree.room: full }
     then: refuse_call
     because: R12
-  - id: D44
-    by: board
-    when: { caller.kind: [coordinator, task], attempt.kind: turn, call.kind: spawn, spawn.repo: in_reach, user.allowed: true, tree.room: free, spawn.commit: missing }
-    then: refuse_call
-    because: R29
-  - id: D45
-    by: board
-    when: { caller.kind: [coordinator, task], attempt.kind: turn, call.kind: spawn, spawn.repo: in_reach, user.allowed: true, tree.room: free, spawn.commit: unconfirmed }
-    then: answer_unavailable
-    because: R29
   - id: D46
     by: board
-    when: { caller.kind: [coordinator, task], attempt.kind: turn, attempt.at_commit: live, call.kind: spawn, spawn.repo: in_reach, user.allowed: true, tree.room: free, spawn.commit: fixed }
+    when: { caller.kind: [coordinator, task], attempt.kind: turn, attempt.at_commit: live, call.kind: spawn, spawn.repo: in_reach, user.allowed: true, tree.room: free }
     then: perform
     because: R27
   - id: D47
     by: board
-    when: { caller.kind: [coordinator, task], attempt.kind: turn, attempt.at_commit: ended, call.kind: spawn, spawn.repo: in_reach, user.allowed: true, tree.room: free, spawn.commit: fixed }
+    when: { caller.kind: [coordinator, task], attempt.kind: turn, attempt.at_commit: ended, call.kind: spawn, spawn.repo: in_reach, user.allowed: true, tree.room: free }
     then: refuse_call
     because: R22
   - id: D48
     by: board
-    when: { caller.kind: [coordinator, task], attempt.kind: turn, attempt.at_commit: [moving, unreadable], call.kind: spawn, spawn.repo: in_reach, user.allowed: true, tree.room: free, spawn.commit: fixed }
+    when: { caller.kind: [coordinator, task], attempt.kind: turn, attempt.at_commit: [moving, unreadable], call.kind: spawn, spawn.repo: in_reach, user.allowed: true, tree.room: free }
     then: answer_unavailable
     because: [R22, R23]
   - id: D20
@@ -731,19 +792,39 @@ decisions:
     because: R32
   - id: D51
     by: carrier
-    when: { root.role: subtask, run.writes: true }
+    when: { root.role: subtask, run.writes: outside }
     then: refuse_write
     because: R30
+  - id: D54
+    by: carrier
+    when: { root.role: subtask, run.writes: parent_volume }
+    then: refuse_write
+    because: R33
   - id: D52
     by: carrier
-    when: { root.role: subtask, run.writes: false }
+    when: { root.role: subtask, run.writes: [nothing, scratch] }
     then: carry_out
-    because: R30
+    because: [R30, R34]
   - id: D53
     by: carrier
     when: { root.role: [coordinator, task, agent] }
     then: carry_out
     because: R31
+  - id: D55
+    by: cascade
+    when: { above.stop: asked, run.unfinished: true }
+    then: stop_below
+    because: R35
+  - id: D56
+    by: cascade
+    when: { above.stop: [none, unconfirmed], run.unfinished: true }
+    then: leave_alone
+    because: [R36, R37]
+  - id: D57
+    by: cascade
+    when: { run.unfinished: false }
+    then: leave_alone
+    because: R35
 
 unknowns:
   - id: U1
@@ -853,7 +934,9 @@ unknowns:
     options:
       - From the agent, as today.
       - From whoever starts the run. The agent holds none, and its run always has one.
-    decided: From whoever starts the run. The agent holds none, and its run always has one.
+    decided: >-
+      From whoever starts the run. The agent holds none, and its run always has one, except as a subtask of a coordinator
+      that names none (U20).
   - id: U15
     question: May a subtask change anything outside its own workspace?
     today: There are no subtasks. A declared review may fetch and not push; a saved agent's run may push and publish.
@@ -861,8 +944,8 @@ unknowns:
       - No. It reads one commit and hands back a result.
       - Yes, on a branch of its own that its parent merges.
     decided: >-
-      No. It reads one commit and hands back a result. Inside its own workspace it may write, so it can build and run
-      tests; none of that is published.
+      No. It hands back a result. In scratch space of its own it may write, so it can build and run tests; none of that is
+      published. It no longer reads one commit: U18 says what it reads.
   - id: U16
     question: Which executor and model may a subtask run on?
     today: There are no subtasks. A saved agent's run takes the agent's executor.
@@ -879,3 +962,42 @@ unknowns:
       - Yes, as every other child does today.
       - No. It cannot start anything, so it cannot deepen the tree. The cap on children still holds.
     decided: No. It cannot start anything, so it cannot deepen the tree. The cap on children still holds.
+  - id: U18
+    question: Which files does a subtask work on?
+    today: >-
+      There are no subtasks. A declared review reads a frozen copy of the task's files, on the task's volume, which is
+      mounted read-only.
+    options:
+      - A frozen copy of the parent's files on the parent's volume, as a declared review today.
+      - The parent's volume itself, mounted read-only, with scratch space of its own.
+      - A checkout of its own at one saved commit.
+    decided: >-
+      The parent's volume itself, mounted read-only, with scratch space of its own. Nothing has to be committed first. A
+      test run that writes next to the sources copies them to the scratch space.
+  - id: U19
+    question: May a parent keep changing its files while a subtask reads them?
+    today: Yes. A declared review has its frozen copy, so it does not see the changes.
+    options:
+      - Yes. The parent chooses to wait or to go on.
+      - No. The parent waits until the subtask is done.
+    decided: >-
+      Yes. The parent chooses to wait or to go on. The subtask sees the changes, so its result says whether the files
+      changed while it ran.
+  - id: U20
+    question: What does a subtask of a coordinator work on, when the coordinator has no repository?
+    today: There are no subtasks. A coordinator has a volume without a checkout.
+    options:
+      - Nothing but its prompt.
+      - The coordinator's volume, read-only, and a read-only checkout of a repository when the call names one.
+      - Always a repository that the call names.
+    decided: The coordinator's volume, read-only, and a read-only checkout of a repository when the call names one.
+  - id: U21
+    question: What happens to the tasks below when a task is stopped?
+    today: Nothing. They run on.
+    options:
+      - Nothing, as today.
+      - Its subtasks are stopped, and the tasks it started run on.
+      - Everything below it is stopped.
+    decided: >-
+      Everything below it is stopped. A task above that ends in any other way stops nothing, a limit of the plan
+      included, and a run started after the stop is not touched by it.

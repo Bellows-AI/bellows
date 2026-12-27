@@ -119,14 +119,18 @@ describe('specs/task-delegation/requirements.yaml', () => {
             expect(when).toMatchObject({ 'attempt.kind': 'turn', 'attempt.at_commit': 'live' });
     });
 
-    it('lets a task with a repository start only subtasks, on its repository at one commit, which change nothing', () => {
+    it('lets a task with a repository start only subtasks, on its repository, which change neither its files nor anything outside', () => {
         const starts = taskWrites.filter((when) => [when['caller.kind']].flat().includes('task'));
         expect(starts.map((when) => when['call.kind'])).not.toContain('create');
-        expect(starts.find((when) => when['call.kind'] === 'spawn')).toMatchObject({
-            'spawn.repo': 'in_reach',
-            'spawn.commit': 'fixed',
-        });
-        expect(rowsThat('refuse_write')).toEqual([{ 'root.role': 'subtask', 'run.writes': true }]);
+        expect(starts.find((when) => when['call.kind'] === 'spawn')).toMatchObject({ 'spawn.repo': 'in_reach' });
+        expect(rowsThat('refuse_write')).toEqual([
+            { 'root.role': 'subtask', 'run.writes': 'outside' },
+            { 'root.role': 'subtask', 'run.writes': 'parent_volume' },
+        ]);
+    });
+
+    it('stops a run only when a stop above it was read', () => {
+        expect(rowsThat('stop_below')).toEqual([{ 'above.stop': 'asked', 'run.unfinished': true }]);
     });
 });
 
