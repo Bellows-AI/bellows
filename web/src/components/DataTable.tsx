@@ -42,6 +42,8 @@ export interface DataTableProps<T> {
     rowKey: (row: T) => Key;
     initialSort?: SortState;
     empty: ReactNode;
+    /** A row's class, for a table whose rows open a detail page (`row-link`). */
+    rowClassName?: (row: T) => string | undefined;
 }
 
 /**
@@ -152,7 +154,15 @@ function SortableHeaderCell<T>({
  * the column actually sorted. The wrapper is a labeled, focusable scroll region — a wide
  * table scrolls inside it, and the page never gains horizontal overflow.
  */
-export function DataTable<T>({ labelledBy, rows, columns, rowKey, initialSort, empty }: DataTableProps<T>) {
+export function DataTable<T>({
+    labelledBy,
+    rows,
+    columns,
+    rowKey,
+    initialSort,
+    empty,
+    rowClassName,
+}: DataTableProps<T>) {
     const [sort, setSort] = useState<SortState | null>(initialSort ?? null);
 
     const sorted = useMemo(() => (sort ? sortRows(rows, columns, sort) : [...rows]), [rows, columns, sort]);
@@ -185,7 +195,7 @@ export function DataTable<T>({ labelledBy, rows, columns, rowKey, initialSort, e
                 </thead>
                 <tbody>
                     {sorted.map((row) => (
-                        <tr key={rowKey(row)}>
+                        <tr key={rowKey(row)} className={rowClassName?.(row)}>
                             {columns.map((column) => (
                                 <td
                                     key={column.key}

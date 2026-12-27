@@ -272,7 +272,7 @@ describe('TaskInboxPage rows', () => {
         expect(row).toContain('<span class="is-answer">Needs answer</span>');
         expect(row).not.toContain('pill');
         expect(row).not.toContain('Running');
-        expect(row).toMatch(/^<li class="inbox-row">/);
+        expect(row).toMatch(/^<li class="inbox-row row-link">/);
     });
 
     it('makes the title the one link to the detail view, with repo, author and a precise age', () => {
@@ -379,7 +379,7 @@ describe('TaskInboxPage rows', () => {
         for (const row of rowsOf(html)) {
             expect((row.match(/<a /g) ?? []).length).toBe(1);
             expect(row).toMatch(
-                /^<li class="inbox-row[^"]*"><span class="inbox-mark"[^>]*>.*?<\/span><span class="inbox-title"><a /
+                /^<li class="inbox-row[^"]*"><span class="inbox-mark"[^>]*>.*?<\/span><span class="inbox-title"><a class="row-link-target"/
             );
         }
     });
@@ -475,7 +475,12 @@ describe('TaskInboxPage rows — grouping, executor, live line, edges', () => {
             initial: false,
         });
         const classes = rowsOf(html).map((row) => row.match(/^<li class="([^"]*)"/)?.[1]);
-        expect(classes).toEqual(['inbox-row', 'inbox-row', 'inbox-row', 'inbox-row']);
+        expect(classes).toEqual([
+            'inbox-row row-link',
+            'inbox-row row-link',
+            'inbox-row row-link',
+            'inbox-row row-link',
+        ]);
     });
 });
 

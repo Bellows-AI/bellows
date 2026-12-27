@@ -683,6 +683,44 @@
         vertical-align: middle;
     }
 
+    /* A row with a detail page opens it from anywhere in the row: one real link, `.row-link-target`,
+        whose `::after` stretches over the row. Controls inside keep their own clicks, above the
+        stretched area, and the row draws the focus ring for its link. Never an `onClick` on the row. */
+    .row-link {
+        position: relative;
+    }
+
+    .row-link:hover {
+        background: var(--surface-raised);
+    }
+
+    .row-link-target::after {
+        content: '';
+        inset: 0;
+        position: absolute;
+    }
+
+    .row-link:hover .row-link-target {
+        color: var(--accent);
+    }
+
+    .row-link .row-link-target:focus-visible {
+        outline: none;
+    }
+
+    .row-link:has(.row-link-target:focus-visible) {
+        outline: 2px solid var(--accent);
+        outline-offset: -2px;
+    }
+
+    .row-link button,
+    .row-link a:not(.row-link-target),
+    .row-link label,
+    .row-link input {
+        position: relative;
+        z-index: 1;
+    }
+
     /* A row's actions, with a hierarchy (issue 411): the common action as a visible button, the
         rest behind one overflow trigger whose panel is the shared `popover`. Shared rather than
         lane-owned because the pattern is the table's, not any one page's — the repos, workflows
