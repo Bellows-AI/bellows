@@ -7,7 +7,7 @@ The task page. `web/src/styles/regions/task-detail.css`; shared system:
 | --- | --- | --- |
 | Page frame, grid, panel order, archive dialog | `web/src/pages/TaskDetailPage.tsx`, `web/src/panels/TaskDetail.tsx`, `web/src/components/TaskArchiveDialog.tsx` | `web/test/task-detail.render.test.tsx`, `web/test/task-detail.dom.test.tsx`, `e2e/task-detail.spec.ts` |
 | Deletion date under a finished task's header, from the newest finish and the org's retention window; nothing while a run is going, for an unlimited window or a failed read | `web/src/components/TaskDeletionNote.tsx`, `web/src/api/retention.ts` | `web/test/retention.render.test.tsx` |
-| Head (title, `#id · Opened`) and the rail's controls tile (wall clock, state pill, small actions, More menu with Rename); the title is clamped to two lines (`task-heading`, `web/src/styles/primitives.css`) and renamed by its author or an admin | `web/src/panels/TaskHeader.tsx`, `web/src/components/TaskRenameDialog.tsx`, `web/src/task-title.ts` | `web/test/task-header.render.test.tsx`, `web/test/task-rename.dom.test.tsx` |
+| Head (title, `#id · Opened`) and the rail's controls tile (wall clock, state, small actions, More menu with Rename); the title is clamped to two lines (`task-heading`, `web/src/styles/primitives.css`) and renamed by its author or an admin | `web/src/panels/TaskHeader.tsx`, `web/src/components/TaskRenameDialog.tsx`, `web/src/task-title.ts` | `web/test/task-header.render.test.tsx`, `web/test/task-rename.dom.test.tsx` |
 | Collapsible rail tiles; Outcome (published work only), Verification, and one run's exchange, output, close-phase progress strip | `web/src/panels/TaskSection.tsx`, `web/src/panels/TaskOutcome.tsx`, `web/src/panels/TaskRun.tsx` | `web/test/task-outcome.render.test.tsx`, `web/test/task-run.render.test.tsx`, `e2e/task-detail.spec.ts` |
 | An agent question in its run's exchange: states, answer value, submit | `web/src/panels/TaskQuestion.tsx`, `web/src/task-question.ts`, `web/src/api/answer-question.ts` | `web/test/task-question.render.test.tsx`, `e2e/task-question.spec.ts` |
 | A connection requirement in the newest run's exchange: provider-generic block, bind, dismiss, read-only for anyone but the execution user; the organization's Jira connection, labelled Organization, picked as the fallback | `web/src/panels/TaskConnect.tsx`, `web/src/api/connections.ts` | `web/test/task-connect.render.test.tsx`, `web/test/task-connect.dom.test.tsx`, `e2e/task-connect.spec.ts`, `e2e/task-connect-auth.spec.ts` |
@@ -27,8 +27,7 @@ The task page. `web/src/styles/regions/task-detail.css`; shared system:
   right column from the app bar down. Tile open state is never remembered.
 
 Classes defined here: `task-layout`, `task-main`, `task-thread`, `task-conversation`, `task-jump`, `task-head`, `task-rail`, `task-controls`, `task-controls-state`, `task-wait`, `task-clock-value`, `task-section`, `task-section-head`, `task-section-aside`, `task-section-body`, `task-publish`, `task-follow-up`, `task-summary`, `task-clock`, `task-actions`,
-`task-closed`, `task-meta-line`, `task-pill-wait`,
-`task-pill-done`, `task-outcome-label`, `task-history-item`, `task-branch`,
+`task-closed`, `task-meta-line`, `task-outcome-label`, `task-history-item`, `task-branch`,
 `task-copy`, `task-remove-title`, `task-remove-actions`, `task-rename-label`, `task-rename-field`, `msg-user`,
 `msg-meta`, `chat-exchange`, `chat-exit`, `chat-activity`, `chat-gate-list`,
 `chat-output`, `chat-resume`, `chat-done`, `chat-stop`, `chat-remove`, `run-summary`,

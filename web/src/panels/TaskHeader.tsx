@@ -4,9 +4,10 @@ import { useDownwardAnchor } from '../anchor.js';
 import { AGENT_SOURCE_LABELS, agentSourceUrlOf } from '../api/agent-ops.js';
 import { isTerminal, type Job, type JobAgent } from '../api/useJobs.js';
 import { PRODUCT_NAME } from '../brand.js';
-import { Icon, type IconName } from '../components/Icon.js';
+import { Icon } from '../components/Icon.js';
 import { PageHeader } from '../components/PageHeader.js';
 import { RelativeTime } from '../components/RelativeTime.js';
+import { TaskStatus } from '../components/TaskStatus.js';
 import { wallClock } from '../format.js';
 import { taskTitleText } from '../task-title.js';
 import {
@@ -18,8 +19,7 @@ import {
     threadOwnerOf,
 } from '../task-outcome.js';
 import {
-    type TaskTone,
-    taskDotClass,
+    isPlainSuccess,
     taskStatusLabel,
     taskSummary,
     taskTone,
@@ -46,40 +46,16 @@ export const notAuthorMessage = (latest: Job): string =>
     `Only ${threadOwnerOf(latest)?.login ?? 'the task author'} can continue this session. You can still mark it done.`;
 
 /**
- * Each tone's pill, per the status table in `docs/design-system.md`: the class, then the mark —
- * a glyph, or `lamp` for the embedded status dot a live run wears. The label is always
- * `taskStatusLabel`'s text; the mark is `aria-hidden`.
- */
-const TONE_PILL: Record<TaskTone, { className: string; mark: IconName | 'lamp' | null }> = {
-    none: { className: 'pill', mark: null },
-    answer: { className: 'pill pill-accent', mark: 'circle-dot' },
-    queued: { className: 'pill pill-done', mark: 'clock' },
-    running: { className: 'pill pill-ok', mark: 'lamp' },
-    stopping: { className: 'pill pill-done', mark: 'lamp' },
-    waiting: { className: 'pill pill-done task-pill-wait', mark: 'clock' },
-    review: { className: 'pill pill-accent', mark: 'circle-dot' },
-    failed: { className: 'pill pill-bad', mark: 'alert-circle' },
-    stopped: { className: 'pill pill-done', mark: 'minus-circle' },
-    done: { className: 'pill pill-done task-pill-done', mark: 'check-circle' },
-};
-
-/**
- * A task's state as the one toned pill the header and the outcome rail share — the same
+ * A task's state as the one status the header and the outcome rail share — the same
  * `taskTone` precedence the inbox row and the sidebar dot read, so the four never disagree.
  * `live` makes it the page's one polite live region — the header's; a poll that lands the same
  * text announces nothing, and a second live copy would announce every change twice.
  */
-export function TaskStatePill({ jobs, live = false }: { jobs: Job[]; live?: boolean }) {
+export function ThreadStatus({ jobs, live = false }: { jobs: Job[]; live?: boolean }) {
     const job = { ...jobs[jobs.length - 1]!, needsAnswer: threadNeedsAnswer(jobs) };
-    const pill = TONE_PILL[taskTone(job)];
     return (
-        <span className={pill.className} aria-live={live ? 'polite' : undefined}>
-            {pill.mark === 'lamp' ? (
-                <span className={`sidenav-dot ${taskDotClass(job)}`} aria-hidden="true" />
-            ) : pill.mark !== null ? (
-                <Icon name={pill.mark} size={14} />
-            ) : null}
-            {taskStatusLabel(job)}
+        <span aria-live={live ? 'polite' : undefined}>
+            <TaskStatus label={taskStatusLabel(job)} tone={taskTone(job)} quiet={isPlainSuccess(job)} />
         </span>
     );
 }
@@ -387,7 +363,7 @@ export function TaskControls({
                 </span>
             </p>
             <p className="task-controls-state">
-                <TaskStatePill jobs={jobs} live />
+                <ThreadStatus jobs={jobs} live />
                 {verificationFailed ? (
                     <span className="pill pill-bad">
                         <Icon name="alert-circle" size={14} />

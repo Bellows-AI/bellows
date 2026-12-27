@@ -1247,6 +1247,34 @@
         color: var(--question);
     }
 
+    /* A task's status: a dot and plain muted text. Only a failure and a question are emphasized (600,
+       in their own token) — the label always renders, a plain success's merely leaves the eye. */
+    .task-status {
+        align-items: center;
+        color: var(--ink-muted);
+        display: inline-flex;
+        font-size: var(--text-sm);
+        gap: var(--space-2);
+        min-width: 0;
+    }
+
+    .task-status-dot {
+        border-radius: 50%;
+        flex: none;
+        height: 8px;
+        width: 8px;
+    }
+
+    .task-status .is-failed {
+        color: var(--lamp-stop);
+        font-weight: 600;
+    }
+
+    .task-status .is-answer {
+        color: var(--accent);
+        font-weight: 600;
+    }
+
     /* Tags in a row wrap rather than overlap what follows. */
     .pill-list {
         display: flex;

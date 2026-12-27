@@ -250,16 +250,6 @@
         gap: var(--space-1) var(--space-2);
     }
 
-    /* Two status-table rows the pill tones do not carry alone: a review wait's edge, and the
-       done check in the run lamp's green. */
-    .task-pill-wait {
-        border: 1px solid var(--line-strong);
-    }
-
-    .task-pill-done > .icon {
-        color: var(--lamp-run);
-    }
-
     .task-closed {
         margin: 0;
     }

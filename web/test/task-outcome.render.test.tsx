@@ -57,9 +57,7 @@ describe('TaskOutcome', () => {
         });
         expect(html).toContain('Waiting for review');
         // The controls tile's pill: the shared label in its tone.
-        expect(railOf(html)).toMatch(
-            /<span class="pill pill-done task-pill-wait" aria-live="polite">.*Waiting for review/
-        );
+        expect(railOf(html)).toMatch(/<span aria-live="polite"><span class="task-status">.*Waiting for review/);
         // That pill is the page's one live region; a second would announce every change twice.
         expect(html.match(/aria-live="polite"/g)).toHaveLength(1);
         expect(html).toMatch(/no executor|not occupied/i);
@@ -82,7 +80,7 @@ describe('TaskOutcome', () => {
         const rail = railOf(html);
         expect(rail).not.toContain('Waiting for review');
         expect(rail).not.toContain('no executor is occupied');
-        expect(rail).toMatch(/<span class="pill pill-done task-pill-done" aria-live="polite">.*Done<\/span>/);
+        expect(rail).toMatch(/<span aria-live="polite"><span class="task-status">.*<span class="visually-hidden">Done<\/span>/);
         expect(html).toContain('done by kim');
         // No follow-up is offered on the closed task.
         expect(html).not.toContain('<textarea');
@@ -100,7 +98,7 @@ describe('TaskOutcome', () => {
         });
         expect(html).toContain('exhausted');
         // A terminal wait does not relabel the pill as waiting — its reason rides the label.
-        expect(railOf(html)).toContain('Succeeded · Needs review · exhausted');
+        expect(railOf(html)).toContain('Review exhausted');
     });
 
     it('renders no waiting copy at all for a thread that never entered a wait', () => {
