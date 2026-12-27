@@ -108,6 +108,24 @@ const rules = (css: string): Array<[string, string]> => {
     return parsed;
 };
 
+/** Left-edge stripes: a `border-left` / `border-inline-start` (or its `-width`) above 1px, or an inset
+ * box-shadow that offsets along x only. A 1px `--line` divider and an all-sides `border` are fine. */
+const LEFT_EDGE_RE = /(?:border-left|border-inline-start)(?:-width)?\s*:\s*([^;}]+)/g;
+const INSET_LEFT_RE = /inset\s+(-?[\d.]+)px\s+0(?:px)?(?=\s|;|,|$)/g;
+const leftStripesIn = (css: string): string[] => {
+    const found: string[] = [];
+    for (const [prelude, body] of rules(stripComments(css))) {
+        for (const match of body.matchAll(LEFT_EDGE_RE)) {
+            const widths = [...match[1]!.matchAll(/(-?[\d.]+)px/g)].map((m) => Number(m[1]));
+            if (widths.some((w) => w > 1)) found.push(`${prelude} { ${match[0].trim()} }`);
+        }
+        for (const match of body.matchAll(INSET_LEFT_RE)) {
+            if (Number(match[1]) !== 0) found.push(`${prelude} { ${match[0].trim()} }`);
+        }
+    }
+    return found;
+};
+
 /** One file's color-literal violations: every match of either color syntax that falls outside
  * the token spans (`styles/tokens.css` only has any; every other file has none, so its spans are
  * empty and every match is a violation). Split out of the `it` below so its own nested loops do
@@ -239,6 +257,19 @@ const LANE_TOUCH_TARGETS: Record<string, string[]> = {
 };
 
 describe('the stylesheet', () => {
+    it('no rule draws a left stripe', () => {
+        expect(leftStripesIn(shippedCss())).toEqual([]);
+    });
+
+    it('recognizes a left stripe and only a left stripe', () => {
+        expect(leftStripesIn('.a { border-left: 3px solid red; }')).toHaveLength(1);
+        expect(leftStripesIn('.a { border-inline-start-width: 2px; }')).toHaveLength(1);
+        expect(leftStripesIn('.a { box-shadow: inset 3px 0 0 red; }')).toHaveLength(1);
+        expect(leftStripesIn('.a { border-left: 1px solid var(--line); }')).toEqual([]);
+        expect(leftStripesIn('.a { border-inline-start: 0; }')).toEqual([]);
+        expect(leftStripesIn('.a { border: 2px solid red; }')).toEqual([]);
+    });
+
     it('keeps every color literal inside the token blocks', () => {
         // Comments are scanned too: prose in the stylesheets never quotes a raw color value —
         // a value a comment needs belongs in docs/design-system.md, which is not scanned.

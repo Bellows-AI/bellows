@@ -277,15 +277,6 @@
         background: var(--surface-raised);
     }
 
-    /* Whose turn: a question or a result waiting on a person, and a failure. */
-    .inbox-row-turn {
-        box-shadow: inset 3px 0 0 var(--accent);
-    }
-
-    .inbox-row-failed {
-        box-shadow: inset 3px 0 0 var(--lamp-stop);
-    }
-
     .inbox-mark {
         color: var(--accent);
         display: flex;

@@ -305,12 +305,10 @@
     /* The plain-language access note and the final summary: the decision and its consequence,
        read top to bottom (issue 187). */
     .onboarding-note {
-        border-left: 2px solid var(--line-strong);
         color: var(--ink-muted);
         font-size: var(--text-sm);
         line-height: 18px;
         margin: 0;
-        padding-left: var(--space-3);
     }
 
     .onboarding-summary {

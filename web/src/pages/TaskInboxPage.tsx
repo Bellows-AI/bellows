@@ -92,14 +92,6 @@ const STATE_PILL: Record<TaskTone, { className: string; mark: IconName | 'lamp' 
     done: { className: 'pill pill-done inbox-state-done', mark: 'check-circle' },
 };
 
-/** The rows whose turn it is: a question or a result waiting on a person wears the accent edge, a
- * failure the stop lamp's. Every other row has no edge. */
-const ROW_EDGE: Partial<Record<TaskTone, string>> = {
-    answer: ' inbox-row-turn',
-    review: ' inbox-row-turn',
-    failed: ' inbox-row-failed',
-};
-
 /** The URL for a filter set: `inboxQueryString` decides what a filter set serializes to — one
  * home, so a new filter key cannot be added to the poll and forgotten in the shareable link. */
 const filtersUrl = (filters: InboxFilters): string => {
@@ -474,7 +466,7 @@ function Row({ task }: { task: TaskSummary }) {
     const name = taskTitleText(task);
     const live = task.status === 'running' && summary !== null;
     return (
-        <li className={`inbox-row${ROW_EDGE[tone] ?? ''}`}>
+        <li className="inbox-row">
             <span className="inbox-mark" aria-hidden="true">
                 <RowMark tone={tone} dot={taskDotClass(status)} />
             </span>

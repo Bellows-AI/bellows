@@ -1699,9 +1699,9 @@
         min-width: 0;
     }
 
-    .usage-figure[aria-current='true'] {
-        border-left: 3px solid var(--accent);
-        padding-left: var(--space-2);
+    .usage-figure[aria-current='true'] .usage-figure-label {
+        color: var(--accent);
+        font-weight: 600;
     }
 
     .usage-figure dd {
