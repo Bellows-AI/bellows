@@ -1,7 +1,7 @@
-import { canConnect, integrationProvider, LISTED_PROVIDERS } from '@factory-ai/core/integrations';
-import { Link } from 'react-router-dom';
+import { integrationProvider, type IntegrationProvider } from '@factory-ai/core/integrations';
 import { ADMIN_ROLE } from '@factory-ai/core/contract';
-import { useState } from 'react';
+import { type ComponentProps, type ComponentType, type ReactNode, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
     type ConnectionView,
     createOrgConnection,
@@ -9,20 +9,19 @@ import {
     type OrgConnectionInput,
     rotateOrgConnection,
 } from '../api/connections.js';
-import { useConnections } from '../api/useConnections.js';
+import { useAuthorizationStart } from '../api/useAuthorizationStart.js';
+import { useConnections, type UseConnections } from '../api/useConnections.js';
+import { useIntegrationConfig, type UseIntegrationConfig } from '../api/useIntegrationConfig.js';
 import { ConnectionDisconnectDialog } from '../components/ConnectionDisconnectDialog.js';
 import { IntegrationNoticeBanner } from '../components/IntegrationNoticeBanner.js';
-import {
-    ADD_ORG_JIRA_LABEL,
-    OrgJiraConnectionDialog,
-    type OrgJiraDialogMode,
-} from '../providers/OrgJiraConnectionDialog.js';
+import { JiraConnectionDialog } from '../components/JiraConnectionDialog.js';
+import { LinearConnectionDialog } from '../components/LinearConnectionDialog.js';
 import { PageHeader } from '../components/PageHeader.js';
 import { ProviderMark } from '../components/ProviderMark.js';
-import { Skeleton } from '../components/Skeleton.js';
-import { commitDate } from '../format.js';
+import { RowActions, type RowAction } from '../components/RowActions.js';
 import { connectionState, type ConnectionState } from '../settings/integration-providers.js';
 import { useIntegrationNotice } from '../settings/useIntegrationNotice.js';
+import { OrgJiraConnectionDialog, type OrgJiraDialogMode } from '../providers/OrgJiraConnectionDialog.js';
 import { useSettingsPage } from './SettingsLayout.js';
 
 /**
@@ -40,14 +39,19 @@ export const STATE_PILL: Record<ConnectionState, { text: string; className: stri
 export const integrationPath = (provider: string, connectionId: string): string =>
     `/settings/integrations/${encodeURIComponent(provider)}/${encodeURIComponent(connectionId)}`;
 
-const BROWSE_PATH = '/settings/integrations/available';
-const PREVIEW_LIMIT = 4;
+const PAGE_PATH = '/settings/integrations';
+const ORG_JIRA = 'jira';
+const ORG_CONNECT_LABEL = 'Connect for the whole organization';
+const ORG_LINE = 'Connected for the organization';
+const LOOKUP_LINE = 'Look up and comment on issues';
 
-/** Who added an organization connection and when; only when, once the board no longer knows who. */
-const addedLine = (connection: ConnectionView): string => {
-    const who = connection.createdBy?.name ?? connection.createdBy?.login ?? null;
-    const on = commitDate(connection.createdAt);
-    return who === null ? `Added on ${on}` : `Added by ${who} on ${on}`;
+type Config = UseIntegrationConfig & { retry: () => void };
+type ConnectDialogProps = ComponentProps<typeof JiraConnectionDialog>;
+
+/** The connect dialog of each oauth provider; an oauth provider without one offers no Connect. */
+const CONNECT_DIALOGS: Record<string, ComponentType<ConnectDialogProps>> = {
+    jira: JiraConnectionDialog,
+    linear: LinearConnectionDialog,
 };
 
 /** The sentence under a connection whose token Jira rejected: who has to act. */
@@ -56,100 +60,14 @@ const rejectedLine = (admin: boolean): string =>
         ? 'Jira rejected the token. Replace it to resume tasks.'
         : 'Jira rejected the token. An admin has to replace it.';
 
-/** What the organization section's buttons do; the page owns the dialogs. */
+/** What the organization connection's menu does; the page owns the dialogs. */
 interface OrgActions {
     onAdd: () => void;
     onRotate: (connection: ConnectionView) => void;
     onRemove: (connection: ConnectionView) => void;
 }
 
-/** One organization connection: no link, since its page's OAuth actions do not apply to a service account. */
-function OrgConnectionRow({
-    connection,
-    admin,
-    actions,
-}: {
-    connection: ConnectionView;
-    admin: boolean;
-    actions: OrgActions;
-}) {
-    const label = integrationProvider(connection.provider)?.label ?? connection.provider;
-    const state = connectionState(connection);
-    const pill = STATE_PILL[state];
-    return (
-        <li className="integration-card" aria-label={`${label} ${connection.site}`}>
-            <ProviderMark provider={connection.provider} />
-            <span className="integration-card-text">
-                <span className="integration-card-title">{label}</span>
-                <span className="integration-card-site">{connection.site}</span>
-                <span className="integration-card-account">{connection.account}</span>
-                <span className="integration-card-account">{addedLine(connection)}</span>
-                {state === 'needs-attention' ? (
-                    <span className="integration-card-account">{rejectedLine(admin)}</span>
-                ) : null}
-            </span>
-            <span className={pill.className}>{pill.text}</span>
-            {admin ? (
-                <span className="action-row">
-                    <button
-                        type="button"
-                        aria-label={`Replace token for ${connection.site}`}
-                        onClick={() => actions.onRotate(connection)}
-                    >
-                        Replace token
-                    </button>
-                    <button
-                        type="button"
-                        aria-label={`Remove ${connection.site}`}
-                        onClick={() => actions.onRemove(connection)}
-                    >
-                        Remove
-                    </button>
-                </span>
-            ) : null}
-        </li>
-    );
-}
-
-/** The organization's connections, apart from the member's own: an admin adds, replaces and removes; a member reads. */
-function OrgConnectionsSection({
-    connections,
-    admin,
-    error,
-    actions,
-}: {
-    connections: ConnectionView[];
-    admin: boolean;
-    error: string | null;
-    actions: OrgActions;
-}) {
-    return (
-        <section className="integration-preview" aria-labelledby="org-connections-title">
-            <h2 id="org-connections-title">Organization connections</h2>
-            {admin ? (
-                <button type="button" onClick={actions.onAdd}>
-                    {ADD_ORG_JIRA_LABEL}
-                </button>
-            ) : (
-                <p className="muted">Only an admin can change the organization connection.</p>
-            )}
-            {error ? (
-                <p className="status error" role="alert">
-                    {error}
-                </p>
-            ) : null}
-            {connections.length > 0 ? (
-                <ul className="integration-list" aria-label="Organization connection list">
-                    {connections.map((connection) => (
-                        <OrgConnectionRow key={connection.id} connection={connection} admin={admin} actions={actions} />
-                    ))}
-                </ul>
-            ) : null}
-        </section>
-    );
-}
-
-/** The organization section's dialogs and writes; each write re-reads the list once it lands. */
+/** The organization connection's dialogs and writes; each write re-reads the list once it lands. */
 function useOrgConnectionActions(reload: () => Promise<void>) {
     const [dialog, setDialog] = useState<OrgJiraDialogMode | null>(null);
     const [removing, setRemoving] = useState<ConnectionView | null>(null);
@@ -195,90 +113,206 @@ function useOrgConnectionActions(reload: () => Promise<void>) {
     };
 }
 
+/** One row: the mark, the name and one line (the whole row a link when `to` is given), then the action. */
+function IntegrationRow({
+    provider,
+    name,
+    label,
+    to,
+    lines,
+    children,
+}: {
+    provider: string;
+    name: string;
+    label: string;
+    to?: string;
+    lines: string[];
+    children?: ReactNode;
+}) {
+    const text = (
+        <>
+            <span className="integration-card-title">{name}</span>
+            {lines.map((line) => (
+                <span key={line} className="integration-card-line">
+                    {line}
+                </span>
+            ))}
+        </>
+    );
+    return (
+        <li className={to ? 'integration-card row-link' : 'integration-card'} aria-label={label}>
+            <ProviderMark provider={provider} />
+            {to ? (
+                <Link className="integration-card-text row-link-target" to={to}>
+                    {text}
+                </Link>
+            ) : (
+                <span className="integration-card-text">{text}</span>
+            )}
+            <span className="integration-card-state">{children}</span>
+        </li>
+    );
+}
+
 /**
- * Settings → Integrations: the member's own connections, one link card per connection, then the organization's,
- * read from `GET /api/connections` and nothing else, so a provider appears here only when the backend holds a row
- * for it. Loading, failure and empty are three different states; a failed read never reads as "nothing connected".
+ * What an unconnected row offers, from two independent reads: the member's connections and the deployment's
+ * configuration. Connect appears only when both answered; a pending read is Checking…, a failed one says so.
+ */
+function ConnectState({
+    provider,
+    config,
+    connections,
+    onConnect,
+}: {
+    provider: IntegrationProvider;
+    config: Config;
+    connections: UseConnections;
+    onConnect: () => void;
+}) {
+    if (connections.state === 'error') return null;
+    // An answer that names no entry for the provider did not answer the question: it reads as a failed check.
+    const configured = config.state === 'ok' ? config.configured[provider.id] : undefined;
+    const state = config.state === 'ok' && configured === undefined ? 'error' : config.state;
+    if (state === 'error') {
+        return (
+            <>
+                <span className="muted">{`Could not check whether ${provider.label} is available`}</span>
+                <button type="button" className="tertiary" onClick={config.retry}>
+                    Retry
+                </button>
+            </>
+        );
+    }
+    if (connections.state === 'loading' || state === 'loading') {
+        return (
+            <button type="button" className="tertiary" disabled>
+                Checking…
+            </button>
+        );
+    }
+    if (configured === false) return <span className="muted">Not configured on this deployment</span>;
+    return (
+        <button type="button" onClick={onConnect}>
+            Connect
+        </button>
+    );
+}
+
+/** The row menu's Connect another, only once the deployment is known to be configured for the provider. */
+const connectAnother = (config: Config, provider: string, onConnect: () => void): RowAction[] =>
+    config.state === 'ok' && config.configured[provider] === true ? [{ label: 'Connect another', onSelect: onConnect }] : [];
+
+/**
+ * Settings → Integrations: one list, GitHub, Jira, Linear. A connected Jira or Linear service is one row per
+ * connection, each opening its page; an organization connection is its own row. Connected and Connect each rest on
+ * one read (`GET /api/connections`, `GET /api/integrations`); a read that failed or is pending claims neither.
  */
 export function SettingsIntegrationsPage() {
-    const read = useConnections();
+    const connections = useConnections();
+    const config = useIntegrationConfig();
     const { notice } = useIntegrationNotice();
     const { session } = useSettingsPage();
     const admin = session?.role === ADMIN_ROLE;
-    const org = useOrgConnectionActions(read.reload);
-    const preview = LISTED_PROVIDERS.filter((provider) => !canConnect(provider)).slice(0, PREVIEW_LIMIT);
-    const rows = read.state === 'ok' ? read.connections : [];
-    const personal = rows.filter((connection) => connection.ownership === 'personal');
-    const organization = rows.filter((connection) => connection.ownership === 'organization');
+    const org = useOrgConnectionActions(connections.reload);
+    const [openProvider, setOpenProvider] = useState<string | null>(null);
+    const rows = connections.state === 'ok' ? connections.connections : [];
+    const connectable = (id: string) => (CONNECT_DIALOGS[id] ? () => setOpenProvider(id) : undefined);
+
+    const serviceRows = (id: string) => {
+        const provider = integrationProvider(id);
+        if (!provider) return null;
+        const open = connectable(id);
+        const own = rows.filter((c) => c.provider === id && c.ownership === 'personal');
+        const shared = rows.filter((c) => c.provider === id && c.ownership === 'organization');
+        const orgEntry: RowAction[] =
+            admin && id === ORG_JIRA ? [{ label: ORG_CONNECT_LABEL, onSelect: org.actions.onAdd }] : [];
+        const personal = own.map((connection) => {
+            const state = connectionState(connection);
+            const pill = STATE_PILL[state];
+            const actions = [...(open ? connectAnother(config, id, open) : []), ...orgEntry];
+            const name = `${provider.label} ${connection.site}`;
+            return (
+                <IntegrationRow
+                    key={connection.id}
+                    provider={id}
+                    name={provider.label}
+                    label={name}
+                    to={integrationPath(id, connection.id)}
+                    lines={[connection.site, connection.account]}
+                >
+                    {state === 'connected' ? null : <span className={pill.className}>{pill.text}</span>}
+                    <RowActions rowName={name} primary={null} actions={actions} disabled={false} />
+                </IntegrationRow>
+            );
+        });
+        const unconnected =
+            own.length === 0 ? (
+                <IntegrationRow key={id} provider={id} name={provider.label} label={provider.label} lines={[LOOKUP_LINE]}>
+                    {open ? (
+                        <ConnectState provider={provider} config={config} connections={connections} onConnect={open} />
+                    ) : null}
+                    {connections.state === 'ok' ? (
+                        <RowActions rowName={provider.label} primary={null} actions={orgEntry} disabled={false} />
+                    ) : null}
+                </IntegrationRow>
+            ) : null;
+        const organization = shared.map((connection) => {
+            const state = connectionState(connection);
+            const name = `${provider.label} ${connection.site}`;
+            const actions: RowAction[] = admin
+                ? [
+                      { label: 'Replace token', onSelect: () => org.actions.onRotate(connection) },
+                      { label: 'Remove', onSelect: () => org.actions.onRemove(connection), danger: true },
+                  ]
+                : [];
+            return (
+                <IntegrationRow
+                    key={connection.id}
+                    provider={id}
+                    name={provider.label}
+                    label={name}
+                    lines={[
+                        ORG_LINE,
+                        connection.site,
+                        ...(state === 'needs-attention' ? [rejectedLine(admin)] : []),
+                    ]}
+                >
+                    {state === 'needs-attention' ? (
+                        <span className={STATE_PILL[state].className}>{STATE_PILL[state].text}</span>
+                    ) : null}
+                    <RowActions rowName={name} primary={null} actions={actions} disabled={false} />
+                </IntegrationRow>
+            );
+        });
+        return [...personal, unconnected, ...organization];
+    };
+
     return (
         <>
-            <PageHeader
-                eyebrow="Settings"
-                title="Integrations"
-                description="The services your tasks can use as you."
-                actions={<Link to={BROWSE_PATH}>Browse integrations</Link>}
-            />
+            <PageHeader eyebrow="Settings" title="Integrations" description="The services your tasks can use." />
             {notice ? <IntegrationNoticeBanner notice={notice} /> : null}
-            {read.state === 'loading' ? <Skeleton shape="rows" label="Loading integrations…" /> : null}
-            {read.state === 'error' ? (
+            {connections.state === 'error' ? (
                 <p className="status error" role="alert">
-                    {read.error}
+                    {connections.error}
                 </p>
             ) : null}
-            {read.state === 'ok' && personal.length === 0 ? (
-                <section className="panel integration-empty">
-                    <p className="muted">No integrations connected yet.</p>
-                    <Link to={BROWSE_PATH}>Browse integrations</Link>
-                </section>
+            {org.error ? (
+                <p className="status error" role="alert">
+                    {org.error}
+                </p>
             ) : null}
-            {read.state === 'ok' && personal.length > 0 ? (
-                <ul className="integration-list" aria-label="Connected integrations">
-                    {personal.map((connection) => {
-                        const label = integrationProvider(connection.provider)?.label ?? connection.provider;
-                        const pill = STATE_PILL[connectionState(connection)];
-                        return (
-                            <li key={connection.id}>
-                                <Link
-                                    className="integration-card"
-                                    to={integrationPath(connection.provider, connection.id)}
-                                >
-                                    <ProviderMark provider={connection.provider} />
-                                    <span className="integration-card-text">
-                                        <span className="integration-card-title">{label}</span>
-                                        <span className="integration-card-site">{connection.site}</span>
-                                        <span className="integration-card-account">{connection.account}</span>
-                                    </span>
-                                    <span className={pill.className}>{pill.text}</span>
-                                </Link>
-                            </li>
-                        );
-                    })}
+            <section className="panel">
+                <ul className="integration-list" aria-label="Integrations">
+                    <IntegrationRow provider="github" name="GitHub" label="GitHub" lines={[ORG_LINE]}>
+                        <Link to="/settings/repos">Manage repositories</Link>
+                    </IntegrationRow>
+                    {serviceRows('jira')}
+                    {serviceRows('linear')}
                 </ul>
-            ) : null}
-            {read.state === 'ok' && (admin || organization.length > 0) ? (
-                <OrgConnectionsSection
-                    connections={organization}
-                    admin={admin}
-                    error={org.error}
-                    actions={org.actions}
-                />
-            ) : null}
-            <section className="integration-preview" aria-labelledby="integration-preview-title">
-                <h2 id="integration-preview-title">Available</h2>
-                <ul className="integration-list" aria-label="Available integrations">
-                    {preview.map((provider) => (
-                        <li key={provider.id} className="integration-card" aria-label={provider.label}>
-                            <ProviderMark provider={provider.id} />
-                            <span className="integration-card-text">
-                                <span className="integration-card-title">{provider.label}</span>
-                                <span className="integration-card-site">{provider.description}</span>
-                            </span>
-                            <span className="muted">Organization</span>
-                        </li>
-                    ))}
-                </ul>
-                <Link to={BROWSE_PATH}>Browse all</Link>
             </section>
+            {Object.keys(CONNECT_DIALOGS).map((id) => (
+                <ConnectDialog key={id} provider={id} open={openProvider === id} onClose={() => setOpenProvider(null)} />
+            ))}
             <OrgJiraConnectionDialog mode={org.dialog} onClose={org.closeDialog} onSave={org.save} />
             <ConnectionDisconnectDialog
                 connection={org.removing}
@@ -288,4 +322,11 @@ export function SettingsIntegrationsPage() {
             />
         </>
     );
+}
+
+/** One provider's connect dialog, starting that provider's authorization and returning to this page. */
+function ConnectDialog({ provider, open, onClose }: { provider: string; open: boolean; onClose: () => void }) {
+    const { saving, start } = useAuthorizationStart(provider, PAGE_PATH);
+    const Dialog = CONNECT_DIALOGS[provider];
+    return Dialog ? <Dialog open={open} saving={saving} onClose={onClose} onStart={start} /> : null;
 }

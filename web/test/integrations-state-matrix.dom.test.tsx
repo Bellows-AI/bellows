@@ -1,21 +1,21 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { SettingsIntegrationsCatalogPage } from '../src/pages/SettingsIntegrationsCatalogPage.js';
+import { SettingsIntegrationsPage } from '../src/pages/SettingsIntegrationsPage.js';
 import { inSettings, inShell, renderPage, stubFetch, type FetchHandler } from './dom.js';
 import { boardHandler, connection, settingsBoard, type SettingsBoard } from './settings-board.js';
 
 const renderPageAt = (path: string) =>
     renderPage(path, [
-        inShell(inSettings({ path: 'integrations/available', element: <SettingsIntegrationsCatalogPage /> })),
+        inShell(inSettings({ path: 'integrations', element: <SettingsIntegrationsPage /> })),
     ]);
 
 /**
- * The Browse integrations cards across every state a provider can be in. The claims a card makes
- * (Connected, Manage, Connect) each rest on one read; a state whose read is missing, failed or
+ * The Integrations rows across every state a provider can be in. The claims a card makes
+ * (an opening link, Connect) each rest on one read; a state whose read is missing, failed or
  * unanswered must make none of the claims that read licenses.
  */
 
-const PATH = '/settings/integrations/available';
+const PATH = '/settings/integrations';
 const never = new Promise<unknown>(() => undefined);
 
 afterEach(() => vi.unstubAllGlobals());
@@ -33,53 +33,48 @@ const handler = ({ board, config, connections }: Reads): FetchHandler =>
         if (url === '/api/connections' && connections !== undefined) return connections as never;
     });
 
-const card = async (name: string) => within(await screen.findByRole('listitem', { name }));
+/** The provider's unconnected row, or, when it has connections, its first row. */
+const card = async (name: string) => within(await screen.findByRole('listitem', { name: new RegExp(`^${name}`) }));
 
 interface Claims {
-    connected: boolean;
-    manage: boolean;
+    opens: boolean;
     connect: boolean;
 }
 
-const claimsOf = (jira: ReturnType<typeof within>): Claims => ({
-    connected: jira.queryByText('Connected') !== null,
-    manage: jira.queryByRole('link', { name: /Manage/ }) !== null,
-    connect: jira.queryByRole('button', { name: /^Connect/ }) !== null,
+const claimsOf = (provider: ReturnType<typeof within>): Claims => ({
+    opens: provider.queryByRole('link') !== null,
+    connect: provider.queryByRole('button', { name: /^Connect$/ }) !== null,
 });
 
-const NO_CLAIMS: Claims = { connected: false, manage: false, connect: false };
+const NO_CLAIMS: Claims = { opens: false, connect: false };
 
 const states: Array<[string, Reads, Claims]> = [
     ['supported and unconnected', {}, { ...NO_CLAIMS, connect: true }],
     [
         'connected',
         { board: { connections: [connection('acme-example.atlassian.net')] } },
-        { connected: true, manage: true, connect: true },
+        { opens: true, connect: false },
     ],
     [
         'needing reconnect',
         { board: { connections: [connection('acme-example.atlassian.net', { needsReconnect: true })] } },
-        { connected: false, manage: true, connect: true },
+        { opens: true, connect: false },
     ],
     ['not configured', { board: { jiraConfigured: false } }, NO_CLAIMS],
     ['config read failed', { config: { status: 500, body: { error: 'db down' } } }, NO_CLAIMS],
     ['config read pending', { config: never }, NO_CLAIMS],
-    ['list pending', { connections: never }, { ...NO_CLAIMS, connect: true }],
-    ['list failed', { connections: { status: 500, body: { error: 'db down' } } }, { ...NO_CLAIMS, connect: true }],
+    ['list pending', { connections: never }, NO_CLAIMS],
+    ['list failed', { connections: { status: 500, body: { error: 'db down' } } }, NO_CLAIMS],
 ];
 
-describe('the catalog card for Jira, by state', () => {
+describe('the row for Jira, by state', () => {
     it.each(states)('%s', async (_name, reads, expected) => {
         stubFetch(handler(reads));
         renderPageAt(PATH);
 
+        // Let both reads settle (or stay pending) before judging the row.
+        await new Promise((resolve) => setTimeout(resolve, 100));
         const jira = await card('Jira');
-        // Let both reads settle (or stay pending) before judging the card.
-        await waitFor(() => {
-            const text = jira.getByText((_, el) => el?.className === 'catalog-card-state' && el.textContent !== '');
-            expect(text).toBeTruthy();
-        });
-        await new Promise((resolve) => setTimeout(resolve, 50));
         expect(claimsOf(jira)).toEqual(expected);
     });
 });
@@ -88,11 +83,11 @@ const linearRow = (over: Parameters<typeof connection>[1] = {}) => connection('a
 
 const linearStates: Array<[string, Reads, Claims]> = [
     ['supported and unconnected', {}, { ...NO_CLAIMS, connect: true }],
-    ['connected', { board: { connections: [linearRow()] } }, { connected: true, manage: true, connect: true }],
+    ['connected', { board: { connections: [linearRow()] } }, { opens: true, connect: false }],
     [
         'needing reconnect',
         { board: { connections: [linearRow({ needsReconnect: true })] } },
-        { connected: false, manage: true, connect: true },
+        { opens: true, connect: false },
     ],
     [
         'unconnected beside a connected Jira',
@@ -107,26 +102,23 @@ const linearStates: Array<[string, Reads, Claims]> = [
     ],
     ['config read failed', { config: { status: 500, body: { error: 'db down' } } }, NO_CLAIMS],
     ['config read pending', { config: never }, NO_CLAIMS],
-    ['list pending', { connections: never }, { ...NO_CLAIMS, connect: true }],
-    ['list failed', { connections: { status: 500, body: { error: 'db down' } } }, { ...NO_CLAIMS, connect: true }],
+    ['list pending', { connections: never }, NO_CLAIMS],
+    ['list failed', { connections: { status: 500, body: { error: 'db down' } } }, NO_CLAIMS],
 ];
 
-describe('the catalog card for Linear, by state', () => {
+describe('the row for Linear, by state', () => {
     it.each(linearStates)('%s', async (_name, reads, expected) => {
         stubFetch(handler(reads));
         renderPageAt(PATH);
 
+        // Let both reads settle (or stay pending) before judging the row.
+        await new Promise((resolve) => setTimeout(resolve, 100));
         const linear = await card('Linear');
-        await waitFor(() => {
-            const text = linear.getByText((_, el) => el?.className === 'catalog-card-state' && el.textContent !== '');
-            expect(text).toBeTruthy();
-        });
-        await new Promise((resolve) => setTimeout(resolve, 50));
         expect(claimsOf(linear)).toEqual(expected);
     });
 });
 
-describe('the catalog cards that are not connectable', () => {
+describe('the rows that are not connectable', () => {
     it('GitHub claims neither Connected nor Connect', async () => {
         stubFetch(handler({ board: { connections: [connection('acme-example.atlassian.net')] } }));
         renderPageAt(PATH);

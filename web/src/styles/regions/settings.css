@@ -1496,8 +1496,6 @@
 
     .integration-list {
         display: grid;
-        gap: var(--space-3);
-        grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
         list-style: none;
         margin: 0;
         padding: 0;
@@ -1505,77 +1503,39 @@
 
     .integration-card {
         align-items: center;
-        background: var(--surface-soft);
-        border-radius: var(--radius-lg);
+        border-top: 1px solid var(--line);
         color: var(--ink);
         display: flex;
         flex-wrap: wrap;
         gap: var(--space-3);
         min-width: 0;
-        padding: 14px var(--space-4);
-        text-decoration: none;
+        padding: var(--space-3) 0;
     }
 
-    .integration-card:hover {
-        background: var(--surface-hover);
+    .integration-card:first-child {
+        border-top: 0;
     }
 
     /* A basis the actions cannot squeeze below: when they do not fit beside it they wrap under it. */
     .integration-card-text {
+        color: inherit;
         display: grid;
         flex: 1 1 11rem;
         min-width: 0;
+        text-decoration: none;
     }
 
     .integration-card-title {
         font-weight: 600;
     }
 
-    .integration-card-site,
-    .integration-card-account {
+    .integration-card-line {
         color: var(--ink-muted);
         font-size: var(--text-sm);
         overflow-wrap: anywhere;
     }
 
-    .integration-empty {
-        display: grid;
-        gap: var(--space-2);
-    }
-
-    .integration-preview {
-        display: grid;
-        gap: var(--space-3);
-        margin-top: var(--space-6);
-    }
-
-    .integration-preview h2 {
-        margin: 0;
-    }
-
-    @media (max-width: 900px) {
-        .integration-preview button {
-            min-height: var(--touch);
-        }
-    }
-
-    .catalog-filters {
-        display: flex;
-        flex-wrap: wrap;
-        gap: var(--space-2);
-        margin-bottom: var(--space-4);
-    }
-
-    .catalog-filter {
-        min-height: var(--touch);
-    }
-
-    .catalog-filter[aria-pressed='true'] {
-        background: var(--surface-strong);
-        border-color: var(--ink-muted);
-    }
-
-    .catalog-card-state {
+    .integration-card-state {
         align-items: center;
         display: flex;
         flex-wrap: wrap;
@@ -1592,17 +1552,6 @@
         align-items: center;
         display: inline-flex;
         min-height: var(--touch);
-    }
-
-    @media (max-width: 640px) {
-        .integration-card {
-            align-items: flex-start;
-            flex-wrap: wrap;
-        }
-
-        .integration-card .pill {
-            margin-left: 44px;
-        }
     }
 
     /* ── settings touch targets (44px, issue 189) ── */
