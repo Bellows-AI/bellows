@@ -15,7 +15,10 @@ import { defineTool, READ_ONLY } from '../tool.js';
 import { BatchIdInput, BatchViewSchema, batchPath, StandingSchema } from './batches.js';
 
 /** The board's batch settle long-poll (`GET /api/batches/:id?waitFor=terminal`): why it returned, and the batch it looked at. */
-const Settle = z.object({ result: z.enum(['terminal', 'parked', 'timeout']), batch: BatchViewSchema });
+const Settle = z.object({
+    result: z.enum(['terminal', 'parked', 'needs_attention', 'timeout']),
+    batch: BatchViewSchema,
+});
 
 export const BATCH_WAIT_RESULTS = ['succeeded', 'failed', 'cancelled', 'needs_attention', 'timeout'] as const;
 type BatchWaitResult = (typeof BATCH_WAIT_RESULTS)[number];
@@ -43,7 +46,7 @@ type Settled = {
 
 export const waitBatch = defineTool({
     name: 'wait_batch',
-    description: `Wait, for at most budgetSeconds (default ${WAIT_BUDGET_DEFAULT_S}, never more than ${WAIT_BUDGET_MAX_S}), until a started batch settles, then answer with the board's standing read after the wait: \`result\` is succeeded (CLI exit 0), failed (a task failed, 4), cancelled (cancelled or expired; \`fence\` names which, 5), needs_attention (a task waits on a person or a stage verification failed, 6; \`attention\` and \`verificationFailures\` say which) or timeout (the budget ran out, 3). A timeout is not a failure: the batch is still going; call wait_batch again. Leaving the wait never cancels the batch. A read that cannot be confirmed is an inconclusive call, never a verdict; so is a standing the board marks inconclusive, on the first re-read that shows it (the CLI keeps watching to its timeout); call again. A batch the board calls settled while its standing is still running (a last stage awaiting verification) is waited on, re-read every ${WAIT_PACE_S} seconds, until the budget ends in timeout. About ${WAIT_HEADROOM_S} seconds of the budget are kept for the answer. Progress is reported between holds when the client sent a progress token. A draft has no wait (BATCH_NOT_STARTED).`,
+    description: `Wait, for at most budgetSeconds (default ${WAIT_BUDGET_DEFAULT_S}, never more than ${WAIT_BUDGET_MAX_S}), until a started batch settles, then answer with the board's standing read after the wait: \`result\` is succeeded (CLI exit 0), failed (a task failed, 4), cancelled (cancelled or expired; \`fence\` names which, 5), needs_attention (a task waits on a person, even while others still run, or a stage verification failed, 6; \`attention\` and \`verificationFailures\` say which) or timeout (the budget ran out, 3). A timeout is not a failure: the batch is still going; call wait_batch again. Leaving the wait never cancels the batch. A read that cannot be confirmed is an inconclusive call, never a verdict; so is a standing the board marks inconclusive, on the first re-read that shows it (the CLI keeps watching to its timeout); call again. A batch the board calls settled while its standing is still running (a last stage awaiting verification) is waited on, re-read every ${WAIT_PACE_S} seconds, until the budget ends in timeout. About ${WAIT_HEADROOM_S} seconds of the budget are kept for the answer. Progress is reported between holds when the client sent a progress token. A draft has no wait (BATCH_NOT_STARTED).`,
     scope: 'factory:read',
     routes: [['GET', '/api/batches/:id']],
     annotations: READ_ONLY,
@@ -86,7 +89,8 @@ export const waitBatch = defineTool({
                 );
                 if (!polled.ok) return { kind: 'stop', tagged: polled.tagged };
                 const poll = polled.data;
-                if (poll.result === 'timeout') {
+                // A hold that timed out on a batch waiting on a person is settled like any other: re-read, then answered.
+                if (poll.result === 'timeout' && poll.batch.standing.verdict !== 'needs_attention') {
                     const seen = poll.batch;
                     last.seen = { status: seen.status, version: seen.version, verdict: seen.standing.verdict };
                     return { kind: 'open' };
