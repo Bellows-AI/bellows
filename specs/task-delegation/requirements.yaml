@@ -6,7 +6,7 @@
 # U1 to U4 and U11 were answered by the owner's own statement of the feature and not asked again.
 format: 1
 id: task-delegation
-revision: 11
+revision: 12
 review: pending
 origin: >-
   A running task without a repository can start and steer other tasks, and any task of the organization can be stopped
@@ -16,7 +16,8 @@ scope: >-
   Calls a running attempt makes to the board with its gateway token, and which tools it is offered. The gate judges the
   token; the board judges each call of an admitted task and each call of a person; the catalog lists the tools; the
   carrier judges what a run changes; the cascade takes a stop down to the tasks below, and ends a subtask with the run that asked for it;
-  the remover judges the removal of a task, which today only the retention window causes. Left out:
+  the remover judges the removal of a task, which today only the retention window causes;
+  the archiver takes an archive, and its undoing, down to the tasks below. Left out:
   what a person may do (only that these rules do not narrow it), what the invocation of an agent checks (disabled agent,
   repository, input), a request repeated under the same idempotency key, how a result is handed back, spend and tree-wide budgets, a grant per target
   repository, durable waits and wakes, how long a task's volume lasts, where a subtask's runner is placed, and
@@ -75,7 +76,8 @@ inputs:
     meaning: >-
       The same lookup, repeated in the transaction that writes and holding the job rows of the caller and of every task
       above it, so that no stop and no claim can come between it and the write. The values mean what they mean for
-      attempt.seen, and ended is also a run during which a task above was stopped, before the cascade reached it.
+      attempt.seen, and ended is also a run during which a task above was stopped or archived, before the cascade
+      reached it.
   - id: attempt.kind
     type: enum
     values: [turn, review, replay]
@@ -141,8 +143,9 @@ inputs:
     type: enum
     values: [asked, none, unconfirmed]
     meaning: >-
-      Whether a person or a coordinator stopped a task above this one, at any distance along the parent links, while
-      this run was queued, waiting or running. none: no such stop. A task above that finished, failed, lost its runner or
+      Whether a person or a coordinator stopped, or a person archived, a task above this one, at any distance along the parent links, while
+      this run was queued, waiting or running. It counts also when the task above had no unfinished run itself. none: no
+      such stop. A task above that finished, failed, lost its runner or
       was ended by a limit of the plan is none, and so is a stop that is older than this run. unconfirmed: the read that would tell failed.
   - id: asker.run
     type: enum
@@ -155,6 +158,14 @@ inputs:
   - id: run.unfinished
     type: bool
     meaning: The run of the task below is queued, waiting or running.
+  - id: above.archive
+    type: enum
+    values: [archived, restored, none, unconfirmed]
+    meaning: >-
+      What an archive above asks of this task. archived: a task above was archived, and this one was not archived with it
+      yet. restored: this one was archived with a task above, and that task or one between them was unarchived since.
+      none: neither, as when a person archived this one by itself, or unarchived it alone after it was taken along.
+      unconfirmed: the read that would tell failed.
   - id: subtree.state
     type: enum
     values: [idle, running, kept, unconfirmed]
@@ -179,7 +190,7 @@ events:
     changes: [attempt.seen, attempt.at_commit, user.allowed]
   - id: board_unreadable
     meaning: The database does not answer, or answers something that proves nothing.
-    changes: [attempt.seen, attempt.at_commit, call.target, above.stop, asker.run, subtree.state]
+    changes: [attempt.seen, attempt.at_commit, call.target, above.stop, above.archive, asker.run, subtree.state]
   - id: asker_ended
     meaning: The run that asked for a subtask ends without a stop.
     changes: [asker.run]
@@ -187,8 +198,11 @@ events:
     meaning: A run of a task to be removed, or of one below it, starts or ends.
     changes: [subtree.state]
   - id: stopped_above
-    meaning: A task above this one is stopped, by a person or by a coordinator.
-    changes: [above.stop, attempt.at_commit]
+    meaning: A task above this one is stopped, by a person or by a coordinator, or archived by a person.
+    changes: [above.stop, above.archive, attempt.at_commit]
+  - id: unarchived_above
+    meaning: A person unarchives a task above this one.
+    changes: [above.archive]
 
 actions:
   - id: admit
@@ -245,6 +259,17 @@ actions:
   - id: refuse_removal
     by: remover
     meaning: Destroy nothing of any of them, and judge again at the next pass.
+  - id: archive_below
+    by: archiver
+    meaning: >-
+      Archive the task as a person's archive of it would. It is judged from recorded state, so a restart repeats it. The
+      cascade stops its run.
+  - id: unarchive_below
+    by: archiver
+    meaning: Unarchive the task. A run that was stopped is not started again.
+  - id: keep_place
+    by: archiver
+    meaning: Change nothing. After an answer that proves nothing, read again later.
 
 assumptions:
   - id: A1
@@ -460,7 +485,6 @@ guarantees:
     sources: [U21, U22]
     when: { root.role: [coordinator, task, agent], above.stop: none }
     must_not: stop_below
-    open: U24
   - id: R40
     statement: The cascade SHALL stop an unfinished subtask when the run that asked for it has ended, however it ended.
     sources: U22
@@ -500,6 +524,23 @@ guarantees:
     sources: [S6, U23]
     when: { subtree.state: [kept, unconfirmed] }
     must: refuse_removal
+  - id: R46
+    statement: The archiver SHALL archive everything below a task that a person archives, subtasks and tasks alike.
+    sources: U24
+    assumes: A3
+    when: { above.archive: archived }
+    must: archive_below
+  - id: R47
+    statement: The archiver SHALL unarchive with a task what was archived with it.
+    sources: U24
+    assumes: A3
+    when: { above.archive: restored }
+    must: unarchive_below
+  - id: R48
+    statement: The archiver SHALL NOT archive or unarchive a task for any other reason, a read that failed included.
+    sources: [S6, U24]
+    when: { above.archive: [none, unconfirmed] }
+    must_not: [archive_below, unarchive_below]
 
 scenarios:
   - id: R1.S1
@@ -685,6 +726,26 @@ scenarios:
     name: A coordinator is past the retention window and a task it started is not
     when: { subtree.state: kept }
     then: refuse_removal
+  - id: R35.S2
+    name: A person archives a finished coordinator while a task it started runs
+    after: stopped_above
+    when: { above.stop: asked, run.unfinished: true }
+    then: stop_below
+  - id: R46.S1
+    name: A person archives a coordinator that started a finished task
+    after: stopped_above
+    when: { above.archive: archived }
+    then: archive_below
+  - id: R47.S1
+    name: A person unarchives that coordinator
+    after: unarchived_above
+    when: { above.archive: restored }
+    then: unarchive_below
+  - id: R48.S1
+    name: A person unarchives a coordinator below which they had archived one task before
+    after: unarchived_above
+    when: { above.archive: none }
+    then: keep_place
 
 # One row per case; no two rows of an actor cover the same case. The checker does not prove that no case is missing.
 decisions:
@@ -948,7 +1009,6 @@ decisions:
     when: { root.role: [coordinator, task, agent], above.stop: none, run.unfinished: true }
     then: leave_alone
     because: R39
-    open: U24
   - id: D60
     by: cascade
     when: { root.role: subtask, above.stop: none, asker.run: going, run.unfinished: true }
@@ -989,6 +1049,21 @@ decisions:
     when: { subtree.state: [kept, unconfirmed] }
     then: refuse_removal
     because: R45
+  - id: D66
+    by: archiver
+    when: { above.archive: archived }
+    then: archive_below
+    because: R46
+  - id: D67
+    by: archiver
+    when: { above.archive: restored }
+    then: unarchive_below
+    because: R47
+  - id: D68
+    by: archiver
+    when: { above.archive: [none, unconfirmed] }
+    then: keep_place
+    because: R48
 
 unknowns:
   - id: U1
@@ -1199,3 +1274,6 @@ unknowns:
       - Nothing, as today, unless archiving stopped a run, which U21 takes down to them.
       - They are stopped and archived with it.
       - They are stopped and stay on the list.
+    decided: >-
+      They are stopped and archived with it. Unarchiving it brings back what was archived with it, and starts no run
+      again.

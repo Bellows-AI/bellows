@@ -143,6 +143,11 @@ describe('specs/task-delegation/requirements.yaml', () => {
         expect(rowsThat('remove_subtree')).toEqual([{ 'subtree.state': 'idle' }]);
     });
 
+    it('archives and unarchives a task only along with one above it', () => {
+        expect(rowsThat('archive_below')).toEqual([{ 'above.archive': 'archived' }]);
+        expect(rowsThat('unarchive_below')).toEqual([{ 'above.archive': 'restored' }]);
+    });
+
     it('stops a run only for a stop above it, or a subtask whose caller ended', () => {
         expect(rowsThat('stop_below')).toEqual([
             { 'above.stop': 'asked', 'run.unfinished': true },
