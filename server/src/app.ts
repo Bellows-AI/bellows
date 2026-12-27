@@ -43,8 +43,7 @@ import type { CommercePlanWriter } from './db/commerce-plan-writer.js';
 import type { SecretStore } from './secrets/secret-store.js';
 import type { TelemetryStore } from './telemetry/store.js';
 import { readVersion } from './version.js';
-
-const HTTP_NOT_FOUND = 404;
+import { registerWebRoot } from './web-root.js';
 
 export interface AppDeps {
     config: AppConfig;
@@ -243,15 +242,7 @@ export async function buildApp({
     await registerOrgArea(app, { config, orgs, connectors: notificationConnectors });
     await registerOperatorArea(app, { config, auth, githubRoster, driverCredentials });
 
-    if (config.webRoot) {
-        const { default: fastifyStatic } = await import('@fastify/static');
-        await app.register(fastifyStatic, { root: config.webRoot });
-        app.setNotFoundHandler(async (request, reply) => {
-            if (request.url.startsWith('/api/') || request.url.startsWith('/.well-known/'))
-                return reply.code(HTTP_NOT_FOUND).send({ error: 'Not found' });
-            return reply.sendFile('index.html');
-        });
-    }
+    if (config.webRoot) await registerWebRoot(app, config.webRoot);
 
     return app;
 }

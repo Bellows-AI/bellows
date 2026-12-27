@@ -97,3 +97,31 @@ describe('integrations.linear', () => {
         }
     });
 });
+
+const posthog = (env: NodeJS.ProcessEnv) => load(env).posthog;
+
+describe('POSTHOG_PROJECT_TOKEN and POSTHOG_HOST', () => {
+    it('is off with no token, whatever the host says', () => {
+        expect(posthog({})).toBeNull();
+        expect(posthog({ POSTHOG_PROJECT_TOKEN: ' ', POSTHOG_HOST: 'https://eu.i.posthog.com' })).toBeNull();
+    });
+
+    it('is on with a token and a host, kept as an origin', () => {
+        expect(posthog({ POSTHOG_PROJECT_TOKEN: 'phc_abc', POSTHOG_HOST: 'https://eu.i.posthog.com/' })).toEqual({
+            token: 'phc_abc',
+            host: 'https://eu.i.posthog.com',
+        });
+    });
+
+    it('refuses a token that is not a project token, without printing it', () => {
+        const env = { POSTHOG_PROJECT_TOKEN: 'phx_personal', POSTHOG_HOST: 'https://eu.i.posthog.com' };
+        expect(() => posthog(env)).toThrow(/POSTHOG_PROJECT_TOKEN must be/);
+        expect(() => posthog(env)).not.toThrow(/phx_personal/);
+    });
+
+    it('refuses a token with no usable host', () => {
+        for (const POSTHOG_HOST of [undefined, '', 'eu.i.posthog.com', 'ftp://eu.i.posthog.com']) {
+            expect(() => posthog({ POSTHOG_PROJECT_TOKEN: 'phc_abc', POSTHOG_HOST })).toThrow(/POSTHOG_HOST must be/);
+        }
+    });
+});
