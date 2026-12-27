@@ -1,7 +1,7 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { TaskStatus } from '../src/components/TaskStatus.js';
-import type { TaskTone } from '../src/task-tree.js';
+import { type TaskStatus as TaskState, type TaskTone, taskDotClass, taskTone } from '../src/task-tree.js';
 
 /** The one task status grammar: a dot and plain text, emphasis only for a failure and a question. */
 
@@ -25,7 +25,40 @@ describe('TaskStatus', () => {
         const { container } = render(<TaskStatus label="A label" tone={tone} />);
         expect(screen.getByText('A label')).toBeTruthy();
         expect(container.querySelector('.pill')).toBeNull();
-        expect(container.querySelector('.task-status-dot')?.getAttribute('aria-hidden')).toBe('true');
+        expect(container.querySelector('.task-status .sidenav-dot')?.getAttribute('aria-hidden')).toBe('true');
+    });
+
+    // One status per tone, built from the fields `taskTone` reads: the sidebar and the inbox paint their dots
+    // with `taskDotClass`, so the dot here must be the same class — one color per state in every view.
+    const base: TaskState = {
+        status: 'succeeded',
+        cancelRequestedAt: null,
+        doneAt: null,
+        waitReason: null,
+        waitTerminalReason: null,
+        needsAnswer: false,
+    };
+    const STATUS_OF: Record<TaskTone, TaskState> = {
+        none: { ...base, status: null },
+        answer: { ...base, status: 'running', needsAnswer: true },
+        queued: { ...base, status: 'queued' },
+        running: { ...base, status: 'running' },
+        stopping: { ...base, status: 'running', cancelRequestedAt: '2026-09-01T12:00:00.000Z' },
+        waiting: { ...base, status: 'queued', waitReason: 'review' },
+        review: base,
+        failed: { ...base, status: 'failed' },
+        stopped: { ...base, status: 'stopped' },
+        done: { ...base, doneAt: '2026-09-01T13:00:00.000Z' },
+    };
+
+    it.each(TONES)('paints the %s dot with the sidebar and inbox dot class', (tone) => {
+        const status = STATUS_OF[tone];
+        expect(taskTone(status)).toBe(tone);
+        const { container } = render(<TaskStatus label="x" tone={tone} />);
+        const dot = container.querySelector('.task-status .sidenav-dot')!;
+        expect([...dot.classList].filter((name) => name !== 'sidenav-dot')).toEqual(
+            taskDotClass(status).split(' ').filter(Boolean)
+        );
     });
 
     it('emphasizes only a failure and a question', () => {

@@ -518,19 +518,30 @@ async function unnamedScrollers(page: Page): Promise<string[]> {
     }, NAMED_SCROLL_REGIONS);
 }
 
-/** The first inbox rows whose status text is missing, collapsed, or pushed past the row's edge. */
+/** The first inbox rows whose status is missing, or whose visible label is collapsed or pushed past the
+ * row's edge. Every row must carry a status element; only a plain success's label is hidden on purpose (it
+ * stays in the DOM, `visually-hidden`), so only that case skips the width check. */
 async function statusOutsideRows(page: Page): Promise<string[]> {
     const out: string[] = [];
     for (const [index, row] of (await page.locator('.inbox-row').all()).slice(0, 4).entries()) {
-        // A plain success's label is visually hidden on purpose: only a visible label is measured.
-        const label = row.locator('.inbox-state .task-status > :not(.visually-hidden)');
-        if ((await label.count()) === 0) continue;
+        const label = row.locator('.inbox-state .task-status > span:last-child');
+        if ((await label.count()) !== 1) {
+            out.push(`row ${index}: no status element`);
+            continue;
+        }
+        const hidden = (await label.getAttribute('class'))?.split(' ').includes('visually-hidden') ?? false;
+        if (hidden) {
+            // Only a plain success may hide its label; a failure or a question never does.
+            const text = (await label.textContent()) ?? '';
+            if (/failed|needs answer/i.test(text)) out.push(`row ${index}: "${text}" is hidden`);
+            continue;
+        }
         const rowBox = await row.boundingBox();
-        const pillBox = await label.boundingBox();
-        if (!rowBox || !pillBox) {
+        const labelBox = await label.boundingBox();
+        if (!rowBox || !labelBox) {
             out.push(`row ${index}: no status box`);
-        } else if (pillBox.width <= 24 || pillBox.x + pillBox.width > rowBox.x + rowBox.width + 1) {
-            out.push(`row ${index}: status ${Math.round(pillBox.width)}px wide at x ${Math.round(pillBox.x)}`);
+        } else if (labelBox.width <= 24 || labelBox.x + labelBox.width > rowBox.x + rowBox.width + 1) {
+            out.push(`row ${index}: status ${Math.round(labelBox.width)}px wide at x ${Math.round(labelBox.x)}`);
         }
     }
     return out;

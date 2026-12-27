@@ -93,7 +93,7 @@ Controls and overlays: `action-row`, `visually-hidden`, `primary`, `tertiary`, `
 
 Surfaces and feedback: `panel-flat`, `panel-head`, `status`, `alert`, `error`, `muted`,
 `badge-warn`, `banner-warn`, `banner-bad`, `banner-info`, `banner-title`, `pill-ok`, `pill-warn`,
-`pill-bad`, `pill-done`, `pill-accent`, `pill-question`, `pill-list`, `task-status`, `task-status-dot`, `is-failed`, `is-answer`, `count`, `switch`, `inbox-chip`.
+`pill-bad`, `pill-done`, `pill-accent`, `pill-question`, `pill-list`, `task-status`, `is-failed`, `is-answer`, `count`, `switch`, `inbox-chip`.
 
 Data display: `table-wrap`, `data`, `sortable`, `align-end`, `asc`, `kv`, `by-user-user`,
 `table-cards`, `cell-wrap`, `data-compact`, `search-field`, `updated-at`, `icon`.

@@ -1258,13 +1258,6 @@
         min-width: 0;
     }
 
-    .task-status-dot {
-        border-radius: 50%;
-        flex: none;
-        height: 8px;
-        width: 8px;
-    }
-
     .task-status .is-failed {
         color: var(--lamp-stop);
         font-weight: 600;

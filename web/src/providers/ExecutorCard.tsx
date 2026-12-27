@@ -70,7 +70,7 @@ export function useExecutorDraft(
 export type ExecutorDraft = ReturnType<typeof useExecutorDraft>;
 
 /**
- * The default executor card: Default and scope chips, Agent (locked when the provider runs one), Default model — the
+ * The default executor card: Default and scope as plain text, Agent (locked when the provider runs one), Default model — the
  * provider's models plus a row for any name typed — and the executor's name. `wait` is why it is dimmed (the models are
  * not known yet); it stays inert until null.
  */
@@ -84,7 +84,7 @@ export function ExecutorCard({
     draft: ExecutorDraft;
     scope: ProviderConnectionScope;
     wait: string | null;
-    /** Whether the Default chip shows: always on the onboarding card; the dialogs show it for a default. */
+    /** Whether the Default label shows: always on the onboarding card; the dialogs show it for a default. */
     isDefault?: boolean;
     /** Why the name cannot be used, said beside its field and tied to it. */
     nameError?: string | null;
@@ -108,8 +108,8 @@ export function ExecutorCard({
             <div className="executor-card-head">
                 <ProviderMark provider={provider} decorative />
                 <span className="name">{draft.name || 'Unnamed executor'}</span>
-                {isDefault ? <span className="chip default">Default</span> : null}
-                <span className="chip">{scope === 'org' ? 'Organization' : 'Personal'}</span>
+                {isDefault ? <span className="muted">Default</span> : null}
+                <span className="muted">{scope === 'org' ? 'Organization' : 'Personal'}</span>
             </div>
             {wait === null ? null : <p className="wait-note">{wait}</p>}
             <div className="model-fields">

@@ -64,6 +64,20 @@ describe('the Connect a provider step', () => {
         expect(screen.queryByRole('checkbox', { name: 'Also create an executor on it' })).toBeNull();
     });
 
+    it('names Default and the scope as plain text on the executor card, never as chips', async () => {
+        const user = userEvent.setup();
+        board();
+        mount();
+        await pasteGoodKey();
+        await next(user);
+        const head = card().querySelector('.executor-card-head')!;
+        for (const text of ['Default', 'Organization']) {
+            const found = within(head as HTMLElement).getByText(text);
+            expect(found.className).toBe('muted');
+        }
+        expect(head.querySelector('.chip, .pill')).toBeNull();
+    });
+
     it('the wizard footer is an action row', async () => {
         const user = userEvent.setup();
         board();
