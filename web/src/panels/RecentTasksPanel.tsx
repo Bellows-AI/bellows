@@ -3,7 +3,6 @@ import type { DataTableColumn } from '../components/DataTable.js';
 import { DataTable } from '../components/DataTable.js';
 import { RelativeTime } from '../components/RelativeTime.js';
 import type { Job } from '../api/useJobs.js';
-import { tokens, wallClock } from '../format.js';
 import { TaskStatus } from '../components/TaskStatus.js';
 import { isPlainSuccess, taskStatusLabel, taskTone } from '../task-tree.js';
 import { taskTitleText } from '../task-title.js';
@@ -20,7 +19,7 @@ const columns = (now: Date | undefined): DataTableColumn<Job>[] => [
         key: 'command',
         label: 'Task',
         cell: (job) => (
-            <Link className="task-title" to={`/tasks/${job.id}`}>
+            <Link className="task-title row-link-target" to={`/tasks/${job.id}`}>
                 {title(job)}
             </Link>
         ),
@@ -53,20 +52,6 @@ const columns = (now: Date | undefined): DataTableColumn<Job>[] => [
                 'unknown'
             ),
         sortValue: (job) => job.author?.name ?? job.author?.login ?? '',
-    },
-    {
-        key: 'runtime',
-        label: 'Context',
-        align: 'end',
-        cell: (job) => tokens(job.runtime?.contextTokens ?? null),
-        sortValue: (job) => job.runtime?.contextTokens ?? null,
-    },
-    {
-        key: 'taskWallClockMs',
-        label: 'Wall clock',
-        align: 'end',
-        cell: (job) => wallClock(job.taskWallClockMs, null),
-        sortValue: (job) => job.taskWallClockMs,
     },
     {
         key: 'finishedAt',
@@ -115,6 +100,7 @@ export function RecentTasksPanel({ jobs, error, now }: { jobs: Job[] | null; err
                     columns={columns(now)}
                     rows={jobs}
                     rowKey={(job) => job.id}
+                    rowClassName={() => 'row-link'}
                     initialSort={{ key: 'finishedAt', direction: 'descending' }}
                     empty={<p className="muted">No completed tasks yet.</p>}
                 />

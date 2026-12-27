@@ -2,6 +2,7 @@ import type { AgentView, InvocationStatus } from '@factory-ai/core/contract';
 import { Link } from 'react-router-dom';
 import { AGENT_SOURCE_LABELS, INVOCATION_STATUS_LABELS, useInvocations } from '../api/agent-ops.js';
 import { RelativeTime } from '../components/RelativeTime.js';
+import { taskTime } from '../format.js';
 import { Skeleton } from '../components/Skeleton.js';
 import { StateNote } from '../components/StateNote.js';
 
@@ -44,7 +45,7 @@ export function AgentInvocationsSection({ agent }: { agent: AgentView }) {
                     </thead>
                     <tbody>
                         {history.items.map((row) => (
-                            <tr key={row.invocation_id}>
+                            <tr key={row.invocation_id} className={row.task_id === null ? undefined : 'row-link'}>
                                 <td data-label="Started">
                                     <RelativeTime at={row.created_at} />
                                 </td>
@@ -66,7 +67,17 @@ export function AgentInvocationsSection({ agent }: { agent: AgentView }) {
                                     )}
                                 </td>
                                 <td data-label="Task">
-                                    {row.task_id === null ? '—' : <Link to={`/tasks/${row.task_id}`}>Open task</Link>}
+                                    {row.task_id === null ? (
+                                        '—'
+                                    ) : (
+                                        <Link
+                                            className="row-link-target"
+                                            to={`/tasks/${row.task_id}`}
+                                            aria-label={`Open task from ${taskTime(row.created_at)}`}
+                                        >
+                                            Open task
+                                        </Link>
+                                    )}
                                 </td>
                             </tr>
                         ))}

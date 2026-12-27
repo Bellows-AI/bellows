@@ -648,6 +648,7 @@ describe('the invocations tab', () => {
                     invocations: [
                         invocation({ reply }),
                         invocation({ invocation_id: 'i2', status: 'running', source: 'ui', task_id: 't2' }),
+                        invocation({ invocation_id: 'i3', status: 'failed', task_id: null }),
                     ],
                     next_before: null,
                 },
@@ -659,17 +660,22 @@ describe('the invocations tab', () => {
                 .getAllByRole('columnheader')
                 .map((th) => th.textContent)
         ).toEqual(['Started', 'Source', 'Status', 'Reply', 'Task']);
-        const [one, two] = within(table).getAllByRole('row').slice(1) as HTMLElement[];
+        const [one, two, three] = within(table).getAllByRole('row').slice(1) as HTMLElement[];
+        // A row with a task is one link stretched over the row; a row without one is plain.
+        expect(one?.classList.contains('row-link')).toBe(true);
+        expect(two?.classList.contains('row-link')).toBe(true);
+        expect(three?.className).toBe('');
+        expect(within(three!).queryByRole('link', { name: /^Open task/ })).toBeNull();
         expect(one?.textContent).toContain('GitHub Action');
         expect(one?.textContent).toContain('Succeeded');
         expect(within(one!).getByRole('link', { name: 'Reply posted' }).getAttribute('href')).toBe(
             'https://github.com/acme/web/pull/7#issuecomment-1'
         );
-        expect(within(one!).getByRole('link', { name: 'Open task' }).getAttribute('href')).toBe('/tasks/t1');
+        expect(within(one!).getByRole('link', { name: 'Open task from 2026-12-01 00:00' }).getAttribute('href')).toBe('/tasks/t1');
         expect(two?.textContent).toContain('Dashboard');
         expect(two?.textContent).toContain('Running');
         expect(two?.textContent).toContain('—');
-        expect(within(two!).getByRole('link', { name: 'Open task' }).getAttribute('href')).toBe('/tasks/t2');
+        expect(within(two!).getByRole('link', { name: 'Open task from 2026-12-01 00:00' }).getAttribute('href')).toBe('/tasks/t2');
     });
 
     it('loads the next page of invocations with the cursor', async () => {
