@@ -197,6 +197,10 @@ spec:
                                 name: {{ include "factory.secretName" . }}
                                 key: commerce-token
                                 optional: true
+                      - name: POSTHOG_PROJECT_TOKEN
+                        value: {{ .Values.dashboard.posthog.projectToken | quote }}
+                      - name: POSTHOG_HOST
+                        value: {{ .Values.dashboard.posthog.host | quote }}
                       {{- include "factory.integrationsEnv" . | nindent 22 }}
                       {{- if and .Values.dashboard.offline .Values.dashboard.repoCloneBase }}
                       # The offline entry reads each repo's .bellows.yaml from this origin.

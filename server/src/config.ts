@@ -1,6 +1,7 @@
 import { CLOUD, DEPLOYMENT_MODES, type DeploymentMode, SELF_HOSTED } from '@factory-ai/core/contract';
 import { loadArtifactsConfig, refuseSecondRetentionKnob, type ArtifactsConfig } from './config-artifacts.js';
 import { loadCommerceConfig, type CommerceConfig } from './config-commerce.js';
+import { loadPostHogConfig, type PostHogConfig } from './config-posthog.js';
 import { type JiraOAuthConfig, type LinearOAuthConfig, loadJiraOAuth, loadLinearOAuth } from './config-integrations.js';
 import {
     loadReplayMaxActivePerOrg,
@@ -156,6 +157,8 @@ export interface AppConfig {
     };
     /** The optional commerce service (COMMERCE_*); off by default. See `config-commerce.ts`. */
     readonly commerce: CommerceConfig;
+    /** Null is off, the default: no visitor step is read or sent. */
+    readonly posthog: PostHogConfig;
     /** The board-hosted MCP server (MCP_*); off by default. See `config-mcp.ts`. */
     readonly mcp: McpConfig;
     /** Batches (BATCHES_ENABLED); off by default. Off: routes answer 404, MCP tools are unlisted, loops do not start. */
@@ -717,6 +720,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, injectedGitHub?
             linear: loadLinearOAuth(env),
         },
         commerce: loadCommerceConfig(env),
+        posthog: loadPostHogConfig(env),
         batches: { enabled: bool(env.BATCHES_ENABLED, false, 'BATCHES_ENABLED') },
         runnerClasses: loadRunnerClassOptions(env.RUNNER_CLASSES),
         deploymentMode,
