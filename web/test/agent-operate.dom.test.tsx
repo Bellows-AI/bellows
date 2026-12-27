@@ -671,11 +671,15 @@ describe('the invocations tab', () => {
         expect(within(one!).getByRole('link', { name: 'Reply posted' }).getAttribute('href')).toBe(
             'https://github.com/acme/web/pull/7#issuecomment-1'
         );
-        expect(within(one!).getByRole('link', { name: 'Open task from 2026-12-01 00:00' }).getAttribute('href')).toBe('/tasks/t1');
+        expect(within(one!).getByRole('link', { name: 'Open task from 2026-12-01 00:00' }).getAttribute('href')).toBe(
+            '/tasks/t1'
+        );
         expect(two?.textContent).toContain('Dashboard');
         expect(two?.textContent).toContain('Running');
         expect(two?.textContent).toContain('—');
-        expect(within(two!).getByRole('link', { name: 'Open task from 2026-12-01 00:00' }).getAttribute('href')).toBe('/tasks/t2');
+        expect(within(two!).getByRole('link', { name: 'Open task from 2026-12-01 00:00' }).getAttribute('href')).toBe(
+            '/tasks/t2'
+        );
     });
 
     it('loads the next page of invocations with the cursor', async () => {

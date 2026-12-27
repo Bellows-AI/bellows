@@ -154,7 +154,15 @@ function SortableHeaderCell<T>({
  * the column actually sorted. The wrapper is a labeled, focusable scroll region — a wide
  * table scrolls inside it, and the page never gains horizontal overflow.
  */
-export function DataTable<T>({ labelledBy, rows, columns, rowKey, initialSort, empty, rowClassName }: DataTableProps<T>) {
+export function DataTable<T>({
+    labelledBy,
+    rows,
+    columns,
+    rowKey,
+    initialSort,
+    empty,
+    rowClassName,
+}: DataTableProps<T>) {
     const [sort, setSort] = useState<SortState | null>(initialSort ?? null);
 
     const sorted = useMemo(() => (sort ? sortRows(rows, columns, sort) : [...rows]), [rows, columns, sort]);

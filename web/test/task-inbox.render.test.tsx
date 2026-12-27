@@ -475,7 +475,12 @@ describe('TaskInboxPage rows — grouping, executor, live line, edges', () => {
             initial: false,
         });
         const classes = rowsOf(html).map((row) => row.match(/^<li class="([^"]*)"/)?.[1]);
-        expect(classes).toEqual(Array(4).fill('inbox-row row-link'));
+        expect(classes).toEqual([
+            'inbox-row row-link',
+            'inbox-row row-link',
+            'inbox-row row-link',
+            'inbox-row row-link',
+        ]);
     });
 });
 
