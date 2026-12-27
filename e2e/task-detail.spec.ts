@@ -718,12 +718,15 @@ test.describe('the follow-up composer attachments', () => {
 
         // Settings must finish its first reads before the trip back, or leaving it cancels them mid-flight.
         // A response resolves on its headers; `finished()` waits for the body too, which a navigation would abort.
-        const settingsLoaded = ['/api/workspace', '/api/repos', '/api/env'].map((path) =>
-            page.waitForResponse((r) => new URL(r.url()).pathname === path).then((r) => r.finished())
-        );
+        // `/settings` lands on an Organization tab: the layout's three reads, then the tab's own (the roster for an
+        // admin on a GitHub board, the notification list otherwise).
+        const loaded = (path: string) =>
+            page.waitForResponse((r) => new URL(r.url()).pathname === path).then((r) => r.finished());
+        const settingsLoaded = ['/api/workspace', '/api/repos', '/api/env'].map(loaded);
+        const tabLoaded = Promise.race([loaded('/api/org/members'), loaded('/api/org/notification-subscriptions')]);
         await page.locator('.sidenav-link', { hasText: 'Settings' }).click();
-        await expect(page).toHaveURL(/\/settings$/);
-        await Promise.all(settingsLoaded);
+        await expect(page).toHaveURL(/\/settings\/organization\/(members|notifications)$/);
+        await Promise.all([...settingsLoaded, tabLoaded]);
         await page.goBack();
         await expect(box).toHaveValue('also check the export');
         await expect(chips.getByText('notes.txt')).toBeVisible();

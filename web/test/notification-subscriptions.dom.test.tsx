@@ -499,14 +499,14 @@ describe('the compact notification rows', () => {
 
 describe('the notification states are StateNote lines', () => {
     /** The note inside one named region: other sections on the page raise their own. */
-    const stateNote = (region: string) => screen.getByRole('region', { name: region }).querySelector('.state-note');
+    const stateNote = (region: string) =>
+        screen.queryByRole('region', { name: region })?.querySelector('.state-note') ?? null;
 
     it('an empty organization shows the empty note and one Add button to an admin', async () => {
         stubFetch(boardHandler(settingsBoard()));
         renderPageAt('/settings/organization/notifications');
 
-        await screen.findByRole('region', { name: 'Organization notifications' });
-        expect(stateNote('Organization notifications')?.textContent).toBe('No notifications yet.');
+        await waitFor(() => expect(stateNote('Organization notifications')?.textContent).toBe('No notifications yet.'));
         expect(screen.getAllByRole('button', { name: ADD_SUBSCRIPTION_LABEL })).toHaveLength(1);
         expect(screen.queryByRole('table')).toBeNull();
     });
@@ -515,8 +515,7 @@ describe('the notification states are StateNote lines', () => {
         stubFetch(boardHandler(settingsBoard({ role: MEMBER_ROLE })));
         renderPageAt('/settings/organization/notifications');
 
-        await screen.findByRole('region', { name: 'Organization notifications' });
-        expect(stateNote('Organization notifications')?.textContent).toBe('No notifications yet.');
+        await waitFor(() => expect(stateNote('Organization notifications')?.textContent).toBe('No notifications yet.'));
         expect(screen.queryByRole('button', { name: ADD_SUBSCRIPTION_LABEL })).toBeNull();
     });
 
@@ -524,8 +523,9 @@ describe('the notification states are StateNote lines', () => {
         stubFetch(boardHandler(settingsBoard({ role: MEMBER_ROLE })));
         renderPageAt('/settings/workspace');
 
-        await screen.findByRole('region', { name: 'My notifications' });
-        expect(stateNote('My notifications')?.textContent).toBe(`${NO_SUBSCRIPTIONS_NOTE} ${EMPTY_WRITER_NOTE}`);
+        await waitFor(() =>
+            expect(stateNote('My notifications')?.textContent).toBe(`${NO_SUBSCRIPTIONS_NOTE} ${EMPTY_WRITER_NOTE}`)
+        );
         expect(screen.getAllByRole('button', { name: ADD_SUBSCRIPTION_LABEL })).toHaveLength(1);
     });
 
