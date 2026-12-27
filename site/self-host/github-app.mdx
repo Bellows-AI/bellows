@@ -8,9 +8,9 @@ Bellows uses two GitHub registrations. They are separate on purpose: signing som
 | Registration | Used for | Gives Bellows |
 | --- | --- | --- |
 | **GitHub App** | Repository access. Installed on each organization or account. | App id and private key |
-| **GitHub OAuth App** | Sign-in. Lists the installations a person can see. | Client id and client secret |
+| **GitHub OAuth App** | Sign-in. Tells Bellows who a person is, and nothing else. | Client id and client secret |
 
-An organization in Bellows is one installation of the GitHub App. Installation access is membership: whoever can see an installation can sign in to that organization.
+An organization in Bellows is one installation of the GitHub App. Active members of the GitHub organization can sign in to it. An App installed on a personal account admits that account only. Outside collaborators cannot sign in.
 
 You need the public URL of your dashboard first. This page writes it as `https://bellows.example.com`. It becomes `auth.publicUrl` in Helm, or `PUBLIC_URL` in the environment.
 
@@ -58,7 +58,7 @@ In GitHub, go to **Settings**, **Developer settings**, **GitHub Apps**, **New Gi
 | Checks | Read | Read check results for a pull request. |
 | Actions | Read | `gh pr checks` needs it to read a workflow run. |
 | Commit statuses | Read | Optional. Only for batch pull request observation. |
-| Members (organization permission) | Read | Who belongs to the organization and who owns it. GitHub organization owners sign in as admins, and a person removed from the organization loses access within 10 minutes. |
+| Members (organization permission) | Read | Required for sign-in. Who belongs to the organization and who owns it. GitHub organization owners sign in as admins, and a person removed from the organization loses access within 10 minutes. |
 
 For each run, Bellows (through the gateway) asks GitHub for a short-lived token limited to the one repository and to Contents (write), Pull requests (write), Issues (write), Checks (read) and Actions (read). If the installation holds less than that, GitHub refuses with a 422 and the error names the missing permission. Add the permission in the App settings, then accept the update on the installation.
 
@@ -85,7 +85,11 @@ In GitHub, go to **Settings**, **Developer settings**, **OAuth Apps**, **New OAu
 - **Homepage URL**: your dashboard URL.
 - **Authorization callback URL**: `https://bellows.example.com/api/auth/github/callback`. It is `<PUBLIC_URL>/api/auth/github/callback` and must match what Bellows sends.
 
-Create it, generate a client secret, and keep the client id and secret. Bellows requests only the `read:org` scope, so it can list the installations a person can see. It reads no repository data at sign-in.
+Create it, generate a client secret, and keep the client id and secret. Bellows requests no scopes, so the token GitHub issues at sign-in reads public data only. Bellows checks who belongs to an organization with the GitHub App instead.
+
+<Warning>
+Use the client id of the OAuth App, not the one on the GitHub App page (that one starts with `Iv`). With the GitHub App's client id, GitHub asks every person to let Bellows "Act on your behalf". After you switch from one to the other, each person authorizes once more.
+</Warning>
 
 ## 3. Give the values to Bellows
 
@@ -131,9 +135,9 @@ Helm install details are in [Kubernetes and Helm](/self-host/kubernetes).
 Later:
 
 - **More repositories.** Update the installation on GitHub, then open **Settings → Repositories**.
-- **More people.** Anyone who can see the installation can sign in. To invite someone, an admin copies the sign-in link from **Settings → Organization**, section **Invite members**. The link opens the organization choice with that organization marked as requested, so someone who already uses Bellows elsewhere can add it. With the Members permission accepted, that section also lists the GitHub organization's members who have not signed in yet. See [Connections](/guides/connections) for what members connect.
+- **More people.** Any active member of the GitHub organization can sign in. To invite someone, an admin copies the sign-in link from **Settings → Organization**, section **Invite members**. The link opens the organization choice with that organization marked as requested, so someone who already uses Bellows elsewhere can add it. With the Members permission accepted, that section also lists the GitHub organization's members who have not signed in yet. See [Connections](/guides/connections) for what members connect.
 - **Changed permissions.** GitHub asks an installation owner to accept the update. Runs fail with the 422 above until they do.
-- **Members (read) added to an existing App.** Every installation must accept the update. Until it does, that organization keeps the older rules: the first person to sign in becomes admin, and a person removed on GitHub loses access only through the webhook or at their next sign-in. Nobody is demoted or removed while the permission is missing.
+- **Members (read) added to an existing App.** Every installation must accept the update. Accept it before you upgrade to a version that signs people in with a scope-free OAuth App. Until an installation accepts it, people who already have access to that organization keep it, and nobody new can sign in to it. A person removed on GitHub loses access only through the webhook. Nobody is demoted or removed while the permission is missing.
 
 <Note>
 Every member sees every repository the organization tracks. GitHub repository permissions are not projected into Bellows. Treat membership as write access to those repositories.
