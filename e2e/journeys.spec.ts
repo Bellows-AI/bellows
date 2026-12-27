@@ -126,7 +126,8 @@ test.describe('task journeys', () => {
         // Inbox row: the closed task is past, reads Done and wears the done dot.
         await page.goto('/tasks?state=past');
         const row = page.locator('.inbox-row', { hasText: parkedReviewWaitThread[0]!.command });
-        await expect(row.locator('.inbox-state .pill')).toHaveText('Done');
+        await expect(row.locator('.inbox-state')).toHaveText('Done');
+        await expect(row.locator('.inbox-state .visually-hidden')).toHaveText('Done');
         await expect(row.locator('.sidenav-dot-done')).toBeVisible();
         await expect(row).not.toContainText('Waiting for review');
         await shoot(page, 'wait', 'inbox-done', theme);

@@ -17,6 +17,7 @@ contracts: [../design-system.md](../design-system.md).
 - The tab counts read `navigation.counts`, never the applied filters — a filtered view still
   shows the organization total. Needs attention counts `running + review`, the server's own
   `attention` predicate (every task not yet closed).
+- A tab draws and names its count only above 0. A row's status is `TaskStatus` beside the row's own dot; a plain success (`isPlainSuccess`) keeps its label for screen readers only, a terminal wait keeps its reason ("Review timed out"). Rows name no executor or repository icon and day headings no count.
 - `review` stays a URL state without a tab (the sidenav's "more need review" link opens it); it
   shows as a removable "State: Needs review" chip.
 - Filters live in the URL: search applies on Enter, the repository, author and sort triggers on
@@ -28,8 +29,8 @@ contracts: [../design-system.md](../design-system.md).
 Classes defined here: `inbox-new`, `inbox-tabs`, `inbox-tab`, `inbox-tab-count`, `inbox-toolbar`,
 `inbox-search`, `inbox-toolbar-divider`, `inbox-trigger`, `inbox-trigger-value`, `is-applied`,
 `inbox-author-panel`, `inbox-author-field`, `inbox-chips`, `inbox-chip-remove`, `inbox-clear`,
-`inbox-list`, `inbox-group`, `inbox-group-head`, `inbox-group-count`, `inbox-rows`, `inbox-row`,
+`inbox-list`, `inbox-group`, `inbox-group-head`, `inbox-rows`, `inbox-row`,
 `inbox-mark`, `inbox-title`, `inbox-summary`, `is-live`,
-`inbox-state`, `inbox-state-waiting`, `inbox-state-done`, `inbox-repo`, `inbox-repo-name`,
-`inbox-executor`, `inbox-author`, `inbox-cell-text`, `inbox-when`, `inbox-empty`, `inbox-error`,
+`inbox-state`, `inbox-repo`, `inbox-repo-name`,
+`inbox-author`, `inbox-cell-text`, `inbox-when`, `inbox-empty`, `inbox-error`,
 `inbox-footer`, `inbox-note`.

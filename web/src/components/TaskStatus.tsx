@@ -21,19 +21,27 @@ const EMPHASIS: Partial<Record<TaskTone, string>> = { failed: 'is-failed', answe
  * A task's status as a dot and plain text — the one grammar the inbox, the task header and the
  * recent-tasks table share. Status never rides on color alone: the label always renders. `quiet`
  * moves a plain success's label out of sight for screen readers only; a failure and a question
- * ignore it.
+ * ignore it. `dot={false}` is for a row that already leads with its own mark.
  */
-export function TaskStatus({ label, tone, quiet = false }: { label: string; tone: TaskTone; quiet?: boolean }) {
+export function TaskStatus({
+    label,
+    tone,
+    quiet = false,
+    dot = true,
+}: {
+    label: string;
+    tone: TaskTone;
+    quiet?: boolean;
+    dot?: boolean;
+}) {
     const emphasis = EMPHASIS[tone];
     const hidden = quiet && emphasis === undefined;
     const classes = [emphasis, hidden ? 'visually-hidden' : undefined].filter(Boolean).join(' ');
     return (
         <span className="task-status">
-            <span
-                className="task-status-dot"
-                style={{ background: DOT_COLOR[tone] }}
-                aria-hidden="true"
-            />
+            {dot ? (
+                <span className="task-status-dot" style={{ background: DOT_COLOR[tone] }} aria-hidden="true" />
+            ) : null}
             <span className={classes === '' ? undefined : classes}>{label}</span>
         </span>
     );
