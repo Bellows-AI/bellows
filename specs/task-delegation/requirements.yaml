@@ -6,7 +6,7 @@
 # U1 to U4 and U11 were answered by the owner's own statement of the feature and not asked again.
 format: 1
 id: task-delegation
-revision: 12
+revision: 13
 review: pending
 origin: >-
   A running task without a repository can start and steer other tasks, and any task of the organization can be stopped
@@ -146,7 +146,8 @@ inputs:
       Whether a person or a coordinator stopped, or a person archived, a task above this one, at any distance along the parent links, while
       this run was queued, waiting or running. It counts also when the task above had no unfinished run itself. none: no
       such stop. A task above that finished, failed, lost its runner or
-      was ended by a limit of the plan is none, and so is a stop that is older than this run. unconfirmed: the read that would tell failed.
+      was ended by a limit of the plan is none, and so is a stop that is older than this run. An archive
+      above counts for a newer run too, until this task was archived with it. unconfirmed: the read that would tell failed.
   - id: asker.run
     type: enum
     values: [going, ended, unconfirmed]
@@ -162,7 +163,8 @@ inputs:
     type: enum
     values: [archived, restored, none, unconfirmed]
     meaning: >-
-      What an archive above asks of this task. archived: a task above was archived, and this one was not archived with it
+      What an archive above asks of this task, as read while holding its job row in the transaction that changes it.
+      archived: a task above was archived, and this one was not archived with it
       yet. restored: this one was archived with a task above, and that task or one between them was unarchived since.
       none: neither, as when a person archived this one by itself, or unarchived it alone after it was taken along.
       unconfirmed: the read that would tell failed.
@@ -172,7 +174,8 @@ inputs:
     meaning: >-
       A task to be removed and everything below it, taken together with the batch any of them belongs to, as read while
       holding all their job rows and before anything of theirs is destroyed. running: a run of one of them is queued,
-      waiting or running. kept: no run is, but one of them is archived or not past the retention window yet. idle:
+      waiting or running. kept: no run is, but one of them is archived, is still to be archived with a
+      task above, or is not past the retention window yet. idle:
       neither. unconfirmed: the read that would tell failed.
 
 events:
@@ -199,7 +202,7 @@ events:
     changes: [subtree.state]
   - id: stopped_above
     meaning: A task above this one is stopped, by a person or by a coordinator, or archived by a person.
-    changes: [above.stop, above.archive, attempt.at_commit]
+    changes: [above.stop, above.archive, subtree.state, attempt.at_commit]
   - id: unarchived_above
     meaning: A person unarchives a task above this one.
     changes: [above.archive]
@@ -709,6 +712,11 @@ scenarios:
     after: board_unreadable
     when: { root.role: subtask, above.stop: none, asker.run: unconfirmed, run.unfinished: true }
     then: look_again
+  - id: R35.S3
+    name: A person follows up a finished task after the one above was archived and before the archive reaches it
+    after: stopped_above
+    when: { above.stop: asked, run.unfinished: true }
+    then: stop_below
   - id: R36.S2
     name: The database fails while the cascade looks for a stop above
     after: board_unreadable
@@ -731,6 +739,15 @@ scenarios:
     after: stopped_above
     when: { above.stop: asked, run.unfinished: true }
     then: stop_below
+  - id: R45.S2
+    name: A task is past the retention window, and the archive of the one above has not reached it yet
+    after: stopped_above
+    when: { subtree.state: kept }
+    then: refuse_removal
+  - id: R48.S2
+    name: A person unarchives a task alone just before a delayed archive from above writes
+    when: { above.archive: none }
+    then: keep_place
   - id: R46.S1
     name: A person archives a coordinator that started a finished task
     after: stopped_above
@@ -1269,7 +1286,7 @@ unknowns:
     question: What happens to the tasks below when a person archives a task?
     today: >-
       Nothing. Archiving stops the unfinished runs of the task itself, takes it off the list and keeps it for good. The
-      tasks below stay on the list and run on.
+      tasks it started stay on the list and run on; only its declared reviews are stopped.
     options:
       - Nothing, as today, unless archiving stopped a run, which U21 takes down to them.
       - They are stopped and archived with it.
