@@ -119,6 +119,13 @@ describe('specs/task-delegation/requirements.yaml', () => {
             expect(when).toMatchObject({ 'attempt.kind': 'turn', 'attempt.at_commit': 'live' });
     });
 
+    it('shows a task only its own thread and its subtree', () => {
+        const reads = rowsThat('perform').filter(
+            (when) => when['caller.kind'] !== 'person' && [when['call.kind']].flat().includes('read')
+        );
+        expect(reads.map((when) => when['call.target'])).toEqual([['none', 'own', 'subtree']]);
+    });
+
     it('lets a task with a repository start only subtasks, on its repository, which change neither its files nor anything outside', () => {
         const starts = taskWrites.filter((when) => [when['caller.kind']].flat().includes('task'));
         expect(starts.map((when) => when['call.kind'])).not.toContain('create');
@@ -126,6 +133,7 @@ describe('specs/task-delegation/requirements.yaml', () => {
         expect(rowsThat('refuse_write')).toEqual([
             { 'root.role': 'subtask', 'run.writes': 'outside' },
             { 'root.role': 'subtask', 'run.writes': 'parent_volume' },
+            { 'run.writes': 'other_credential' },
         ]);
     });
 

@@ -6,7 +6,7 @@
 # U1 to U4 and U11 were answered by the owner's own statement of the feature and not asked again.
 format: 1
 id: task-delegation
-revision: 6
+revision: 7
 review: pending
 origin: >-
   A running task without a repository can start and steer other tasks, and any task of the organization can be stopped
@@ -72,8 +72,9 @@ inputs:
     type: enum
     values: [live, moving, ended, unreadable]
     meaning: >-
-      The same lookup, repeated in the transaction that writes and holding the caller's job row, so that no stop and no
-      claim can come between it and the write. The values mean what they mean for attempt.seen.
+      The same lookup, repeated in the transaction that writes and holding the job rows of the caller and of every task
+      above it, so that no stop and no claim can come between it and the write. The values mean what they mean for
+      attempt.seen, and ended is also a run during which a task above was stopped, before the cascade reached it.
   - id: attempt.kind
     type: enum
     values: [turn, review, replay]
@@ -128,9 +129,10 @@ inputs:
       coordinator any one the call names, or none. out_of_reach: another one than its own for a task.
   - id: run.writes
     type: enum
-    values: [nothing, scratch, parent_volume, outside]
+    values: [nothing, scratch, parent_volume, outside, other_credential]
     meaning: >-
-      What a run asks to change. scratch: files of its own; for any run but a subtask's that is its whole workspace.
+      What a run asks to change. other_credential: any call, a read too, with the credential of another run, such as
+      through a relay that a helper can reach because it runs next to the task it helps. scratch: files of its own; for any run but a subtask's that is its whole workspace.
       parent_volume: the volume of the task that started it, which only a subtask is given. outside: anything else, such
       as a push, a pull request, a comment or a write through a connection. nothing: no change; handing its result to the
       task that started it is none.
@@ -140,8 +142,8 @@ inputs:
     meaning: >-
       Whether a person or a coordinator stopped a task above this one, at any distance along the parent links, while
       this run was queued, waiting or running. none: no such stop. A task above that finished, failed, lost its runner or
-      was ended by a limit of the plan is none, and so is a stop that is older than this run. unconfirmed: the read that
-      would tell failed.
+      was ended by a limit of the plan is none, and so is a stop that is older than this run. A stop still counts when
+      the stopped task was removed after it. unconfirmed: the read that would tell failed.
   - id: run.unfinished
     type: bool
     meaning: The run of the task below is queued, waiting or running.
@@ -164,7 +166,7 @@ events:
     changes: [attempt.seen, attempt.at_commit, call.target, above.stop]
   - id: stopped_above
     meaning: A task above this one is stopped, by a person or by a coordinator.
-    changes: [above.stop]
+    changes: [above.stop, attempt.at_commit]
 
 actions:
   - id: admit
@@ -202,8 +204,8 @@ actions:
   - id: refuse_write
     by: carrier
     meaning: >-
-      Refuse the change. The carrier is whatever would make it: the credential gateway for the agent's own calls, the
-      driver for what is published after the run, the mount for files.
+      Refuse the change or the call. The carrier is whatever would make it: the credential gateway for the agent's own calls, the
+      driver for what is published after the run, the mount for files, the relay for a credential it adds.
   - id: stop_below
     by: cascade
     meaning: Stop the run as a person's stop of it would. It is judged from recorded state, so a restart repeats it.
@@ -218,17 +220,17 @@ assumptions:
   - id: A1
     statement: A runner holds no credential for the board's person routes except its gateway token, so refusing the token there refuses the task.
   - id: A2
-    statement: A job whose lease lapsed is claimed again while drivers run, and its new attempt gets a working token.
+    statement: A job whose lease lapsed is claimed again while drivers run, unless it was stopped, removed or has no attempts left, and its new attempt gets a working token.
   - id: A3
     statement: The parent of a task is written only by the board from the caller's token and never changes, except that it is cleared when the parent is removed.
   - id: A4
     statement: The board's rules see a call as a task's only after the gate admitted its token.
   - id: A5
-    statement: A stop, a settle and a new claim all change the caller's job row, so they wait for a transaction that holds it.
+    statement: A stop, a settle and a new claim of a task all change its job row, so they wait for a transaction that holds it.
   - id: A6
     statement: How a thread was started is written by the board when it starts and never changes.
   - id: A7
-    statement: The volume of a task is not deleted while a subtask of it is queued or running.
+    statement: The volume of a task is not deleted while a subtask of it is queued, waiting or running. When a recovery replaces it, the subtask is interrupted and runs again on the new one.
   - id: A8
     statement: The cascade looks again at every unfinished run that has a parent until the run ends, and a read that failed answers in the end.
 
@@ -307,7 +309,7 @@ guarantees:
     when: { caller.kind: person, user.allowed: true }
     must: perform
   - id: R16
-    statement: A coordinator or a task whose runner was lost SHALL eventually be admitted again, through its next attempt.
+    statement: A coordinator or a task whose runner was lost SHALL eventually be admitted again, through its next attempt, unless it was stopped, removed or has no attempts left.
     sources: S8
     assumes: A2
     when: { call.door: mcp, attempt.seen: moving, root.role: [coordinator, task], attempt.kind: turn }
@@ -386,7 +388,7 @@ guarantees:
   - id: R31
     statement: The carrier SHALL NOT refuse anything else because of these rules, such as a parent's change to its own files while a subtask reads them.
     sources: [U15, U19]
-    when: { root.role: [coordinator, task, agent] }
+    when: { root.role: [coordinator, task, agent], run.writes: [nothing, scratch, parent_volume, outside] }
     must: carry_out
   - id: R32
     statement: The catalog SHALL NOT offer a task with a repository the start of another task.
@@ -415,12 +417,18 @@ guarantees:
     sources: [S6, U21]
     when: { above.stop: [none, unconfirmed] }
     must_not: stop_below
+    open: U22
   - id: R37
     statement: The cascade SHALL read again when it could not read whether a task above an unfinished run was stopped.
     sources: [S6, U21]
     assumes: A8
     when: { above.stop: unconfirmed, run.unfinished: true }
     must: look_again
+  - id: R38
+    statement: The carrier SHALL NOT let a run act with the credential of another run, the task it helps included.
+    sources: [U1, U2, U5, U13]
+    when: { run.writes: other_credential }
+    must: refuse_write
 
 scenarios:
   - id: R1.S1
@@ -505,6 +513,11 @@ scenarios:
     after: [admit, attempt_stopped]
     when: { caller.kind: [coordinator, task], attempt.kind: turn, attempt.at_commit: ended, call.kind: create, user.allowed: true, tree.room: free }
     then: refuse_call
+  - id: R22.S2
+    name: A person stops a coordinator, and a coordinator it started creates a task before the cascade reaches it
+    after: [admit, stopped_above]
+    when: { caller.kind: coordinator, attempt.kind: turn, attempt.at_commit: ended, call.kind: create, user.allowed: true, tree.room: free }
+    then: refuse_call
   - id: R23.S1
     name: The lease lapses between the gate and the write
     after: [admit, runner_lost]
@@ -550,6 +563,10 @@ scenarios:
     name: A subtask copies the files to its scratch space and runs the tests there
     when: { root.role: subtask, run.writes: scratch }
     then: carry_out
+  - id: R38.S1
+    name: A reviewing subtask calls the board through the relay of its parent, which runs beside it
+    when: { root.role: subtask, run.writes: other_credential }
+    then: refuse_write
   - id: R35.S1
     name: A person stops a coordinator while a task it started has a review running
     after: stopped_above
@@ -810,9 +827,14 @@ decisions:
     because: [R30, R34]
   - id: D53
     by: carrier
-    when: { root.role: [coordinator, task, agent] }
+    when: { root.role: [coordinator, task, agent], run.writes: [nothing, scratch, parent_volume, outside] }
     then: carry_out
     because: R31
+  - id: D59
+    by: carrier
+    when: { run.writes: other_credential }
+    then: refuse_write
+    because: R38
   - id: D55
     by: cascade
     when: { above.stop: asked, run.unfinished: true }
@@ -823,6 +845,7 @@ decisions:
     when: { above.stop: none, run.unfinished: true }
     then: leave_alone
     because: R36
+    open: U22
   - id: D58
     by: cascade
     when: { above.stop: unconfirmed, run.unfinished: true }
@@ -864,7 +887,7 @@ unknowns:
     options:
       - Leave it to people, as today.
       - Offer it to coordinators under the same caps as a create.
-    decided: Yes. Offer it to coordinators under the same caps as a create.
+    decided: Yes. Offer it to coordinators under the same caps as a create, except the depth cap, which U17 lifts for subtasks.
   - id: U5
     question: May a saved agent's task read the board, for example the list of tasks or another task's result?
     today: No. Its token is refused before any tool, because it has a repository.
@@ -990,7 +1013,7 @@ unknowns:
       - No. The parent waits until the subtask is done.
     decided: >-
       Yes. The parent chooses to wait or to go on. The subtask sees the changes, so its result says whether the files
-      changed while it ran.
+      changed while it ran, also when they were changed back, or that this is not known.
   - id: U20
     question: What does a subtask of a coordinator work on, when the coordinator has no repository?
     today: There are no subtasks. A coordinator has a volume without a checkout.
@@ -1001,7 +1024,7 @@ unknowns:
     decided: The coordinator's volume, read-only, and a read-only checkout of a repository when the call names one.
   - id: U21
     question: What happens to the tasks below when a task is stopped?
-    today: Nothing. They run on.
+    today: Nothing. They run on. Only a declared review is stopped with the task that asked for it.
     options:
       - Nothing, as today.
       - Its subtasks are stopped, and the tasks it started run on.
@@ -1009,3 +1032,12 @@ unknowns:
     decided: >-
       Everything below it is stopped. A task above that ends in any other way stops nothing, a limit of the plan
       included, and a run started after the stop is not touched by it.
+  - id: U22
+    question: What happens to a running subtask when the run of its parent finishes, fails or is ended by a limit, without a stop?
+    today: >-
+      There are no subtasks. A declared review is stopped when the run that asked for it ends, however it ends. A task
+      that a coordinator started runs on.
+    options:
+      - It is stopped, as a declared review today.
+      - It runs on, and its result is there for the parent's next run.
+      - It runs on when the parent finished, and is stopped when the parent failed or was ended by a limit.
