@@ -25,6 +25,9 @@ export interface InstallationAccount {
     accountId?: number;
 }
 
+/** The installations `who` may sign in to; `stored` holds the installation ids the account already has. */
+export type ReachableInstallations = (who: GitHubIdentity, stored: readonly string[]) => Promise<InstallationAccount[]>;
+
 /**
  * The calls the OAuth exchange needs, behind a seam.
  *
