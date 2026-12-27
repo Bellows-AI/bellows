@@ -73,7 +73,7 @@ interface Held {
 const HELD: readonly Held[] = [
     { route: 'dashboard', path: '/', read: /\/api\/stats/ },
     { route: 'inbox', path: '/tasks', read: /\/api\/tasks/, loading: 'Loading tasks…' },
-    { route: 'settings-repos', path: '/settings/repos', read: /\/api\/repos/, loading: 'Loading environment…' },
+    { route: 'settings-repos', path: '/settings/repos', read: /\/api\/repos/ },
     { route: 'settings-workspace', path: '/settings/workspace', read: /\/api\/env/, loading: 'Loading environment…' },
     {
         route: 'settings-providers',
