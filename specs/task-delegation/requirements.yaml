@@ -6,7 +6,7 @@
 # U1 to U4 and U11 were answered by the owner's own statement of the feature and not asked again.
 format: 1
 id: task-delegation
-revision: 10
+revision: 11
 review: pending
 origin: >-
   A running task without a repository can start and steer other tasks, and any task of the organization can be stopped
@@ -16,8 +16,8 @@ scope: >-
   Calls a running attempt makes to the board with its gateway token, and which tools it is offered. The gate judges the
   token; the board judges each call of an admitted task and each call of a person; the catalog lists the tools; the
   carrier judges what a run changes; the cascade takes a stop down to the tasks below, and ends a subtask with the run that asked for it;
-  the remover judges the removal of a task, by a person or by expiry. Left out:
-  what a person may do (only that these rules do not narrow it, but for a removal), what the invocation of an agent checks (disabled agent,
+  the remover judges the removal of a task, which today only the retention window causes. Left out:
+  what a person may do (only that these rules do not narrow it), what the invocation of an agent checks (disabled agent,
   repository, input), a request repeated under the same idempotency key, how a result is handed back, spend and tree-wide budgets, a grant per target
   repository, durable waits and wakes, how long a task's volume lasts, where a subtask's runner is placed, and
   AUTH_MODE=none, where every route is open.
@@ -150,7 +150,8 @@ inputs:
     meaning: >-
       The run that asked for this run of a subtask, by a spawn, a follow-up or a retry. going: it is queued, waiting or
       running, also while it moves to another runner, or a person asked. ended: it finished, failed, was ended by a
-      limit or has no attempts left. unconfirmed: the read that would tell failed.
+      limit or has no attempts left. unconfirmed: the read that would tell failed. A run that the board starts by itself to
+      continue another one, as after a wait or in a workflow, keeps the asker of the run it continues.
   - id: run.unfinished
     type: bool
     meaning: The run of the task below is queued, waiting or running.
@@ -158,9 +159,10 @@ inputs:
     type: enum
     values: [idle, running, kept, unconfirmed]
     meaning: >-
-      A task to be removed and everything below it, taken together. running: a run of one of them is running. kept: none
-      is running, but one of them may not be removed by the rules that hold for it alone, as a task of a batch, or for an
-      expiry one that is archived or not past the window yet. idle: neither. unconfirmed: the read that would tell failed.
+      A task to be removed and everything below it, taken together with the batch any of them belongs to, as read while
+      holding all their job rows and before anything of theirs is destroyed. running: a run of one of them is queued,
+      waiting or running. kept: no run is, but one of them is archived or not past the retention window yet. idle:
+      neither. unconfirmed: the read that would tell failed.
 
 events:
   - id: attempt_stopped
@@ -202,7 +204,7 @@ actions:
     by: board
     meaning: >-
       Do what was asked, under the rules that hold for a person too: a running task takes no follow-up and a finished one
-      no stop. The removal of a task is judged by the remover. A create or a spawn records the caller's thread as the parent. A spawned subtask gets its parent's volume
+      no stop. A create or a spawn records the caller's thread as the parent. A spawned subtask gets its parent's volume
       read-only, with the files as they are at each moment, and scratch space of its own. For a coordinator that names a
       repository, a checkout of it is added, which the subtask cannot change either.
     changes: [tree.room, call.target]
@@ -237,10 +239,12 @@ actions:
     meaning: Change nothing now and read again later, since the answer proved nothing.
   - id: remove_subtree
     by: remover
-    meaning: Remove the task and everything below it in one transaction, each as a removal of it alone would.
+    meaning: >-
+      Mark the task and everything below it as going, in one transaction, and then destroy their objects and rows. From
+      the mark on none of them takes a run, a child, a change or an object.
   - id: refuse_removal
     by: remover
-    meaning: Remove nothing. A person is told which task is in the way; an expiry tries again at its next pass.
+    meaning: Destroy nothing of any of them, and judge again at the next pass.
 
 assumptions:
   - id: A1
@@ -260,7 +264,7 @@ assumptions:
   - id: A8
     statement: The cascade looks again at every unfinished run that has a parent until the run ends, and a read that failed answers in the end.
   - id: A9
-    statement: A claim, and a write that starts or continues a run, waits for a removal that holds the job row of the task or of one above it.
+    statement: A claim, an archive, and a write that starts or continues a run or adds a child, change the job row of that task or its parent, so they wait for a removal that holds it.
 
 guarantees:
   - id: R1
@@ -332,7 +336,7 @@ guarantees:
     when: { caller.kind: [coordinator, task], call.kind: other }
     must: refuse_call
   - id: R15
-    statement: The board SHALL NOT refuse a person anything because of these rules, except a removal that R44 or R45 refuses.
+    statement: The board SHALL NOT refuse a person anything because of these rules.
     sources: U11
     when: { caller.kind: person, user.allowed: true }
     must: perform
@@ -456,6 +460,7 @@ guarantees:
     sources: [U21, U22]
     when: { root.role: [coordinator, task, agent], above.stop: none }
     must_not: stop_below
+    open: U24
   - id: R40
     statement: The cascade SHALL stop an unfinished subtask when the run that asked for it has ended, however it ended.
     sources: U22
@@ -485,7 +490,7 @@ guarantees:
     when: { subtree.state: idle }
     must: remove_subtree
   - id: R44
-    statement: The remover SHALL NOT remove a task while a run of it or of a task below it is running.
+    statement: The remover SHALL NOT remove a task while a run of it or of a task below it is unfinished.
     sources: U23
     assumes: A9
     when: { subtree.state: running }
@@ -653,6 +658,11 @@ scenarios:
     after: runner_lost
     when: { root.role: subtask, above.stop: none, asker.run: going, run.unfinished: true }
     then: leave_alone
+  - id: R41.S2
+    name: A person follows up a finished review, and the task that first asked for it ends
+    after: asker_ended
+    when: { root.role: subtask, above.stop: none, asker.run: going, run.unfinished: true }
+    then: leave_alone
   - id: R42.S1
     name: The database fails while the cascade looks whether the caller of a review has ended
     after: board_unreadable
@@ -664,11 +674,11 @@ scenarios:
     when: { above.stop: unconfirmed, run.unfinished: true }
     then: look_again
   - id: R43.S1
-    name: A person removes a finished coordinator whose tasks have finished too
+    name: A coordinator and every task it started are past the retention window
     when: { subtree.state: idle }
     then: remove_subtree
   - id: R44.S1
-    name: A person removes a finished coordinator while a task it started still runs
+    name: A coordinator is past the retention window while a task it started still runs
     when: { subtree.state: running }
     then: refuse_removal
   - id: R45.S1
@@ -938,6 +948,7 @@ decisions:
     when: { root.role: [coordinator, task, agent], above.stop: none, run.unfinished: true }
     then: leave_alone
     because: R39
+    open: U24
   - id: D60
     by: cascade
     when: { root.role: subtask, above.stop: none, asker.run: going, run.unfinished: true }
@@ -1135,7 +1146,7 @@ unknowns:
       - No. The parent waits until the subtask is done.
     decided: >-
       Yes. The parent chooses to wait or to go on. The subtask sees the changes, so its result says whether the files
-      changed while it ran, also when they were changed back, or that this is not known.
+      changed while it ran, also when they were changed back, or that this is not known because the check failed.
   - id: U20
     question: What does a subtask of a coordinator work on, when the coordinator has no repository?
     today: There are no subtasks. A coordinator has a volume without a checkout.
@@ -1165,15 +1176,26 @@ unknowns:
       - It runs on when the parent finished, and is stopped when the parent failed or was ended by a limit.
     decided: >-
       It is stopped, as a declared review today. A caller that wants the result waits for it within its run. A run that
-      waits or moves to another runner has not ended. A task that a coordinator started still runs on.
+      waits or moves to another runner has not ended. A task that a coordinator started still runs on, and so does a
+      run of a subtask that a person asked for by a follow-up or a retry.
   - id: U23
     question: What happens to the tasks below when a task is removed?
-    today: They are kept and lose the link to it. A task is not removed while one of its own runs is running.
+    today: >-
+      They are kept and lose the link to it. Only the retention window removes a task, once its own runs are over and past
+      the window. A person cannot remove one, only archive it, and an archived task is never removed.
     options:
       - They become independent, as today.
       - They move up to the task above the removed one.
       - They are removed with it.
       - The task cannot be removed while anything below it is unfinished.
     decided: >-
-      They are removed with it. As for the task itself today, nothing is removed while a run of any of them is running.
-      An expiry waits until all of them are past the window.
+      They are removed with it. Nothing is removed until all of them are past the window and none is archived.
+  - id: U24
+    question: What happens to the tasks below when a person archives a task?
+    today: >-
+      Nothing. Archiving stops the unfinished runs of the task itself, takes it off the list and keeps it for good. The
+      tasks below stay on the list and run on.
+    options:
+      - Nothing, as today, unless archiving stopped a run, which U21 takes down to them.
+      - They are stopped and archived with it.
+      - They are stopped and stay on the list.
