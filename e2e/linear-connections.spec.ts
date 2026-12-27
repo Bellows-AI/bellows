@@ -156,7 +156,11 @@ test('a denied consent says so and leaves no connection', async ({ page }) => {
 
     await expect(page.getByText('Linear consent was denied; nothing was connected.')).toBeVisible();
     await expect(page.getByRole('link', { name: new RegExp(WORKSPACE) })).toHaveCount(0);
-    await expect(page.getByText('No integrations connected yet.')).toBeVisible();
+    await expect(
+        page
+            .getByRole('listitem', { name: 'Linear', exact: true })
+            .getByRole('button', { name: 'Connect', exact: true })
+    ).toBeVisible();
 });
 
 test('disconnecting asks first, returns to the Integrations page and revokes the token at Linear', async ({ page }) => {
@@ -172,6 +176,10 @@ test('disconnecting asks first, returns to the Integrations page and revokes the
         .click();
     await expect(page).toHaveURL(/\/settings\/integrations$/);
     await expect(page.getByText(`Disconnected ${WORKSPACE}.`)).toBeVisible();
-    await expect(page.getByText('No integrations connected yet.')).toBeVisible();
+    await expect(
+        page
+            .getByRole('listitem', { name: 'Linear', exact: true })
+            .getByRole('button', { name: 'Connect', exact: true })
+    ).toBeVisible();
     await expect.poll(async () => (await stubState(page)).revoked.length).toBeGreaterThan(revokedBefore);
 });

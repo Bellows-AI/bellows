@@ -116,7 +116,9 @@ test('connecting through the stub shows the site, the account and read access', 
         .click();
     await expect(page).toHaveURL(/\/settings\/integrations$/);
     await expect(page.getByText(`Disconnected ${SITE}.`)).toBeVisible();
-    await expect(page.getByText('No integrations connected yet.')).toBeVisible();
+    await expect(
+        page.getByRole('listitem', { name: 'Jira', exact: true }).getByRole('button', { name: 'Connect', exact: true })
+    ).toBeVisible();
 });
 
 test('reconnecting as another account is refused and the row keeps the first account', async ({ page }) => {
@@ -155,7 +157,9 @@ test('a denied consent says so and leaves no connection', async ({ page }) => {
 
     await expect(page.getByText(/consent was denied/)).toBeVisible();
     await expect(page.getByRole('link', { name: new RegExp(SITE) })).toHaveCount(0);
-    await expect(page.getByText('No integrations connected yet.')).toBeVisible();
+    await expect(
+        page.getByRole('listitem', { name: 'Jira', exact: true }).getByRole('button', { name: 'Connect', exact: true })
+    ).toBeVisible();
 });
 
 test('allowing adding comments reconnects and the connection shows write', async ({ page }) => {

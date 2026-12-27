@@ -241,7 +241,11 @@ export function SettingsIntegrationsPage() {
                     name={provider.label}
                     label={name}
                     to={integrationPath(id, connection.id)}
-                    lines={[connection.site, connection.account]}
+                    lines={[
+                        connection.account === connection.site
+                            ? connection.site
+                            : `${connection.site} · ${connection.account}`,
+                    ]}
                 >
                     {state === 'connected' ? null : <span className={pill.className}>{pill.text}</span>}
                     <RowActions rowName={name} primary={null} actions={actions} disabled={false} />
