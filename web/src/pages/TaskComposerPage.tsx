@@ -56,7 +56,7 @@ export function TaskComposerPage() {
             <PageHeader eyebrow="Tasks" title="New task" />
             {tasks.error ? <StateNote state="error">{tasks.error}</StateNote> : null}
             {sessionLoading ? (
-                <Skeleton shape="card" label="Loading your draft…" />
+                <Skeleton shape="card" size="page" label="Loading your draft…" />
             ) : (
                 <TaskComposer
                     repos={tracked.repos}

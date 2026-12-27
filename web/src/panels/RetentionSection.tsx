@@ -29,7 +29,7 @@ export function RetentionSection() {
             {retention ? (
                 <RetentionText retention={retention} />
             ) : error ? null : (
-                <Skeleton shape="rows" label="Loading…" />
+                <Skeleton shape="rows" rows={1} label="Loading…" />
             )}
         </section>
     );

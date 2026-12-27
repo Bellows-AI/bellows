@@ -112,7 +112,7 @@ describe('OnboardingPage', () => {
         // No payload and no fetch under react-dom/server: the loading shell is all there is.
         const html = renderPage({});
         expect(html).toContain('Choose organizations and repositories');
-        expect(html).toContain('onboarding-loading');
+        expect(html).toContain('skeleton-card-form');
         expect(html).toMatch(/role="status"><span class="visually-hidden">Loading setup/);
         // A placeholder enables no action and invents no rows.
         expect(html).not.toContain('Continue');

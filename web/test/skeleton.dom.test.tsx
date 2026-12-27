@@ -24,6 +24,6 @@ describe('Skeleton', () => {
 
     it('sizes its rows like a table or a list row', () => {
         const { container } = render(<Skeleton shape="rows" size="list" label="Loading tasks…" />);
-        expect(container.querySelectorAll('.skeleton-row.list')).toHaveLength(3);
+        expect(container.querySelectorAll('.skeleton-row-list')).toHaveLength(3);
     });
 });

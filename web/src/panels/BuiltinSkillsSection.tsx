@@ -107,7 +107,7 @@ function BuiltinView({ name, onClose }: { name: string; onClose: () => void }) {
         };
     }, [name]);
 
-    if (loaded.status === 'loading') return <Skeleton shape="card" label="Loading skill…" />;
+    if (loaded.status === 'loading') return <Skeleton shape="card" size="form" label="Loading skill…" />;
     if (loaded.status === 'error') {
         return (
             <>

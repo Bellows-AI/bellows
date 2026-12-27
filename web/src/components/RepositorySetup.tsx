@@ -1,6 +1,7 @@
 import type { ReactNode, RefObject } from 'react';
 import type { InstallationRepo } from '../api/useRepos.js';
 import { Icon } from './Icon.js';
+import { Skeleton } from './Skeleton.js';
 import { StateNote } from './StateNote.js';
 import { commitDate } from '../format.js';
 import { NOT_AVAILABLE, repoKey } from './repository-setup.js';
@@ -59,7 +60,8 @@ export function RepositoryHeaderMeta({
 export function RepositoryListNotices({ cachedError, fetchedAt, listNotice }: RepositoryListNoticesProps) {
     return (
         <>
-            {listNotice ? <StateNote state={listNotice.state}>{listNotice.text}</StateNote> : null}
+            {listNotice?.state === 'loading' ? <Skeleton shape="rows" label={listNotice.text} /> : null}
+            {listNotice?.state === 'error' ? <StateNote state="error">{listNotice.text}</StateNote> : null}
             {cachedError ? (
                 <StateNote state="error">
                     Showing a cached list{fetchedAt ? ` from ${commitDate(fetchedAt)}` : ''}: {cachedError}

@@ -1,5 +1,6 @@
 export type SkeletonShape = 'rows' | 'card';
-export type SkeletonSize = 'table' | 'list';
+/** Rows: `table` (default) or `list` row height. A card: its default, `form` (a full form or page) or `page` (the composer's 60vh). */
+export type SkeletonSize = 'table' | 'list' | 'form' | 'page';
 
 /**
  * The one loading stand-in for a page or panel's first read: static blocks sized like the content
@@ -23,10 +24,17 @@ export function Skeleton({
             <span className="visually-hidden">{label}</span>
             <div aria-hidden="true">
                 {shape === 'card' ? (
-                    <div className="skeleton-card" />
+                    <div
+                        className={
+                            size === 'form' || size === 'page' ? `skeleton-card skeleton-card-${size}` : 'skeleton-card'
+                        }
+                    />
                 ) : (
                     [...new Array(rows).keys()].map((row) => (
-                        <div key={`row-${row}`} className={`skeleton-row ${size}`} />
+                        <div
+                            key={`row-${row}`}
+                            className={size === 'list' ? 'skeleton-row skeleton-row-list' : 'skeleton-row'}
+                        />
                     ))
                 )}
             </div>

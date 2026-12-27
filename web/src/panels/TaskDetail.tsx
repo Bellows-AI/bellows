@@ -404,7 +404,7 @@ export function TaskDetail({
                     {error !== null ? (
                         <ThreadError message={error} onRetry={onRetry} />
                     ) : (
-                        <Skeleton shape="card" label="Loading the task…" />
+                        <Skeleton shape="card" size="form" label="Loading the task…" />
                     )}
                 </section>
             </>

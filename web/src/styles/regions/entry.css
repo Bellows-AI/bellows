@@ -394,25 +394,6 @@
         margin: 0;
     }
 
-    /* The pending-load placeholders: static blocks shaped like the identity and organization
-       rows they stand in for — labeled by the status line, no shimmer, no invented names. */
-    .onboarding-loading {
-        display: flex;
-        flex-direction: column;
-        gap: var(--space-3);
-    }
-
-    .onboarding-loading-line {
-        background: var(--surface-raised);
-        border: 1px solid var(--line);
-        border-radius: var(--radius-xl);
-        height: 48px;
-    }
-
-    .onboarding-loading-line:first-child {
-        width: 40%;
-    }
-
     /* The setup walk's stepper: one muted row above the h1, each step a numbered mark and
        its label joined by a short rule; the current step reads in ink with an accent ring, a
        finished one fills with the run lamp. */

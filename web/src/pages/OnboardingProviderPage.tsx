@@ -142,7 +142,7 @@ function pendingView(read: DefaultExecutorRead, sessionError: string | null): Vi
                 </button>
             </>
         ) : (
-            <Skeleton shape="card" label="Loading the provider setup…" />
+            <Skeleton shape="card" size="form" label="Loading the provider setup…" />
         ),
         action: {
             primary: 'Continue',

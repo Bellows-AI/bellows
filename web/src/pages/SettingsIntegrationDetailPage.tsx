@@ -101,7 +101,7 @@ export function SettingsIntegrationDetailPage() {
                     {lifecycle.error}
                 </p>
             ) : null}
-            {read.state === 'loading' ? <Skeleton shape="card" label="Loading integration…" /> : null}
+            {read.state === 'loading' ? <Skeleton shape="card" size="form" label="Loading integration…" /> : null}
             {read.state === 'error' ? (
                 <p className="status error" role="alert">
                     {read.error}

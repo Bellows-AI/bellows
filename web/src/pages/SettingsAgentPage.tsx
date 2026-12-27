@@ -35,7 +35,7 @@ export function SettingsAgentPage() {
                     isAdmin={isAdmin}
                 />
             )}
-            {read.status === 'loading' ? <Skeleton shape="card" label="Loading the agent…" /> : null}
+            {read.status === 'loading' ? <Skeleton shape="card" size="form" label="Loading the agent…" /> : null}
             {read.status === 'error' ? <StateNote state="error">{read.error}</StateNote> : null}
             {id === undefined ? (
                 <AgentForm

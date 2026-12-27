@@ -101,7 +101,7 @@ export function StoredSkillView({
         };
     }, [door, id]);
 
-    if (loaded.status === 'loading') return <Skeleton shape="card" label={`Loading ${name}…`} />;
+    if (loaded.status === 'loading') return <Skeleton shape="card" size="form" label={`Loading ${name}…`} />;
     if (loaded.status === 'error') {
         return (
             <>

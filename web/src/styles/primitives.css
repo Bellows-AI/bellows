@@ -1779,12 +1779,20 @@
         margin-bottom: var(--space-2);
     }
 
-    .skeleton-row.list {
+    .skeleton-row-list {
         height: 64px;
     }
 
     .skeleton-card {
         height: 160px;
+    }
+
+    .skeleton-card-form {
+        height: 480px;
+    }
+
+    .skeleton-card-page {
+        height: 60vh;
     }
 
     ul.usage-coverage {

@@ -138,7 +138,7 @@ export function OAuthConsentPage({ navigate = followRedirect }: { navigate?: (ur
     if (state.phase === 'loading') {
         return (
             <ConsentShell>
-                <Skeleton shape="card" label="Loading the request…" />
+                <Skeleton shape="card" size="form" label="Loading the request…" />
             </ConsentShell>
         );
     }

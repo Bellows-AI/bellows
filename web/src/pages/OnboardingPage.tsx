@@ -553,14 +553,7 @@ function OnboardingLoadState({ loadFailed, onRetry }: { loadFailed: boolean; onR
             </>
         );
     }
-    return (
-        <div className="onboarding-loading">
-            <div className="onboarding-loading-line" aria-hidden="true" />
-            <div className="onboarding-loading-line" aria-hidden="true" />
-            <div className="onboarding-loading-line" aria-hidden="true" />
-            <Skeleton shape="card" label="Loading setup…" />
-        </div>
-    );
+    return <Skeleton shape="card" size="form" label="Loading setup…" />;
 }
 
 /**

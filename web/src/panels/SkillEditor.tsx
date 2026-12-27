@@ -366,7 +366,7 @@ function EditPanel({
         };
     }, [door, skill.id, round]);
 
-    if (loaded.status === 'loading') return <Skeleton shape="card" label="Loading SKILL.md…" />;
+    if (loaded.status === 'loading') return <Skeleton shape="card" size="form" label="Loading SKILL.md…" />;
     if (loaded.status === 'error') return <StateNote state="error">{loaded.error}</StateNote>;
     return (
         <WritePanel

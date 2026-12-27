@@ -60,7 +60,7 @@ export function SettingsAgentTabPage() {
                 isAdmin={isAdmin}
             />
             {read.status === 'loading' || session === null ? (
-                <Skeleton shape="card" label="Loading the agent…" />
+                <Skeleton shape="card" size="form" label="Loading the agent…" />
             ) : null}
             {read.status === 'error' ? <StateNote state="error">{read.error}</StateNote> : null}
             {agent === null ? null : <AgentTabBody agent={agent} tab={tab} isAdmin={isAdmin} />}
