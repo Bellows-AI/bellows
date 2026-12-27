@@ -150,7 +150,8 @@ test('an admin creates, edits, disables and deletes an agent', async ({ page }) 
     await expect(page.getByRole('menuitem', { name: 'Delete' })).toBeVisible();
     await expect(page).toHaveURL(/\/settings\/agents$/);
     await page.keyboard.press('Escape');
-    await page.getByRole('row').filter({ hasText: 'Triage issues' }).getByRole('cell').nth(1).click();
+    await page.getByRole('row').filter({ hasText: 'Triage issues' }).getByRole('cell').nth(1).click({ force: true });
+    // `force`: the stretched link covers the cell, so Playwright's own hit test would refuse; the mouse still lands on it.
     await expect(page).toHaveURL(/\/settings\/agents\/[^/]+$/);
     await page.getByLabel('Name', { exact: true }).fill('Triage and label');
     await page.getByRole('button', { name: 'Save agent' }).click();
