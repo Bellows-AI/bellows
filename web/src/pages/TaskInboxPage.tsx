@@ -17,6 +17,7 @@ import type { IconName } from '../components/Icon.js';
 import { PageHeader } from '../components/PageHeader.js';
 import { RelativeTime } from '../components/RelativeTime.js';
 import { RepoCombobox } from '../components/RepoCombobox.js';
+import { Skeleton } from '../components/Skeleton.js';
 import { StateNote } from '../components/StateNote.js';
 import { TaskStatus } from '../components/TaskStatus.js';
 import { useTasksPage } from './TasksLayout.js';
@@ -483,7 +484,7 @@ function InboxTaskListBody({
     noTasksAtAll: boolean;
     appendNote: string | null;
 }) {
-    if (tasks.initial) return <StateNote state="loading">Loading tasks…</StateNote>;
+    if (tasks.initial) return <Skeleton shape="rows" size="list" rows={5} label="Loading tasks…" />;
     if (noTasksAtAll) {
         return (
             <div className="inbox-empty">

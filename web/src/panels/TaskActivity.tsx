@@ -17,6 +17,7 @@ import {
 } from '../task-outcome.js';
 import { taskStats } from '../task-stats.js';
 import { TaskSection } from './TaskSection.js';
+import { Skeleton } from '../components/Skeleton.js';
 
 /** `90433` reads as one number, not four; the locale is pinned so the suite can pin the markup. */
 const tokenCount = new Intl.NumberFormat('en-US');
@@ -126,7 +127,7 @@ export function TaskActivity({ jobs, activity }: { jobs: Job[]; activity: Thread
     const runCount = stats.usage?.counts.runs ?? jobs.length;
     const runs = `${runCount} ${runCount === 1 ? 'run' : 'runs'}`;
     let pulse = <span className="muted">No telemetry for this run.</span>;
-    if (latest.telemetry === 'loading') pulse = <span className="muted">Loading telemetry…</span>;
+    if (latest.telemetry === 'loading') pulse = <Skeleton shape="card" label="Loading telemetry…" />;
     else if (buckets.length > 0) {
         pulse = (
             <PulseChart

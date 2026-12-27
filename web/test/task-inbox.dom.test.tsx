@@ -128,3 +128,23 @@ describe('the inbox toolbar', () => {
         await waitFor(() => expect(params().get('q')).toBe('login'));
     });
 });
+
+describe('the inbox first read', () => {
+    it('holds a skeleton while the read is pending', async () => {
+        stubFetch(({ url }) => {
+            if (url.startsWith('/api/tasks')) return new Promise(() => undefined);
+        });
+        const { container } = renderPageAt('/tasks');
+        expect((await screen.findByRole('status')).textContent).toContain('Loading tasks…');
+        expect(container.querySelector('.skeleton')).not.toBeNull();
+    });
+
+    it('says a rejected first read as an alert, never as a skeleton', async () => {
+        stubFetch(({ url }) => {
+            if (url.startsWith('/api/tasks')) return { status: 500, body: { error: 'boom' } };
+        });
+        const { container } = renderPageAt('/tasks');
+        expect((await screen.findAllByRole('alert')).length).toBeGreaterThan(0);
+        expect(container.querySelector('.skeleton')).toBeNull();
+    });
+});

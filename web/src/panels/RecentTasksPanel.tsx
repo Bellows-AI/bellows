@@ -7,6 +7,7 @@ import { tokens, wallClock } from '../format.js';
 import { TaskStatus } from '../components/TaskStatus.js';
 import { isPlainSuccess, taskStatusLabel, taskTone } from '../task-tree.js';
 import { taskTitleText } from '../task-title.js';
+import { Skeleton } from '../components/Skeleton.js';
 import { StateNote } from '../components/StateNote.js';
 
 /** The task's one-line identity: its stored title, else the root command's first non-empty line — the
@@ -106,7 +107,7 @@ export function RecentTasksPanel({ jobs, error, now }: { jobs: Job[] | null; err
             {error !== null ? <StateNote state="error">The board could not be read — {error}.</StateNote> : null}
             {jobs === null ? (
                 error === null ? (
-                    <StateNote state="loading">Loading…</StateNote>
+                    <Skeleton shape="rows" label="Loading…" />
                 ) : null
             ) : (
                 <DataTable
