@@ -58,6 +58,9 @@ function stubAudit(board: SettingsBoard, audit: AuditEvent[] | { status: number 
 
 const auditCalls = (calls: FetchCall[]) => calls.filter((call) => call.url.startsWith('/api/audit'));
 
+/** A row as an older server sent it: no `targetName` field at all. */
+const withoutName = ({ targetName: _name, ...rest }: AuditEvent): AuditEvent => rest;
+
 const UUID = '3f2b1c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d';
 
 /** The Target cells of the rows shown, newest first. */
@@ -77,7 +80,7 @@ describe('the audit log target', () => {
             event({ at: '2026-11-14T09:30:00.000Z', action: 'connection.revoke', target: UUID, targetName: null }),
             event({ at: '2026-11-15T09:30:00.000Z', action: 'task.admin_action', target: UUID, targetName: null }),
             event({ at: '2026-11-16T09:30:00.000Z', action: 'org.export', target: UUID, targetName: null }),
-            event({ at: '2026-11-17T09:30:00.000Z', action: 'env.write', target: UUID, targetName: undefined }),
+            withoutName(event({ at: '2026-11-17T09:30:00.000Z', action: 'env.write', target: UUID })),
         ]);
         renderPageAt('/settings/organization/audit-log');
 

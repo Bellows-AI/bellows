@@ -61,8 +61,8 @@ const GONE_TARGETS: readonly (readonly [prefix: string, text: string])[] = [
  * signing-in account itself, so it shows none; a name the server could not resolve (`null`) says what is gone, and an
  * absent field (an older server) says nothing.
  */
-function targetOf(event: AuditEvent): { text: string; title?: string } {
-    if (event.action === 'auth.sign_in') return { text: NO_TARGET };
+function targetOf(event: AuditEvent): { text: string; title: string | undefined } {
+    if (event.action === 'auth.sign_in') return { text: NO_TARGET, title: undefined };
     const title = event.target ?? undefined;
     if (event.targetName) return { text: event.targetName, title };
     if (event.targetName === null) {
