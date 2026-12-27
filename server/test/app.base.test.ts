@@ -5,15 +5,49 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { csp } from '../src/app-base.js';
+import { registerAuthArea } from '../src/areas/auth.js';
 import { OAUTH_COOKIE, PENDING_COOKIE, SESSION_COOKIE } from '../src/auth/session.js';
+import { registerWebRoot } from '../src/web-root.js';
 import { ORG } from './auth.oauth-fixtures.js';
-import { harness } from './harness-app.js';
+import { forAreas } from './helpers-harness-area.js';
 import { memoryAuthStore } from './helpers-auth-store-credentials.js';
 import { githubAuth } from './helpers-config.js';
 import { HTTP_FOUND, HTTP_OK } from './helpers-http.js';
 import { oneInstallation, stubIdentityClient } from './helpers-identity.js';
 
+const directive = (header: string, name: string) =>
+    header
+        .split('; ')
+        .find((part) => part.startsWith(`${name} `))
+        ?.split(' ')
+        .slice(1);
+
+describe('the page Content-Security-Policy', () => {
+    // A chosen image's chip thumbnail is a blob: object URL; without it the preview is a broken image.
+    it('lets images load from blob: object URLs, and nothing else may', () => {
+        for (const dev of [false, true]) {
+            const header = csp(dev);
+            expect(directive(header, 'img-src')).toEqual([
+                "'self'",
+                'data:',
+                'blob:',
+                'https://avatars.githubusercontent.com',
+            ]);
+            expect(directive(header, 'script-src')).toEqual(["'self'"]);
+            expect(directive(header, 'default-src')).toEqual(["'none'"]);
+        }
+    });
+
+    // The SPA is embedded nowhere; the consent screen in particular must not be framed (clickjacked approval).
+    it('lets no page frame the app', () => {
+        for (const dev of [false, true]) expect(directive(csp(dev), 'frame-ancestors')).toEqual(["'none'"]);
+    });
+});
+
 /** The visitor steps the board reports to PostHog: the real app against a fake capture endpoint. */
+
+const { harness } = forAreas([registerAuthArea]);
 
 const TOKEN = 'phc_testtoken';
 const VISITOR = '01a2b933-9bd8-7731-8551-1a5531a3fc5a';
@@ -67,11 +101,12 @@ async function board(host: string, { on = true, installations = oneInstallation(
     const identity = stubIdentityClient();
     identity.installationsAnswer = installations;
     const { app } = await harness({
-        config: { auth: githubAuth(), webRoot, posthog: on ? { token: TOKEN, host } : null },
+        config: { auth: githubAuth(), posthog: on ? { token: TOKEN, host } : null },
         auth: memoryAuthStore(),
         identity,
         appSlug: async () => 'stub-app',
     });
+    await registerWebRoot(app, webRoot);
     return app;
 }
 
