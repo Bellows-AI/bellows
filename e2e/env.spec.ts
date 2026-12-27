@@ -62,8 +62,10 @@ test.describe('inline variables editor', () => {
         const problems = watchConsole(page);
 
         await open(page);
-        // The Organization section answers who and what scope before any editor.
-        await expect(page.getByText('Your role')).toBeVisible();
+        // The Organization page shows its tab strip, with Variables the current tab.
+        await expect(
+            page.getByRole('navigation', { name: 'Organization' }).getByRole('link', { name: 'Variables' })
+        ).toHaveAttribute('aria-current', 'page');
         const editor = editorOf(page);
         await expect(editor.getByRole('tab', { name: /^Variables/ })).toHaveAttribute('aria-selected', 'true');
         await expect(editor.getByRole('tab', { name: /^Secrets/ })).toBeVisible();
