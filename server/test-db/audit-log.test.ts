@@ -613,7 +613,9 @@ describe.skipIf(!enabled)('a row names its target', () => {
 
     it('a task names its title, else the first line of its command cut to 120 characters', async () => {
         const store = jobStoreOf({ sql, orgId: org });
-        const titled = await mustCreate(store.create('first line\nsecond', member.userId, { repo: null, executor: null }));
+        const titled = await mustCreate(
+            store.create('first line\nsecond', member.userId, { repo: null, executor: null })
+        );
         expect(await nameOf(org, 'task.admin_action', titled.id)).toBe('first line');
         await sql`update job set title = 'Named', title_origin = 'user' where id = ${titled.id}`;
         expect(await nameOf(org, 'task.admin_action', titled.id)).toBe('Named');
