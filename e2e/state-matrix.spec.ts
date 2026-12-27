@@ -1,6 +1,5 @@
 import { expect, test } from '@playwright/test';
-import type { Locator, Page } from '@playwright/test';
-import { BATCH_DETAIL_STATES, BatchBoard } from './fixtures/batch-board.js';
+import type { Page } from '@playwright/test';
 import { FORBIDDEN, useTheme, watchConsole } from './page-health.js';
 import { COMPOSER_SHOT, DASHBOARD_SHOT, ENTRY_SHOTS, INBOX_SHOT, SETTINGS_SHOTS, SLOW, type Shot } from './routes.js';
 import { THEMES } from './screenshot-matrix.js';
@@ -9,17 +8,14 @@ import { controlsOutsideViewport, noHorizontalOverflow } from './viewport.js';
 /**
  * The route × state × theme × width regression matrix, read from the DOM (no screenshots, no
  * baselines). matrix.spec.ts walks overflow per width in one theme and the assistive passes;
- * the org page's states are org-states.spec.ts's; the batch detail's gallery states are
- * baseline.spec.ts's. This file fills what none of them assert:
+ * the org page's states are org-states.spec.ts's. This file fills what none of them assert:
  *
  *  - every major open-board route in the LIGHT theme as well, at desktop and phone width, with the
  *    same fit contract (no page overflow, no control past the viewport, no NaN/undefined text) and
  *    a clean console;
- *  - the batches list, the new-batch draft and the batch monitor, which matrix.spec.ts omits;
  *  - the loading and error states of the routes whose read can be held or refused: loading is
  *    never an alert, an error is always one (a refused read never passes for an empty page), and
- *    both fit the viewport;
- *  - the batches list's empty state.
+ *    both fit the viewport.
  *
  * Tagged `@nightly` (about five minutes for the matrix): `npm run verify:ui:nightly` runs it.
  *
@@ -29,7 +25,6 @@ import { controlsOutsideViewport, noHorizontalOverflow } from './viewport.js';
 
 const WIDTHS = [1440, 390] as const;
 const HEIGHT = 900;
-const BATCH_ID_STATE = 'verification-failed';
 
 /** What every settled cell must satisfy, whatever its state. */
 async function assertFits(page: Page, width: number): Promise<void> {
@@ -57,51 +52,11 @@ async function walk(page: Page, cell: Cell, width: number, theme: (typeof THEMES
     await assertFits(page, width);
 }
 
-const batchShot = (route: string, state: string, open: (page: Page) => Promise<Locator>): Shot => ({
-    route,
-    state,
-    fixture: 'e2e/fixtures/batch-board.ts',
-    open,
-});
-
-const BATCH_LIST: Shot = batchShot('batches', 'list', async (page) => {
-    const board = new BatchBoard(page);
-    await board.install();
-    const { record, report } = BATCH_DETAIL_STATES[BATCH_ID_STATE]!;
-    board.adopt(record, report);
-    await page.goto('/batches');
-    return page.locator('table.data');
-});
-
-const BATCH_DRAFT: Shot = batchShot('batches', 'new-draft', async (page) => {
-    await page.goto('/batches/new');
-    return page.getByLabel('Title');
-});
-
-const BATCH_MONITOR: Shot = batchShot('batches', 'monitor', async (page) => {
-    const board = new BatchBoard(page);
-    await board.install();
-    const { record, report } = BATCH_DETAIL_STATES[BATCH_ID_STATE]!;
-    board.adopt(record, report);
-    await page.goto(`/batches/${record.id}`);
-    return page.getByRole('heading', { level: 1 });
-});
-
-const BATCHES_EMPTY: Shot = batchShot('batches', 'empty', async (page) => {
-    await page.route(/\/api\/batches(\?|$)/, (route) => route.fulfill({ status: 200, json: { batches: [] } }));
-    await page.goto('/batches');
-    return page.getByText('No batches yet.');
-});
-
 /** Settled pages, both themes. The anonymous entry pages need no sign-in; the signed-in account does. */
 const SETTLED: readonly Cell[] = [
     DASHBOARD_SHOT,
     INBOX_SHOT,
     COMPOSER_SHOT,
-    BATCH_LIST,
-    BATCH_DRAFT,
-    BATCH_MONITOR,
-    BATCHES_EMPTY,
     ...SETTINGS_SHOTS,
     ...ENTRY_SHOTS.filter((shot) => shot.route !== 'account'),
 ].map((shot) => ({ label: `${shot.route}/${shot.state}`, shot }));
@@ -116,7 +71,6 @@ interface Held {
 const HELD: readonly Held[] = [
     { route: 'dashboard', path: '/', read: /\/api\/stats/ },
     { route: 'inbox', path: '/tasks', read: /\/api\/tasks/ },
-    { route: 'batches', path: '/batches', read: /\/api\/batches(\?|$)/ },
     { route: 'settings-repos', path: '/settings/repos', read: /\/api\/repos/ },
     { route: 'settings-workspace', path: '/settings/workspace', read: /\/api\/env/ },
     { route: 'settings-providers', path: '/settings/providers', read: /\/api\/workspace(\?|$)/ },

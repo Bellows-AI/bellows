@@ -180,7 +180,6 @@ function session(board: SettingsBoard): Session {
         organizations: [{ id: 'org1', name: 'Bellows-AI' }],
         mode: 'github',
         mcp: false,
-        batches: false,
         deploymentMode: board.deploymentMode,
         subscriptionToken: board.subscriptionToken,
         githubCredential: 'app',

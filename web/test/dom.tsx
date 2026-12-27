@@ -7,7 +7,6 @@ import { afterEach, expect, vi } from 'vitest';
 import { LOCAL_AUTHOR } from '../../e2e/fixtures/threads.js';
 import type { Session } from '../src/api/useSession.js';
 import { AppShell } from '../src/components/AppShell.js';
-import { BatchesGate } from '../src/components/BatchesGate.js';
 import { SetupRedirect } from '../src/onboarding/SetupRedirect.js';
 import { SettingsLayout } from '../src/pages/SettingsLayout.js';
 import { TasksLayout } from '../src/pages/TasksLayout.js';
@@ -166,7 +165,6 @@ export const OPEN_BOARD_SESSION: Session = {
     organizations: [],
     mode: 'none',
     mcp: false,
-    batches: false,
     deploymentMode: 'self-hosted',
     subscriptionToken: true,
     githubCredential: 'none',
@@ -241,13 +239,6 @@ export const inSettings = (...children: RouteObject[]): RouteObject => ({
 export const inTasks = (...children: RouteObject[]): RouteObject => ({
     path: 'tasks',
     element: <TasksLayout />,
-    children,
-});
-
-/** `/batches/*`: behind the deployment flag, as in the app. */
-export const inBatches = (...children: RouteObject[]): RouteObject => ({
-    path: 'batches',
-    element: <BatchesGate />,
     children,
 });
 
