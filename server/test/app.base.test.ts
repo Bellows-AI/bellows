@@ -1,4 +1,4 @@
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -52,6 +52,7 @@ const { harness } = forAreas([registerAuthArea]);
 const TOKEN = 'phc_testtoken';
 const VISITOR = '01a2b933-9bd8-7731-8551-1a5531a3fc5a';
 const SESSION = '01a2b933-9bf8-7a19-b63f-ab6cb8db9c04';
+const SENTINEL = '01a2b933-0000-7000-8000-000000000000';
 const DOCUMENT = { 'sec-fetch-dest': 'document' };
 const PH_COOKIE = `ph_${TOKEN}_posthog`;
 const visitor = (value: unknown = { distinct_id: VISITOR, $sesid: [1, SESSION, 1] }) => ({
@@ -106,6 +107,10 @@ async function board(host: string, { on = true, installations = oneInstallation(
         identity,
         appSlug: async () => 'stub-app',
     });
+    cleanups.push(async () => {
+        await app.close();
+        rmSync(webRoot, { recursive: true });
+    });
     await registerWebRoot(app, webRoot);
     return app;
 }
@@ -115,10 +120,10 @@ const open = (app: FastifyInstance, url: string, cookies: Record<string, string>
 
 /** Sends one more, known event and waits for it, then a moment for events on another connection. */
 async function settled(app: FastifyInstance, sent: Sent[]): Promise<Sent[]> {
-    await open(app, '/', { ...visitor({ distinct_id: 'sentinel' }) });
-    await vi.waitFor(() => expect(sent.some((event) => event.distinct_id === 'sentinel')).toBe(true));
+    await open(app, '/', { ...visitor({ distinct_id: SENTINEL }) });
+    await vi.waitFor(() => expect(sent.some((event) => event.distinct_id === SENTINEL)).toBe(true));
     await new Promise((resolve) => setTimeout(resolve, 50));
-    return sent.filter((event) => event.distinct_id !== 'sentinel');
+    return sent.filter((event) => event.distinct_id !== SENTINEL);
 }
 
 async function startSignIn(app: FastifyInstance, cookies: Record<string, string>) {
@@ -238,7 +243,8 @@ describe('the visitor steps reported to PostHog', () => {
         ['no distinct id', visitor({})],
         ['a distinct id that is not a string', visitor({ distinct_id: 7 })],
         ['a distinct id that is an email', visitor({ distinct_id: 'person@example.com' })],
-        ['an oversized distinct id', visitor({ distinct_id: 'a'.repeat(201) })],
+        ['a distinct id that is a login', visitor({ distinct_id: 'octocat' })],
+        ['a distinct id that is an account number', visitor({ distinct_id: '157704433' })],
         ['an oversized cookie', visitor({ distinct_id: VISITOR, pad: 'a'.repeat(5000) })],
     ])('sends nothing for %s', async (_name, cookies) => {
         const { sent, host } = await capture();

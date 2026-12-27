@@ -12,8 +12,8 @@ import type { PostHogConfig } from './config-posthog.js';
 /** Written by the marketing site's cookie banner. */
 const CONSENT_COOKIE = 'bellows_consent';
 const MAX_COOKIE_LENGTH = 4096;
-/** The ids PostHog generates. An email or a login set through `identify` does not match, so it is never forwarded. */
-const POSTHOG_ID = /^[\w-]{1,200}$/;
+/** The UUIDs PostHog generates. An email, a login or an account id set through `identify` is never forwarded. */
+const POSTHOG_ID = /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/i;
 const TIMEOUT_MS = 3000;
 const MAX_IN_FLIGHT = 20;
 const HTTP_ERROR = 400;
