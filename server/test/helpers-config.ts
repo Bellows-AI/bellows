@@ -54,6 +54,7 @@ export function testConfig(overrides: Partial<AppConfig> = {}): AppConfig {
         planDefaults: {},
         integrations: { callbackOrigin: null, jira: null, linear: null },
         commerce: { enabled: false },
+        posthog: null,
         mcp: { enabled: false },
         // The production default: a batch test opts in, so a forgotten opt-in fails loudly.
         batches: { enabled: false },
