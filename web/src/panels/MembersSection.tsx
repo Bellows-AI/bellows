@@ -22,8 +22,8 @@ import { StateNote } from '../components/StateNote.js';
  * The members section's interactive half (issue 410): the roster read, the role write, an admin's
  * removal, restore and invitations (`MemberAccessPanels`), and the
  * audience split — the table is an administrator's surface because the roster read is
- * admin-gated server-side, so a member's browser renders the muted sentence and issues no fetch
- * at all. Split out of `SettingsOrganizationPage` so the page stays a composition; the section
+ * admin-gated server-side, so a member's browser renders nothing (the page offers a member no Members
+ * tab) and issues no fetch at all. Split out of `SettingsOrganizationPage` so the page stays a composition; the section
  * owns its state because its CRUD is member-rows, not the polls the layout publishes.
  *
  * Nothing renders for no session or `AUTH_MODE=none`: that mode has no session and no role, and
@@ -124,10 +124,7 @@ export function MembersSection({ session }: { session: Session | null }) {
             {error ? <StateNote state="error">{error}</StateNote> : null}
             {isAdmin ? (
                 members === null ? (
-                    <section className="panel">
-                        <h2>Members</h2>
-                        <Skeleton shape="rows" label="Loading members…" />
-                    </section>
+                    <Skeleton shape="rows" label="Loading members…" />
                 ) : (
                     <>
                         <MembersPanel
@@ -152,9 +149,7 @@ export function MembersSection({ session }: { session: Session | null }) {
                         />
                     </>
                 )
-            ) : (
-                <p className="muted">Member roles are managed by your organization&rsquo;s admins.</p>
-            )}
+            ) : null}
         </>
     );
 }

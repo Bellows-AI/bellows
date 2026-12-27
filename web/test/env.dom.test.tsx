@@ -2,7 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import type { EnvVarInput, EnvVarView } from '../src/api/useEnv.js';
-import { SettingsOrganizationPage } from '../src/pages/SettingsOrganizationPage.js';
+import { organizationRoute } from './organization-route.js';
 import { SettingsRepositoriesPage } from '../src/pages/SettingsRepositoriesPage.js';
 import { SettingsWorkspacePage } from '../src/pages/SettingsWorkspacePage.js';
 import { inSettings, inShell, OPEN_BOARD_SESSION, renderPage, stubFetch } from './dom.js';
@@ -12,7 +12,7 @@ const renderPageAt = (path: string) =>
     renderPage(path, [
         inShell(
             inSettings(
-                { path: 'organization', element: <SettingsOrganizationPage /> },
+                organizationRoute,
                 { path: 'repos', element: <SettingsRepositoriesPage /> },
                 { path: 'workspace', element: <SettingsWorkspacePage /> }
             )
@@ -72,7 +72,7 @@ type User = ReturnType<typeof userEvent.setup>;
 /** The organization editor once the read has landed. */
 async function openCore() {
     const user = userEvent.setup();
-    const view = renderPageAt('/settings/organization');
+    const view = renderPageAt('/settings/organization/variables');
     const editor = within(await screen.findByRole('region', { name: 'Organization variables' }));
     return { user, editor, view };
 }

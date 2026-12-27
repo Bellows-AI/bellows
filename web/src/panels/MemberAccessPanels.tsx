@@ -120,23 +120,19 @@ function useCopy(link: string) {
     return { copied, copy };
 }
 
-/** The sign-in link and GitHub's members who have not used it; the list's absence is said, never guessed. */
+/** The one invite row (the sign-in link's copy) and GitHub's members who have not used it; the list's absence is said, never guessed. */
 export function InvitationsPanel({ invitations }: { invitations: Invitations }) {
     const { signInUrl, github } = invitations;
     const { copied, copy } = useCopy(signInUrl ?? '');
     if (signInUrl === null) return null;
     return (
         <section className="panel">
-            <h2>Invite members</h2>
-            <p className="muted">
-                Membership follows GitHub: anyone in the GitHub organization joins by signing in. Share this link.
-            </p>
-            <p>
-                <span className="mono">{signInUrl}</span>{' '}
-                <button type="button" aria-label="Copy sign-in link" onClick={() => void copy('')}>
-                    {copied === '' ? 'Copied' : 'Copy link'}
+            <div className="panel-head">
+                <p>Anyone in your GitHub organization can join by signing in.</p>
+                <button type="button" onClick={() => void copy('')}>
+                    {copied === '' ? 'Copied' : 'Copy invite link'}
                 </button>
-            </p>
+            </div>
             {github.state === 'unavailable' ? (
                 <p className="muted">GitHub's member list is unavailable: {github.reason}.</p>
             ) : github.people.length === 0 ? (

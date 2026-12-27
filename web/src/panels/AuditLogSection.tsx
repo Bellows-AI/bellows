@@ -7,7 +7,7 @@ import { StateNote } from '../components/StateNote.js';
 import { taskTime } from '../format.js';
 
 /**
- * The organization's audit log on the Organization settings page: who signed in, minted or revoked a token, changed a
+ * The organization's audit log, a tab of the Organization settings page: who signed in, minted or revoked a token, changed a
  * role, removed or restored a member, wrote variables, changed a connection or acted on another member's task. An
  * admin picks the days, reads the newest rows here and exports the whole range as NDJSON. Like the roster, nothing
  * renders for a member or under `AUTH_MODE=none`.
@@ -31,9 +31,46 @@ const ACTION_LABELS: Readonly<Record<string, string>> = {
     'connection.connect': 'Connected',
     'connection.disconnect': 'Disconnected',
     'connection.access': 'Changed connection access',
+    'token.agent.mint': 'Created an agent token',
+    'token.agent.revoke': 'Revoked an agent token',
+    'connection.revoke': 'Revoked a connection',
+    'agent.connection.delegate': 'Delegated a connection to an agent',
+    'agent.connection.revoke': 'Revoked an agent’s connection',
     'task.admin_action': 'Acted on a member’s task',
+    'org.suspend': 'Suspended the organization',
+    'org.refuse': 'Refused the organization',
+    'org.activate': 'Activated the organization',
+    'org.delete': 'Deleted the organization',
+    'org.export': 'Exported the organization',
     'org.retention_downgrade': 'Scheduled a shorter retention window',
 };
+
+const NO_TARGET = '—';
+
+/** What a row's target reads as when the server resolved no name: the kind of thing that is gone, by action. */
+const GONE_TARGETS: readonly (readonly [prefix: string, text: string])[] = [
+    ['member.', 'Unknown member'],
+    ['token.', 'Deleted token'],
+    ['connection.', 'Deleted connection'],
+    ['agent.connection.', 'Deleted connection'],
+    ['task.', 'Deleted task'],
+];
+
+/**
+ * A row's target as text: the server's name, never the id (the id rides in `title`). A sign-in's target is the
+ * signing-in account itself, so it shows none; a name the server could not resolve (`null`) says what is gone, and an
+ * absent field (an older server) says nothing.
+ */
+function targetOf(event: AuditEvent): { text: string; title?: string } {
+    if (event.action === 'auth.sign_in') return { text: NO_TARGET };
+    const title = event.target ?? undefined;
+    if (event.targetName) return { text: event.targetName, title };
+    if (event.targetName === null) {
+        const gone = GONE_TARGETS.find(([prefix]) => event.action.startsWith(prefix));
+        if (gone) return { text: gone[1], title };
+    }
+    return { text: NO_TARGET, title };
+}
 
 const ACTOR_LABELS: Readonly<Record<AuditEvent['actorKind'], string>> = {
     user: 'A member',
@@ -80,34 +117,32 @@ export function AuditLogSection({ session }: { session: Session | null }) {
 
     return (
         <section className="panel" aria-labelledby={`${ids}-title`}>
-            <h2 id={`${ids}-title`}>Audit log</h2>
-            <p className="muted">
-                Sign-ins, tokens, roles, removals, variables, connections and admin actions on members’ tasks. Values of
-                secrets and tokens are never recorded.
-            </p>
-            <div className="picker-field">
-                <label htmlFor={`${ids}-from`}>From</label>
-                <input
-                    id={`${ids}-from`}
-                    className="field"
-                    type="date"
-                    value={from}
-                    max={to || undefined}
-                    onChange={(e) => setFrom(e.target.value)}
-                />
-            </div>
-            <div className="picker-field">
-                <label htmlFor={`${ids}-to`}>To</label>
-                <input
-                    id={`${ids}-to`}
-                    className="field"
-                    type="date"
-                    value={to}
-                    min={from || undefined}
-                    onChange={(e) => setTo(e.target.value)}
-                />
-            </div>
-            <p>
+            <h2 id={`${ids}-title`} className="visually-hidden">
+                Audit log
+            </h2>
+            <div className="audit-range">
+                <div className="picker-field">
+                    <label htmlFor={`${ids}-from`}>From</label>
+                    <input
+                        id={`${ids}-from`}
+                        className="field"
+                        type="date"
+                        value={from}
+                        max={to || undefined}
+                        onChange={(e) => setFrom(e.target.value)}
+                    />
+                </div>
+                <div className="picker-field">
+                    <label htmlFor={`${ids}-to`}>To</label>
+                    <input
+                        id={`${ids}-to`}
+                        className="field"
+                        type="date"
+                        value={to}
+                        min={from || undefined}
+                        onChange={(e) => setTo(e.target.value)}
+                    />
+                </div>
                 <button
                     type="button"
                     className="tertiary"
@@ -117,10 +152,15 @@ export function AuditLogSection({ session }: { session: Session | null }) {
                 >
                     Export
                 </button>
-            </p>
+            </div>
             <AuditBody backwards={backwards} error={error} loading={loading} log={log} />
         </section>
     );
+}
+
+function targetCell(event: AuditEvent) {
+    const { text, title } = targetOf(event);
+    return <span title={title}>{text}</span>;
 }
 
 /** What the picked days came to: a refusal, the loading line, the empty line, or the newest rows. */
@@ -167,9 +207,7 @@ function AuditBody({
                                     </span>
                                 </td>
                                 <td data-label="What">{ACTION_LABELS[event.action] ?? event.action}</td>
-                                <td data-label="Target">
-                                    <span className="mono">{event.target ?? '—'}</span>
-                                </td>
+                                <td data-label="Target">{targetCell(event)}</td>
                             </tr>
                         ))}
                     </tbody>

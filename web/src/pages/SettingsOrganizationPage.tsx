@@ -7,6 +7,7 @@ import { StateNote } from '../components/StateNote.js';
 import { AuditLogSection } from '../panels/AuditLogSection.js';
 import { EnvVarsSection } from '../panels/EnvVarsSection.js';
 import { MembersSection } from '../panels/MembersSection.js';
+import { RetentionSection } from '../panels/RetentionSection.js';
 import { NotificationSubscriptionsSection } from '../panels/NotificationSubscriptionsSection.js';
 import { type OrganizationTab, organizationTabs } from '../settings/organization-tabs.js';
 import { useSettingsPage } from './SettingsLayout.js';
@@ -100,6 +101,7 @@ function VariablesTab() {
             ) : env.data ? (
                 <EnvVarsSection
                     title="Organization variables"
+                    hideTitle
                     vars={env.data.org}
                     onSave={env.saveOrg}
                     draftId="org"
@@ -116,6 +118,9 @@ function AuditLogTab() {
     return (
         <Tab tab="audit-log">
             <AuditLogSection session={session} />
+            {/* How long finished tasks are kept (docs/retention.md): under the log, so only an admin reads it here;
+                a finished task still shows its own deletion date. */}
+            <RetentionSection />
         </Tab>
     );
 }

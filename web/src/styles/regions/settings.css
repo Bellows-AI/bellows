@@ -264,6 +264,18 @@
         padding: 0;
     }
 
+    /* The audit log's From, To and Export on one row: the fields align to the button's baseline. */
+    .audit-range {
+        align-items: flex-end;
+        display: flex;
+        flex-wrap: wrap;
+        gap: var(--space-4);
+    }
+
+    .audit-range > .picker-field {
+        margin: 0;
+    }
+
     .picker-help {
         color: var(--ink-muted);
         font-size: var(--text-sm);

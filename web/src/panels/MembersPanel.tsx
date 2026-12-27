@@ -26,11 +26,6 @@ export function MembersPanel({
     const soleAdmin = members.filter((m) => m.role === ADMIN_ROLE).length === 1;
     return (
         <section className="panel">
-            <h2>Members</h2>
-            <p className="muted">
-                Everyone whose sign-in materialized a membership of this organization. As an admin you set each member's
-                role or remove them; an organization always keeps at least one admin.
-            </p>
             <section className="table-wrap" aria-label="Organization members">
                 {/* `table-cards`: at ≤640px the row reflows into a labeled card, the way the
                     executors and env tables do. */}

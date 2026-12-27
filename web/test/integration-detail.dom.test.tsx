@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ALLOW_COMMENTS_LABEL, WRITE_CONSENT_TITLE } from '../src/components/WriteConsentDialog.js';
 import { commitDate } from '../src/format.js';
 import { SettingsIntegrationDetailPage } from '../src/pages/SettingsIntegrationDetailPage.js';
-import { SettingsOrganizationPage } from '../src/pages/SettingsOrganizationPage.js';
+import { organizationRoute } from './organization-route.js';
 import { SettingsIntegrationsPage } from '../src/pages/SettingsIntegrationsPage.js';
 import { SettingsWorkspacePage } from '../src/pages/SettingsWorkspacePage.js';
 import { inSettings, inShell, renderPage, stubFetch, type FetchHandler } from './dom.js';
@@ -15,7 +15,7 @@ const renderPageAt = (path: string) =>
         inShell(
             inSettings(
                 { path: 'integrations/:provider/:connectionId', element: <SettingsIntegrationDetailPage /> },
-                { path: 'organization', element: <SettingsOrganizationPage /> },
+                organizationRoute,
                 { path: 'integrations', element: <SettingsIntegrationsPage /> },
                 { path: 'workspace', element: <SettingsWorkspacePage /> }
             )
@@ -289,8 +289,8 @@ describe('an integration page: the Jira lifecycle', () => {
         expect(screen.queryByText(/Jira connection/)).toBeNull();
         first.unmount();
 
-        renderPageAt('/settings/organization');
-        await screen.findByRole('heading', { name: 'Members' });
+        renderPageAt('/settings/organization/notifications');
+        await screen.findByRole('link', { name: 'Variables' });
         expect(screen.queryByRole('region', { name: /Jira/ })).toBeNull();
     });
 });
