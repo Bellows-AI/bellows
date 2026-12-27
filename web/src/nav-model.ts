@@ -29,12 +29,8 @@ export const NAV_ITEMS: readonly PrimaryNavItem[] = [
     { to: '/settings', label: 'Settings', icon: 'settings' },
 ];
 
-/**
- * The Settings tree's sections, in the issue's order. Static — no data behind them. Overview is
- * the `/settings` page itself, end-matched so it never stays lit on a section page (issue 274).
- */
+/** The Settings tree's sections, in the issue's order. Static — no data behind them; `/settings` opens the first. */
 export const SETTINGS_SECTIONS: readonly NavItem[] = [
-    { to: '/settings', label: 'Overview', end: true },
     { to: '/settings/organization', label: 'Organization' },
     { to: '/settings/workspace', label: 'Workspace' },
     { to: '/settings/providers', label: 'Providers and executors' },
@@ -47,9 +43,8 @@ export const SETTINGS_SECTIONS: readonly NavItem[] = [
 /**
  * The tree's `aria-current` rule, shared by every renderer of `NAV_ITEMS` (issue 160 keeps the
  * drawer from forking it): a tree marks ONE address as the page. The parent `/settings` link is
- * open and lit anywhere in the settings area but is never the current page — on `/settings` the
- * Overview child owns the marker (issue 274) — so it says `false` instead of claiming it; every other
- * item lets the router decide.
+ * open and lit anywhere in the settings area but is never the current page — a section child owns the
+ * marker (issue 274) — so it says `false` instead of claiming it; every other item lets the router decide.
  */
 export function ariaCurrentFor(item: NavItem): 'false' | undefined {
     return item.to === '/settings' ? 'false' : undefined;

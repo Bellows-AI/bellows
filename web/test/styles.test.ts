@@ -727,14 +727,6 @@ describe('the stylesheet — sizing and motion (#189)', () => {
         expect(text).toMatch(/box-shadow\s*:\s*none/);
     });
 
-    it('rests the settings overview rows flat on dividers, with no raised box around them', () => {
-        const css = stripComments(readFileSync(join(webSrc, 'styles/regions/settings.css'), 'utf8'));
-        const all = rules(css);
-        const body = (selector: string) => all.find(([prelude]) => prelude.trim() === selector)?.[1] ?? '';
-        expect(body('.settings-rows')).not.toMatch(/background|border\s*:|border-radius/);
-        expect(body('.settings-row-item + .settings-row-item')).toMatch(/border-top\s*:\s*1px solid var\(--line\)/);
-    });
-
     it('rests the integration cards on the soft tier with a quiet 32px provider mark', () => {
         const css = stripComments(readFileSync(join(webSrc, 'styles/regions/settings.css'), 'utf8'));
         const all = rules(css);

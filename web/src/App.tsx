@@ -38,7 +38,7 @@ import { TasksLayout } from './pages/TasksLayout.js';
  * Two areas nest the same way, each layout owning the polls its pages share: `TasksLayout` owns
  * the workspace poll for `/tasks` and its children — the inbox, the composer, a task's detail —
  * and `SettingsLayout` owns the workspace and environment polls for `/settings/*`. Each index
- * route is its area's default pane: the inbox for tasks, the configuration overview for settings.
+ * route is its area's default pane: the inbox for tasks, Organization for settings.
  *
  * Deep links work with no server change — `server/src/app.ts` already serves index.html for any
  * non-`/api/` 404, and `requirementFor()` treats every path outside `/api/` as open, so

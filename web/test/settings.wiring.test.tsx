@@ -87,19 +87,6 @@ describe('settings area wiring', () => {
         expect(source.match(/useEnv\(/g) ?? []).toHaveLength(1);
     });
 
-    it('starts no repository or executor-config request from the overview (#180)', () => {
-        // The overview derives everything from the reads the layout already owns: repository
-        // facts come from the layout's /api/repos read, and the executor-config read carries
-        // credentials — it belongs to the dialog that opens with it, never to a page render.
-        const source = readFileSync(
-            fileURLToPath(new URL('../src/pages/SettingsOverviewPage.tsx', import.meta.url)),
-            'utf8'
-        );
-        expect(source).not.toContain('useRepos');
-        expect(source).not.toContain('listExecutorConfigs');
-        expect(source).not.toContain('fetch(');
-    });
-
     it('publishes the unsaved-change guard beside the polls, with both of its verbs', () => {
         // The guard is the layout's own context, deliberately NOT on the outlet context: the
         // polls keep the shape they always had (issue 182). The layout must be mounted inside a
@@ -115,7 +102,7 @@ describe('settings area wiring', () => {
 describe('the route table', () => {
     it('builds the routes the data router serves, settings tree intact', () => {
         // The conversion to route objects (issue 182) must not move an address: the settings tree
-        // keeps its four sections and its overview index, the shell layout route stays
+        // keeps its sections and its Organization tabs, the shell layout route stays
         // pathless above everything, the detail route survives, and the catch-all stands.
         const paths = (routes: typeof appRoutes, prefix = ''): string[] =>
             routes.flatMap((route) => {
@@ -126,6 +113,9 @@ describe('the route table', () => {
         expect(all).toContain('onboarding');
         expect(all).toContain('settings');
         expect(all).toContain('settings/organization');
+        for (const tab of ['members', 'notifications', 'variables', 'audit-log']) {
+            expect(all).toContain(`settings/organization/${tab}`);
+        }
         expect(all).toContain('settings/workspace');
         expect(all).toContain('settings/providers');
         expect(all).not.toContain('settings/model');
