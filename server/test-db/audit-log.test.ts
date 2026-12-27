@@ -624,6 +624,22 @@ describe.skipIf(!enabled)('a row names its target', () => {
         expect(await nameOf(otherOrg, 'task.admin_action', titled.id)).toBeNull();
     });
 
+    it('a follow-up or retry names its thread root’s title, else the root’s command', async () => {
+        const store = jobStoreOf({ sql, orgId: org });
+        const make = (command: string) =>
+            mustCreate(store.create(command, member.userId, { repo: null, executor: null }));
+        const child = async (root: { id: string }, command: string) => {
+            const made = await make(command);
+            await sql`update job set root_job_id = ${root.id}::uuid where id = ${made.id}`;
+            return made;
+        };
+        const titled = await make('root command');
+        await sql`update job set title = 'Root title', title_origin = 'user' where id = ${titled.id}`;
+        expect(await nameOf(org, 'task.admin_action', (await child(titled, 'child command')).id)).toBe('Root title');
+        const untitled = await make('root line\nmore');
+        expect(await nameOf(org, 'task.admin_action', (await child(untitled, 'child line')).id)).toBe('root line');
+    });
+
     it('an organization action names the organization', async () => {
         expect(await nameOf(org, 'org.export', org)).toBe(org);
         expect(await nameOf(org, 'org.suspend', otherOrg)).toBe(org);

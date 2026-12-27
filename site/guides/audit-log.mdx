@@ -41,7 +41,7 @@ curl -H "Authorization: Bearer $BELLOWS_TOKEN" \
 
 `from` and `to` are dates or timestamps. `from` is included and `to` is not. A member gets `403`.
 
-Each row has `id`, `at`, `actorKind`, `actorId`, `actorLogin`, `action`, `target`, `targetName` and `detail`. `target` is always the id. `targetName` is the name the target has now, or null when it no longer exists or has none, as for a sign-in. It is a login, a token label, a Jira site, a repository, a task title or the organization's name. A name you see is today's, not the name at the time. Only `detail` keeps what was true then.
+Each row has `id`, `at`, `actorKind`, `actorId`, `actorLogin`, `action`, `target`, `targetName` and `detail`. `target` is the id of what changed; for an environment write it is the scope (`org`, `repo/<owner>/<name>` or `workspace/<user id>`). `targetName` is a login, a token label, a Jira site, a repository, a task title or the organization's name, or null when none resolves, as for a sign-in. It is today's name, except that a token label or Jira site the row recorded wins, so it can be the name at the time and can appear for a target that is gone.
 
 ## Retention
 

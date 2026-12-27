@@ -67,7 +67,11 @@ export interface AuditEventView {
     actorLogin: string | null;
     action: string;
     target: string | null;
-    /** The name the target has now, or null when it no longer exists or has none; `target` is always the id. */
+    /**
+     * The target's name: its current one, except that `detail.label` or `detail.site` (token, connection) wins and
+     * can be the name recorded then, even for a deleted target. Null when none resolves. `target` is the id, or for
+     * `env.write` the scope key (`org`, `repo/<owner>/<name>`, `workspace/<user id>`).
+     */
     targetName: string | null;
     detail: Record<string, unknown>;
 }
@@ -141,8 +145,10 @@ export async function* readAuditEvents(sql: Sql, orgId: string, range: AuditRang
                                        where r.org_id = a.org_id and r.user_id = l.id)))
                     end
                 when a.action = 'task.admin_action' then (
-                    select coalesce(nullif(j.title, ''), left(split_part(j.command, E'\n', 1), ${TASK_NAME_LENGTH}))
-                    from job j where j.org_id = a.org_id and j.id = t.target_id)
+                    -- A title lives on the thread root only: a follow-up or retry names its root.
+                    select coalesce(nullif(r.title, ''), left(split_part(r.command, E'\n', 1), ${TASK_NAME_LENGTH}))
+                    from job j join job r on r.org_id = j.org_id and r.id = j.root_job_id
+                    where j.org_id = a.org_id and j.id = t.target_id)
                 when a.action like 'org.%' then (select o.name from organization o where o.id = a.org_id)
             end as name
         ) n
