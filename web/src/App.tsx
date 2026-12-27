@@ -1,11 +1,7 @@
 import { createRoutesFromElements, Navigate, Outlet, Route } from 'react-router-dom';
 import type { RouteObject } from 'react-router-dom';
 import { AppShell } from './components/AppShell.js';
-import { BatchesGate } from './components/BatchesGate.js';
 import { AccountPage } from './pages/AccountPage.js';
-import { BatchDetailPage } from './pages/BatchDetailPage.js';
-import { BatchesPage } from './pages/BatchesPage.js';
-import { BatchNewPage } from './pages/BatchNewPage.js';
 import { DashboardPage } from './pages/DashboardPage.js';
 import { UPLOAD_PAGE_ROUTE } from './upload-route.js';
 import { AttachmentUploadPage } from './pages/AttachmentUploadPage.js';
@@ -109,14 +105,6 @@ export const appRoutes: RouteObject[] = createRoutesFromElements(
                 <Route index element={<TaskInboxPage />} />
                 <Route path="new" element={<TaskComposerPage />} />
                 <Route path=":id" element={<TaskDetailPage />} />
-            </Route>
-            {/* Batches (docs/batches.md): the list, a blank draft, and one batch — a draft opens its
-                editor, a started batch its monitor. `new` precedes `:id` for the reason tasks' does. Behind
-                the deployment flag: off, `BatchesGate` redirects to the dashboard. */}
-            <Route path="batches" element={<BatchesGate />}>
-                <Route index element={<BatchesPage />} />
-                <Route path="new" element={<BatchNewPage />} />
-                <Route path=":id" element={<BatchDetailPage />} />
             </Route>
             {/* The member's own account. Reached from the app bar's user menu, not the sidenav:
                 it is personal, not a section of the dashboard — `/settings/*` is the

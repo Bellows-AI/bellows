@@ -347,7 +347,7 @@ export function TaskDetail({
     agent = null,
     connection = null,
 }: {
-    /** The page's head: title, id line, batch backlink. Rendered whatever the poll holds. */
+    /** The page's head: title, id line. Rendered whatever the poll holds. */
     header: ReactNode;
     /** The right column's first tile (the page's `TaskControls`); null until the thread lands. */
     controls: ReactNode;

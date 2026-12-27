@@ -26,18 +26,8 @@ export interface PrimaryNavItem extends NavItem {
 export const NAV_ITEMS: readonly PrimaryNavItem[] = [
     { to: '/', label: 'Dashboard', end: true, icon: 'home' },
     { to: '/tasks', label: 'Tasks', icon: 'list' },
-    { to: '/batches', label: 'Batches', icon: 'layers' },
     { to: '/settings', label: 'Settings', icon: 'settings' },
 ];
-
-/**
- * The primary items this session may see. Batches is behind a deployment flag: the row
- * shows only on a confirmed `batches: true`, so a loading, errored or anonymous session — and a
- * `/me` without the key — lists no Batches link.
- */
-export function navItems(session: { batches: boolean } | null): readonly PrimaryNavItem[] {
-    return NAV_ITEMS.filter((item) => item.to !== '/batches' || session?.batches === true);
-}
 
 /**
  * The Settings tree's sections, in the issue's order. Static — no data behind them. Overview is
