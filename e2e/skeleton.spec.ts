@@ -101,5 +101,23 @@ for (const theme of THEMES) {
                 'the field did not move when the search ended'
             ).toBeLessThanOrEqual(2);
         });
+
+        test("Ready's draft skeleton is as tall as the empty inline composer, so the actions below stay put", async ({
+            page,
+        }) => {
+            const release = await hold(page, /\/api\/auth\/me/, 1);
+            await page.goto('/onboarding/ready');
+            await expect(page.locator('.skeleton-card-inline')).toBeVisible();
+            const actions = page.locator('.setup-actions');
+            const before = await top(actions);
+            await page.screenshot({ path: `${SHOTS}/skeleton-ready-${theme}.png`, fullPage: true });
+
+            release();
+            await page.locator('.composer.task-compose-inline').waitFor();
+            expect(
+                Math.abs((await top(actions)) - before),
+                `the actions did not jump when the composer landed (was ${before})`
+            ).toBeLessThanOrEqual(2);
+        });
     });
 }
