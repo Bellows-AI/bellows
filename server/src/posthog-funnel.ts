@@ -1,4 +1,4 @@
-import { JSON_HEADERS } from '@factory-ai/core/http';
+import { JSON_HEADERS } from '@factory-ai/core/contract';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { SESSION_COOKIE } from './auth/session.js';
 import type { PostHogConfig } from './config-posthog.js';
