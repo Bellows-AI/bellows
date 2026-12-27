@@ -66,16 +66,33 @@ interface Held {
     route: string;
     path: string;
     read: RegExp;
+    /** The polite status the held read shows while it waits, when the page holds a skeleton. */
+    loading?: string;
 }
 
 const HELD: readonly Held[] = [
     { route: 'dashboard', path: '/', read: /\/api\/stats/ },
-    { route: 'inbox', path: '/tasks', read: /\/api\/tasks/ },
-    { route: 'settings-repos', path: '/settings/repos', read: /\/api\/repos/ },
-    { route: 'settings-workspace', path: '/settings/workspace', read: /\/api\/env/ },
-    { route: 'settings-providers', path: '/settings/providers', read: /\/api\/workspace(\?|$)/ },
-    { route: 'settings-integrations', path: '/settings/integrations', read: /\/api\/connections/ },
-    { route: 'settings-organization', path: '/settings/organization', read: /\/api\/env/ },
+    { route: 'inbox', path: '/tasks', read: /\/api\/tasks/, loading: 'Loading tasks…' },
+    { route: 'settings-repos', path: '/settings/repos', read: /\/api\/repos/, loading: 'Loading environment…' },
+    { route: 'settings-workspace', path: '/settings/workspace', read: /\/api\/env/, loading: 'Loading environment…' },
+    {
+        route: 'settings-providers',
+        path: '/settings/providers',
+        read: /\/api\/workspace(\?|$)/,
+        loading: 'Loading providers and executors…',
+    },
+    {
+        route: 'settings-integrations',
+        path: '/settings/integrations',
+        read: /\/api\/connections/,
+        loading: 'Loading integrations…',
+    },
+    {
+        route: 'settings-organization',
+        path: '/settings/organization',
+        read: /\/api\/env/,
+        loading: 'Loading environment…',
+    },
 ];
 
 for (const theme of THEMES) {
@@ -113,6 +130,12 @@ for (const theme of THEMES) {
                     await page.goto(held.path);
                     await expect(page.locator('main')).toBeVisible({ timeout: SLOW });
                     await expect(page.getByRole('alert'), 'loading is not an error').toHaveCount(0);
+                    if (held.loading !== undefined) {
+                        await expect(
+                            page.getByRole('status').filter({ hasText: held.loading }),
+                            'a held read is a polite status'
+                        ).toHaveCount(1, { timeout: SLOW });
+                    }
                     await assertFits(page, width);
 
                     // Error: the read is refused, so the page must say so — an error never reads as empty.
