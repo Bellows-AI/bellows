@@ -103,7 +103,7 @@ Token usage: `usage-figures`, `usage-figure`, `usage-figure-label`, `usage-preci
 `usage-variants`, `usage-child-row`, `usage-diagnostics`, `usage-state-note`.
 
 Shared state line: `state-note` (+ `error`) via `StateNote.tsx` — loading `role=status`, error `role=alert`, empty plain; `web/test/state-note.dom.test.tsx`.
-Loading stand-in: `skeleton`, `skeleton-row` (`table` height), `skeleton-row-list`, `skeleton-card`, `skeleton-card-form`, `skeleton-card-page` via `Skeleton.tsx` — one polite status, static blocks; `web/test/skeleton.dom.test.tsx`, `e2e/skeleton.spec.ts`.
+Loading stand-in: `skeleton`, `skeleton-row` (`table` height), `skeleton-row-list`, `skeleton-card`, `skeleton-card-form`, `skeleton-card-page`, `skeleton-card-inline` via `Skeleton.tsx` — one polite status, static blocks; `web/test/skeleton.dom.test.tsx`, `e2e/skeleton.spec.ts`.
 Scrollable table or log wells: `ScrollRegion.tsx` (focusable, named); `web/test/scroll-region.dom.test.tsx`.
 
 ## Shared UI units

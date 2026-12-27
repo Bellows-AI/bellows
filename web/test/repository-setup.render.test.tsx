@@ -40,6 +40,7 @@ const list = (overrides: Record<string, unknown> = {}) =>
             configured={null}
             onConfigure={() => {}}
             loaded={true}
+            firstRead={false}
             countText={null}
             more={{ hasMore: false, loadingMore: false, error: null, onEnd: () => {}, onRetry: () => {} }}
             {...overrides}
@@ -67,10 +68,7 @@ describe('RepositoryListNotices', () => {
         expect(html).toContain('GitHub is unreachable');
     });
 
-    it('carries the list posture (loading, or a hard failure) when there is one', () => {
-        expect(notices({ listNotice: { state: 'loading', text: 'Loading repositories…' } })).toMatch(
-            /role="status">Loading repositories…/
-        );
+    it('carries a hard failure when there is one, and never a loading line above the search', () => {
         expect(notices({ listNotice: { state: 'error', text: 'Could not reach GitHub' } })).toMatch(
             /role="alert">Could not reach GitHub/
         );
@@ -86,6 +84,15 @@ describe('RepositoryListNotices', () => {
 });
 
 describe('RepositorySetupList', () => {
+    it('holds the first read as a skeleton below the search field, and a later search keeps its place quiet', () => {
+        const first = list({ shown: [], loaded: false, firstRead: true });
+        expect(first.indexOf('Search repositories')).toBeLessThan(first.indexOf('skeleton-row'));
+        expect(first).toContain('Loading repositories…');
+        const later = list({ shown: [], loaded: false, firstRead: false });
+        expect(later).not.toContain('skeleton');
+        expect(later).not.toContain('Loading repositories…');
+    });
+
     it('names the list and gives every row its repository, branch and Configure', () => {
         const html = list({ repos: [repo(), repo({ name: 'api', defaultBranch: 'trunk' })] });
         expect(html).toContain('aria-label="Tracked repositories"');

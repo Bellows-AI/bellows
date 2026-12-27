@@ -1795,6 +1795,10 @@
         height: 60vh;
     }
 
+    .skeleton-card-inline {
+        height: 200px;
+    }
+
     ul.usage-coverage {
         list-style: none;
         padding: 0;

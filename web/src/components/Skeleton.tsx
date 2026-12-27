@@ -1,6 +1,6 @@
 export type SkeletonShape = 'rows' | 'card';
-/** Rows: `table` (default) or `list` row height. A card: its default, `form` (a full form or page) or `page` (the composer's 60vh). */
-export type SkeletonSize = 'table' | 'list' | 'form' | 'page';
+/** Rows: `table` (default) or `list` row height. A card: its default, `form` (a full form or page), `page` (the composer's 60vh) or `inline` (the empty inline composer). */
+export type SkeletonSize = 'table' | 'list' | 'form' | 'page' | 'inline';
 
 /**
  * The one loading stand-in for a page or panel's first read: static blocks sized like the content
@@ -26,7 +26,9 @@ export function Skeleton({
                 {shape === 'card' ? (
                     <div
                         className={
-                            size === 'form' || size === 'page' ? `skeleton-card skeleton-card-${size}` : 'skeleton-card'
+                            size === 'form' || size === 'page' || size === 'inline'
+                                ? `skeleton-card skeleton-card-${size}`
+                                : 'skeleton-card'
                         }
                     />
                 ) : (

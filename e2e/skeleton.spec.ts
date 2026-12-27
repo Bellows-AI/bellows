@@ -62,5 +62,44 @@ for (const theme of THEMES) {
                 2
             );
         });
+
+        test('the repositories skeleton stands below the search field, and a later search never moves the field', async ({
+            page,
+        }) => {
+            const search = page.getByLabel('Search repositories');
+            const releaseFirst = await hold(page, /\/api\/repos(\?|$)/);
+            await page.goto('/settings/repos');
+            const skeleton = page.locator('.skeleton-row').first();
+            await expect(skeleton).toBeVisible();
+            const field = (await search.boundingBox())!;
+            expect((await skeleton.boundingBox())!.y, 'the rows stand below the field').toBeGreaterThan(
+                field.y + field.height
+            );
+            await page.screenshot({ path: `${SHOTS}/skeleton-repos-${theme}.png`, fullPage: true });
+
+            releaseFirst();
+            await expect(page.locator('.skeleton')).toHaveCount(0);
+            const settled = await top(search);
+            expect(
+                Math.abs(settled - field.y),
+                'the field did not move when the first read landed'
+            ).toBeLessThanOrEqual(2);
+
+            const releaseSearch = await hold(page, /\/api\/repos\?.*q=/);
+            const asked = page.waitForRequest(/\/api\/repos\?.*q=/);
+            await search.fill('zz');
+            await asked;
+            expect(
+                Math.abs((await top(search)) - settled),
+                'the field did not move while the search ran'
+            ).toBeLessThanOrEqual(2);
+            expect(await page.locator('.skeleton').count(), 'a later search draws no skeleton').toBe(0);
+            releaseSearch();
+            await page.getByText(/No repositories match/).waitFor();
+            expect(
+                Math.abs((await top(search)) - settled),
+                'the field did not move when the search ended'
+            ).toBeLessThanOrEqual(2);
+        });
     });
 }

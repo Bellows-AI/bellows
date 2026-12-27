@@ -22,7 +22,6 @@ import { StateNote } from '../components/StateNote.js';
  * says so, and a hard failure is named rather than rendered as an empty list. */
 function listNoticeOf(found: UseRepoSearch): RepositoryListNoticesProps['listNotice'] {
     if (found.status === 'error') return { state: 'error', text: `Could not reach GitHub: ${found.error}` };
-    if (found.status === 'loading') return { state: 'loading', text: 'Loading repositories…' };
     return null;
 }
 
@@ -103,6 +102,9 @@ export function SettingsRepositoriesPage() {
     const [search, setSearch] = useState('');
     const { configured, headingRef, configure } = useConfiguredRepoDetail();
     const found = useRepoSearch(search, true);
+    // Only the first read stands a skeleton in the list; a later search keeps its place quiet.
+    const answered = useRef(false);
+    if (found.status !== 'loading') answered.current = true;
     const [owner, name] = configured?.split('/') ?? [];
     const scope = env.data?.repos.find((s) => s.owner === owner && s.name === name);
 
@@ -135,6 +137,7 @@ export function SettingsRepositoriesPage() {
                 configured={configured}
                 onConfigure={configure}
                 loaded={found.status === 'ready'}
+                firstRead={found.status === 'loading' && !answered.current}
                 countText={repoCountText({
                     shown: found.repos.length,
                     total: found.total,

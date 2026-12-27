@@ -146,7 +146,7 @@ function FirstTaskComposer({
         setGeneration((count) => count + 1);
     };
 
-    if (!seeded) return <Skeleton shape="card" size="page" label="Loading your draft…" />;
+    if (!seeded) return <Skeleton shape="card" size="inline" label="Loading your draft…" />;
     return (
         <TaskComposer
             key={generation}
@@ -201,7 +201,7 @@ export function ReadyStep({ provider, workspace }: { provider: DefaultExecutorRe
         task = (
             <ComposerDraftProvider session={session}>
                 {sessionLoading ? (
-                    <Skeleton shape="card" size="page" label="Loading your draft…" />
+                    <Skeleton shape="card" size="inline" label="Loading your draft…" />
                 ) : (
                     <FirstTaskComposer repos={repos} workspace={workspace} owner={draftOwner(session)} />
                 )}
