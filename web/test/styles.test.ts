@@ -393,7 +393,7 @@ describe('the stylesheet — sizing and motion (#189)', () => {
     describe('type, space and touch tokens', () => {
         const SPACE_SCALE = [4, 8, 12, 16, 24, 32, 48];
         /** The off-scale px values a spacing declaration (padding, margin, gap) still spells. */
-        const OFF_SCALE_CEILING = 115;
+        const OFF_SCALE_CEILING = 112;
         const outsideTokens = () => stripComments(shippedCss());
         const spacingValues = (css: string) =>
             [...css.matchAll(/(?:^|[\s;{])(?:padding|margin|gap|row-gap|column-gap)(?:-[a-z]+)*:([^;}]+)/gm)].map(
