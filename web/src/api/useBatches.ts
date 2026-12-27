@@ -21,20 +21,6 @@ export const BATCH_POLL_MS = 3000;
 /** The board's idempotency header: a retried create or start after a dropped reply answers once. */
 const IDEMPOTENCY_KEY_HEADER = 'Idempotency-Key';
 
-/**
- * A fresh idempotency key: 128 random bits as hex, within the board's 8–128 character pattern.
- * `getRandomValues`, not `randomUUID` — the latter exists only in a secure context, and a board
- * served over plain http on a LAN name has none.
- */
-const KEY_BYTES = 16;
-const HEX_RADIX = 16;
-const HEX_BYTE_WIDTH = 2;
-
-export function newIdempotencyKey(): string {
-    const bytes = crypto.getRandomValues(new Uint8Array(KEY_BYTES));
-    return Array.from(bytes, (byte) => byte.toString(HEX_RADIX).padStart(HEX_BYTE_WIDTH, '0')).join('');
-}
-
 export interface BatchFailure {
     ok: false;
     error: string;

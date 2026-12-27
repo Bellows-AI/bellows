@@ -1,7 +1,8 @@
 import { validateBatchPlan, type BatchPlan, type BatchPlanIssue } from '@factory-ai/core/batch';
 import { useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { batchActions, newIdempotencyKey } from '../api/useBatches.js';
+import { batchActions } from '../api/useBatches.js';
+import { newIdempotencyKey } from '../api/useAttachments.js';
 import { blankPlan, type BatchRecord } from '../batch-model.js';
 import { PageHeader } from '../components/PageHeader.js';
 import { BatchEditor } from './BatchEditor.js';
