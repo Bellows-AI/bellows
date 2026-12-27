@@ -717,6 +717,16 @@ describe('the stylesheet — sizing and motion (#189)', () => {
         }
     });
 
+    it('a tab draws no box', () => {
+        const all = rules(stripComments(shippedCss()));
+        const rule = all.find(([prelude]) => prelude.includes(".tabs [role='tab']") && !prelude.includes(':'));
+        const text = rule?.[1] ?? '';
+        expect(rule?.[0]).toContain(".tabs [role='radio']");
+        expect(text).toMatch(/border\s*:\s*0\s*;/);
+        expect(text.indexOf('border: 0')).toBeLessThan(text.indexOf('border-bottom: 2px solid transparent'));
+        expect(text).toMatch(/box-shadow\s*:\s*none/);
+    });
+
     it('rests the settings overview rows flat on dividers, with no raised box around them', () => {
         const css = stripComments(readFileSync(join(webSrc, 'styles/regions/settings.css'), 'utf8'));
         const all = rules(css);
