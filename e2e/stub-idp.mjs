@@ -285,7 +285,7 @@ createServer(async (request, response) => {
         return;
     }
 
-    // The membership decision itself: what the callback asks with the exchanged token.
+    // The membership decision itself, as the offline entry reads it (server/src/auth/offline-installations.ts).
     if (url.pathname === '/user/installations') {
         json(response, {
             installations: installations.map((id) => ({ id: Number(id), account: { login: `stub-org-${id}` } })),

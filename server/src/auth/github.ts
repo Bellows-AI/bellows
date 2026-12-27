@@ -11,7 +11,7 @@ export interface GitHubIdentity {
 }
 
 /**
- * One GitHub App installation the signing-in account can see.
+ * One GitHub App installation, as sign-in reports it.
  *
  * `id` is the installation id as a decimal string, because it becomes the organization id —
  * which is a `^[a-z0-9][a-z0-9_-]{0,38}$` database key and URL parameter, not a number.
@@ -42,26 +42,22 @@ export interface GitHubIdentityClient {
     exchange(code: string): Promise<string>;
     identity(accessToken: string): Promise<GitHubIdentity>;
     /**
-     * The GitHub App installations this account can see, asked with the signing-in person's own
-     * token. This IS the membership decision under multi-org sign-in: one installation is
-     * one organization, so what this returns is exactly the orgs the caller may sign into.
-     * Requires `read:org`, which the authorize URL requests unconditionally in github mode — an
-     * unscoped token reports no installations and would send everybody to the install page.
+     * The GitHub App installations this account may sign in to. This IS the membership decision: one installation
+     * is one organization. Decided with the App's own credentials (reachable-installations.ts), never the person's
+     * token, which holds no scope. `stored` is the account's current selection: an installation GitHub gave no
+     * answer about is reported only when it is in there.
      */
-    installations(accessToken: string): Promise<InstallationAccount[]>;
+    installations: ReachableInstallations;
 }
 
 /** Where GitHub sends the browser back. Derived from the configured origin, never from a header. */
 export const callbackPath = '/api/auth/github/callback';
 
-/** 100 a page, ten pages, then fail loud rather than feed signIn a prefix of the truth. */
-const MAX_INSTALLATION_PAGES = 10;
-const PAGE_SIZE = 100;
-
 export class GitHubAuthError extends Error {}
 
 export function createGitHubIdentityClient(
     auth: Extract<AuthConfig, { mode: 'github' }>,
+    installations: ReachableInstallations,
     fetchFn: typeof fetch = fetch
 ): GitHubIdentityClient {
     const redirectUri = `${auth.publicUrl}${callbackPath}`;
@@ -72,11 +68,8 @@ export function createGitHubIdentityClient(
             url.searchParams.set('client_id', auth.clientId);
             url.searchParams.set('redirect_uri', redirectUri);
             url.searchParams.set('state', state);
-            // `read:org`, always in github mode. Listing installations IS the membership
-            // decision now, and an unscoped token reports none — every sign-in would be bounced
-            // to the install page with nothing to say why. The scope is org-level only: sign-in
-            // still reads no repository data, which is what the OAuth/App split is for.
-            url.searchParams.set('scope', 'read:org');
+            // No `scope`: sign-in needs only who the person is, and an OAuth App token without one reads
+            // public data alone. Membership is asked with the App's own credentials instead.
             return url.toString();
         },
 
@@ -134,66 +127,6 @@ export function createGitHubIdentityClient(
             };
         },
 
-        async installations(accessToken) {
-            // Derived from userUrl rather than configured separately, so the one environment seam
-            // that already redirects /user redirects this too and the stub IdP needs no second knob.
-            //
-            // Paginated, and PAST THE CAP A LOUD FAILURE, never a prefix: the callback feeds this
-            // list to the selection step — it is what the stored choice is pruned against,
-            // what the screen offers, and what signIn materializes and sweeps from, so silently
-            // truncating at GitHub's default 30-per-page would make every sign-in permanently
-            // remove an enterprise-scale account's orgs beyond page one. Fail the sign-in
-            // instead; a thousand installations is not a page-walk problem anybody has.
-            const out: InstallationAccount[] = [];
-            for (let page = 1; page <= MAX_INSTALLATION_PAGES; page += 1) {
-                const batch = await fetchInstallationPage(fetchFn, auth.userUrl, accessToken, page);
-                out.push(
-                    ...batch
-                        .map(toInstallationAccount)
-                        .filter((account): account is InstallationAccount => account !== null)
-                );
-                if (batch.length < PAGE_SIZE) return out;
-            }
-            throw new GitHubAuthError(
-                `more than ${MAX_INSTALLATION_PAGES * PAGE_SIZE} installations — refusing a truncated list, because sign-in removes what this list does not report`
-            );
-        },
-    };
-}
-
-interface InstallationPayload {
-    id?: number;
-    account?: { login?: string; type?: string; id?: number } | null;
-}
-
-async function fetchInstallationPage(
-    fetchFn: typeof fetch,
-    userUrl: string,
-    accessToken: string,
-    page: number
-): Promise<InstallationPayload[]> {
-    const response = await fetchFn(`${userUrl}/installations?per_page=${PAGE_SIZE}&page=${page}`, {
-        headers: {
-            authorization: `Bearer ${accessToken}`,
-            accept: 'application/vnd.github+json',
-            'user-agent': 'factory-ai',
-        },
-    });
-    if (!response.ok) throw new GitHubAuthError(`installation lookup failed with ${response.status}`);
-    const body = (await response.json()) as { installations?: InstallationPayload[] };
-    return body.installations ?? [];
-}
-
-/**
- * A well-formed but meaningless entry (no numeric id) is skipped, not fatal: GitHub owns the
- * payload, and one malformed row must not lock everybody out.
- */
-function toInstallationAccount(install: InstallationPayload): InstallationAccount | null {
-    if (typeof install.id !== 'number') return null;
-    const { type, id } = install.account ?? {};
-    return {
-        id: String(install.id),
-        account: install.account?.login ?? null,
-        ...(typeof type === 'string' && typeof id === 'number' ? { accountType: type, accountId: id } : {}),
+        installations,
     };
 }

@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { SESSION_COOKIE } from '../src/auth/session.js';
-import { ORG, beginOnboarding, finishOnboarding, setup, signIn } from './auth.oauth-fixtures.js';
+import {
+    ORG,
+    begin,
+    beginOnboarding,
+    callback,
+    errorOf,
+    finishOnboarding,
+    setup,
+    signIn,
+} from './auth.oauth-fixtures.js';
 import { HTTP_NO_CONTENT } from './helpers-http.js';
 
 describe('identity is the numeric id, not the login', () => {
@@ -88,6 +97,23 @@ describe('membership follows what GitHub last reported', () => {
         await signIn(app);
 
         expect((await auth.membershipsOf(userId)).map((m) => m.id)).toEqual(['888888']);
+    });
+});
+
+describe('an installation list GitHub does not answer', () => {
+    it('hands the stored selection over and ends no membership when the list fails', async () => {
+        const { app, auth, identity } = await setup();
+        const cookie = await signIn(app);
+        const me = await app.inject({ method: 'GET', url: '/api/auth/me', cookies: { [SESSION_COOKIE]: cookie } });
+        const userId = me.json().user.id as string;
+
+        identity.installationsError = new Error('installation list failed with 502');
+        const state = await begin(app);
+        const response = await callback(app, `code=abc&state=${encodeURIComponent(state)}`, state);
+
+        expect(errorOf(response.headers.location as string)).toBe('github');
+        expect(identity.installationsStored).toEqual([[], [ORG]]);
+        expect((await auth.membershipsOf(userId)).map((m) => m.id)).toEqual([ORG]);
     });
 });
 
