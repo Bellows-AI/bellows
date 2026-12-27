@@ -7,8 +7,9 @@ Who a caller is, and which credential each route accepts.
 | Route credentials, chosen from the matched route pattern (`requirementOf`); question reports accept workers, answers require members; a credential lookup the database cannot answer is a 503 | `server/src/auth/plugin.ts` | `server/test/auth.enforcement.test.ts`, `server/test/auth.route-match.test.ts`, `server/test/auth.tokens.test.ts` |
 | `AUTH_MODE`, its boot refusals, `AUTH_ALLOW_PUBLIC_BIND` | `server/src/config.ts` | `server/test/config.auth.test.ts` |
 | Session cookie: signing, flags, expiry | `server/src/auth/session.ts` | `server/test/auth.session.test.ts` |
-| OAuth round trip, state, redirect validation, `/me` (a present bearer is its credential — the CLI's `auth status`) | `server/src/routes/auth.ts`, `server/src/routes/auth-shared.ts`, `server/src/auth/github.ts` | `server/test/auth.oauth.sign-in.test.ts`, `server/test/auth.oauth.me.test.ts`, `server/test/auth.github-client.test.ts`, `server/test/auth.tokens.test.ts` |
+| OAuth round trip, state, redirect validation, `/me` (a present bearer is its credential — the CLI's `auth status`) | `server/src/routes/auth.ts`, `server/src/routes/auth-shared.ts`, `server/src/auth/github.ts` | `server/test/auth.oauth.sign-in.test.ts`, `server/test/auth.oauth.me.test.ts`, `server/test/auth.oauth.identity.test.ts`, `server/test/auth.tokens.test.ts` |
 | The App install link for an account that already has installations (`GET /api/auth/github/install`, signs a reselect state) | `server/src/routes/auth.ts`, `web/src/components/InstallAppLink.tsx` | `server/test/routes.auth-install.test.ts`, `web/test/onboarding.render.test.tsx`, `e2e/auth.spec.ts` |
+| Which installations a sign-in may use: the App's own list, one membership read per organization; the offline entry's stand-in | `server/src/auth/reachable-installations.ts`, `server/src/github/app-installations.ts` | `server/test/auth.oauth.selection.test.ts`, `server/test/github.app-token.test.ts` |
 | Installation-selection screen, pending sign-in, repo scope | `server/src/routes/auth-onboarding.ts` | `server/test/auth.completion.test.ts` |
 | Accounts, sessions, memberships, roles (SQL); onboarding setup state per membership (156; step `model` → `provider` in 177) and its `POST /api/onboarding/setup{,/complete}`; the provider step's save creates the executor, connection and default (org: admin-only) | `server/src/auth/store.ts`, `server/migrations/010_auth.sql`, `server/migrations/156_membership_setup.sql`, `server/migrations/177_onboarding_provider_step.sql`, `server/src/auth/setup-store.ts`, `server/src/routes/onboarding-setup.ts`, `server/src/routes/provider-setup.ts` | `server/test-db/auth-store.test.ts`, `server/test-db/migration.156-membership-setup.test.ts`, `server/test-db/migration.177-onboarding-provider-step.test.ts`, `server/test/routes.onboarding-setup.test.ts`, `server/test-db/provider-setup.routes.test.ts` |
 | Personal (`fat_`), org (`oat_`) and agent (`agt_`) access tokens | `server/src/auth/access-token.ts`, `server/src/routes/tokens.ts`, `server/src/auth/agent-token-routes.ts`, `server/src/auth/agent-token-store.ts`, `server/src/routes/agent-tokens.ts` | `server/test/auth.tokens.test.ts`, `server/test-db/auth-store.access-tokens.test.ts`, `server/test/auth.agent-token.test.ts`, `server/test-db/agent-token.test.ts` |
@@ -29,9 +30,9 @@ See also [organizations.md](organizations.md), [configuration.md](configuration.
 
 ## Invariants
 
-- **Installation access IS membership.** `signIn` upserts one `organization` and `org_membership` per SELECTED
-  installation and deletes memberships outside it; no invite, no auto-join. `server/src/auth/store.ts`,
-  `server/test-db/auth-store.test.ts`.
+- **Active GitHub organization membership IS membership**, a user installation its owner's alone; the App's credentials decide it, the sign-in token has no scope. `signIn` upserts one `organization` and `org_membership` per SELECTED
+  installation and deletes memberships outside it. An unconfirmed installation is kept if held, never offered otherwise; a failed list fails the sign-in. `server/src/auth/store.ts`,
+  `server/src/auth/reachable-installations.ts`, `server/test-db/auth-store.test.ts`.
 - **Every credential's reach is a live `org_membership` join** (`findSession`, `findPersonalToken`,
   `findOrgToken`), so a removed membership ends sessions and both token kinds on the next request. Setup state rides that row, so no separate read can push an existing member into onboarding; memberships older than 156 read completed, and `AUTH_MODE=none` always does.
   `server/test-db/auth-store.access-tokens.test.ts`, `server/test-db/auth-membership.test.ts`, `server/test/auth.oauth.me.test.ts`.
@@ -41,7 +42,7 @@ See also [organizations.md](organizations.md), [configuration.md](configuration.
   `admin`. Demoting the last admin is `409 LAST_ADMIN`. `server/test/routes.org-members.test.ts`,
   `server/test-db/auth-membership.test.ts`.
 - **Only a confirmed non-membership revokes.** A 200 counts only with the asked `user.id` and `organization.id`, a 404
-  once org login and user id are confirmed (a renamed login re-asked once); anything else is `unknown`, stamps
+  once org login and user id are confirmed (a renamed login re-asked once); on a user installation, anybody but its own account; anything else is `unknown`, stamps
   `checked_at`, revokes nothing. A stale check alone never refuses. `server/test/auth.membership-reader.test.ts`.
 - **Every membership deletion is `endMemberships`** (sign-in sweep, webhook, re-check, admin removal): membership, sessions in that org, personal tokens and OAuth grant families there, in one transaction, so a later membership revives no old credential. Onboarding writes an allowlist only for an org the sign-in admitted. `server/test-db/auth-membership.test.ts`.
 - **An admin's removal is a block row** (`org_membership_removal`): sign-in admits no blocked `(org, user)` until a

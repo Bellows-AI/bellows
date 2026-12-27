@@ -24,6 +24,8 @@ export interface IdentityStub extends GitHubIdentityClient {
     installationsError?: Error;
     /** Every installations call, so a test can assert it happened (or did not). */
     installationsCalls: string[];
+    /** The stored selection each installations call was given, in call order. */
+    installationsStored: (readonly string[])[];
 }
 
 export function stubIdentityClient(identity?: Partial<GitHubIdentity>): IdentityStub {
@@ -39,6 +41,7 @@ export function stubIdentityClient(identity?: Partial<GitHubIdentity>): Identity
         installationsAnswer: [],
         installationsQueue: [],
         installationsCalls: [],
+        installationsStored: [],
         authorizeUrl: (state) => `https://github.test/login/oauth/authorize?state=${state}`,
         async exchange(code) {
             stub.exchanges.push(code);
@@ -47,8 +50,9 @@ export function stubIdentityClient(identity?: Partial<GitHubIdentity>): Identity
         async identity() {
             return stub.next;
         },
-        async installations() {
+        async installations(_who, stored) {
             stub.installationsCalls.push('installations');
+            stub.installationsStored.push(stored);
             if (stub.installationsError) throw stub.installationsError;
             return stub.installationsQueue.shift() ?? stub.installationsAnswer;
         },

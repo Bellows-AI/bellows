@@ -304,7 +304,7 @@ describe.runIf(enabled)('membership re-check against GitHub', () => {
         expect(await board.roleOf(second.user.id)).toBe(MEMBER_ROLE);
     });
 
-    it('takes a user-account installation’s account as its owner', async () => {
+    it('admits and keeps only the account itself on a user-account installation', async () => {
         const board = rig();
         const me = person('solo');
         const other = person('collaborator');
@@ -314,14 +314,15 @@ describe.runIf(enabled)('membership re-check against GitHub', () => {
             accountType: 'User',
             accountId: me.githubUserId,
         };
-        // Somebody else materializes the installation first; the account itself still lands admin.
-        const first = await board.signIn(other, [install]);
+        // Reported without its account kind, the installation still admits somebody else: that answer is unknown.
+        await board.signIn(other, [{ id: install.id, name: install.name }]);
         const caller = await board.signIn(me, [install]);
         expect(caller.role).toBe(ADMIN_ROLE);
+        await expect(board.signIn(person('stranger'), [install])).rejects.toThrow('resolved no membership');
         board.advance(TTL_MS + 1);
         await board.guard.pass();
         const rows = await sql<{ user_id: string }[]>`select user_id from org_membership where org_id = ${install.id}`;
-        expect(rows.map((row) => row.user_id).sort()).toEqual([first.user.id, caller.user.id].sort());
+        expect(rows.map((row) => row.user_id)).toEqual([caller.user.id]);
         expect(board.github.calls.filter((path) => path.startsWith('/orgs/'))).toEqual([]);
     });
 });

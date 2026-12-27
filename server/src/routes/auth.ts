@@ -203,7 +203,8 @@ async function resolveCallbackCaller(
     // set: it is what the selection is validated against, what the stored choice is pruned with,
     // and what signIn materializes from — signIn removes what this list does not name, so a
     // truncated one is as corrosive as ever (see github.ts's page cap).
-    const installations = await ctx.identity.installations(accessToken);
+    const stored = await ctx.store.storedSelection(who.githubUserId);
+    const installations = await ctx.identity.installations(who, stored);
     if (installations.length === 0) {
         // A request is waiting on an owner; the install page would only offer the same request again.
         if (decoded.installRequested) {
@@ -217,7 +218,6 @@ async function resolveCallbackCaller(
     // The account's stored choice, intersected with what GitHub still reports — the membership
     // rows ARE the stored selection, and the sweep has already kept it honest. Anything
     // GitHub stopped reporting drops out here.
-    const stored = await ctx.store.storedSelection(who.githubUserId);
     const remembered = stored.filter((id) => reported.some((install) => install.id === id));
 
     // THE SELECTION STEP. A first sign-in — no stored choice — with two or more installations

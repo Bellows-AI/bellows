@@ -1,10 +1,13 @@
 import type { Sql } from 'postgres';
 import type { AppConfig } from '../config.js';
+import { createAppInstallationLister } from '../github/app-installations.js';
 import { installationTokenProvider, type InstallationTokenProvider } from '../github/app-token.js';
 import { startIntervalLoop } from '../interval-loop.js';
+import type { ReachableInstallations } from './github.js';
 import { createMembershipReader, type MembershipReader, type MembershipVerdict } from './membership.js';
 import { createMembershipStore, type MembershipStore } from './membership-store.js';
 import type { OAuthStore } from './oauth-store.js';
+import { createReachableInstallations } from './reachable-installations.js';
 import type { AuthStore, Caller } from './store.js';
 
 const MS_PER_MINUTE = 60_000;
@@ -143,10 +146,12 @@ export function membershipGuardFor(
     oauth: OAuthStore;
     /** GitHub's member list for the invitation read; undefined where there is no App to ask with. */
     roster: Pick<MembershipReader, 'roster'> | undefined;
+    /** Which installations a signing-in account may use; undefined where there is no App to ask with. */
+    installations: ReachableInstallations | undefined;
     start: (timedPass: <T>(loop: string, fn: () => Promise<T>) => Promise<T>) => () => Promise<void>;
 } {
     if (config.auth.mode !== 'github' || config.github.mode !== 'app') {
-        return { store, oauth, roster: undefined, start: () => async () => undefined };
+        return { store, oauth, roster: undefined, installations: undefined, start: () => async () => undefined };
     }
     const github = config.github;
     const providers = new Map<string, InstallationTokenProvider>();
@@ -164,6 +169,7 @@ export function membershipGuardFor(
         store: guard.store,
         oauth: guard.guardOAuth(oauth),
         roster: reader,
+        installations: createReachableInstallations({ list: createAppInstallationLister({ github }), reader }),
         start: (timedPass) => startMembershipRecheck(guard, timedPass),
     };
 }
