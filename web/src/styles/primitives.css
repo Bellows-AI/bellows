@@ -1261,13 +1261,6 @@
         color: var(--accent);
     }
 
-    /* Purple means "question" and nothing else: the Question notification event tag. */
-    .pill-question {
-        background: var(--question-wash);
-        border-color: var(--question-border);
-        color: var(--question);
-    }
-
     /* A task's status: a dot and plain muted text. Only a failure and a question are emphasized (600,
        in their own token) — the label always renders, a plain success's merely leaves the eye. */
     .task-status {

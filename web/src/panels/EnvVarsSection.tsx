@@ -252,13 +252,12 @@ function useEnvEditor({ vars, onSave, draftId, draftLabel, readOnly = false }: E
 
 type EnvEditor = ReturnType<typeof useEnvEditor>;
 
-/** The box head: the tab's title, the name filter, the raw toggle (variables only) and New. */
+/** The box head (the tab already names it): the name filter, the raw toggle (variables only) and New. */
 function EnvBoxHead({ editor }: { editor: EnvEditor }) {
     const { tab, rawMode, locked } = editor;
     const word = TAB_LABEL[tab].toLowerCase();
     return (
         <div className="env-box-head">
-            <h3>{TAB_LABEL[tab]}</h3>
             {rawMode ? null : (
                 <label className="search-field env-search">
                     <Icon name="search" />

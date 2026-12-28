@@ -95,10 +95,7 @@ function ParamGroup({
                             onChange={(event) => onPatch({ pattern: event.target.value })}
                         />
                     </div>
-                    <details
-                        className="picker-advanced"
-                        open={invalid || param.untrusted || param.maxLength !== ''}
-                    >
+                    <details className="picker-advanced" open={invalid || param.untrusted || param.maxLength !== ''}>
                         <summary>Advanced</summary>
                         <label className="settings-toggle">
                             <input

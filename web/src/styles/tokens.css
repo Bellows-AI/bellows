@@ -85,10 +85,6 @@
     --brand-subscription: oklch(0.720 0.120 42);
     --brand-openai-compatible: oklch(0.869 0.020 253);
 
-    /* The question tone (Question notification event tag only): purple at the accent's lightness, on its own wash. */
-    --question: oklch(0.720 0.140 300);
-    --question-wash: color-mix(in oklab, var(--question) 16%, transparent);
-    --question-border: color-mix(in oklab, var(--question) 30%, var(--surface-raised));
     --user-bubble: color-mix(in oklab, var(--accent) 16%, var(--surface-raised)); /* the member's chat bubble */
     --user-bubble-border: color-mix(in oklab, var(--accent) 35%, var(--surface-raised));
     /* Depth: the dark theme casts none; the light block below carries the shadows. */
@@ -178,9 +174,6 @@
     --brand-subscription: oklch(0.520 0.140 40);
     --brand-openai-compatible: oklch(0.372 0.039 257);
 
-    --question: oklch(0.520 0.190 300);
-    --question-wash: color-mix(in oklab, var(--question) 8%, var(--surface-raised));
-    --question-border: color-mix(in oklab, var(--question) 30%, var(--surface-raised));
     --user-bubble: oklch(0.955 0.025 262); /* the member's chat bubble */
     --user-bubble-border: oklch(0.900 0.045 262);
     /* Depth: panels, cards and secondary buttons carry the hairline, the composer the soft one. */
