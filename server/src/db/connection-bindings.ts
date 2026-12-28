@@ -201,7 +201,8 @@ async function insertBindings(
  * holds that root's row, so no transaction waits on an advisory lock held by another order-following one. Two
  * exceptions block only on their FIRST lock: the claim's acquire (its candidate row, then the root row `skip locked`
  * and the advisory lock tried) and a settle of the caller's own running row (then one thread, in order), which the runtime ask is too: its own
- * running row, the root row, then grant and connection. `no key` so
+ * running row, the root row, then grant and connection. A task caller's write on another thread holds its own row too
+ * (`jobs/caller-claim.ts`), taken in id order with that thread's root. `no key` so
  * the child inserts' FK checks (KEY SHARE on the root) of a claim on another member never wait on it.
  * Returns the ids of `rootIds` that exist as roots, locked in ascending order. A root the retention pass has stamped
  * for expiry (`thread_expiry`, `org-retention.ts`) counts as gone: follow-up, retry, reopen and every other locked

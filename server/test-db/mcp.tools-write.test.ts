@@ -72,7 +72,9 @@ const SCOPES: Record<Who, McpCaller['scopes']> = {
 };
 const tokenOf = (who: Who) => `mat_dbwrite-${who}-token-0123456789`;
 
-async function boot() {
+type Task = { jobId: string; rootJobId: string; claimSeq: number };
+
+async function boot(tasks: ReadonlyMap<string, Task> = new Map()) {
     const port = await freePort();
     const publicUrl = `http://${LOCALHOST}:${port}`;
     const resource = `${publicUrl}/api/mcp`;
@@ -107,6 +109,13 @@ async function boot() {
         store: telemetryStoreStub(),
         auth,
         oauth: oauth as OAuthStore,
+        // A task of alice's: its token is good when the request arrives, whatever its claim is by the commit.
+        taskCallerOf: async (token) => {
+            const task = tasks.get(token);
+            return task
+                ? { ok: true, caller: { ...people.alice, scopes: ['factory:read', 'factory:write'], task } }
+                : { ok: false, reason: 'unknown' };
+        },
     });
     closers.push(() => app.close());
     await app.listen({ port, host: LOCALHOST });
@@ -126,11 +135,11 @@ async function boot() {
     };
 }
 
-const call = async (url: URL, who: Who, name: string, args: Record<string, unknown> = {}) => {
+const call = async (url: URL, who: Who | `gwt_${string}`, name: string, args: Record<string, unknown> = {}) => {
     const client = new Client({ name: 'dbwrite', version: '1' }, { versionNegotiation: { mode: { pin: MODERN } } });
     await client.connect(
         new StreamableHTTPClientTransport(url, {
-            requestInit: { headers: { authorization: `Bearer ${tokenOf(who)}` } },
+            requestInit: { headers: { authorization: `Bearer ${who.startsWith('gwt_') ? who : tokenOf(who as Who)}` } },
         })
     );
     try {
@@ -539,5 +548,62 @@ describe.skipIf(!enabled)('the task write tools — database', () => {
         expect((await requirement())[0]?.satisfied_at).not.toBeNull();
         expect((await claimed(id)).id).toBe(id);
         expect(await countJobs()).toBe(before);
+    });
+});
+
+// `job-store.caller-claim.test.ts` holds the rule and its races; here, that each tool's write asks it.
+describe.skipIf(!enabled)('a task caller whose claim changed after its request arrived', () => {
+    const TOKEN = 'gwt_TASK';
+
+    async function coordinator() {
+        const tasks = new Map<string, Task>();
+        const { url, userOf } = await boot(tasks);
+        const { id } = await jobs.create('coordinate', userOf('alice'), { repo: null, executor: null });
+        const run = await claimed(id);
+        const task = { jobId: id, rootJobId: id, claimSeq: run.claimSeq };
+        tasks.set(TOKEN, task);
+        const child = async () =>
+            (await call(url, TOKEN, 'create_task', { command: 'child', repo: REPO })).data.id as string;
+        const finished = await child();
+        await claimed(finished);
+        await settle(finished, 'succeeded');
+        const queued = await child();
+        const writes: [string, Record<string, unknown>][] = [
+            ['create_task', { command: 'late', repo: REPO }],
+            ['follow_up_task', { jobId: finished, command: 'late' }],
+            ['stop_task', { jobId: queued, confirm: true }],
+        ];
+        return { url, id, writes };
+    }
+    const states = () => sql`select id, status, cancel_requested_at from job where org_id = ${ORG} order by id`;
+
+    it('is refused every write once it was asked to stop, and nothing is written', async () => {
+        const { url, id, writes } = await coordinator();
+        await jobs.stop(id, null);
+        const before = await states();
+        for (const [tool, args] of writes) {
+            const answer = await call(url, TOKEN, tool, args);
+            expect(answer.data, tool).toMatchObject({ outcome: 'refused', code: 'FORBIDDEN', status: 403 });
+            expect(answer.data.message, tool).toMatch(/Nothing was written/);
+        }
+        expect(await states()).toEqual(before);
+    });
+
+    it('is never refused for good while its lease is moving, and nothing is written', async () => {
+        const { url, id, writes } = await coordinator();
+        await sql`update job set lease_expires_at = now() - interval '1 second' where id = ${id}`;
+        const before = await states();
+        for (const [tool, args] of writes) {
+            expect((await call(url, TOKEN, tool, args)).data, tool).toMatchObject({ outcome: 'inconclusive' });
+        }
+        expect(await states()).toEqual(before);
+    });
+
+    it('makes them all while its claim is live', async () => {
+        const { url, writes } = await coordinator();
+        for (const [tool, args] of writes) {
+            const answer = await call(url, TOKEN, tool, args);
+            expect(answer.isError, `${tool}: ${JSON.stringify(answer.data)}`).toBeFalsy();
+        }
     });
 });

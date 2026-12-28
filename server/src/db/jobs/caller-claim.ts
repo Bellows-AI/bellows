@@ -1,0 +1,68 @@
+import type { TransactionSql } from 'postgres';
+
+/** The claim a task caller's token was minted for. A person's call has none. */
+export interface TaskClaim {
+    jobId: string;
+    claimSeq: number;
+}
+
+/** A task caller's write found its own claim not live. `retryable`: it is moving, or could not be read. */
+export class CallerClaimError extends Error {
+    constructor(
+        readonly retryable: boolean,
+        cause?: unknown
+    ) {
+        super(
+            retryable
+                ? "This task's own claim could not be confirmed. Nothing was written. Retry shortly."
+                : 'This task was stopped, finished or taken over. Nothing was written.',
+            cause === undefined ? undefined : { cause }
+        );
+        this.name = 'CallerClaimError';
+    }
+}
+
+/**
+ * Holds a task caller's own claim for the write that follows, as the transaction's FIRST statement; throws
+ * `CallerClaimError` when it is not live. Nothing to do for a person (`claim` undefined). The rule is the one of
+ * `attempt-of-gateway-token.ts`, asked again: that check ran when the request arrived.
+ *
+ * `for share` on the caller's row makes a stop, a settle and a takeover wait for this commit, or makes this see them.
+ * It lets two calls of one task run together, and a settling child insert its wake (an FK's KEY SHARE on the parent).
+ *
+ * Lock order (`connection-bindings.ts` `lockRootRowsInTx`): a disconnect locks many roots by ascending id, so a write
+ * on another thread takes the caller's row and that thread's root in the same order.
+ */
+export async function holdCallerClaim(
+    tx: TransactionSql,
+    orgId: string,
+    claim: TaskClaim | undefined,
+    targetId?: string
+): Promise<void> {
+    if (claim === undefined) return;
+    const row = await readHeld(tx, orgId, claim, targetId).catch((e: unknown) => {
+        throw new CallerClaimError(true, e);
+    });
+    if (!row?.current) throw new CallerClaimError(false);
+    if (!row.live) throw new CallerClaimError(true);
+}
+
+async function readHeld(tx: TransactionSql, orgId: string, claim: TaskClaim, targetId: string | undefined) {
+    if (targetId !== undefined) {
+        await tx`
+            select id from job
+            where org_id = ${orgId} and id < ${claim.jobId}
+              and id = (select root_job_id from job where org_id = ${orgId} and id = ${targetId})
+            for no key update
+        `;
+    }
+    // clock_timestamp(), not now(): the lock may have waited since the transaction began.
+    const [row] = await tx<{ current: boolean; live: boolean }[]>`
+        select claim_seq = ${claim.claimSeq} and status = 'running' and finished_at is null
+                   and cancel_requested_at is null as current,
+               coalesce(lease_expires_at > clock_timestamp(), false) as live
+        from job where org_id = ${orgId} and id = ${claim.jobId}
+        for share
+    `;
+    return row;
+}

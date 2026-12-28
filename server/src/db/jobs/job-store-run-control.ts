@@ -2,6 +2,7 @@
  * What stops or parks a run: stop, suspend and the interruption a lost or blocked lease records.
  */
 
+import { holdCallerClaim, type TaskClaim } from './caller-claim.js';
 import type { JobActionStore } from './job-store-action-types.js';
 import type { Fragment, TransactionSql } from 'postgres';
 import { stopReviewsOf, stopRows } from './job-store-rows.js';
@@ -19,7 +20,12 @@ import { createTally, type InterruptionCause } from './job-store-outcome-tally.j
 
 export type StopJobResult = Awaited<ReturnType<JobStore['stop']>>;
 
-export async function stopJob(ctx: JobStoreContext, id: string, stoppedBy: string | null): Promise<StopJobResult> {
+export async function stopJob(
+    ctx: JobStoreContext,
+    id: string,
+    stoppedBy: string | null,
+    callerClaim?: TaskClaim
+): Promise<StopJobResult> {
     const { sql, orgId, wallTick, prs } = ctx;
     // One statement decides the outcome by the status it sees. A QUEUED row never started,
     // so it is settled `stopped` here: the turn is over, and the session it keeps is what
@@ -41,6 +47,7 @@ export async function stopJob(ctx: JobStoreContext, id: string, stoppedBy: strin
     // the row the statement then finds terminal answers the conflict below with the committed status.
     const tally = createTally();
     const rows = await sql.begin(async (tx) => {
+        await holdCallerClaim(tx, orgId, callerClaim, id);
         await tx`select id from job where org_id = ${orgId} and id = ${id} for update`;
         await commitStagedForStop(ctx, tx, { id, stoppedBy }, tally);
         return stopRows(tx, { orgId, wallTick, stoppedBy, where: tx`id = ${id}` });
@@ -393,8 +400,8 @@ async function missedInterrupt(
 /** The run-control slice of the store: stop, suspend, interrupt. */
 export function runControlMethods(ctx: JobStoreContext): Pick<JobActionStore, 'stop' | 'suspend' | 'interrupt'> {
     return {
-        async stop(id, stoppedBy) {
-            return stopJob(ctx, id, stoppedBy);
+        async stop(id, stoppedBy, callerClaim) {
+            return stopJob(ctx, id, stoppedBy, callerClaim);
         },
 
         async interrupt(id, leaseToken, interruption) {

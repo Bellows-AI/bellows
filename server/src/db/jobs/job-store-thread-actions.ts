@@ -3,6 +3,7 @@
  * and reopen — and the reclaim a thread queues once its last member is done.
  */
 
+import { holdCallerClaim, type TaskClaim } from './caller-claim.js';
 import type { JobActionStore } from './job-store-action-types.js';
 import { waitAdvisoryXactLock } from '../pool.js';
 import { refuseOrchestrationOf, type OrchestrationLimits } from './job-store-orchestration.js';
@@ -233,6 +234,8 @@ export interface FollowUpRowInput {
     githubApp?: boolean | undefined; // the `github` connection a skill may require
     /** The model this turn runs; null or absent copies the parent's `agent_model`. The agent is always the parent's. */
     model?: string | null | undefined;
+    /** The task caller's own claim, held by the writing transaction; absent for everyone else. */
+    callerClaim?: TaskClaim | undefined;
 }
 
 /**
@@ -360,6 +363,7 @@ async function defaultOfExecutorlessJob(
 export async function followUpInTx(tx: TransactionSql, input: FollowUpRowInput): Promise<FollowUpRowResult> {
     const { orgId, parentId, command, createdBy, idempotency: idem, connectionIds = [], attachmentIds = [] } = input;
     const admin = adminActs(createdBy, input.admin);
+    await holdCallerClaim(tx, orgId, input.callerClaim, parentId);
     const admitted = await admitThreadInsert(tx, { orgId, parentId, createdBy, admin, idem });
     if ('answer' in admitted) return admitted.answer;
     const { rootJobId } = admitted;
@@ -479,6 +483,7 @@ export interface RetryRowInput {
     idempotency?: IdempotencyInput | undefined;
     /** The route's org-admin verdict; ignored for a null caller. */
     admin?: boolean | undefined;
+    callerClaim?: TaskClaim | undefined;
 }
 
 export type RetryRowResult = CreatedRef | 'missing' | 'not_finished' | 'task_done' | 'task_archived' | 'forbidden';
@@ -487,6 +492,7 @@ export type RetryRowResult = CreatedRef | 'missing' | 'not_finished' | 'task_don
 async function retryInTx(tx: TransactionSql, input: RetryRowInput): Promise<RetryRowResult> {
     const { orgId, id, createdBy, idempotency: idem } = input;
     const admin = adminActs(createdBy, input.admin);
+    await holdCallerClaim(tx, orgId, input.callerClaim, id);
     const admitted = await admitThreadInsert(tx, { orgId, parentId: id, createdBy, admin, idem });
     if ('answer' in admitted) return admitted.answer;
     const fallback = await defaultOfExecutorlessJob(tx, orgId, { rootJobId: admitted.rootJobId }, createdBy);
@@ -970,9 +976,17 @@ export function threadActionMethods(
     return {
         // The rest tuple keeps the interface's five parameters (the params ceiling is for hand-written signatures).
         async createFollowUp(
-            ...[parentId, command, createdBy, idempotency, connectionIds, admin, attachmentIds, model]: Parameters<
-                JobActionStore['createFollowUp']
-            >
+            ...[
+                parentId,
+                command,
+                createdBy,
+                idempotency,
+                connectionIds,
+                admin,
+                attachmentIds,
+                model,
+                callerClaim,
+            ]: Parameters<JobActionStore['createFollowUp']>
         ) {
             return createFollowUpRow(ctx.sql, {
                 orgId: ctx.orgId,
@@ -984,12 +998,15 @@ export function threadActionMethods(
                 admin,
                 attachmentIds,
                 model,
+                callerClaim,
                 githubApp: ctx.githubApp,
             });
         },
 
-        async createRetry(id, createdBy, idempotency, admin) {
-            return createRetryRow(ctx.sql, { orgId: ctx.orgId, id, createdBy, idempotency, admin });
+        async createRetry(
+            ...[id, createdBy, idempotency, admin, callerClaim]: Parameters<JobActionStore['createRetry']>
+        ) {
+            return createRetryRow(ctx.sql, { orgId: ctx.orgId, id, createdBy, idempotency, admin, callerClaim });
         },
 
         async editCommand(id, command, caller) {

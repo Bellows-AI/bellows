@@ -2,9 +2,11 @@ import { ERROR_CODES } from '@factory-ai/core/contract';
 import type { FastifyError, FastifyReply, FastifyRequest } from 'fastify';
 import { AttachmentUnavailableError } from './db/attachment-unavailable.js';
 import { EnvSecretError } from './db/env-secrets.js';
+import { CallerClaimError } from './db/jobs/caller-claim.js';
 import { SkillUnavailableError } from './db/skill-store.js';
 import { DeadlineError } from './secrets/secret-call.js';
 
+const HTTP_FORBIDDEN = 403;
 const HTTP_INTERNAL = 500;
 const HTTP_UNAVAILABLE = 503;
 const HTTP_FIRST_SERVER_ERROR = 500;
@@ -71,8 +73,13 @@ export function classifyFailure(e: unknown): 'unavailable' | 'internal' {
     return 'internal';
 }
 
-/** The generic body: 503 for an outage, 500 with the request id for the rest. The caller logs the full error. */
+/** The generic body: 503 for an outage, 500 with the request id for the rest; a task caller's lost claim says so. The caller logs the full error. */
 export function sendFailure(reply: FastifyReply, request: FastifyRequest, e: unknown) {
+    if (e instanceof CallerClaimError) {
+        return e.retryable
+            ? reply.code(HTTP_UNAVAILABLE).send({ error: e.message, code: ERROR_CODES.UNAVAILABLE })
+            : reply.code(HTTP_FORBIDDEN).send({ error: e.message, code: ERROR_CODES.FORBIDDEN });
+    }
     if (classifyFailure(e) === 'unavailable') {
         return reply.code(HTTP_UNAVAILABLE).send({ error: UNAVAILABLE_MESSAGE, code: ERROR_CODES.UNAVAILABLE });
     }

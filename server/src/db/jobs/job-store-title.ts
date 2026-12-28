@@ -5,6 +5,7 @@
  * with it. On zero rows ONE classification read says why — and a failed read throws, it never answers `missing`.
  */
 
+import { holdCallerClaim } from './caller-claim.js';
 import type { JobActionStore } from './job-store-action-types.js';
 import type { TaskTitleOrigin } from '@factory-ai/core/contract';
 import type { CreatedRef, CreateTarget } from './job-store-action-types.js';
@@ -49,6 +50,7 @@ export async function createTitledJob(
     target: CreateTarget
 ): Promise<CreatedRef> {
     return ctx.sql.begin(async (tx) => {
+        await holdCallerClaim(tx, ctx.orgId, target.callerClaim);
         const { queued, tokens } = await planLimits(tx, ctx.orgId, ctx.planDefaults);
         const created = await insertJobInTx(tx, ctx, {
             command,
