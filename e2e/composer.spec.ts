@@ -566,7 +566,10 @@ test.describe('attachments in the composer', () => {
         await stubAttachments(page);
         await page.goto('/tasks/new');
         await prompt(page).fill('keep this draft');
-        for (const target of [page.getByRole('heading', { name: 'What should we work on?' }), page.locator('.sidenav').first()]) {
+        for (const target of [
+            page.getByRole('heading', { name: 'What should we work on?' }),
+            page.locator('.sidenav').first(),
+        ]) {
             await dragFiles(target, 'dragover', ['stray.txt']);
             const notCancelled = await target.evaluate((node) => {
                 const data = new DataTransfer();

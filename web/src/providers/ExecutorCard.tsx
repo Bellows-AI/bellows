@@ -6,7 +6,7 @@ import { type SearchRow, SearchSelect } from '../components/SearchSelect.js';
 import { modelOptions, normalizedChoices } from '../workspace/model-catalog.js';
 import { executorTypeLabel } from '../workspace/executors.js';
 import { generatedExecutorName } from './executor-name.js';
-import { agentLock, PROVIDER_META, providerAgents } from './providers.js';
+import { agentLock, providerAgents } from './providers.js';
 import type { CheckKind } from './providers.js';
 
 /** The card's reason while the provider's models are not known: they come from the key check. */
