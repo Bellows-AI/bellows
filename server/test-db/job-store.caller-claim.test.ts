@@ -291,7 +291,13 @@ describe.skipIf(!enabled)('a task caller’s write holds its own claim — datab
     );
 
     it('answers a stop whose target stays locked as retryable', async () => {
-        const f = await family();
+        // Only while it holds its own row, the child's id above: below, it waits for the child holding nothing.
+        let f = await family();
+        while (f.child < f.parent) {
+            await store.complete(f.child, f.childRun.leaseToken, OK);
+            await store.complete(f.parent, f.run.leaseToken, OK);
+            f = await family();
+        }
         const settle = await holding(
             db.sql,
             (tx) => tx`select id from job where org_id = ${ORG} and id = ${f.child} for no key update`
