@@ -6,7 +6,8 @@ import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.js';
 import type { McpCaller, OAuthStore } from '../src/auth/oauth-store.js';
 import { hashToken } from '../src/auth/session.js';
-import { createAuthStore } from '../src/auth/store.js';
+import { createAuthStore, type Caller } from '../src/auth/store.js';
+import type { TaskCallerOf } from '../src/auth/task-caller.js';
 import { createJobStore } from '../src/db/jobs/job-store.js';
 import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
 import type { JobStore } from '../src/db/jobs/job-store-types.js';
@@ -72,7 +73,10 @@ const SCOPES: Record<Who, McpCaller['scopes']> = {
 };
 const tokenOf = (who: Who) => `mat_dbwrite-${who}-token-0123456789`;
 
-async function boot() {
+async function boot(
+    taskCallers: (people: Record<Who, Caller>) => Map<string, Caller> = () => new Map(),
+    boardJobs: JobStore = jobs
+) {
     const port = await freePort();
     const publicUrl = `http://${LOCALHOST}:${port}`;
     const resource = `${publicUrl}/api/mcp`;
@@ -97,16 +101,22 @@ async function boot() {
         mcp: { enabled: true, resource, trustedOrigins: [] },
     });
     const repos = staticRepoSource([{ owner: 'acme', name: 'web' }]);
-    const orgA = staticRegistry({ config, telemetry: stubTelemetryClient(), repos, jobs });
+    const orgA = staticRegistry({ config, telemetry: stubTelemetryClient(), repos, jobs: boardJobs });
     const orgB = staticRegistry({ config, telemetry: stubTelemetryClient(), repos, jobs: otherJobs });
     const orgs: OrgRegistry = { ...orgA, for: (id) => (id === OTHER_ORG ? orgB.for(id) : orgA.for(id)) };
     const auth = createAuthStore({ sql });
+    const granted = taskCallers(people);
+    const taskCallerOf: TaskCallerOf = async (token) => {
+        const caller = granted.get(token);
+        return caller ? { ok: true, caller } : { ok: false, reason: 'unknown' };
+    };
     const app = await buildApp({
         config,
         orgs,
         store: telemetryStoreStub(),
         auth,
         oauth: oauth as OAuthStore,
+        taskCallerOf,
     });
     closers.push(() => app.close());
     await app.listen({ port, host: LOCALHOST });
@@ -126,11 +136,11 @@ async function boot() {
     };
 }
 
-const call = async (url: URL, who: Who, name: string, args: Record<string, unknown> = {}) => {
+const call = async (url: URL, who: Who | string, name: string, args: Record<string, unknown> = {}) => {
     const client = new Client({ name: 'dbwrite', version: '1' }, { versionNegotiation: { mode: { pin: MODERN } } });
     await client.connect(
         new StreamableHTTPClientTransport(url, {
-            requestInit: { headers: { authorization: `Bearer ${tokenOf(who)}` } },
+            requestInit: { headers: { authorization: `Bearer ${who.startsWith('gwt_') ? who : tokenOf(who as Who)}` } },
         })
     );
     try {
@@ -539,5 +549,192 @@ describe.skipIf(!enabled)('the task write tools — database', () => {
         expect((await requirement())[0]?.satisfied_at).not.toBeNull();
         expect((await claimed(id)).id).toBe(id);
         expect(await countJobs()).toBe(before);
+    });
+});
+
+describe.skipIf(!enabled)('what a task that starts tasks reads — database', () => {
+    const gwt = (name: string) => `gwt_${name.padEnd(43, 'x')}`;
+    const MESSAGE = /may read only itself and the tasks it started/;
+
+    /** A repository-free task row, optionally started by the thread `parent`, as a person of `who`'s org made it. */
+    const make = async (store: JobStore, user: string, parent?: string) => {
+        const made = await store.create(`task ${randomUUID()}`, user, {
+            repo: null,
+            executor: null,
+            ...(parent ? { orchestratorRootJobId: parent } : {}),
+        });
+        if (typeof made === 'string') throw new Error(made);
+        return made.id;
+    };
+
+    /** parent → coordinator → child → grandchild, a sibling of the child, a stranger, a follow-up in the child's thread. */
+    async function world(userId: string, otherUserId: string) {
+        const deep = createJobStore({ sql, orgId: ORG, orchestration: { maxDepth: 5, maxChildren: 50 } });
+        const parent = await make(deep, userId);
+        const coordinator = await make(deep, userId, parent);
+        const child = await make(deep, userId, coordinator);
+        const sibling = await make(deep, userId, coordinator);
+        const grandchild = await make(deep, userId, child);
+        const stranger = await make(deep, userId);
+        const foreign = await make(otherJobs, otherUserId);
+        await claimed(child);
+        await settle(child, 'succeeded');
+        const followed = await deep.createFollowUp(child, 'more', userId);
+        if (typeof followed === 'string') throw new Error(followed);
+        return { deep, parent, coordinator, child, sibling, grandchild, stranger, foreign, followUp: followed.id };
+    }
+
+    /** Task callers by token name; a name in `readOnly` holds only `factory:read`, as a replay does. */
+    const asTasks =
+        (ids: Record<string, string>, readOnly: readonly string[] = []) =>
+        (people: Record<Who, Caller>) =>
+            new Map<string, Caller>(
+                Object.entries(ids).map(([name, root]) => [
+                    gwt(name),
+                    {
+                        ...people.alice,
+                        scopes: readOnly.includes(name) ? ['factory:read'] : ['factory:read', 'factory:write'],
+                        task: { jobId: root, rootJobId: root },
+                    },
+                ])
+            );
+
+    it('lets each read tool reach its own thread and what it started at any depth, and refuses the rest', async () => {
+        const probe = await boot();
+        const w = await world(probe.userOf('alice'), probe.userOf('bob'));
+        const { url } = await boot(asTasks({ coordinator: w.coordinator, child: w.child }));
+        const tools: readonly [string, (taskId: string) => Record<string, unknown>][] = [
+            ['get_task', (taskId) => ({ taskId })],
+            ['get_task_result', (taskId) => ({ taskId })],
+            ['wait_task', (taskId) => ({ taskId, budgetSeconds: 4 })],
+        ];
+        for (const [tool, args] of tools) {
+            for (const id of [w.coordinator, w.child, w.sibling, w.grandchild, w.followUp]) {
+                const read = await call(url, gwt('coordinator'), tool, args(id));
+                expect(read.isError, `${tool} ${JSON.stringify(read.data)}`).toBeFalsy();
+            }
+            for (const id of [w.parent, w.stranger]) {
+                const refused = await call(url, gwt('coordinator'), tool, args(id));
+                expect(refused.data, tool).toMatchObject({ outcome: 'refused', code: 'FORBIDDEN', status: 403 });
+                expect(refused.data.message).toMatch(MESSAGE);
+            }
+            // A task reads neither up to its parent nor sideways to its sibling, but down to its grandchild.
+            for (const id of [w.coordinator, w.sibling]) {
+                const refused = await call(url, gwt('child'), tool, args(id));
+                expect(refused.data, tool).toMatchObject({ outcome: 'refused', code: 'FORBIDDEN', status: 403 });
+            }
+            expect((await call(url, gwt('child'), tool, args(w.grandchild))).isError).toBeFalsy();
+            // Another organization and an unknown task are the same 404.
+            for (const id of [w.foreign, randomUUID()]) {
+                const missing = await call(url, gwt('coordinator'), tool, args(id));
+                expect(missing.data, tool).toMatchObject({ outcome: 'refused', code: 'NOT_FOUND', status: 404 });
+            }
+            // A person still reads a task of the organization that is none of their own.
+            expect((await call(url, 'alice', tool, args(w.stranger))).isError, tool).toBeFalsy();
+        }
+    });
+
+    it('holds a replay to its own thread: the three reads refuse the coordinator, its child and a stranger, and the list shows none', async () => {
+        const probe = await boot();
+        const w = await world(probe.userOf('alice'), probe.userOf('bob'));
+        const replay = await make(w.deep, probe.userOf('alice'));
+        await sql`update job set is_replay = true where org_id = ${ORG} and id = ${replay}`;
+        const { url } = await boot(asTasks({ replay }, ['replay']));
+        for (const [tool, args] of [
+            ['get_task', (taskId: string) => ({ taskId })],
+            ['get_task_result', (taskId: string) => ({ taskId })],
+            ['wait_task', (taskId: string) => ({ taskId, budgetSeconds: 4 })],
+        ] as const) {
+            const own = await call(url, gwt('replay'), tool, args(replay));
+            expect(own.isError, `${tool} ${JSON.stringify(own.data)}`).toBeFalsy();
+            for (const id of [w.coordinator, w.child, w.stranger]) {
+                const refused = await call(url, gwt('replay'), tool, args(id));
+                expect(refused.data, tool).toMatchObject({ outcome: 'refused', code: 'FORBIDDEN', status: 403 });
+                expect(refused.data.message).toMatch(MESSAGE);
+            }
+        }
+        // The list leaves replays out for everyone, so its own thread is not in it either.
+        for (const state of ['attention', 'running', 'review', 'past', 'archived']) {
+            const listed = await call(url, gwt('replay'), 'list_tasks', { state, limit: 50 });
+            expect(listed.isError, JSON.stringify(listed.data)).toBeFalsy();
+            const ids = listed.data.tasks.map((t: { id: string }) => t.id);
+            expect(ids, state).not.toEqual(expect.arrayContaining([w.coordinator]));
+            for (const id of [w.coordinator, w.child, w.stranger, replay]) expect(ids, state).not.toContain(id);
+        }
+    });
+
+    it('checks before it waits: a refused wait_task answers at once', async () => {
+        const probe = await boot();
+        const w = await world(probe.userOf('alice'), probe.userOf('bob'));
+        const { url } = await boot(asTasks({ coordinator: w.coordinator }));
+        const started = performance.now();
+        const refused = await call(url, gwt('coordinator'), 'wait_task', { taskId: w.stranger, budgetSeconds: 30 });
+        expect(refused.data).toMatchObject({ code: 'FORBIDDEN', status: 403 });
+        expect(performance.now() - started).toBeLessThan(10_000);
+    });
+
+    it('lists only the thread and the subtree, with totals and pages that never count a stranger', async () => {
+        const probe = await boot();
+        const alice = probe.userOf('alice');
+        const w = await world(alice, probe.userOf('bob'));
+        // More rows than one page, strangers sitting between the coordinator's own.
+        const own: string[] = [w.coordinator, w.child, w.sibling, w.grandchild];
+        for (let i = 0; i < 4; i++) {
+            own.push(await make(w.deep, alice, i % 2 ? w.child : w.coordinator));
+            await make(w.deep, alice);
+        }
+        const { url } = await boot(asTasks({ coordinator: w.coordinator }));
+        const seen: string[] = [];
+        let cursor: string | undefined;
+        let pages = 0;
+        do {
+            const page = await call(url, gwt('coordinator'), 'list_tasks', {
+                state: 'running',
+                limit: 2,
+                sort: 'oldest',
+                ...(cursor ? { cursor } : {}),
+            });
+            expect(page.isError, JSON.stringify(page.data)).toBeFalsy();
+            seen.push(...page.data.tasks.map((t: { id: string }) => t.id));
+            // The running count is the caller's set, not the organization's.
+            expect(page.data.counts.running).toBe(own.length);
+            cursor = page.data.nextCursor ?? undefined;
+            pages++;
+        } while (cursor);
+        expect(pages).toBeGreaterThan(2);
+        expect(seen.slice().sort()).toEqual(own.slice().sort());
+        expect(seen).not.toContain(w.parent);
+        expect(seen).not.toContain(w.stranger);
+        expect(seen).not.toContain(w.foreign);
+
+        // A person's list still holds the strangers.
+        const person = await call(url, 'alice', 'list_tasks', { state: 'running', limit: 50 });
+        expect(person.data.tasks.map((t: { id: string }) => t.id)).toEqual(
+            expect.arrayContaining([w.stranger, w.parent])
+        );
+    });
+
+    it('answers a read of the target that fails as retryable, never a refusal, a 404 or an empty list', async () => {
+        const probe = await boot();
+        const w = await world(probe.userOf('alice'), probe.userOf('bob'));
+        const broken = Object.assign(Object.create(jobs) as JobStore, {
+            relationToTask: async () => {
+                throw Object.assign(new Error('connection lost'), { code: 'ECONNRESET' });
+            },
+            listTasks: async () => {
+                throw Object.assign(new Error('connection lost'), { code: 'ECONNRESET' });
+            },
+        });
+        const { url } = await boot(asTasks({ coordinator: w.coordinator }), broken);
+        for (const [tool, args] of [
+            ['get_task', { taskId: w.child }],
+            ['get_task_result', { taskId: w.child }],
+            ['wait_task', { taskId: w.child, budgetSeconds: 4 }],
+        ] as const) {
+            const failed = await call(url, gwt('coordinator'), tool, args);
+            expect(failed.data, tool).toMatchObject({ outcome: 'inconclusive', reason: expect.stringMatching(/503/) });
+        }
+        const listed = await call(url, gwt('coordinator'), 'list_tasks', {});
+        expect(listed.data).toMatchObject({ outcome: 'inconclusive', reason: expect.stringMatching(/503/) });
     });
 });

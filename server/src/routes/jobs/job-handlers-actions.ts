@@ -16,7 +16,7 @@ import {
 } from './job-field-validation.js';
 import { bad, body } from '../helpers.js';
 import { guard } from '../../error-handler.js';
-import { resolveLeasedRoute, resolveClaimRoute, resolveJobRoute } from '../route-guards.js';
+import { refuseOutsideSubtree, resolveLeasedRoute, resolveClaimRoute, resolveJobRoute } from '../route-guards.js';
 import { UUID } from '../../identifiers.js';
 import { markIdlePoll } from '../../board-span.js';
 import { adminOf } from './job-handlers-follow-up.js';
@@ -446,6 +446,8 @@ export async function handleGetJob(orgs: OrgRegistry, request: FastifyRequest, r
     const route = await resolveJobRoute<keyof JobReadStore>(orgs, request, reply);
     if (!route) return reply;
     const { store, id } = route;
+    // Before the hold and the read: a task caller reaches only its thread and its subtree.
+    if (await refuseOutsideSubtree(store, request, reply, id)) return reply;
 
     // The settle long-poll: `?waitFor=terminal&timeout=<s>` holds the request —
     // store-side, one indexed re-read every 250ms — until the thread's chain head reaches a
@@ -552,6 +554,7 @@ export async function handleThread(orgs: OrgRegistry, request: FastifyRequest, r
     const route = await resolveJobRoute<keyof JobReadStore>(orgs, request, reply);
     if (!route) return reply;
     const { store, id } = route;
+    if (await refuseOutsideSubtree(store, request, reply, id)) return reply;
 
     const jobs = await guard(
         reply,

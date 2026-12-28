@@ -593,6 +593,10 @@ function stubStore(
             boom();
             return options.job ?? null;
         },
+        async relationToTask() {
+            // A person's read is never judged, so no route test asks.
+            throw new Error('relationToTask is not stubbed');
+        },
         async waitForSettle(id, timeoutMs) {
             boom();
             stub.waits.push({ id, timeoutMs });

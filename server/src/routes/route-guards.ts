@@ -8,7 +8,8 @@ import type { OrgRegistry } from '../orgs.js';
 import { bad, body } from './helpers.js';
 import { boardsFor, storeFor } from './jobs/job-context.js';
 import { validateClaimBody } from './jobs/job-field-validation.js';
-import { noBoard } from './jobs/job-limits.js';
+import { noBoard, notFoundJob } from './jobs/job-limits.js';
+import { guard } from '../error-handler.js';
 
 /**
  * The preambles the `:id` and CLAIM routes open with.
@@ -21,6 +22,8 @@ import { noBoard } from './jobs/job-limits.js';
  */
 
 const HTTP_UNAUTHORIZED = 401;
+const HTTP_FORBIDDEN = 403;
+export const TASK_SCOPE_MESSAGE = 'A task may read only itself and the tasks it started.';
 
 /**
  * The preamble every `/api/jobs/:id` route opens with: the caller's board, and the id its URL
@@ -114,4 +117,35 @@ export async function resolveLeasedRoute<K extends keyof JobStore = keyof JobSto
     const fields = body(request.body);
     const leaseToken = leaseTokenOf(reply, fields);
     return leaseToken === null ? null : { ...route, fields, leaseToken };
+}
+
+/**
+ * The one judgment of a task caller's read of task `id`, made before anything of it is read: true once the refusal is
+ * sent. A person (no `task` on the caller) is never judged and costs no query. A task of another organization or none
+ * is a 404, one outside the caller's thread and subtree a 403, and a lookup that fails is the `guard`'s retryable 503 —
+ * never a refusal, never a 404.
+ */
+export async function refuseOutsideSubtree(
+    store: Pick<JobStore, 'relationToTask'>,
+    request: FastifyRequest,
+    reply: FastifyReply,
+    id: string
+): Promise<boolean> {
+    const task = callerOf(request)?.task;
+    if (!task) return false;
+    const relation = await guard(
+        reply,
+        (e) => request.log.error({ err: e }, 'task relation read failed'),
+        () => store.relationToTask(task.rootJobId, id)
+    );
+    if (!relation.ok) return true;
+    if (relation.value === null) {
+        await notFoundJob(reply);
+        return true;
+    }
+    if (relation.value === 'other') {
+        await bad(reply, ERROR_CODES.FORBIDDEN, TASK_SCOPE_MESSAGE, HTTP_FORBIDDEN);
+        return true;
+    }
+    return false;
 }

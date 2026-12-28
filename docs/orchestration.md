@@ -6,6 +6,7 @@ How a task that started other tasks is linked to them, capped, and woken when th
 | --- | --- | --- |
 | The parent link and the depth and fan-out caps | `server/migrations/188_job_orchestrator.sql`, `server/src/db/jobs/job-store-orchestration.ts` | `server/test-db/job-store.base-branch.test.ts` |
 | What a task started, at any depth: the relation of one task to a caller, and the roots a listing filters by | `server/src/db/jobs/job-store-orchestration.ts` (`subtreeRelation`, `subtreeRoots`) | `server/test-db/job-store.base-branch.test.ts` |
+| A task caller's reads: `relationToTask` (the lookup above) answers a task's relation; `listTasks` takes `within` and filters the set the counts, previews and page all read. Shared with the next write checks | `server/src/db/jobs/job-store-reads.ts`, `server/src/routes/route-guards.ts` (`refuseOutsideSubtree`) | `server/test-db/mcp.tools-write.test.ts` |
 | The wake emitted when a child run settles | `server/migrations/189_orchestration_wake.sql` | `server/test-db/agent-reply-delivery.test.ts` |
 | The follow-up a parent is woken with | `server/src/orchestration/wake-command.ts` | `server/test/follow-up-recap.test.ts` |
 | Delivery and the loop on every replica | `server/src/orchestration/wake-store.ts`, `server/src/orchestration/wake-loop.ts` | `server/test-db/agent-reply-delivery.test.ts` |
@@ -15,3 +16,4 @@ How a task that started other tasks is linked to them, capped, and woken when th
 - A wake is written in the settle transaction by a deferred constraint trigger, one per (run, claim sequence) — `server/migrations/189_orchestration_wake.sql`, guarded by `server/test-db/agent-reply-delivery.test.ts`.
 - One follow-up per pass per parent, delivered in the transaction that queues it, so a lost replica loses nothing and two racing passes never queue two — `server/src/orchestration/wake-store.ts:deliverParent`, guarded by `server/test-db/agent-reply-delivery.test.ts`.
 - A busy parent keeps its wakes pending; `forbidden`, a throw or an unread parent never drops one — `server/src/orchestration/wake-store.ts:deliverParent`, guarded by `server/test-db/agent-reply-delivery.test.ts`.
+- A task caller reads only its own thread and its subtree: a stranger is 403, another organization or none 404, a failed lookup the guard's 503 — never a refusal or an empty list; the judgment runs before the read or the wait — `server/src/routes/route-guards.ts:refuseOutsideSubtree`, guarded by `server/test-db/mcp.tools-write.test.ts`.

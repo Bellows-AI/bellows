@@ -63,6 +63,8 @@ All of these act as you. Tools that create runs accept an `idempotencyKey` (8-12
 
 A task that starts other tasks does not need to wait for them inside its run. When a task it started finishes, Bellows queues a follow-up on the starting task that names each finished task, its repository, its status and its pull request.
 
+A task that starts tasks can read only its own thread and the tasks it started, and the tasks those started, at any depth. `list_tasks` lists only those, with totals and pages that count only those. `get_task`, `get_task_result` and `wait_task` refuse any other task of the organization with `FORBIDDEN`, before they wait. A task of another organization, or one that does not exist, is not found. A person's reads are unchanged.
+
 <Warning>
   Destructive tools (`stop_task`, `archive_task`) do nothing unless you pass `confirm: true`. Without it, the tool tells you what it would do.
 </Warning>
