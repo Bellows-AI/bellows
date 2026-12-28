@@ -49,7 +49,6 @@ async function boot(streamsPerOrg: number) {
     });
     await app.register(mcpRoutes, {
         version: '0.0.0',
-        batches: false,
         origin: 'http://127.0.0.1',
         streamsPerOrg,
         buildServer: () => {

@@ -1,7 +1,7 @@
 import type { Tagged } from './result.js';
 
 /**
- * The tools that wait (`wait_task`, `wait_batch`) hold one call open for at most `WAIT_BUDGET_MAX_S`: TS SDK clients
+ * The tools that wait (`wait_task`) hold one call open for at most `WAIT_BUDGET_MAX_S`: TS SDK clients
  * time a request out at 60 s, and the whole call must answer before that. The loop knows nothing about tasks; a
  * caller supplies `hold` (one board long-poll of at most `seconds`) and says whether it settled.
  */
@@ -12,7 +12,7 @@ export const WAIT_HEADROOM_S = 3;
 /** The longest hold the board accepts (`WAIT_TIMEOUT_MAX_S` in `server/src/routes/jobs/job-limits.ts`). */
 export const WAIT_HOLD_MAX_S = 60;
 const MS_PER_SECOND = 1000;
-/** How often a poll that answered without holding is asked again: `WAIT_POLL_MS` of `cli/src/batch-commands.ts`. */
+/** How often a poll that answered without holding is asked again: `WAIT_POLL_MS` of `cli/src/agent-commands.ts`. */
 export const WAIT_PACE_S = 5;
 /** The pause after a poll that answered without holding: one pace, never longer than the hold it stands in for. */
 export const paceMs = (holdSeconds: number): number => Math.min(WAIT_PACE_S, holdSeconds) * MS_PER_SECOND;

@@ -265,25 +265,18 @@ const call = async (url: URL, who: Who, name: string, args: Record<string, unkno
 
 /** The tools that write (`mcp.tools-write.test.ts`): every other listed tool is read-only. */
 const WRITE_TOOL_NAMES = [
-    'accept_batch_task',
     'answer_question',
     'archive_task',
-    'cancel_batch',
     'create_attachment_upload',
     'create_task',
     'edit_task',
     'follow_up_task',
-    'force_close_task',
-    'import_batch',
     'invoke_agent',
     'mark_task_done',
     'reopen_task',
-    'retry_batch_task',
     'retry_task',
-    'start_batch',
     'stop_task',
     'unarchive_task',
-    'update_batch',
 ];
 
 const NAMES = [

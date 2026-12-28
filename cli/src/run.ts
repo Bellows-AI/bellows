@@ -1,7 +1,6 @@
 import { parseArgs } from 'node:util';
 import { ATTACH_OPTION, attachedIds } from './attach.js';
 import { agentCommands } from './agent-commands.js';
-import { batchCommands } from './batch-commands.js';
 import { replayCommands } from './replay.js';
 import { operatorCommands } from './operator.js';
 import { createBoardClient, HTTP_OK, QUESTION_ANSWERED_CODE } from './board.js';
@@ -124,7 +123,7 @@ function onlyId(args: readonly string[], verb: string, options: Record<string, {
     }
     return {
         id: parsed.positionals[0]!,
-        values: parsed.values as { json?: boolean; force?: boolean; timeout?: string; 'idempotency-key'?: string },
+        values: parsed.values as { json?: boolean; timeout?: string; 'idempotency-key'?: string },
     };
 }
 
@@ -424,9 +423,8 @@ async function runStop(args: readonly string[], io: RunIo): Promise<CommandResul
 }
 
 async function runDone(args: readonly string[], io: RunIo): Promise<CommandResult> {
-    // --force also closes a live batch's thread: the batch stops it and cancels its task.
-    const { id, values } = onlyId(args, 'done', { force: { type: 'boolean' } });
-    const done = await boardFor(io).markDone(id, values.force === true);
+    const { id } = onlyId(args, 'done');
+    const done = await boardFor(io).markDone(id);
     return ok(done, renderDone(done));
 }
 
@@ -497,7 +495,6 @@ const COMMANDS: Record<string, (args: readonly string[], io: RunIo) => Promise<C
     'auth status': runAuthStatus,
     ...authCommands,
     ...agentCommands(boardFor),
-    ...batchCommands(boardFor),
     ...replayCommands(boardFor, runWait),
     ...operatorCommands(boardFor),
     help: async () => ok({ usage: USAGE }, USAGE),

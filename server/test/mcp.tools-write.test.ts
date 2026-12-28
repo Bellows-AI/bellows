@@ -162,7 +162,6 @@ async function boot(board: Board, cloudEnv?: EnvVarStore) {
         auth: githubAuth({ publicUrl }),
         port,
         mcp: { enabled: true, resource, trustedOrigins: [] },
-        batches: { enabled: true },
         ...(cloudEnv ? { deploymentMode: 'cloud' as const } : {}),
     });
     const orgs = staticRegistry({
@@ -171,18 +170,6 @@ async function boot(board: Board, cloudEnv?: EnvVarStore) {
         telemetry: stubTelemetryClient(),
         repos: staticRepoSource([{ owner: 'acme', name: 'web' }]),
         jobs: storeOf(board),
-        batches: {
-            closeTask: async (...args: unknown[]) => {
-                board.calls.push({ op: 'closeTask', args });
-                return {
-                    batchId: 'b1',
-                    task: 'a',
-                    outcome: 'cancelled',
-                    pr: 'https://example.test/pr/1',
-                    doneAt: '2026-01-02T00:00:00.000Z',
-                };
-            },
-        } as unknown as NonNullable<Parameters<typeof staticRegistry>[0]>['batches'],
     });
     const app = track(await buildApp({ config, orgs, store: telemetryStoreStub(), auth, oauth: oauth as OAuthStore }));
     await app.listen({ port, host: LOCALHOST });
@@ -224,7 +211,6 @@ const WRITE_CALLS: readonly (readonly [string, Record<string, unknown>])[] = [
     ['answer_question', { jobId: JOB, questionId: 'toolu_1', answers: ['pg', '8080'] }],
     ['stop_task', { jobId: JOB, confirm: true }],
     ['mark_task_done', { jobId: JOB }],
-    ['force_close_task', { jobId: JOB, confirm: true }],
     ['reopen_task', { jobId: JOB }],
     ['archive_task', { jobId: JOB, confirm: true }],
     ['unarchive_task', { jobId: JOB }],
@@ -252,7 +238,7 @@ describe('the task write tools', () => {
         const tools = await listed(url);
         const byName = new Map(tools.map((tool) => [tool.name, tool]));
         for (const [name] of WRITE_CALLS) expect(byName.has(name), name).toBe(true);
-        for (const name of ['stop_task', 'force_close_task', 'archive_task']) {
+        for (const name of ['stop_task', 'archive_task']) {
             expect(byName.get(name)?.annotations, name).toMatchObject({ readOnlyHint: false, destructiveHint: true });
             expect(JSON.stringify(byName.get(name)?.inputSchema), name).toContain('confirm');
         }
@@ -412,7 +398,7 @@ describe('the task write tools', () => {
         });
     });
 
-    it.each(['stop_task', 'force_close_task', 'archive_task'])(
+    it.each(['stop_task', 'archive_task'])(
         '%s: without confirm:true it is refused confirmation_required and nothing reaches the board',
         async (name) => {
             const board: Board = { calls: [] };
@@ -425,38 +411,6 @@ describe('the task write tools', () => {
             expect(board.calls).toEqual([]);
         }
     );
-
-    it('on a live batch thread mark_task_done is refused as the board refuses it, and force_close_task closes the batch task', async () => {
-        const board: Board = { calls: [], done: 'batch' };
-        const { url } = await boot(board);
-        const plain = await call(url, 'writer', 'mark_task_done', { jobId: JOB });
-        expect(plain.isError).toBe(true);
-        expect(plain.data).toMatchObject({ outcome: 'refused', code: 'BATCH_TASK_THREAD', status: 409 });
-        expect(plain.data.message).toMatch(/live batch/);
-        // The refusal names the way past it on this surface, not only the CLI flag.
-        expect(plain.data.message).toMatch(/force_close_task/);
-        expect(board.calls.map((c) => c.op)).toEqual(['markDone']);
-        const forced = await call(url, 'writer', 'force_close_task', { jobId: JOB, confirm: true });
-        expect(forced.isError).toBeFalsy();
-        expect(forced.data).toMatchObject({ id: JOB, batch: 'b1', task: 'a', outcome: 'cancelled' });
-        expect(forced.data.pr).toBe('https://example.test/pr/1');
-        expect(board.calls.map((c) => c.op)).toEqual(['markDone', 'markDone', 'closeTask']);
-    });
-
-    it('refuses retry_task, follow_up_task and force_close_task on a batch thread with the flag off', async () => {
-        const board: Board = { calls: [], created: 'batches_disabled', done: 'batches_disabled' };
-        const { url } = await boot(board);
-        for (const [name, args] of [
-            ['retry_task', { jobId: JOB }],
-            ['follow_up_task', { jobId: JOB, command: 'more' }],
-            ['force_close_task', { jobId: JOB, confirm: true }],
-        ] as const) {
-            const refused = await call(url, 'writer', name, args);
-            expect(refused.isError, name).toBe(true);
-            expect(refused.data, name).toMatchObject({ outcome: 'refused', code: 'BATCHES_DISABLED', status: 404 });
-        }
-        expect(board.calls.map((c) => c.op)).not.toContain('closeTask');
-    });
 
     it('surfaces board refusals verbatim: a stop on a finished task, an unarchive of a task that is not archived', async () => {
         const board: Board = {

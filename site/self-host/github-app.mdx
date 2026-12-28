@@ -57,7 +57,7 @@ In GitHub, go to **Settings**, **Developer settings**, **GitHub Apps**, **New Gi
 | Issues | Read and write | Pull request comments. |
 | Checks | Read | Read check results for a pull request. |
 | Actions | Read | `gh pr checks` needs it to read a workflow run. |
-| Commit statuses | Read | Optional. Only for batch pull request observation. |
+| Commit statuses | Read | Optional. Read the commit status of a pull request. |
 | Members (organization permission) | Read | Required for sign-in. Who belongs to the organization and who owns it. GitHub organization owners sign in as admins, and a person removed from the organization loses access within 10 minutes. |
 
 For each run, Bellows (through the gateway) asks GitHub for a short-lived token limited to the one repository and to Contents (write), Pull requests (write), Issues (write), Checks (read) and Actions (read). If the installation holds less than that, GitHub refuses with a 422 and the error names the missing permission. Add the permission in the App settings, then accept the update on the installation.
@@ -70,7 +70,6 @@ Subscribe to these events.
 | --- | --- |
 | `organization` | Removing a member's access as soon as GitHub removes them from the organization. This is the one that matters for security. |
 | `pull_request`, `pull_request_review`, `pull_request_review_comment`, `issue_comment` | Waking a task that waits on a pull request. |
-| `check_run`, `check_suite`, `status` | Refreshing batch pull request status. |
 
 Deliveries are verified with an HMAC signature. Any other event is acknowledged and ignored.
 

@@ -7,7 +7,7 @@ import type { McpCaller, OAuthStore } from '../src/auth/oauth-store.js';
 import { hashToken } from '../src/auth/session.js';
 import { createTaskCallerOf, type TaskCallerOf } from '../src/auth/task-caller.js';
 import type { AttemptOfGatewayToken, GatewayAttempt } from '../src/db/attempt-of-gateway-token.js';
-import { ORCHESTRATION_TOOL_NAMES, toolsFor } from '../src/mcp/registry.js';
+import { ORCHESTRATION_TOOL_NAMES, TOOLS } from '../src/mcp/registry.js';
 import { registerAuthArea } from '../src/areas/auth.js';
 import { registerMcpArea } from '../src/areas/mcp.js';
 import { registerMiscArea } from '../src/areas/misc.js';
@@ -66,7 +66,6 @@ async function boot(): Promise<{ port: number; url: URL }> {
         auth: githubAuth({ publicUrl }),
         port,
         mcp: { enabled: true, resource, trustedOrigins: [TRUSTED] },
-        batches: { enabled: true },
     });
     const app = track(
         await buildApp({
@@ -123,9 +122,7 @@ describe('the task principal on the MCP endpoint', () => {
         await client.connect(
             new StreamableHTTPClientTransport(board.url, { requestInit: { headers: bearer('gwt_TASK') } })
         );
-        const expected = toolsFor(true)
-            .filter((tool) => ORCHESTRATION_TOOL_NAMES.includes(tool.name))
-            .map((tool) => tool.name);
+        const expected = TOOLS.filter((tool) => ORCHESTRATION_TOOL_NAMES.includes(tool.name)).map((tool) => tool.name);
         expect(expected).toHaveLength(9);
         expect((await client.listTools()).tools.map((tool) => tool.name)).toEqual(expected);
         await client.close();

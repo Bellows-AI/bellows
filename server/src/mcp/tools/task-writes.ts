@@ -252,10 +252,6 @@ const DoneSchema = z.object({
     id: z.string(),
     status: z.string().optional(),
     doneAt: z.string().nullable(),
-    batch: z.string().optional(),
-    task: z.string().optional(),
-    outcome: z.enum(['cancelled', 'kept']).optional(),
-    pr: z.string().nullable().optional(),
 });
 const doneSummary = (data: z.infer<typeof DoneSchema>) =>
     `${data.id} ${data.doneAt ? `marked done at ${data.doneAt}` : 'closing'}`;
@@ -263,7 +259,7 @@ const doneSummary = (data: z.infer<typeof DoneSchema>) =>
 export const markTaskDone = defineTool({
     name: 'mark_task_done',
     description:
-        "Mark a finished task done: your verdict that it needs nothing more (the run's own outcome is unchanged). The answer's `status` is that of the run jobId names, which need not be the task's head run (get_task shows the head). The board refuses a task that is still running, and a task that backs a live batch (the batch closes it when it ends; force_close_task is the explicit override).",
+        "Mark a finished task done: your verdict that it needs nothing more (the run's own outcome is unchanged). The answer's `status` is that of the run jobId names, which need not be the task's head run (get_task shows the head). The board refuses a task that is still running.",
     scope: 'factory:write',
     routes: [['POST', '/api/jobs/:id/done']],
     annotations: WRITES,
@@ -272,26 +268,12 @@ export const markTaskDone = defineTool({
     run: ({ jobId }, ctx) => ctx.call({ method: 'POST', url: `${jobPath(jobId)}/done` }, DoneSchema, doneSummary),
 });
 
-export const forceCloseTask = defineTool({
-    name: 'force_close_task',
-    description:
-        'Force a task closed, including one that backs a live batch: stops its run, cancels its batch task (never retried; a required task holds its stage until the batch is cancelled) and leaves the pull request it opened open, naming it in the answer. A closing run may answer with doneAt null while it settles. Destructive: requires confirm: true.',
-    scope: 'factory:write',
-    routes: [['POST', '/api/jobs/:id/done']],
-    annotations: DESTRUCTIVE,
-    confirm: true,
-    input: JobIdInput,
-    output: DoneSchema,
-    run: ({ jobId }, ctx) =>
-        ctx.call({ method: 'POST', url: `${jobPath(jobId)}/done`, body: { force: true } }, DoneSchema, doneSummary),
-});
-
 const ReopenedSchema = z.object({ id: z.string(), reopened: z.boolean() });
 
 export const reopenTask = defineTool({
     name: 'reopen_task',
     description:
-        'Clear the done mark of a task so it takes a follow-up again. A repeat changes nothing: the board refuses a task that is not done (TASK_NOT_DONE, so a second call answers that), one whose worktree was already reclaimed, and a batch task.',
+        'Clear the done mark of a task so it takes a follow-up again. A repeat changes nothing: the board refuses a task that is not done (TASK_NOT_DONE, so a second call answers that) and one whose worktree was already reclaimed.',
     scope: 'factory:write',
     routes: [['POST', '/api/jobs/:id/reopen']],
     annotations: { ...WRITES, idempotentHint: true },
@@ -306,7 +288,7 @@ const ArchivedSchema = z.object({ id: z.string(), archived: z.boolean() });
 export const archiveTask = defineTool({
     name: 'archive_task',
     description:
-        'Archive a task: it leaves the active list, and its thread, runs, logs, PR links and attachments stay readable (list_tasks with state archived). A queued or running task is stopped first, and its open PR wait is cancelled. Archived tasks are not subject to plan retention, and take no follow-up or retry until unarchived (unarchive_task). A repeat changes nothing. The board refuses a batch task. Requires confirm: true because it stops a running task.',
+        'Archive a task: it leaves the active list, and its thread, runs, logs, PR links and attachments stay readable (list_tasks with state archived). A queued or running task is stopped first, and its open PR wait is cancelled. Archived tasks are not subject to plan retention, and take no follow-up or retry until unarchived (unarchive_task). A repeat changes nothing. Requires confirm: true because it stops a running task.',
     scope: 'factory:write',
     routes: [['POST', '/api/jobs/:id/archive']],
     annotations: { ...DESTRUCTIVE, idempotentHint: true },
@@ -342,7 +324,6 @@ export const TASK_WRITE_TOOLS = [
     answerQuestion,
     stopTask,
     markTaskDone,
-    forceCloseTask,
     reopenTask,
     archiveTask,
     unarchiveTask,
