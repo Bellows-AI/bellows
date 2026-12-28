@@ -1,6 +1,6 @@
 import { ERROR_CODES } from '@factory-ai/core/contract';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
-import { orgOf } from '../auth/plugin.js';
+import { callerOf, orgOf } from '../auth/plugin.js';
 import type { JobReadStore } from '../db/jobs/job-store-reads.js';
 import type { TaskListFilters, TaskState } from '../db/jobs/job-store-reads.js';
 import { decodeCursor, type TaskCursorFilters } from '../db/task-summary.js';
@@ -183,13 +183,19 @@ export const taskRoutes =
             // shape-checked before use — a malformed filter is a 400, never a TypeError.
             const query = request.query as Record<string, unknown>;
 
+            const task = callerOf(request)?.task;
             const parsed = parseTaskFilters(query);
             if (!parsed.ok) return bad(reply, parsed.error.code, parsed.error.message);
 
             const tasks = await guard(
                 reply,
                 (e) => request.log.error({ err: e }, 'task list failed'),
-                () => store.listTasks(parsed.filters)
+                () =>
+                    store.listTasks({
+                        ...parsed.filters,
+                        // A task caller reads its own thread and what it started, nothing else of the org.
+                        ...(task && { within: task.rootJobId }),
+                    })
             );
             if (!tasks.ok) return reply;
             return reply.code(HTTP_OK).send(tasks.value);
