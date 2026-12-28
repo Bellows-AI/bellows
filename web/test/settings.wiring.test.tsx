@@ -120,7 +120,7 @@ describe('the route table', () => {
         expect(all).toContain('settings/providers');
         expect(all).not.toContain('settings/model');
         expect(all).toContain('settings/integrations');
-        expect(all).toContain('settings/integrations/available');
+        expect(all).not.toContain('settings/integrations/available');
         expect(all).toContain('settings/integrations/:provider/:connectionId');
         expect(all).toContain('settings/repos');
         expect(all).not.toContain('settings/executors');

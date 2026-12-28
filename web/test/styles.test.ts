@@ -727,13 +727,12 @@ describe('the stylesheet — sizing and motion (#189)', () => {
         expect(text).toMatch(/box-shadow\s*:\s*none/);
     });
 
-    it('rests the integration cards on the soft tier with a quiet 32px provider mark', () => {
+    it('sets the integration rows on dividers inside one panel, with a quiet 32px provider mark', () => {
         const css = stripComments(readFileSync(join(webSrc, 'styles/regions/settings.css'), 'utf8'));
         const all = rules(css);
         const body = (selector: string) => all.find(([prelude]) => prelude.trim() === selector)?.[1] ?? '';
-        expect(body('.integration-card')).toMatch(/background\s*:\s*var\(--surface-soft\)/);
-        expect(body('.integration-card')).not.toMatch(/border\s*:\s*1px|surface-raised/);
-        expect(body('.integration-card:hover')).toContain('var(--surface-hover)');
+        expect(body('.integration-card')).toMatch(/border-top\s*:\s*1px solid var\(--line\)/);
+        expect(body('.integration-card')).not.toMatch(/background|surface-raised/);
         expect(body('.provider-mark')).toMatch(/height\s*:\s*32px/);
         expect(body('.provider-mark')).toMatch(/width\s*:\s*32px/);
         expect(body('.provider-mark')).not.toMatch(/border\s*:/);
