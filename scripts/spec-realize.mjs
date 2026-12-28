@@ -8,7 +8,9 @@
 // free to do anything the guarantees allow (no win there: no code can keep the promise) and by the decision table.
 // Observation: the reaper decides on its listing and its last read, never on whether the delete will arrive.
 // A round lists, reads the thread, reads it again and sends (driver/src/reaper.ts); each step can fail on its own.
-// Time: a round is a step without a length, and the volume is already unclaimed and past the bound.
+// A delete is not accepted when the server is down, or when the volume's version moved without a claim.
+// Time: a round is a step without a length. The guarantee's `when` holds for the whole play, as "stays" says: a thread
+// with a follow-up queued is live, so its volume is kept (R3) and the guarantee is silent until that job ends.
 // Exit: 0 the table wins under the assumptions the guarantee names, 1 it does not, 2 usage, or a contract this game
 // was not written for.
 import { readFileSync, realpathSync } from 'node:fs';
@@ -20,7 +22,7 @@ import { checkContract, readRepoFile } from './spec-requirements.mjs';
 const PREMISE = { 'volume.state': 'unclaimed', 'thread.status': ['finalized', 'removed'], 'thread.idle': 'bound' };
 const STATEMENTS = {
     A2: 'A reaper keeps running its rounds.',
-    A3: 'Each request the reaper keeps making is answered at last: a listing by the API server, the read of the thread after it and the read right before the delete by the board, and the delete by the API server. Until then the volume stays.',
+    A3: 'Each request the reaper keeps making succeeds at last: the API server lists the volume, the board confirms the read of the thread after it and the read right before the delete, and the API server accepts the delete of an unclaimed volume. Until then the volume stays.',
     A4: 'An owed export ends as proved or exhausted.',
     A7: "The board records an attempt's end in the same update that ends it, so a thread with no live job always has a recorded end.",
 };
@@ -40,7 +42,7 @@ const answers = (k) => (n) => n.got >= k || n.stuck < k - 1;
  */
 export const CLAUSES = {
     A2: { says: 'rounds keep running', again: (n) => n.got >= 1 },
-    'A3 listing': { says: 'a repeated listing is answered', again: answers(2) },
+    'A3 listing': { says: 'a repeated listing succeeds', again: answers(2) },
     'A3 first read': { says: 'a repeated read after the listing is confirmed', again: answers(3) },
     'A3 last read': { says: 'a repeated read before the delete is confirmed', again: answers(4) },
     'A3 delete': { says: 'a repeated delete is accepted', quiet: (n) => n.sent === true },
@@ -124,7 +126,7 @@ function buildGame(moves) {
                 say: move,
             }));
         return [
-            { to: { at: 'round', ...thread }, say: sent ? 'delete fails' : 'server down' },
+            { to: { at: 'round', ...thread }, say: sent ? 'delete not accepted' : 'server down' },
             { to: sent ? GONE : { at: 'round', up: true, ...thread }, say: sent ? 'delete accepted' : 'server up' },
         ];
     };
@@ -307,7 +309,7 @@ export function main(files, print = console.log) {
     print(`${id} starts from a known idle time, which A7 provides, so A7 is not part of the game`);
     print(`${id} can succeed: ${lucky ? showSteps(lucky) : 'never'}`);
     verdict('no assumption', alone);
-    verdict(`any reaper, with ${named.join(', ') || 'none'}`, any);
+    verdict(`the best reaper the guarantees allow, with ${named.join(', ') || 'none'}`, any);
     verdict('the decision table, with the same', table);
     for (const { name, ...rest } of without) verdict(`without ${name} (${CLAUSES[name].says})`, rest);
     verdict(`with only "${APART.says}" for A3 delete`, apart);

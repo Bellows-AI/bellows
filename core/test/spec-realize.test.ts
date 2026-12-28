@@ -121,7 +121,7 @@ describe('scripts/spec-realize.mjs', () => {
 
     it('shows a server whose every sent delete fails, against a reaper that keeps sending', () => {
         const { play } = shipped.without.find((verdict) => verdict.name === 'A3 delete') as Verdict;
-        expect(play?.steps.slice(play.loop).map((step) => step.say)).toContain('delete fails');
+        expect(play?.steps.slice(play.loop).map((step) => step.say)).toContain('delete not accepted');
     });
 
     it('is not enough that the board and the API server each recover, if never when a delete is sent', () => {

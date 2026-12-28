@@ -168,8 +168,9 @@ assumptions:
     statement: A reaper keeps running its rounds.
   - id: A3
     statement: >-
-      Each request the reaper keeps making is answered at last: a listing by the API server, the read of the thread after
-      it and the read right before the delete by the board, and the delete by the API server. Until then the volume stays.
+      Each request the reaper keeps making succeeds at last: the API server lists the volume, the board confirms the read
+      of the thread after it and the read right before the delete, and the API server accepts the delete of an unclaimed
+      volume. Until then the volume stays.
   - id: A4
     statement: An owed export ends as proved or exhausted.
   - id: A5

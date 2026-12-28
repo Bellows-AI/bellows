@@ -36,6 +36,8 @@ TLA+ models of the board/driver protocols, checked in-process by the `tla` packa
 - `node scripts/spec-realize.mjs specs/task-volume/requirements.yaml` exits 0 only when the decision table reaches the
   deletion under the assumptions R7 names. It is written for that contract: a reworded assumption or another
   `eventually` exits 2 until the game is read again — `core/test/spec-realize.test.ts`.
+- The game holds R7's `when` for the whole play: a queued follow-up makes the thread live, so R3 keeps the volume and R7
+  promises nothing until that job ends — `scripts/spec-realize.mjs`.
 - No script checks a scenario's `after`, the order of listing, stamp and delete (A1, A5, A6; the TLA+ model has it), or
   how long anything takes. While the game stays this small and its solver is checked independently, the pilot needs no
   dedicated realizability checker; a second `eventually`, or one that spans the reaper and a claim, calls for a new
