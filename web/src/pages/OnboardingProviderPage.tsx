@@ -189,6 +189,7 @@ function formView({ session, walk, setup, connection, executor, pathname, search
                         Skip for now
                     </button>
                 }
+                showSteps={false}
                 firstBack={
                     <a className="setup-back" href={reselectHref(`${pathname}${search}`)}>
                         Back

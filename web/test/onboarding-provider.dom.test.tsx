@@ -52,8 +52,9 @@ describe('the Connect a provider step', () => {
             .map((li) => /Repositories|Provider|Tools/.exec(li.textContent ?? '')?.[0]);
         expect(labels).toEqual(['Repositories', 'Provider', 'Tools']);
         expect(within(steps).getByText('Provider').closest('li')?.getAttribute('aria-current')).toBe('step');
-        const wizardSteps = within(screen.getByRole('list', { name: 'Provider setup steps' })).getAllByRole('listitem');
-        expect(wizardSteps.map((li) => li.textContent)).toEqual(['1Provider', '2Connection', '3Default executor']);
+        // The frame owns the one stepper; the wizard draws no second list of its own.
+        expect(screen.getAllByRole('list', { name: /progress|steps/i })).toHaveLength(1);
+        expect(screen.queryByRole('list', { name: 'Provider setup steps' })).toBeNull();
         expect(screen.getByRole('link', { name: 'Back' })).toBeTruthy();
         expect(screen.getByRole('radiogroup', { name: 'Provider' })).toBeTruthy();
         expect(screen.getByText('Skip for now')).toBeTruthy();
