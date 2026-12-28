@@ -41,6 +41,14 @@ async function connect(page: Page, options: { comments?: boolean; shot?: string 
     await page.goto(PAGE);
     await expect(page.getByRole('list', { name: 'Integrations' })).toBeVisible();
     const unconnected = page.getByRole('listitem', { name: 'Linear', exact: true });
+    // Settled: the unconnected row offers Connect, or a connection's row links to its page. Counting before that
+    // would take the connected branch while the rows still load.
+    await expect(
+        unconnected
+            .getByRole('button', { name: 'Connect', exact: true })
+            .or(page.getByRole('link', { name: /^Linear / }))
+            .first()
+    ).toBeVisible();
     if ((await unconnected.count()) > 0) {
         await expect(unconnected).toContainText('Look up and comment on issues');
         await unconnected.getByRole('button', { name: 'Connect', exact: true }).click();

@@ -155,25 +155,16 @@ function IntegrationRow({
     );
 }
 
+/** The configuration read's answer for a provider: an answer that names no entry did not answer the question. */
+const configState = (config: Config, provider: string): 'loading' | 'error' | 'ok' =>
+    config.state === 'ok' && config.configured[provider] === undefined ? 'error' : config.state;
+
 /**
- * What an unconnected row offers, from two independent reads: the member's connections and the deployment's
- * configuration. Connect appears only when both answered; a pending read is Checking…, a failed one says so.
+ * What an unconfirmed configuration read says on any row of the provider, connected or not: Checking… while it is
+ * pending, Could not check… with Retry once it failed. Null when the read answered.
  */
-function ConnectState({
-    provider,
-    config,
-    connections,
-    onConnect,
-}: {
-    provider: IntegrationProvider;
-    config: Config;
-    connections: UseConnections;
-    onConnect: () => void;
-}) {
-    if (connections.state !== 'ok') return null;
-    // An answer that names no entry for the provider did not answer the question: it reads as a failed check.
-    const configured = config.state === 'ok' ? config.configured[provider.id] : undefined;
-    const state = config.state === 'ok' && configured === undefined ? 'error' : config.state;
+function ConfigCheck({ provider, config }: { provider: IntegrationProvider; config: Config }) {
+    const state = configState(config, provider.id);
     if (state === 'error') {
         return (
             <>
@@ -191,12 +182,41 @@ function ConnectState({
             </button>
         );
     }
-    if (configured === false) return <span className="muted">Not configured on this deployment</span>;
+    return null;
+}
+
+/**
+ * What an unconnected row offers, from two independent reads: the member's connections and the deployment's
+ * configuration. Connect appears only when both answered; a pending read is Checking…, a failed one says so.
+ */
+function ConnectState({
+    provider,
+    config,
+    connections,
+    onConnect,
+}: {
+    provider: IntegrationProvider;
+    config: Config;
+    connections: UseConnections;
+    onConnect: () => void;
+}) {
+    if (connections.state !== 'ok') return null;
+    if (configState(config, provider.id) !== 'ok') return <ConfigCheck provider={provider} config={config} />;
+    if (config.state === 'ok' && config.configured[provider.id] === false) {
+        return <span className="muted">Not configured on this deployment</span>;
+    }
     return (
         <button type="button" onClick={onConnect}>
             Connect
         </button>
     );
+}
+
+/** The row menu, or nothing at all: an empty menu wrapper would still push the row's other actions off the edge. */
+function MaybeRowActions({ rowName, actions }: { rowName: string; actions: readonly RowAction[] }) {
+    return actions.length > 0 ? (
+        <RowActions rowName={rowName} primary={null} actions={actions} disabled={false} />
+    ) : null;
 }
 
 /** The row menu's Connect another, only once the deployment is known to be configured for the provider. */
@@ -229,7 +249,7 @@ export function SettingsIntegrationsPage() {
         const shared = rows.filter((c) => c.provider === id && c.ownership === 'organization');
         const orgEntry: RowAction[] =
             admin && id === ORG_JIRA ? [{ label: ORG_CONNECT_LABEL, onSelect: org.actions.onAdd }] : [];
-        const personal = own.map((connection) => {
+        const personal = own.map((connection, index) => {
             const state = connectionState(connection);
             const pill = STATE_PILL[state];
             const actions = [...(open ? connectAnother(config, id, open) : []), ...orgEntry];
@@ -247,8 +267,9 @@ export function SettingsIntegrationsPage() {
                             : `${connection.site} · ${connection.account}`,
                     ]}
                 >
+                    {index === 0 && open ? <ConfigCheck provider={provider} config={config} /> : null}
                     {state === 'connected' ? null : <span className={pill.className}>{pill.text}</span>}
-                    <RowActions rowName={name} primary={null} actions={actions} disabled={false} />
+                    <MaybeRowActions rowName={name} actions={actions} />
                 </IntegrationRow>
             );
         });
@@ -264,12 +285,7 @@ export function SettingsIntegrationsPage() {
                     {open ? (
                         <ConnectState provider={provider} config={config} connections={connections} onConnect={open} />
                     ) : null}
-                    <RowActions
-                        rowName={provider.label}
-                        primary={null}
-                        actions={connections.state === 'ok' ? orgEntry : []}
-                        disabled={false}
-                    />
+                    <MaybeRowActions rowName={provider.label} actions={connections.state === 'ok' ? orgEntry : []} />
                 </IntegrationRow>
             ) : null;
         const organization = shared.map((connection) => {
@@ -292,7 +308,7 @@ export function SettingsIntegrationsPage() {
                     {state === 'needs-attention' ? (
                         <span className={STATE_PILL[state].className}>{STATE_PILL[state].text}</span>
                     ) : null}
-                    <RowActions rowName={name} primary={null} actions={actions} disabled={false} />
+                    <MaybeRowActions rowName={name} actions={actions} />
                 </IntegrationRow>
             );
         });

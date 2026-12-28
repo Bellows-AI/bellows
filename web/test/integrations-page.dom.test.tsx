@@ -288,6 +288,48 @@ describe('the Integrations page', () => {
         expect(await screen.findByRole('dialog', { name: 'Connect Jira' })).toBeTruthy();
     });
 
+    it.each([
+        ['a failed read', { status: 500, body: { error: 'database is down' } }],
+        ['an answer with no Jira entry', { integrations: [{ provider: 'linear', configured: true }] }],
+    ])(
+        'a connected row says it could not check after %s, and Retry brings Connect another back',
+        async (_n, config) => {
+            const user = userEvent.setup();
+            stubFetch(handler({ config, board: { connections: [connection('acme-example.atlassian.net')] } }));
+            renderPageAt(PATH);
+
+            const jira = await row(/acme-example/);
+            expect(await jira.findByText('Could not check whether Jira is available')).toBeTruthy();
+            await user.click(jira.getByRole('button', { name: /Actions for/ }));
+            expect(screen.queryByRole('menuitem', { name: 'Connect another' })).toBeNull();
+            // The organization item does not rest on the configuration read: it stays.
+            expect(screen.getByRole('menuitem', { name: 'Connect for the whole organization' })).toBeTruthy();
+            await user.keyboard('{Escape}');
+            stubFetch(handler({ board: { connections: [connection('acme-example.atlassian.net')] } }));
+            await user.click(jira.getByRole('button', { name: 'Retry' }));
+            await waitFor(() => expect(jira.queryByText(/Could not check/)).toBeNull());
+            await user.click(jira.getByRole('button', { name: /Actions for/ }));
+            expect(await screen.findByRole('menuitem', { name: 'Connect another' })).toBeTruthy();
+        }
+    );
+
+    it('a connected row says Checking… while the configuration read is pending', async () => {
+        stubFetch(handler({ config: never, board: { connections: [connection('acme-example.atlassian.net')] } }));
+        renderPageAt(PATH);
+
+        const jira = await row(/acme-example/);
+        expect((await jira.findByRole('button', { name: 'Checking…' })).hasAttribute('disabled')).toBe(true);
+    });
+
+    it('no row leaves an empty actions wrapper behind a lone button', async () => {
+        stubFetch(handler({ board: { role: MEMBER_ROLE } }));
+        renderPageAt(PATH);
+
+        const linear = await row('Linear');
+        await linear.findByRole('button', { name: 'Connect' });
+        expect(document.querySelector('.row-actions')).toBeNull();
+    });
+
     it("an admin's Jira menu offers Connect for the whole organization; a member's does not", async () => {
         const user = userEvent.setup();
         stubFetch(handler());
