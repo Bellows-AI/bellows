@@ -545,8 +545,8 @@ test.describe('attachments in the composer', () => {
         await page.goto('/tasks/new');
         const zone = page.locator('.task-compose');
         const overlay = zone.getByText('Drop files to attach');
-        // The page heading sits outside the input: a drop there still attaches.
-        const label = page.getByRole('heading', { name: 'What should we work on?' });
+        // The card around the input is the drop zone: a drop on the input attaches.
+        const label = prompt(page);
         await expect(overlay).toHaveCount(0);
         await dragFiles(label, 'dragenter', ['card.txt']);
         await expect(overlay).toBeVisible();
