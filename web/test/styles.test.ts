@@ -1243,7 +1243,7 @@ describe('the inline variables editor', () => {
 });
 
 describe('removed ideas have no caller', () => {
-    // Ideas the UI cleanup deleted (BEL-988): a page kicker, the settings row list, the defaults strip and the
+    // Ideas the UI cleanup deleted: a page kicker, the settings row list, the defaults strip and the
     // integrations catalog address. Tests that assert their absence are the one place a name may stay.
     const REMOVED = ['eyebrow', 'settings-row', 'defaults-strip', 'integrations/available'];
     const root = fileURLToPath(new URL('../..', import.meta.url));

@@ -435,7 +435,7 @@ const watchDialogs = (page: Page) =>
     }, MAX_DIALOGS_KEY);
 const maxDialogs = (page: Page) => page.evaluate((key) => Number(sessionStorage.getItem(key) ?? 0), MAX_DIALOGS_KEY);
 
-test.describe('dialogs (BEL-988)', () => {
+test.describe('dialogs', () => {
     const PREFIX = 'E2E POLISH';
     const spare = `${PREFIX} Spare`;
     const used = `${PREFIX} Used`;

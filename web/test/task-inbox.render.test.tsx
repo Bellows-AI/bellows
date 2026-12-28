@@ -566,6 +566,10 @@ describe('TaskInboxPage page states', () => {
         expect(html).toContain('Retry');
         // Nothing was ever shown, so there is no "last successful update" to fall back on.
         expect(html).not.toContain('showing the last successful update');
+        // A failed read is not an empty tab: no tab's "nothing here" line, and no filter wording.
+        for (const note of ['Nothing needs your attention', 'Nothing is running', 'No past tasks', 'No archived tasks'])
+            expect(html).not.toContain(note);
+        expect(html).not.toContain('No tasks match');
     });
 
     it('keeps the rows beside the refresh error', () => {

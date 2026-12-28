@@ -63,6 +63,8 @@ interface AgentStore {
     workflowsDown?: boolean;
     /** The repository skills read answers 503. */
     skillsDown?: boolean;
+    /** What the skills read answers when it succeeds; the default is one built-in and nothing left out. */
+    skillsBody?: { skills: unknown[]; repoError: string | null; unreadable: string[] };
 }
 
 const SKILLS_PATH = /^\/api\/repos\/[^/]+\/[^/]+\/skills/;
@@ -90,11 +92,11 @@ const agentsRoutes =
         if (method === 'GET' && SKILLS_PATH.test(url)) {
             return store.skillsDown
                 ? { status: 503, body: { error: 'Skills are unavailable' } }
-                : {
+                : (store.skillsBody ?? {
                       skills: [{ name: 'factory-fix', description: 'Fix an issue', source: 'builtin' }],
                       repoError: null,
                       unreadable: [],
-                  };
+                  });
         }
         if (method === 'POST' && url === '/api/agents') {
             if (store.refuse) return store.refuse;
@@ -519,6 +521,30 @@ describe('the agent form', () => {
         expect(await screen.findByRole('button', { name: 'Remove acme/old' })).toBeTruthy();
         expect(await screen.findByText('Skills are unavailable')).toBeTruthy();
         expect((screen.getByRole('checkbox', { name: 'legacy' }) as HTMLInputElement).checked).toBe(true);
+    });
+
+    describe('the Skills field when nothing can be picked', () => {
+        const open = (skillsBody: NonNullable<AgentStore['skillsBody']>) => {
+            const stored = agent();
+            mountForm(ADMIN_ROLE, `/settings/agents/${stored.id}`, { agents: [stored], skillsBody });
+        };
+
+        it('says "No skills yet." only for a confirmed empty list', async () => {
+            open({ skills: [], repoError: null, unreadable: [] });
+            expect(await screen.findByText('No skills yet.')).toBeTruthy();
+        });
+
+        it('says the skills could not be read, never "none", when the repository read failed', async () => {
+            open({ skills: [], repoError: 'The repository could not be cloned', unreadable: [] });
+            expect(await screen.findByText(/could not be read: The repository could not be cloned/)).toBeTruthy();
+            expect(screen.queryByText('No skills yet.')).toBeNull();
+        });
+
+        it('names the skills that could not be read, never "none"', async () => {
+            open({ skills: [], repoError: null, unreadable: ['broken-skill'] });
+            expect(await screen.findByText(/Could not read these skills: broken-skill/)).toBeTruthy();
+            expect(screen.queryByText('No skills yet.')).toBeNull();
+        });
     });
 
     it('asks before discarding a changed form', async () => {
