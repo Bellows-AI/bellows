@@ -230,15 +230,13 @@ export function TaskHeader({
     /** The task's whole chain, oldest first — null until the thread poll lands. */ jobs: Job[] | null;
 }) {
     if (jobs === null || jobs.length === 0) {
-        // No task yet, so there is nothing to name — the detail poll has not landed. No eyebrow:
-        // "Tasks" over "Tasks" says the same thing twice.
+        // No task yet, so there is nothing to name — the detail poll has not landed.
         return <PageHeader title="Tasks" />;
     }
     const rootTask = jobs[0]!;
     const displayName = taskTitleText(rootTask);
     return (
         <PageHeader
-            eyebrow="Tasks"
             title={displayName}
             titleClassName="task-heading"
             titleTooltip={displayName}

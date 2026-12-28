@@ -17,7 +17,6 @@ export function SettingsWorkflowsPage() {
     return (
         <>
             <PageHeader
-                eyebrow="Settings"
                 title="Workflows"
                 description="The reusable workflows you manage. A task with no workflow runs your prompt as written."
             />

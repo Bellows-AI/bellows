@@ -11,6 +11,8 @@ import { OrgSelector } from './OrgSelector.js';
 export const DIALOG_LABEL = 'Navigation';
 export const CLOSE_LABEL = 'Close navigation';
 
+const COUNT_KINDS = ['running', 'review', 'past'] as const;
+
 /**
  * The mobile navigation drawer (issue 160).
  *
@@ -74,9 +76,13 @@ export function MobileNavDialog({
                                     live region: the poll would announce itself on every refresh.
                                     They and the New task link sit inside the landmark, as the
                                     sidenav's preview does. */}
-                                <p className="mobile-nav-count">{countLabel('running', navigation.counts.running)}</p>
-                                <p className="mobile-nav-count">{countLabel('review', navigation.counts.review)}</p>
-                                <p className="mobile-nav-count">{countLabel('past', navigation.counts.past)}</p>
+                                {COUNT_KINDS.map((kind) =>
+                                    navigation.counts[kind] > 0 ? (
+                                        <p key={kind} className="mobile-nav-count">
+                                            {countLabel(kind, navigation.counts[kind])}
+                                        </p>
+                                    ) : null
+                                )}
                                 <NewTaskLink onNavigate={onNavigate} />
                             </>
                         ) : null}

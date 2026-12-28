@@ -26,7 +26,7 @@ export function SettingsAgentPage() {
     return (
         <>
             {id === undefined ? (
-                <PageHeader eyebrow="Settings · Agents" title={title} />
+                <PageHeader title={title} />
             ) : (
                 <AgentDetailHeader
                     agentId={id}

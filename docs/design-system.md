@@ -75,7 +75,7 @@ New and changed UI follows these rules:
 
 ## Shared classes
 
-Shell and navigation: `shell-main`, `page-header-eyebrow`, `page-header-leading`,
+Shell and navigation: `shell-main`, `page-header-leading`,
 `task-heading`, `page-header-description`, `page-header-meta`, `page-header-actions`, `skip-link`, `appbar-brand`,
 `appbar-org`, `appbar-trigger`, `appbar-actions`, `sidenav-brand`, `sidenav-items`, `sidenav-link`,
 `sidenav-sublink`, `sidenav-subitems`, `sidenav-count`, `sidenav-newtask`, `sidenav-preview`,

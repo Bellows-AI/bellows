@@ -62,7 +62,6 @@ export function SettingsSkillsPage() {
     return (
         <>
             <PageHeader
-                eyebrow="Settings"
                 title="Skills"
                 description="Instructions an agent can load during a task. Pick them in the composer’s skill menu."
             />

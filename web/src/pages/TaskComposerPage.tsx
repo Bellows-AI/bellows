@@ -13,7 +13,7 @@ import { StateNote } from '../components/StateNote.js';
 /**
  * `/tasks/new`: the big guided composer, open by default, where a task is written and started.
  *
- * The page header names the page ("New task", under the Tasks eyebrow); the composer below is the
+ * The page header names the page ("New task"); the composer below is the
  * page's one control surface — the prompt, its context chips and the Start action beside them
  * (issue 571) — and no action lives outside it. The task list it belongs to is in the sidenav
  * (fed by the shell's poll), and the board answering `201 { id }` is what makes navigation one
@@ -53,7 +53,7 @@ export function TaskComposerPage() {
 
     return (
         <>
-            <PageHeader eyebrow="Tasks" title="New task" />
+            <PageHeader title="New task" />
             {tasks.error ? <StateNote state="error">{tasks.error}</StateNote> : null}
             {sessionLoading ? (
                 <Skeleton shape="card" size="page" label="Loading your draft…" />

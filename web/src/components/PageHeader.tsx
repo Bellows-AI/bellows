@@ -6,13 +6,12 @@ import type { ReactNode } from 'react';
  * `h2`s that never restate the title. Presentational by contract — no fetching, no route
  * inspection, no Factory knowledge — so a static render is a complete render.
  *
- * Slots: `eyebrow` (the section above the title), `title` (the `h1`), `description` (the
+ * Slots: `title` (the `h1`), `description` (the
  * leading column's second line), `meta` (state beside the title — pills, clocks, timestamps)
  * and `actions` (the page's buttons, siblings of the heading, never inside it). An empty slot
  * renders nothing — no blank wrappers.
  */
 export function PageHeader({
-    eyebrow,
     title,
     description,
     meta,
@@ -20,7 +19,6 @@ export function PageHeader({
     titleClassName,
     titleTooltip,
 }: {
-    eyebrow?: ReactNode;
     title: ReactNode;
     description?: ReactNode;
     meta?: ReactNode;
@@ -32,7 +30,6 @@ export function PageHeader({
 }) {
     return (
         <header className="page-header">
-            {eyebrow ? <p className="page-header-eyebrow">{eyebrow}</p> : null}
             <div className="page-header-leading">
                 <h1 className={titleClassName} title={titleTooltip}>
                     {title}

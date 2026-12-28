@@ -90,7 +90,6 @@ export function SettingsIntegrationDetailPage() {
     return (
         <>
             <PageHeader
-                eyebrow="Integrations"
                 title={connection ? label : 'Integration'}
                 description={connection ? <ProviderMark provider={connection.provider} /> : undefined}
                 actions={<BackLink />}

@@ -111,7 +111,6 @@ export function SettingsRepositoriesPage() {
     return (
         <>
             <PageHeader
-                eyebrow="Settings"
                 title="Repositories"
                 description="Tracked repositories and their environment."
                 meta={

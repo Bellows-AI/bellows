@@ -131,7 +131,7 @@ async function pick(user: User, panel: ReturnType<typeof within>, rowName: strin
 describe('the Skills page', () => {
     afterEach(cleanup);
 
-    it('lives at /settings/skills with one h1, the settings eyebrow and a nav entry after Providers and executors', async () => {
+    it('lives at /settings/skills with one h1 and a nav entry after Providers and executors', async () => {
         mount(ADMIN_ROLE, store());
         renderPageAt('/settings/skills');
 

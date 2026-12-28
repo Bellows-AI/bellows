@@ -33,7 +33,7 @@ export function SettingsWorkspacePage() {
     const { env, session } = useSettingsPage();
     return (
         <>
-            <PageHeader eyebrow="Settings" title="Workspace" />
+            <PageHeader title="Workspace" />
             <DraftReturnBanner />
 
             <NotificationSubscriptionsSection session={session} scope="workspace" />

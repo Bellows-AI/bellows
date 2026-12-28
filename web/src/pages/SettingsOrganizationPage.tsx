@@ -28,7 +28,7 @@ export function SettingsOrganizationPage() {
     const { session, sessionLoading, sessionError } = page;
     return (
         <>
-            <PageHeader eyebrow="Settings" title="Organization" />
+            <PageHeader title="Organization" />
             {session ? (
                 <>
                     <nav className="tabs" aria-label="Organization">
