@@ -28,6 +28,7 @@ import { abortableSleep } from '../../abortable-sleep.js';
 import { questionsOfJobs } from './job-store-questions.js';
 import { type TaskCursor, decodeCursor, encodeCursor } from '../task-summary.js';
 import { terminalFragment, doneFragment } from './job-store-sql-fragments.js';
+import { subtreeRelation, subtreeRoots, type SubtreeRelation } from './job-store-orchestration.js';
 import type { ExecutorScope, TaskTitleOrigin, UserRef } from '@factory-ai/core/contract';
 import type { JobStatus } from './job-store-job-types.js';
 
@@ -79,6 +80,12 @@ export interface JobReadStore {
     thread(id: string): Promise<Job[] | null>;
 
     get(id: string): Promise<Job | null>;
+
+    /**
+     * How `id` stands to the thread `callerRootId`: its own, started by it at any depth, or neither; null when the
+     * organization has no such task. A read that fails throws — never `other`, never null.
+     */
+    relationToTask(callerRootId: string, id: string): Promise<SubtreeRelation | null>;
 
     /**
      * The settle long-poll: holds until the named job's THREAD settles — the chain
@@ -776,6 +783,14 @@ export async function listTasksOf(ctx: JobStoreContext, filters: TaskListFilters
             -- A named-profile review is a thread of its own, linked to its caller: it is
             -- the caller's evidence, not a task a member queued, so it is not a row of this list.
             where org_id = ${orgId} and review_of is null and not is_replay
+              ${
+                  // A task caller's own thread and its subtree, in the query: the counts, the previews and the
+                  // page all read this set, so no total, cursor or page can name a task outside it.
+                  filters.within === undefined
+                      ? sql``
+                      : sql`and (root_job_id = ${filters.within}
+                                 or root_job_id in (${subtreeRoots(sql, orgId, filters.within)}))`
+}
             order by root_job_id, created_at desc, id desc
         ),
         task as (
@@ -1011,6 +1026,8 @@ export interface TaskListFilters {
     author?: string | undefined;
     sort: 'newest' | 'oldest';
     limit: number;
+    /** A task caller's thread root: the list holds only that thread and the tasks it started, at any depth. */
+    within?: string | undefined;
     /** A cursor this list issued; validated against every other filter before use. */
     cursor?: string | undefined;
 }
@@ -1049,6 +1066,10 @@ export function readMethods(ctx: JobStoreContext): Omit<JobReadStore, 'taskJobId
 
         async get(id) {
             return getJob(ctx, id);
+        },
+
+        async relationToTask(callerRootId, id) {
+            return subtreeRelation(ctx.sql, ctx.orgId, callerRootId, id);
         },
 
         async waitForSettle(id, timeoutMs, signal) {
