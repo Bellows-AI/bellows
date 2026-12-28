@@ -115,10 +115,11 @@ const run = (spec: Spec, cfg: string) =>
     });
 
 describe('TLA+ specs', () => {
-    it('lists every spec directory', () => {
+    it('lists every spec directory but one that holds a requirements contract alone', () => {
         const dirs = readdirSync(new URL('specs/', ROOT), { withFileTypes: true })
             .filter((entry) => entry.isDirectory())
-            .map((entry) => `specs/${entry.name}`);
+            .map((entry) => `specs/${entry.name}`)
+            .filter((dir) => readdirSync(new URL(dir, ROOT)).join() !== 'requirements.yaml');
         expect(dirs.sort()).toEqual(SPECS.map((spec) => spec.dir).sort());
     });
 

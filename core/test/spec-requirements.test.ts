@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -67,6 +67,116 @@ describe('specs/task-volume/requirements.yaml', () => {
     it('lets the reaper decide only on what it can see', () => {
         expect(casesOf('reaper', 'reaper.listed')).toEqual(['deleting', 'present']);
         for (const row of rowsOf('reaper')) expect(row.when).not.toHaveProperty(['volume.state']);
+    });
+});
+
+/** What the task delegation contract cites, in the order it cites them. */
+const DELEGATION_CITED = [
+    'docs/mcp.md',
+    'docs/gateway.md',
+    'AGENTS.md',
+    'server/src/auth/task-caller.ts',
+    'server/src/gateway/routes/bellows.ts',
+    'server/src/db/jobs/job-store-orchestration.ts',
+    'docs/api.md',
+    'server/src/db/jobs/job-store-thread-refusal.ts',
+];
+
+describe('specs/task-delegation/requirements.yaml', () => {
+    const file = pathOf('../../specs/task-delegation/requirements.yaml');
+    const { errors, contract, spans } = checkContract(readFileSync(file, 'utf8'), readRepoFile);
+    const rowsThat = (action: string) =>
+        (contract?.decisions ?? []).filter((row) => [row.then].flat().includes(action)).map((row) => row.when);
+
+    it('is valid, and every source it quotes is found', () => {
+        expect(errors).toEqual([]);
+        expect(Object.keys(spans)).toEqual(contract?.sources.map((source) => source.id));
+        expect([...new Set(contract?.sources.map((source) => source.path))]).toEqual(DELEGATION_CITED);
+    });
+
+    it('admits only a live coordinator or task: never an agent, a subtask or a review', () => {
+        expect(rowsThat('admit')).toEqual([
+            {
+                'call.door': 'mcp',
+                'attempt.seen': 'live',
+                'root.role': ['coordinator', 'task'],
+                'attempt.kind': ['turn', 'replay'],
+            },
+        ]);
+    });
+
+    const taskWrites = rowsThat('perform').filter(
+        (when) => when['caller.kind'] !== 'person' && when['call.kind'] !== 'read'
+    );
+
+    it('performs a write only for a turn still live at commit, and steers only its own subtree', () => {
+        expect(taskWrites.map((when) => [when['call.kind'], when['call.target']])).toEqual([
+            ['create', undefined],
+            ['spawn', undefined],
+            [['follow_up', 'stop', 'retry'], 'subtree'],
+        ]);
+        for (const when of taskWrites)
+            expect(when).toMatchObject({ 'attempt.kind': 'turn', 'attempt.at_commit': 'live' });
+    });
+
+    it('shows a task only its own thread and its subtree', () => {
+        const reads = rowsThat('perform').filter(
+            (when) => when['caller.kind'] !== 'person' && [when['call.kind']].flat().includes('read')
+        );
+        expect(reads.map((when) => when['call.target'])).toEqual([['none', 'own', 'subtree']]);
+        const refused = rowsThat('refuse_call').filter((when) => when['call.kind'] === 'read');
+        expect(refused.map((when) => when['call.target'])).toContain('other');
+    });
+
+    it('lets a task with a repository start only subtasks, on its repository, which change neither its files nor anything outside', () => {
+        const starts = taskWrites.filter((when) => [when['caller.kind']].flat().includes('task'));
+        expect(starts.map((when) => when['call.kind'])).not.toContain('create');
+        expect(starts.find((when) => when['call.kind'] === 'spawn')).toMatchObject({ 'spawn.repo': 'in_reach' });
+        expect(rowsThat('refuse_write')).toEqual([
+            { 'root.role': 'subtask', 'run.writes': 'outside' },
+            { 'root.role': 'subtask', 'run.writes': 'parent_volume' },
+            { 'run.writes': 'other_credential' },
+        ]);
+    });
+
+    it('removes a task only together with everything below it, and never under a running one', () => {
+        expect(rowsThat('remove_subtree')).toEqual([{ 'subtree.state': 'idle' }]);
+    });
+
+    it('archives and unarchives a task only along with one above it', () => {
+        expect(rowsThat('archive_below')).toEqual([{ 'above.archive': 'archived' }]);
+        expect(rowsThat('unarchive_below')).toEqual([{ 'above.archive': 'restored' }]);
+    });
+
+    it('answers what it could not confirm with a retry, never with a refusal or an end', () => {
+        const caller = { 'caller.kind': ['coordinator', 'task'], 'attempt.kind': 'turn' };
+        const unsettled = { 'attempt.at_commit': ['moving', 'unreadable'], 'user.allowed': true };
+        const steer = ['follow_up', 'stop', 'retry'];
+        expect(rowsThat('ask_retry')).toEqual([{ 'call.door': 'mcp', 'attempt.seen': ['moving', 'unreadable'] }]);
+        expect(rowsThat('answer_unavailable')).toEqual([
+            {
+                ...caller,
+                'attempt.kind': ['turn', 'replay'],
+                'call.kind': 'read',
+                'call.target': 'unconfirmed',
+            },
+            { ...caller, ...unsettled, 'caller.kind': 'coordinator', 'call.kind': 'create', 'tree.room': 'free' },
+            { ...caller, ...unsettled, 'call.kind': 'spawn', 'spawn.repo': 'in_reach', 'tree.room': 'free' },
+            { ...caller, 'call.kind': steer, 'call.target': 'unconfirmed' },
+            { ...caller, ...unsettled, 'call.kind': steer, 'call.target': 'subtree' },
+        ]);
+        const unfinished = { 'run.unfinished': true };
+        expect(rowsThat('look_again')).toEqual([
+            { ...unfinished, 'root.role': 'subtask', 'above.stop': 'none', 'asker.run': 'unconfirmed' },
+            { ...unfinished, 'above.stop': 'unconfirmed' },
+        ]);
+    });
+
+    it('stops a run only for a stop above it, or a subtask whose caller ended', () => {
+        expect(rowsThat('stop_below')).toEqual([
+            { 'above.stop': 'asked', 'run.unfinished': true },
+            { 'root.role': 'subtask', 'above.stop': 'none', 'asker.run': 'ended', 'run.unfinished': true },
+        ]);
     });
 });
 
@@ -194,6 +304,14 @@ describe('the command', () => {
         expect(code).toBe(0);
         expect(text).toMatch(/revision \d+ is valid, review (pending|approved)/);
         expect(text).toContain('decided U1: ');
+    });
+
+    it('accepts every contract under specs/', () => {
+        const files = readdirSync(pathOf('../../specs'))
+            .map((dir) => pathOf(`../../specs/${dir}/requirements.yaml`))
+            .filter((file) => existsSync(file));
+        expect(files.length).toBeGreaterThan(1);
+        expect(run(...files).code).toBe(0);
     });
 
     it('lists the questions still open', () => {
