@@ -89,7 +89,7 @@ export interface UsableProfile {
  * `refused` once the refusal is on `reply`; otherwise the usable profile's executor type (`known` null when none resolved)
  * and its config.
  */
-export async function refusedAsUnusable(
+async function refusedAsUnusable(
     request: FastifyRequest,
     reply: FastifyReply,
     opts: {

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { nextObservationDelayMs, OBSERVE_INTERVAL_MS, type ReadErrorKind } from '@factory-ai/core/pr';
+import { nextReadDelayMs, OBSERVE_INTERVAL_MS, type ReadErrorKind } from '@factory-ai/core/pr';
 import type { Sql, TransactionSql } from 'postgres';
 
 /**
@@ -151,7 +151,7 @@ export async function withFollowClaim(
             return true;
         }
         const failures = row.failures + 1;
-        const delay = nextObservationDelayMs({ ok: false, failures, retryAfterMs: result.retryAfterMs });
+        const delay = nextReadDelayMs(failures, result.retryAfterMs);
         await tx`
             update pr_follow set
                 failures = ${failures}, error_code = ${result.error},

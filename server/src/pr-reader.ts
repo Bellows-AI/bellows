@@ -1,4 +1,4 @@
-import { nextObservationDelayMs, READ_RATE_LIMITED, READ_TRANSPORT } from '@factory-ai/core/pr';
+import { nextReadDelayMs, READ_RATE_LIMITED, READ_TRANSPORT } from '@factory-ai/core/pr';
 import type { PrFacts, ReadErrorKind } from '@factory-ai/core/pr';
 import { GitHubReadError } from './github/pr-read.js';
 import { startIntervalLoop } from './interval-loop.js';
@@ -11,7 +11,7 @@ import { startIntervalLoop } from './interval-loop.js';
  */
 
 /** How often the loop looks for a due row; each row's own `next_refresh_at` sets how often a PR is read. */
-export const PR_FOLLOW_TICK_MS = 5000;
+const PR_FOLLOW_TICK_MS = 5000;
 /** Provider calls in flight at once, per organization. */
 export const OBSERVER_CONCURRENCY = 4;
 /** Rounds of claims one tick may work through, so a large backlog cannot starve the next tick. */
@@ -67,7 +67,7 @@ export function createReadPause(now?: (() => Date) | undefined): ReadPause {
         open: () => clock().getTime() >= pausedUntil,
         note(result) {
             if (result.kind !== 'error' || result.error !== READ_RATE_LIMITED) return;
-            const pause = nextObservationDelayMs({ ok: false, failures: 1, retryAfterMs: result.retryAfterMs });
+            const pause = nextReadDelayMs(1, result.retryAfterMs);
             pausedUntil = Math.max(pausedUntil, clock().getTime() + pause);
         },
     };

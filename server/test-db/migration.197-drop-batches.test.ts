@@ -40,9 +40,24 @@ const ids = {
     plain: randomUUID(),
     review: randomUUID(),
 };
+/** Threads a batch task backed whose PR may already be merged: each key is a batch task key and a PR number. */
+const MERGE_CASES = {
+    allTerminal: { root: randomUUID(), followUp: randomUUID(), pr: 21 },
+    withQueued: { root: randomUUID(), followUp: randomUUID(), pr: 22 },
+    withRunning: { root: randomUUID(), followUp: randomUUID(), pr: 23 },
+    notMerged: { root: randomUUID(), followUp: randomUUID(), pr: 24 },
+    doneByPerson: { root: randomUUID(), followUp: randomUUID(), pr: 25 },
+} as const;
+type MergeCase = keyof typeof MERGE_CASES;
+const MERGE_KEYS = Object.keys(MERGE_CASES) as MergeCase[];
+const PERSON_DONE_AT = new Date('2026-01-02T03:04:05.000Z');
+let seeded: { eventIds: string[]; subscriptionIds: string[]; outbox: string[] } = {
+    eventIds: [],
+    subscriptionIds: [],
+    outbox: [],
+};
 let userId = '';
 let batchId = '';
-let finishedEvents: string[] = [];
 let policiesBefore: string[] = [];
 let foreignKeysBefore: string[] = [];
 
@@ -111,7 +126,7 @@ beforeAll(async () => {
                values (${org}, ${batchId}, 't', 0, 'acme/app', ${TARGET_BRANCH})`;
     await pool`insert into batch_stage (org_id, batch_id, key, position, policy)
                values (${org}, ${batchId}, 's', 0, 'human')`;
-    for (const [position, key] of ['finished', 'queued', 'running', 'pending'].entries()) {
+    for (const [position, key] of ['finished', 'queued', 'running', 'pending', ...MERGE_KEYS].entries()) {
         await pool`
             insert into batch_task (org_id, batch_id, key, stage_key, position, target_key, objective, acceptance,
                                     verification)
@@ -125,9 +140,34 @@ beforeAll(async () => {
     await insertJob(ids.queued, 'queued');
     await insertJob(ids.running, 'running');
     await insertJob(ids.plain, 'queued');
+    const followUpStatus: Record<MergeCase, string> = {
+        allTerminal: 'succeeded',
+        withQueued: 'queued',
+        withRunning: 'running',
+        notMerged: 'queued',
+        doneByPerson: 'succeeded',
+    };
+    for (const key of MERGE_KEYS) {
+        const { root, followUp, pr } = MERGE_CASES[key];
+        await insertJob(root, 'succeeded', key === 'doneByPerson' ? { done_at: PERSON_DONE_AT, done_by: userId } : {});
+        await insertJob(followUp, followUpStatus[key], {
+            root_job_id: root,
+            ...(key === 'doneByPerson' ? { done_at: PERSON_DONE_AT, done_by: userId } : {}),
+        });
+        await pool`insert into job_pr (org_id, root_job_id, repo, pr_number, pr_url, head_branch, base_branch)
+                   values (${org}, ${root}, 'acme/app', ${pr}, ${`https://example.test/pr/${pr}`}, ${`h${pr}`}, 'main')`;
+        if (key !== 'notMerged') {
+            await pool`insert into pr_merge (org_id, repo, pr_number, delivery_id)
+                       values (${org}, 'acme/app', ${pr}, ${`d${pr}`})`;
+        }
+    }
     await pool`alter table batch_task disable trigger batch_task_immutable`;
     for (const key of ['finished', 'queued', 'running'] as const) {
         await pool`update batch_task set root_job_id = ${ids[key]}, execution = ${key === 'queued' ? 'launching' : key}
+                   where org_id = ${org} and batch_id = ${batchId} and key = ${key}`;
+    }
+    for (const key of MERGE_KEYS) {
+        await pool`update batch_task set root_job_id = ${MERGE_CASES[key].root}, execution = 'succeeded'
                    where org_id = ${org} and batch_id = ${batchId} and key = ${key}`;
     }
     await pool`alter table batch_task enable trigger batch_task_immutable`;
@@ -140,9 +180,32 @@ beforeAll(async () => {
     await pool`insert into batch_merge (org_id, batch_id, task_key, attempt, observation_revision, repo, pr_number,
                                         target_branch, head_sha, method, state)
                values (${org}, ${batchId}, 'finished', 1, 0, 'acme/app', 7, ${TARGET_BRANCH}, 'abc', 'squash', 'dispatching')`;
-    finishedEvents = (
-        await pool<{ id: string }[]>`select id::text from notification_event where org_id = ${org} order by id`
-    ).map((row) => row.id);
+    // Notifications that exist before the upgrade: two subscriptions, an event per task and a delivery per pair.
+    const subscriptionIds: string[] = [];
+    for (const kinds of [['task.ready'], ['task.ready', 'task.blocked']]) {
+        const [sub] = await pool<{ id: string }[]>`
+            insert into notification_subscription (org_id, connector_kind, connector_config, event_kinds, enabled,
+                                                   secret_ref, secret_version)
+            values (${org}, 'fake', ${pool.json({ target: 'x' })}, ${kinds}::text[], true, 'ref', 'v1')
+            returning id::text
+        `;
+        subscriptionIds.push(sub!.id);
+    }
+    const eventIds: string[] = [];
+    const outbox: string[] = [];
+    for (const job of [ids.finished, ids.queued]) {
+        const [event] = await pool<{ id: string }[]>`
+            insert into notification_event (org_id, id, kind, job_id, root_job_id, command, occurred_at)
+            values (${org}, ${randomUUID()}, 'task.ready', ${job}, ${job}, 'work', now()) returning id::text
+        `;
+        eventIds.push(event!.id);
+        for (const subscription of subscriptionIds) {
+            await pool`insert into notification_outbox (org_id, event_id, subscription_id)
+                       values (${org}, ${event!.id}, ${subscription})`;
+            outbox.push(`${event!.id}/${subscription}`);
+        }
+    }
+    seeded = { eventIds: eventIds.sort(), subscriptionIds: subscriptionIds.sort(), outbox: outbox.sort() };
 
     // A settled batch's retention stamp: the finished thread and a review of it under one batch unit, and a lone
     // thread's own unit.
@@ -173,6 +236,27 @@ afterAll(async () => {
     await pool.end();
     await admin.unsafe(`drop schema ${schema} cascade`);
     await admin.end();
+});
+
+/** The seeded subscriptions, events and deliveries as they are now; they and their links must survive. */
+const seededNotifications = async (): Promise<typeof seeded> => ({
+    eventIds: (
+        await pool<{ id: string }[]>`
+            select id::text from notification_event where org_id = ${org} and id in ${pool(seeded.eventIds)} order by id
+        `
+    ).map((row) => row.id),
+    subscriptionIds: (
+        await pool<{ id: string }[]>`
+            select id::text from notification_subscription
+            where org_id = ${org} and id in ${pool(seeded.subscriptionIds)} order by id
+        `
+    ).map((row) => row.id),
+    outbox: (
+        await pool<{ k: string }[]>`
+            select event_id::text || '/' || subscription_id::text as k from notification_outbox
+            where org_id = ${org} and event_id in ${pool(seeded.eventIds)} order by 1
+        `
+    ).map((row) => row.k),
 });
 
 const names = async (query: Promise<{ n: string }[]>): Promise<string[]> => (await query).map((row) => row.n);
@@ -214,10 +298,7 @@ describe.runIf(enabled)('197: batches are dropped', () => {
         expect(job).toMatchObject({ status: 'succeeded', root_job_id: ids.finished });
         const [pr] = await pool`select pr_number from job_pr where org_id = ${org} and root_job_id = ${ids.finished}`;
         expect(pr!.pr_number).toBe(7);
-        const events = (
-            await pool<{ id: string }[]>`select id::text from notification_event where org_id = ${org} order by id`
-        ).map((row) => row.id);
-        expect(events).toEqual(finishedEvents);
+        expect(await seededNotifications()).toEqual(seeded);
     });
 
     it('copies the frozen target branch onto the root of a thread that was running or queued', async () => {
@@ -273,5 +354,80 @@ describe.runIf(enabled)('197: batches are dropped', () => {
         expect(unitOf(ids.review)).toBe(`thread:${ids.finished}`);
         expect(unitOf(ids.plain)).toBe(`thread:${ids.plain}`);
         expect(rows.some((row) => row.unit.startsWith('batch:'))).toBe(false);
+    });
+
+    it('seeded notifications exist before the assertion is meaningful', () => {
+        expect(seeded.eventIds).toHaveLength(2);
+        expect(seeded.subscriptionIds).toHaveLength(2);
+        expect(seeded.outbox).toHaveLength(4);
+    });
+});
+
+describe.runIf(enabled)('197: a merged PR of a batch thread closes the thread, as the ordinary merge close does', () => {
+    const rootsOf = (...keys: MergeCase[]) => keys.map((key) => MERGE_CASES[key].root);
+    const jobsOf = (key: MergeCase) =>
+        pool<{ id: string; status: string; done_at: Date | null; done_by: string | null; finished_at: Date | null }[]>`
+            select id, status, done_at, done_by, finished_at from job
+            where org_id = ${org} and root_job_id = ${MERGE_CASES[key].root} order by id
+        `;
+    const marker = async (key: MergeCase) =>
+        (
+            await pool`select 1 from job_merge_close where org_id = ${org} and root_job_id = ${MERGE_CASES[key].root}`
+        ).length;
+    const reclaim = async (key: MergeCase) =>
+        pool<{ repo: string | null; workspace_path: string | null }[]>`
+            select repo, workspace_path from task_reclaim where org_id = ${org} and root_job_id = ${MERGE_CASES[key].root}
+        `;
+
+    it('merged with every member terminal: marked, every member done, the tree queued for reclaim', async () => {
+        expect(await marker('allTerminal')).toBe(1);
+        const jobs = await jobsOf('allTerminal');
+        expect(jobs.map((job) => job.status)).toEqual(['succeeded', 'succeeded']);
+        expect(jobs.every((job) => job.done_at !== null)).toBe(true);
+        expect(jobs.every((job) => job.done_by === null)).toBe(true);
+        expect(await reclaim('allTerminal')).toEqual([{ repo: null, workspace_path: `${org}/${userId}` }]);
+    });
+
+    it('merged with a queued member: the queued job is stopped, never run, and the thread is done', async () => {
+        expect(await marker('withQueued')).toBe(1);
+        const jobs = await jobsOf('withQueued');
+        expect(jobs.map((job) => job.status).sort()).toEqual(['stopped', 'succeeded']);
+        const stopped = jobs.find((job) => job.status === 'stopped')!;
+        expect(stopped.finished_at).not.toBeNull();
+        expect(jobs.every((job) => job.done_at !== null)).toBe(true);
+        expect(await reclaim('withQueued')).toHaveLength(1);
+    });
+
+    it('merged with a running member: the run is untouched, the finished work is done, no reclaim yet', async () => {
+        expect(await marker('withRunning')).toBe(1);
+        const byStatus = Object.fromEntries((await jobsOf('withRunning')).map((job) => [job.status, job]));
+        expect(byStatus.running!.done_at).toBeNull();
+        expect(byStatus.succeeded!.done_at).not.toBeNull();
+        expect(await reclaim('withRunning')).toEqual([]);
+    });
+
+    it('not merged: the thread stays open and nothing is marked, stopped or queued for reclaim', async () => {
+        expect(await marker('notMerged')).toBe(0);
+        const jobs = await jobsOf('notMerged');
+        expect(jobs.map((job) => job.status).sort()).toEqual(['queued', 'succeeded']);
+        expect(jobs.every((job) => job.done_at === null)).toBe(true);
+        expect(await reclaim('notMerged')).toEqual([]);
+    });
+
+    it('already done by a person: the earlier instant and actor are kept', async () => {
+        expect(await marker('doneByPerson')).toBe(1);
+        const jobs = await jobsOf('doneByPerson');
+        for (const job of jobs.filter((row) => row.status === 'succeeded')) {
+            expect(job.done_at?.toISOString()).toBe(PERSON_DONE_AT.toISOString());
+            expect(job.done_by).toBe(userId);
+        }
+    });
+
+    it('sends nobody a message: the migration emitted no notification event for any thread it closed', async () => {
+        const events = await pool`
+            select 1 from notification_event
+            where org_id = ${org} and root_job_id in ${pool(rootsOf(...MERGE_KEYS))}
+        `;
+        expect(events).toEqual([]);
     });
 });

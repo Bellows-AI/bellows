@@ -17,9 +17,8 @@ import { GitHubAppError } from './app-token.js';
 
 /**
  * The installation-authenticated read of a task's PR (docs/workflows.md): state, target, head, the
- * required contexts and every check on the head, as `PrFacts`. Facts only — what they mean is
- * core's `assessPullRequest`. A failure is a `GitHubReadError` naming the kind, because an
- * unreachable or forbidden PR must never read as a passing one.
+ * required contexts and every check on the head, as `PrFacts`. Facts only: the caller judges them. A failure is a
+ * `GitHubReadError` naming the kind, because an unreachable or forbidden PR must never read as a passing one.
  */
 
 export class GitHubReadError extends GitHubAppError {

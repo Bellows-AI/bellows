@@ -11,6 +11,19 @@
 --     running one keeps its checkout's base. Nothing else needs converting: a task's wait, question and PR follow
 --     state live on the job, `workflow_wait` and `job_pr`, not on the batch tables. The PR follow (082) skipped threads a
 --     batch task backed; once the rows are gone it follows their PRs like any other thread's.
+--   * A thread a batch task backed whose PR was merged before the upgrade is closed here, the way the merge close
+--     (048) closes any thread. The old merge close skipped batch threads, so `pr_merge` holds the merge, no
+--     `job_merge_close` marker exists, and once the batch rows are gone a redelivered merge answers `duplicate` and the
+--     follower skips a PR already in `pr_merge`: nothing would ever close it. Each such thread gets the marker, its
+--     queued members settle `stopped` (never claimed, no wall clock), its terminal members get `done_at` with
+--     `coalesce` (an earlier Done keeps its instant and actor; `done_by` is never written), running members are left
+--     to settle, replays are skipped, and the workspace reclaim is queued when every member is terminal.
+--     Notifications: the stopped members change status, so the deferred `job_notification_event` runs at commit, on
+--     the final state; every member it could announce already carries `done_at`, so it is not a head and no
+--     `task.canceled`, `task.ready` or `task.blocked` is emitted, exactly as for an ordinary merge close. A running
+--     member that settles later notifies as the ordinary function says. What the close does emit is what the
+--     ordinary one does: the orchestration wake row of a stopped child of an orchestrated thread, and the release of
+--     the thread's agent links (186). No `notification_event` row is written and no person is messaged.
 --   * `thread_expiry` rows grouped under a `batch:<id>` unit (153) are regrouped, one `thread:<root>` unit per thread,
 --     a review's row joining the thread it reviews, so retention finishes them: a unit already deleting stays deleting.
 --   * `job_notification_event()` (192) read `batch_task` to tell a batch task from a plain thread. The batch arms are
@@ -97,7 +110,55 @@ where t.root_job_id is not null
   and r.base_branch is distinct from tg.branch
   and char_length(tg.branch) between 1 and 255;
 
--- 3. Retention units: one per thread. A row is a thread's root or a review of one of its members; a review joins the
+-- 3. Threads a batch task backed whose PR merge is recorded: the ordinary merge close (`applyMergeCloseToRoot`), per
+--    thread. Joined on organization, repo and PR number. The marker insert is the idempotence gate, as in the code.
+do $$
+declare
+    thread record;
+begin
+    for thread in
+        select distinct t.org_id, t.root_job_id
+        from batch_task t
+        join job r on r.org_id = t.org_id and r.id = t.root_job_id and not r.is_replay
+        join job_pr p on p.org_id = t.org_id and p.root_job_id = t.root_job_id
+        join pr_merge m on m.org_id = p.org_id and m.repo = p.repo and m.pr_number = p.pr_number
+        where t.root_job_id is not null
+        order by t.org_id, t.root_job_id
+    loop
+        insert into job_merge_close (org_id, root_job_id)
+        values (thread.org_id, thread.root_job_id)
+        on conflict (org_id, root_job_id) do nothing;
+        if not found then
+            continue;
+        end if;
+
+        update job set status = 'stopped', finished_at = now()
+        where org_id = thread.org_id and root_job_id = thread.root_job_id and status = 'queued';
+
+        update job set done_at = coalesce(done_at, now())
+        where org_id = thread.org_id and root_job_id = thread.root_job_id
+          and status in ('succeeded', 'failed', 'dead', 'stopped');
+
+        if not exists (
+            select 1 from job
+            where org_id = thread.org_id and root_job_id = thread.root_job_id
+              and status not in ('succeeded', 'failed', 'dead', 'stopped')
+        ) then
+            insert into task_reclaim (org_id, root_job_id, repo, workspace_path)
+            select r.org_id, r.id, r.repo,
+                   case when coalesce(r.execution_user_id, r.created_by) is not null
+                        then r.org_id || '/' || coalesce(r.execution_user_id, r.created_by) end
+            from job r
+            where r.org_id = thread.org_id and r.id = thread.root_job_id
+              and not exists (
+                  select 1 from task_reclaim q where q.org_id = thread.org_id and q.root_job_id = thread.root_job_id
+              );
+        end if;
+    end loop;
+end;
+$$;
+
+-- 4. Retention units: one per thread. A row is a thread's root or a review of one of its members; a review joins the
 --    thread of the job it reviews, and a row whose job is gone (its rows were deleted) takes its own id.
 update thread_expiry e set unit = 'thread:' || coalesce(
     (select m.root_job_id from job v join job m on m.org_id = v.org_id and m.id = v.review_of
@@ -105,7 +166,7 @@ update thread_expiry e set unit = 'thread:' || coalesce(
     e.root_job_id)
 where e.unit like 'batch:%';
 
--- 4. The batch objects, triggers and functions first, children before parents.
+-- 5. The batch objects, triggers and functions first, children before parents.
 drop trigger if exists batch_pr_observation_notification_event on batch_pr_observation;
 drop trigger if exists batch_task_notification_event on batch_task;
 drop trigger if exists batch_task_root_not_replay on batch_task;

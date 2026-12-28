@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-export const DEFAULT_PAGE = 100;
+const DEFAULT_PAGE = 100;
 export const MAX_PAGE = 500;
 /** Bounds on the free-text and list inputs the discovery tools forward to the board. */
 export const MAX_CURSOR_CHARS = 512;

@@ -1,4 +1,3 @@
-import { assessPullRequest } from '@factory-ai/core/pr';
 import { describe, expect, it } from 'vitest';
 import type { GitHubConfig } from '../src/config.js';
 import { createGitHubAppClient } from '../src/github/app-client.js';
@@ -121,7 +120,6 @@ describe('readPullRequest', () => {
         // A re-run replaces the failure it superseded.
         expect(facts.checks.find((c) => c.name === 'build')).toMatchObject({ state: 'passing', url: 'https://ci/2' });
         expect(facts.checks.find((c) => c.name === 'lint')?.state).toBe('pending');
-        expect(assessPullRequest(facts).outcome).toBe('checks_pending');
         expect(requests.every((r) => r.startsWith(base))).toBe(true);
     });
 
@@ -140,7 +138,7 @@ describe('readPullRequest', () => {
             },
         }).readPullRequest('acme/web', 7);
         expect(facts.checks.find((c) => c.name === 'build')?.state).toBe('unknown');
-        expect(assessPullRequest(facts)).toMatchObject({ outcome: 'checks_failing', repairable: true });
+        expect(facts.checks.find((c) => c.name === 'ci/x')?.state).toBe('failing');
     });
 
     it('reads rulesets: required contexts and the approvals a pull_request rule demands', async () => {
@@ -167,7 +165,6 @@ describe('readPullRequest', () => {
             },
         }).readPullRequest('acme/web', 7);
         expect(facts).toMatchObject({ requiredContexts: ['build'], requiredApprovals: 2, approvals: 1 });
-        expect(assessPullRequest(facts).outcome).toBe('review_required');
     });
 
     it('cannot call checks passing when protection is unreadable', async () => {
@@ -181,7 +178,6 @@ describe('readPullRequest', () => {
             [`${base}/commits/head1/status`]: { body: {} },
         }).readPullRequest('acme/web', 7);
         expect(facts).toMatchObject({ requiredContexts: null, targetSha: null });
-        expect(assessPullRequest(facts)).toMatchObject({ outcome: 'unknown', repairable: false });
     });
 
     it('carries the PR activity stamp the pull payload already holds, null when GitHub sent none', async () => {
@@ -230,7 +226,6 @@ describe('readPullRequest', () => {
             [`${base}/commits/`]: { body: {} },
         }).readPullRequest('acme/web', 7);
         expect(facts).toMatchObject({ merged: true, mergedAt: '2026-10-12T01:00:00Z', mergeCommitSha: 'mc1' });
-        expect(assessPullRequest(facts).outcome).toBe('merged');
     });
 
     it('reads rulesets once per five minutes, so polling does not spend the installation rate limit', async () => {

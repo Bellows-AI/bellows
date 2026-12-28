@@ -484,7 +484,7 @@ export interface RetryRowInput {
 export type RetryRowResult = CreatedRef | 'missing' | 'not_finished' | 'task_done' | 'task_archived' | 'forbidden';
 
 /** createRetryRow's body, for a caller that already holds a transaction. */
-export async function retryInTx(tx: TransactionSql, input: RetryRowInput): Promise<RetryRowResult> {
+async function retryInTx(tx: TransactionSql, input: RetryRowInput): Promise<RetryRowResult> {
     const { orgId, id, createdBy, idempotency: idem } = input;
     const admin = adminActs(createdBy, input.admin);
     const admitted = await admitThreadInsert(tx, { orgId, parentId: id, createdBy, admin, idem });
