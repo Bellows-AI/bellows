@@ -32,7 +32,7 @@ Definer functions, inside the caller's transaction, answering a count, a slot or
 - `bellows_admission_occupancy`: the metrics collection's counts.
 - `bellows_sessions_refused` (ingest), `bellows_sessions_foreign` (the stats read) and `bellows_session_owned_elsewhere` (a claim's or report's session evidence, `server/src/db/jobs/job-store-provenance.ts`): the org asked about is the caller's setting, never an argument, and no setting raises.
 
-Everything else is single-org: the stores `orgs.ts` builds (the claim, lease retirement, outbox, batch and delivery loops, export), ingest's writes, the plan writer, operation receipts, agent titles and the runner connection list (`orgSql` per call).
+Everything else is single-org: the stores `orgs.ts` builds (the claim, lease retirement, outbox and delivery loops, export), ingest's writes, the plan writer, operation receipts, agent titles and the runner connection list (`orgSql` per call).
 
 ## Measured
 

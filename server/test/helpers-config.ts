@@ -56,8 +56,6 @@ export function testConfig(overrides: Partial<AppConfig> = {}): AppConfig {
         commerce: { enabled: false },
         posthog: null,
         mcp: { enabled: false },
-        // The production default: a batch test opts in, so a forgotten opt-in fails loudly.
-        batches: { enabled: false },
         deploymentMode: 'self-hosted',
         cloudSubscriptionOrgIds: new Set(),
         providerCheckAllowedHosts: new Set(),

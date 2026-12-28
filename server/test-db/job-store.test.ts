@@ -577,8 +577,8 @@ describe.skipIf(!enabled)('job store', () => {
         expect(await store.get(second.id)).toMatchObject({ failureKind: null });
     });
 
-    // Issue #581: the cause under a gate/publish/helper kind is stored for the batch scheduler's
-    // recovery; same overwrite rule as the kind, so a report without one stores null.
+    // Issue #581: the cause under a gate/publish/helper kind is stored for the notification pipeline;
+    // same overwrite rule as the kind, so a report without one stores null.
     it('stores the failure cause beside its kind, and null when the report carries none', async () => {
         const causeOf = async (id: string) =>
             (
@@ -596,7 +596,7 @@ describe.skipIf(!enabled)('job store', () => {
             failureCause: 'conflict',
         });
         expect(await causeOf(first.id)).toBe('conflict');
-        // Read back beside the kind, so a reader sees why a batch chose repair over attention.
+        // Read back beside the kind, so a reader sees why a task failed.
         expect(await store.get(first.id)).toMatchObject({ failureKind: 'publish', failureCause: 'conflict' });
         expect((await store.thread(first.id))?.[0]).toMatchObject({ failureCause: 'conflict' });
 

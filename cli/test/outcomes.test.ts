@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { json, refusal, runCli, steppingClock } from './harness.js';
 
-const BATCH = '11111111-1111-4111-8111-111111111111';
 const CONNECTION = '3f2b6c1e-0000-4000-8000-000000000001';
 
 /** `argv` with `--json` among the options: before a create's `--`, which starts the task's own command. */
@@ -106,21 +105,6 @@ const REFUSALS: {
         code: 'CONNECTIONS_UNAVAILABLE',
         message: 'No connection store for this organization',
     },
-    {
-        label: 'batch cancel not available',
-        argv: ['batch', 'cancel', BATCH],
-        status: 409,
-        code: 'BATCH_UNSUPPORTED',
-        message: 'Batch cancel is not available yet',
-    },
-    {
-        label: 'batch accept of an unknown task',
-        argv: ['batch', 'accept', BATCH, 'zzz'],
-        status: 404,
-        code: 'NOT_FOUND',
-        message: 'No such task',
-        requests: 1,
-    },
 ];
 
 describe('a board refusal', () => {
@@ -191,8 +175,6 @@ const USAGE: { label: string; argv: string[]; stderr: string | null }[] = [
     { label: 'auth status with a stray argument', argv: ['auth', 'status', 'extra'], stderr: 'usage:' },
     { label: 'auth login with a stray argument', argv: ['auth', 'login', 'extra'], stderr: 'usage:' },
     { label: 'auth logout with a stray argument', argv: ['auth', 'logout', 'extra'], stderr: 'usage:' },
-    { label: 'batch retry missing its task', argv: ['batch', 'retry', BATCH], stderr: 'usage:' },
-    { label: 'batch report with no id', argv: ['batch', 'report'], stderr: 'usage:' },
 ];
 
 describe('a usage error', () => {

@@ -1,6 +1,6 @@
 ---
 name: release
-description: Cut a Factory release end to end — analyze everything since the last tag, decide with the user what else goes in, fix it through the fix skill, verify quality and correctness (suites, the user docs via validate-docs, the migration upgrade path from the last release, a live batch on kind), merge in order, then run `npm run release`, watch the publish workflow, create the GitHub release with grouped notes and add its docs changelog entry. Use when the user says "release", "cut a release", "bump the version", "prepare vX.Y.Z", "what's left before release", or "/release".
+description: Cut a Factory release end to end — analyze everything since the last tag, decide with the user what else goes in, fix it through the fix skill, verify quality and correctness (suites, the user docs via validate-docs, the migration upgrade path from the last release, two live tasks on kind), merge in order, then run `npm run release`, watch the publish workflow, create the GitHub release with grouped notes and add its docs changelog entry. Use when the user says "release", "cut a release", "bump the version", "prepare vX.Y.Z", "what's left before release", or "/release".
 ---
 
 # Cut a release
@@ -41,14 +41,14 @@ a cut; big or unrelated work waits for the next release.
 Each candidate in scope is one PR through the `dt:fix` skill, run as a background agent per issue in
 its own worktree. Group issues that touch the same files into one agent, or they conflict. Tell
 every agent: do not merge, write its report to a file and return a short summary, and **never run
-induced CPU-load tests (CPU burners, parallel full-suite loops) while a live batch runs on this
-machine** — load fails the batch's gates, and a vitest worker timeout reads as a real failure.
+induced CPU-load tests (CPU burners, parallel full-suite loops) while live tasks run on this
+machine** — load fails the tasks' gates, and a vitest worker timeout reads as a real failure.
 Two worktree traps to pass on: `docker compose` names its project after the directory, so a
 harness that execs into the stack's postgres runs with `COMPOSE_PROJECT_NAME=factory-ai`; and two
 `verify:ui` runs at once each take their own `E2E_PORT_BASE` and `E2E_DB_PREFIX`.
 
 A defect found later in this skill (phases 3–4) gets the same treatment: `gh issue create` with
-the evidence (job ids, batch id, the failing output), then a `dt:implementer` agent. Small and obvious ones
+the evidence (task ids, the failing output), then a `dt:implementer` agent. Small and obvious ones
 you may fix directly in a worktree — test first, then the fix, then the owning `docs/` row.
 
 ## 3. Verify
@@ -102,19 +102,17 @@ Every new migration applies, the row counts survive, and the ledger ends at the 
 read each migration that alters an existing table: a new `check`, `not null` or unique index must
 hold for rows the last release could have written. Drop `factory_upgrade_seed` afterwards.
 
-**Live batch on kind** — the board, driver and runner images exactly as they will ship. `make build`
+**Live tasks on kind** — the board, driver and runner images exactly as they will ship. `make build`
 rebuilds and rolls out from the current tree (`make start` installs a fresh cluster). Then drive
-a small batch through the `batch-control` skill against the kind board, never the production URL
-`.env` may carry: one stage, two parallel tasks that both add the same scratch file outside
-`docs/`, `automerge`, its target `branch` a sandbox branch pushed fresh from `main` for the run
-(`git push origin origin/main:refs/heads/batch-sandbox-<version>`). That exercises dispatch, gates,
-automerge, a conflicting PR, conflict repair and stage verification in one run. It opens and
-merges real PRs into the sandbox branch: **Confirm** with the user first, and delete the sandbox
-branch afterwards. Audit the outcome — both PRs target the sandbox branch, the merged file holds
-both tasks' lines, `main` is untouched, the batch reads `completed`, its stage verification
-`passed` — and read every
-`waitReason`, question and repair prompt on the way: wrong guidance to the agent is a defect even
-when the batch ends green.
+two ordinary tasks through the `task-control` skill against the kind board, never the production URL
+`.env` may carry: two parallel tasks that both add the same scratch file outside `docs/`, each
+publishing a pull request into a sandbox branch pushed fresh from `main` for the run
+(`git push origin origin/main:refs/heads/task-sandbox-<version>`). That exercises dispatch, gates,
+publishing and a conflicting PR in one run. It opens real PRs against the sandbox branch:
+**Confirm** with the user first, and delete the sandbox branch afterwards. Audit the outcome — both
+PRs target the sandbox branch, `main` is untouched, each task reads `succeeded` — and read every
+`waitReason`, question and prompt on the way: wrong guidance to the agent is a defect even when
+the tasks end green.
 
 ## 4. Merge
 

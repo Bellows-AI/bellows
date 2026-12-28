@@ -4,7 +4,7 @@ import {
     CONTENT_TYPE_HEADER,
     JSON_CONTENT_TYPE,
 } from '@factory-ai/core/contract';
-import { READ_NOT_FOUND, READ_RATE_LIMITED } from '@factory-ai/core/batch';
+import { READ_NOT_FOUND, READ_RATE_LIMITED } from '@factory-ai/core/pr';
 import { classifyReadFailure } from './pr-read.js';
 
 /**

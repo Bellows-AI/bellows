@@ -234,24 +234,24 @@ describe('the publish workflow', () => {
 
     it('bases the probe and the PR on a claim’s base branch, and reports it', async () => {
         // The probe answers the base it was handed as the branch to compare against.
-        const t = transport({ ...DIRTY_ON_MAIN, branch: 'batch-sandbox', defaultBranch: 'batch-sandbox' });
+        const t = transport({ ...DIRTY_ON_MAIN, branch: 'sandbox-base', defaultBranch: 'sandbox-base' });
 
-        expect(await publish(t, undefined, { ...ISSUE_JOB, baseBranch: 'batch-sandbox' })).toEqual({
+        expect(await publish(t, undefined, { ...ISSUE_JOB, baseBranch: 'sandbox-base' })).toEqual({
             ...LANDED,
-            baseBranch: 'batch-sandbox',
+            baseBranch: 'sandbox-base',
         });
-        expect(t.find('probe').envLiterals).toEqual({ REPO: WT, BASE_BRANCH: 'batch-sandbox' });
-        expect(t.find('pr summary').envLiterals).toMatchObject({ BASE: 'origin/batch-sandbox' });
-        expect(flag(t.find('gh pr create').args, '--base')).toBe('batch-sandbox');
+        expect(t.find('probe').envLiterals).toEqual({ REPO: WT, BASE_BRANCH: 'sandbox-base' });
+        expect(t.find('pr summary').envLiterals).toMatchObject({ BASE: 'origin/sandbox-base' });
+        expect(flag(t.find('gh pr create').args, '--base')).toBe('sandbox-base');
     });
 
     it('opens the PR on the claim’s base even when the probe could not name it', async () => {
         const t = transport({ ...DIRTY_ON_MAIN, branch: 'fix/10', defaultBranch: 'main' });
-        expect(await publish(t, undefined, { ...ISSUE_JOB, baseBranch: 'batch-sandbox' })).toMatchObject({
-            baseBranch: 'batch-sandbox',
+        expect(await publish(t, undefined, { ...ISSUE_JOB, baseBranch: 'sandbox-base' })).toMatchObject({
+            baseBranch: 'sandbox-base',
         });
-        expect(t.find('pr summary').envLiterals).toMatchObject({ BASE: 'origin/batch-sandbox' });
-        expect(flag(t.find('gh pr create').args, '--base')).toBe('batch-sandbox');
+        expect(t.find('pr summary').envLiterals).toMatchObject({ BASE: 'origin/sandbox-base' });
+        expect(flag(t.find('gh pr create').args, '--base')).toBe('sandbox-base');
     });
 
     // The agent may have opened the PR itself with gh's default base: a reused PR is retargeted
@@ -268,41 +268,41 @@ describe('the publish workflow', () => {
             ['probe', 'gh pr view', 'gh pr base', 'gh pr edit', 'gh pr draft'],
         ],
     ])('retargets an open PR %s to the claim’s base branch', async (_case, state, labels) => {
-        const t = transport({ ...state, defaultBranch: 'batch-sandbox' }, { prExists: true, prBase: 'OPEN main' });
+        const t = transport({ ...state, defaultBranch: 'sandbox-base' }, { prExists: true, prBase: 'OPEN main' });
 
-        expect(await publish(t, undefined, { ...ISSUE_JOB, baseBranch: 'batch-sandbox' })).toEqual({
+        expect(await publish(t, undefined, { ...ISSUE_JOB, baseBranch: 'sandbox-base' })).toEqual({
             ...LANDED,
-            baseBranch: 'batch-sandbox',
+            baseBranch: 'sandbox-base',
         });
         expect(t.labels()).toEqual(labels);
         expect(t.find('gh pr edit')).toMatchObject({
-            args: ['pr', 'edit', 'fix/10', '--base', 'batch-sandbox'],
+            args: ['pr', 'edit', 'fix/10', '--base', 'sandbox-base'],
             env: true,
             inRepo: true,
         });
     });
 
     it.each([
-        ['already on the base', 'OPEN batch-sandbox'],
+        ['already on the base', 'OPEN sandbox-base'],
         ['merged', 'MERGED main'],
         ['closed', 'CLOSED main'],
     ])('leaves a reused PR %s as it is', async (_case, prBase) => {
         const t = transport(
-            { ...ON_TASK_BRANCH, unpushed: 1, defaultBranch: 'batch-sandbox' },
+            { ...ON_TASK_BRANCH, unpushed: 1, defaultBranch: 'sandbox-base' },
             { prExists: true, prBase }
         );
 
-        expect(await publish(t, undefined, { ...ISSUE_JOB, baseBranch: 'batch-sandbox' })).toMatchObject({ ok: true });
+        expect(await publish(t, undefined, { ...ISSUE_JOB, baseBranch: 'sandbox-base' })).toMatchObject({ ok: true });
         expect(t.labels()).toEqual(['probe', 'git push', 'gh pr view', 'gh pr base', 'gh pr draft']);
     });
 
     it.each(['gh pr base', 'gh pr edit'])('fails the publish when the retarget’s %s step fails', async (label) => {
         const t = transport(
-            { ...ON_TASK_BRANCH, unpushed: 0, defaultBranch: 'batch-sandbox' },
+            { ...ON_TASK_BRANCH, unpushed: 0, defaultBranch: 'sandbox-base' },
             { prExists: true, prBase: 'OPEN main', fail: (step) => (step.label === label ? 'HTTP 422' : null) }
         );
 
-        expect(await publish(t, undefined, { ...ISSUE_JOB, baseBranch: 'batch-sandbox' })).toMatchObject({
+        expect(await publish(t, undefined, { ...ISSUE_JOB, baseBranch: 'sandbox-base' })).toMatchObject({
             ok: false,
             reason: expect.stringContaining(`${label}: HTTP 422`),
         });

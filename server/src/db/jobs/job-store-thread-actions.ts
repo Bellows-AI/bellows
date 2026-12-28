@@ -21,22 +21,13 @@ import { ConfiguredDefaultUnusableError, resolveConfiguredDefault } from '../exe
 import { cancelWaitsWithEvent, insertAdminActionEvent } from './job-store-admin-event.js';
 import { addFollowUpBindings, bindOnCreate } from './job-store-connections.js';
 import { bindAttachmentsInTx, revokeThreadAttachmentsInTx } from './job-store-attachments.js';
-import {
-    backsBatchTask,
-    batchThreadHidden,
-    batchThreadState,
-    exists,
-    hasRunningMember,
-    stopReviewsOf,
-    stopRows,
-    workspacePathFor,
-} from './job-store-rows.js';
+import { exists, hasRunningMember, stopReviewsOf, stopRows, workspacePathFor } from './job-store-rows.js';
 import { stopJob } from './job-store-run-control.js';
 import { queueReclaimIfThreadDone } from './job-store-reclaim-queue.js';
 import { recordCreateDecisionInTx, recordFollowUpDecisionInTx } from './job-store-skill-pin.js';
 import { threadRefusalOf } from './job-store-thread-refusal.js';
 import { type IdempotencyInput, replayOf, stampKey } from './job-store-idempotency.js';
-import type { EditCommandResult, BatchesDisabledRefusal } from './job-store-action-types.js';
+import type { EditCommandResult } from './job-store-action-types.js';
 import type { JobStatus } from './job-store-job-types.js';
 import type { JobStore } from './job-store-types.js';
 import type { JobStoreContext } from './job-store-context.js';
@@ -109,10 +100,10 @@ export function executionUserOf(
 }
 
 /**
- * The create's body (`createTitledJob`'s), for a caller that already holds a transaction: the batch scheduler creates
- * a task's root in the same transaction that records the decision to. `queuedCap` is the org plan's queued limit
+ * The create's body (`createTitledJob`'s), for a caller that already holds a transaction: a caller that records its own
+ * decision in the same transaction as the create. `queuedCap` is the org plan's queued limit
  * the member's create is refused at, `tokenAllowance` its tokens per period (`plan-allowances.ts`), and
- * `deploymentMode` refuses it for a cloud org that is not active (`org-status.ts`); the batch scheduler passes none.
+ * `deploymentMode` refuses it for a cloud org that is not active (`org-status.ts`).
  */
 export async function insertJobInTx(
     tx: TransactionSql,
@@ -365,7 +356,7 @@ async function defaultOfExecutorlessJob(
     }
 }
 
-/** createFollowUpRow's body, for a caller that already holds a transaction (the batch scheduler's repair). */
+/** createFollowUpRow's body, for a caller that already holds a transaction. */
 export async function followUpInTx(tx: TransactionSql, input: FollowUpRowInput): Promise<FollowUpRowResult> {
     const { orgId, parentId, command, createdBy, idempotency: idem, connectionIds = [], attachmentIds = [] } = input;
     const admin = adminActs(createdBy, input.admin);
@@ -492,8 +483,8 @@ export interface RetryRowInput {
 
 export type RetryRowResult = CreatedRef | 'missing' | 'not_finished' | 'task_done' | 'task_archived' | 'forbidden';
 
-/** createRetryRow's body, for a caller that already holds a transaction (the batch scheduler). */
-export async function retryInTx(tx: TransactionSql, input: RetryRowInput): Promise<RetryRowResult> {
+/** createRetryRow's body, for a caller that already holds a transaction. */
+async function retryInTx(tx: TransactionSql, input: RetryRowInput): Promise<RetryRowResult> {
     const { orgId, id, createdBy, idempotency: idem } = input;
     const admin = adminActs(createdBy, input.admin);
     const admitted = await admitThreadInsert(tx, { orgId, parentId: id, createdBy, admin, idem });
@@ -588,7 +579,7 @@ export async function markJobDone(
     ctx: JobStoreContext,
     id: string,
     doneBy: string | null
-): Promise<{ status: JobStatus; doneAt: string } | 'missing' | 'conflict' | 'batch' | BatchesDisabledRefusal> {
+): Promise<{ status: JobStatus; doneAt: string } | 'missing' | 'conflict'> {
     const { sql, orgId } = ctx;
     // One transaction, because done is what frees the tree now (issue #47's second half):
     // stamping done_at and queueing the worktree reclaim must be decided together, on the
@@ -601,12 +592,6 @@ export async function markJobDone(
         // read it — and with remove and reopen, or one of them could decide against a thread whose done it could not see.
         const rootJobId = await lockThreadOf(tx, orgId, id);
         if (!rootJobId) return 'missing';
-        // A live batch task's thread is closed by the batch, never by a plain Done: Done would block
-        // the task's retry and queue the reclaim of the tree that retry runs in. Once the batch ended
-        // or a person force-closed the task, nothing retries it and Done closes it.
-        // Off (BATCHES_ENABLED), the batch is hidden: the same thread answers the flag's refusal, not the batch's.
-        if ((await batchThreadState(tx, orgId, rootJobId)) === 'live')
-            return ctx.batches ? 'batch' : 'batches_disabled';
         // coalesce, not assignment: the second "done" answers the first one's instant,
         // which is what makes the route idempotent rather than silently rewriting history.
         // done_by rides the same rule: the first writer's actor survives a retried click.
@@ -643,7 +628,6 @@ export async function archiveJobThread(
         select root_job_id from job where org_id = ${orgId} and id = ${id}
     `;
     if (!named) return 'missing';
-    if (await sql.begin((tx) => backsBatchTask(tx, orgId, named.root_job_id))) return 'batch';
     const live = await sql<{ id: string }[]>`
         select id from job
         where org_id = ${orgId} and root_job_id = ${named.root_job_id} and review_of is null
@@ -723,7 +707,6 @@ export async function removeLockedThreadInTx(
         where org_id = ${orgId} and id = ${rootJobId}
     `;
     if (!root) return 'missing';
-    if (await backsBatchTask(tx, orgId, rootJobId)) return 'batch';
 
     // Every member of the thread carries the same root_job_id (022), so the thread is
     // one indexed read. Branching included, should two adjustments ever land on one
@@ -929,7 +912,6 @@ export async function reopenJob(ctx: JobStoreContext, id: string): ReturnType<Jo
             where org_id = ${orgId} and id = ${rootJobId}
         `;
         if (!root) return 'missing';
-        if (await backsBatchTask(tx, orgId, rootJobId)) return 'batch';
         if (root.worktree_reclaimed_at !== null) return 'reclaimed';
 
         // Any acquisition of the row may be mid-removal, its lease live or not — refuse rather
@@ -992,7 +974,6 @@ export function threadActionMethods(
                 JobActionStore['createFollowUp']
             >
         ) {
-            if (await batchThreadHidden(ctx, parentId)) return 'batches_disabled';
             return createFollowUpRow(ctx.sql, {
                 orgId: ctx.orgId,
                 parentId,
@@ -1008,7 +989,6 @@ export function threadActionMethods(
         },
 
         async createRetry(id, createdBy, idempotency, admin) {
-            if (await batchThreadHidden(ctx, id)) return 'batches_disabled';
             return createRetryRow(ctx.sql, { orgId: ctx.orgId, id, createdBy, idempotency, admin });
         },
 

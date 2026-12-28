@@ -126,7 +126,7 @@ export interface JobActionStore {
         attachmentIds?: readonly string[],
         /** The model this turn runs, overriding the parent's; absent or null copies the parent's. Never the agent. */
         model?: string | null
-    ): Promise<{ id: string; replayed?: boolean } | FollowUpRefusal | BatchesDisabledRefusal>;
+    ): Promise<{ id: string; replayed?: boolean } | FollowUpRefusal>;
 
     /**
      * The owner's answer to an open requirement: appends `connectionId` to the thread root's bindings
@@ -171,7 +171,7 @@ export interface JobActionStore {
         idempotency?: IdempotencyInput,
         /** The route's verdict that the caller is an org admin: it admits a thread whose owner is someone else. */
         admin?: boolean
-    ): Promise<{ id: string; replayed?: boolean } | RetryRefusal | BatchesDisabledRefusal>;
+    ): Promise<{ id: string; replayed?: boolean } | RetryRefusal>;
 
     /**
      * Edits a queued task's command in place: same id, same thread, where a stop
@@ -206,7 +206,7 @@ export interface JobActionStore {
     markDone(
         id: string,
         doneBy: string | null
-    ): Promise<{ status: JobStatus; doneAt: string } | 'missing' | 'conflict' | 'batch' | BatchesDisabledRefusal>;
+    ): Promise<{ status: JobStatus; doneAt: string } | 'missing' | 'conflict'>;
 
     /**
      * The user's stop. A QUEUED row never started, so it is settled `stopped` right here: the
@@ -226,7 +226,7 @@ export interface JobActionStore {
     /**
      * The user's archive, which replaces the remove: the thread leaves the active list and its runs, logs, PR links
      * and attachments stay readable. Every live member is stopped first (the stop a Stop does), then the stamp lands
-     * on the whole thread; the thread's open PR wait is cancelled, and a batch task's thread is refused. Idempotent.
+     * on the whole thread; the thread's open PR wait is cancelled. Idempotent.
      * An archived thread takes no follow-up or retry until `unarchiveThread`, and plan retention skips it.
      * `archivedBy` is the authenticated caller's id, passed by the route.
      */
@@ -361,12 +361,6 @@ export type CreatedRef = { id: string; replayed?: boolean };
 export type FollowUpRefusal = 'missing' | 'not_finished' | 'task_done' | 'task_archived' | 'forbidden';
 
 /**
- * The refusal of a task-path write (retry, follow-up, Done) on a thread that backs a batch task while
- * `BATCHES_ENABLED` is off: the batch is hidden, so its threads are not reachable through the task routes.
- */
-export type BatchesDisabledRefusal = 'batches_disabled';
-
-/**
  * Why a retry was refused. The follow-up set — a session is never a precondition of
  * either.
  *
@@ -432,9 +426,7 @@ export type EditCommandResult =
 export type RemoveResult =
     | { result: 'ok'; rootJobId: string; repo: string | null; workspacePath: string | null }
     | 'missing'
-    | 'conflict'
-    /** The thread backs a batch task: removing it would rewrite the batch's history. */
-    | 'batch';
+    | 'conflict';
 
 /**
  * What an archive did.
@@ -442,9 +434,8 @@ export type RemoveResult =
  * - `ok`      the whole thread is archived (every live member was stopped first). It leaves the active
  *             list; its thread, runs, logs, PR links and attachments stay readable.
  * - `missing` no such job in this organization.
- * - `batch`   the thread backs a batch task: archiving it would hide the batch's history.
  */
-export type ArchiveResult = { result: 'ok'; rootJobId: string } | 'missing' | 'batch';
+export type ArchiveResult = { result: 'ok'; rootJobId: string } | 'missing';
 
 /** What an unarchive did: `not_archived` is a thread no one archived (not idempotent, like reopen). */
 export type UnarchiveResult = { result: 'ok' } | 'missing' | 'not_archived';
@@ -490,4 +481,4 @@ export type PokeWaitResult = { result: 'ok'; woken: boolean } | 'missing' | 'no_
  *                 now. Retry once the claim settles: an ack stamps the marker (`reclaimed`), an
  *                 expired lease reverts the row to withdrawable (`ok`).
  */
-export type ReopenResult = { result: 'ok' } | 'missing' | 'not_done' | 'reclaimed' | 'reclaiming' | 'batch';
+export type ReopenResult = { result: 'ok' } | 'missing' | 'not_done' | 'reclaimed' | 'reclaiming';

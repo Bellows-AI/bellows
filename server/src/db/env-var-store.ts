@@ -81,7 +81,7 @@ export interface EnvVarStore {
     ): Promise<Record<string, string>>;
     /**
      * The names `resolveFor` would carry, stacked by the same rules, read without a single value or secret: what
-     * create, a batch launch and preflight judge a task's model credential on (`hasModelKey`).
+     * create and preflight judge a task's model credential on (`hasModelKey`).
      */
     namesFor(target: { userId: string | null; repo: string | null }, options?: ResolveOptions): Promise<string[]>;
     /** Each scope's names for the member (and `repo`, when given), names only: the executor editor's "names used" read. */

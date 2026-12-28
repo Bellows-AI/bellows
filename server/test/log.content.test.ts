@@ -51,7 +51,7 @@ describe('errors in log records', () => {
             status: 503,
             kind: 'transport',
         });
-        capture.logger.error({ err: failure, batchId: 'b' }, 'a read failed');
+        capture.logger.error({ err: failure, jobId: 'b' }, 'a read failed');
         capture.logger.error(failure);
         capture.logger.error({ err: failure });
         capture.logger.warn({ err: REPO_ERROR }, 'a thrown string');

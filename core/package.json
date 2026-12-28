@@ -4,10 +4,6 @@
     "private": true,
     "type": "module",
     "exports": {
-        "./batch": {
-            "types": "./dist/entries/batch.d.ts",
-            "import": "./dist/entries/batch.js"
-        },
         "./contract": {
             "types": "./dist/entries/contract.d.ts",
             "import": "./dist/entries/contract.js"
@@ -19,6 +15,10 @@
         "./integrations": {
             "types": "./dist/entries/integrations.d.ts",
             "import": "./dist/entries/integrations.js"
+        },
+        "./pr": {
+            "types": "./dist/entries/pr.d.ts",
+            "import": "./dist/entries/pr.js"
         },
         "./usage": {
             "types": "./dist/entries/usage.d.ts",

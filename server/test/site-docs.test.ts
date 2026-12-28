@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { parse as parseYaml } from 'yaml';
 import { USAGE } from '../../cli/src/usage.js';
-import { ALL_BATCH_TOOLS, TOOLS } from '../src/mcp/registry.js';
+import { TOOLS } from '../src/mcp/registry.js';
 import { parseBellowsWithPolicy } from '../src/workspace/bellows.js';
 import { parseServices } from '../src/workspace/bellows-services.js';
 
@@ -94,9 +94,8 @@ describe('site/ .bellows.yaml examples', () => {
 });
 
 describe('site/mcp/tools.mdx', () => {
-    it('documents exactly the registered non-batch MCP tools', () => {
-        const batch = new Set(ALL_BATCH_TOOLS.map((t) => t.name));
-        const code = new Set(TOOLS.map((t) => t.name).filter((name) => !batch.has(name)));
+    it('documents exactly the registered MCP tools', () => {
+        const code = new Set(TOOLS.map((t) => t.name));
         const docs = new Set([...read('mcp/tools.mdx').matchAll(/^\| `([a-z_]+)` \|/gm)].map((m) => m[1] as string));
         expect(diff(code, docs, 'tools.mdx')).toEqual({ undocumented: [], 'stale in tools.mdx': [] });
     });
@@ -105,15 +104,15 @@ describe('site/mcp/tools.mdx', () => {
 describe('site/cli/commands.mdx', () => {
     // Every command line of USAGE starts `bellows <group> <verb>`; continuation lines do not.
     const key = (text: string) => /^\s*(?:usage: )?bellows ([a-z]+)(?: ([a-z-]+))?/.exec(text);
-    it('documents exactly the non-batch CLI commands of cli/src/usage.ts', () => {
+    it('documents exactly the CLI commands of cli/src/usage.ts', () => {
         const code = new Set<string>();
         for (const line of USAGE.split('\n')) {
             const m = key(line);
-            if (m && m[1] !== 'batch') code.add(m[2] ? `${m[1]} ${m[2]}` : m[1]!);
+            if (m) code.add(m[2] ? `${m[1]} ${m[2]}` : m[1]!);
         }
         const docs = new Set<string>();
         for (const m of read('cli/commands.mdx').matchAll(/^\| `bellows ([a-z]+)(?: ([a-z-]+))?/gm)) {
-            if (m[1] !== 'batch') docs.add(m[2] ? `${m[1]} ${m[2]}` : m[1]!);
+            docs.add(m[2] ? `${m[1]} ${m[2]}` : m[1]!);
         }
         expect(diff(code, docs, 'commands.mdx')).toEqual({ undocumented: [], 'stale in commands.mdx': [] });
     });

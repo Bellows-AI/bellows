@@ -97,15 +97,15 @@ describe.skipIf(!hasGit())('the merge-conflict-autofix probe script', () => {
     });
 
     it('rebases onto a non-default base that moved after a single-branch checkout', () => {
-        git(fx.work(), 'push', 'origin', 'main:refs/heads/batch-sandbox');
-        expect(runScript({ ...fx.syncEnv(), BASE_BRANCH: 'batch-sandbox' })).toMatchObject({ ok: true, reason: null });
+        git(fx.work(), 'push', 'origin', 'main:refs/heads/sandbox-base');
+        expect(runScript({ ...fx.syncEnv(), BASE_BRANCH: 'sandbox-base' })).toMatchObject({ ok: true, reason: null });
         fx.commitIn(fx.checkout(), 'TASK.md', 'task work\n', 'the task commit');
-        git(fx.work(), 'switch', '-c', 'batch-sandbox');
+        git(fx.work(), 'switch', '-c', 'sandbox-base');
         fx.commitIn(fx.work(), 'SANDBOX.md', 'sandbox news\n', 'sandbox moves on');
-        git(fx.work(), 'push', 'origin', 'batch-sandbox');
+        git(fx.work(), 'push', 'origin', 'sandbox-base');
         git(fx.work(), 'switch', 'main');
 
-        const result = probe({ publication: publication({ baseBranch: 'batch-sandbox' }) });
+        const result = probe({ publication: publication({ baseBranch: 'sandbox-base' }) });
 
         expect(String(result.output).split('\n').pop()).toBe('MERGE-REBASED');
         expect(existsSync(join(fx.checkout(), 'SANDBOX.md'))).toBe(true);

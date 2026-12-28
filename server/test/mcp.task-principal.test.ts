@@ -9,7 +9,7 @@ import { createTaskCallerOf, type TaskCallerOf } from '../src/auth/task-caller.j
 import type { AttemptOfGatewayToken, GatewayAttempt } from '../src/db/attempt-of-gateway-token.js';
 import { LOCAL_ORG_ID } from '../src/identifiers.js';
 import { bellowsRoute } from '../src/gateway/routes/bellows.js';
-import { ORCHESTRATION_TOOL_NAMES, toolsFor } from '../src/mcp/registry.js';
+import { ORCHESTRATION_TOOL_NAMES, TOOLS } from '../src/mcp/registry.js';
 import { registerAuthArea } from '../src/areas/auth.js';
 import { registerMcpArea } from '../src/areas/mcp.js';
 import { registerMiscArea } from '../src/areas/misc.js';
@@ -81,7 +81,6 @@ async function boot(
         auth: over.local ? { mode: 'none' } : githubAuth({ publicUrl }),
         port,
         mcp: { enabled: true, resource, trustedOrigins: [TRUSTED] },
-        batches: { enabled: true },
     });
     const app = track(
         await buildApp({
@@ -138,9 +137,7 @@ describe('the task principal on the MCP endpoint', () => {
         await client.connect(
             new StreamableHTTPClientTransport(board.url, { requestInit: { headers: bearer('gwt_TASK') } })
         );
-        const expected = toolsFor(true)
-            .filter((tool) => ORCHESTRATION_TOOL_NAMES.includes(tool.name))
-            .map((tool) => tool.name);
+        const expected = TOOLS.filter((tool) => ORCHESTRATION_TOOL_NAMES.includes(tool.name)).map((tool) => tool.name);
         expect(expected).toHaveLength(9);
         expect((await client.listTools()).tools.map((tool) => tool.name)).toEqual(expected);
         await client.close();
@@ -277,7 +274,7 @@ describe('which run may use the board, through the gateway and the board', () =>
 
     it.each([
         ['replay', WRITES],
-        ['coordinator', ['retry_task', 'archive_task', 'invoke_agent', 'create_batch', 'list_executors']],
+        ['coordinator', ['retry_task', 'archive_task', 'invoke_agent', 'list_executors']],
     ])('refuses a %s the tools it is not offered, called by name', async (kind, tools) => {
         const { connect } = await runner();
         const client = await connect(kind);

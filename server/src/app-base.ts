@@ -85,8 +85,8 @@ export async function createBaseApp({
     const app = Fastify({ ...loggingOf(loggerInstance, logger), trustProxy: trustProxyOf(config.trustedProxies) });
     app.setErrorHandler(errorHandler);
 
-    // Aborted the moment `app.close()` begins, before it waits for the open requests: the long-polls (settle, batch
-    // settle, the MCP waits) read it as `request.closing` and answer at once instead of holding the close up to
+    // Aborted the moment `app.close()` begins, before it waits for the open requests: the long-polls (settle,
+    // the MCP waits) read it as `request.closing` and answer at once instead of holding the close up to
     // their timeout (docs/architecture.md).
     const closing = new AbortController();
     app.decorateRequest('closing', { getter: () => closing.signal });

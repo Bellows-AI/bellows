@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 /**
- * The one status vocabulary every task and run tool speaks, shared with `core/src/batch-standing.ts`. The board's
+ * The one status vocabulary every task and run tool speaks. The board's
  * status is mapped here and nowhere else; `unreachable` and `inconclusive` are never produced by a mapping, they are
  * what a tool says when the board could not be reached or answered something untrustworthy.
  */

@@ -4,7 +4,6 @@ import { AGENT_TOKEN_ERROR_CODES } from './error-codes/agent-tokens.js';
 import { AGENT_TRIGGER_ERROR_CODES } from './error-codes/agent-trigger.js';
 import { ARTIFACTS_ERROR_CODES } from './error-codes/artifacts.js';
 import { ATTACHMENTS_ERROR_CODES } from './error-codes/attachments.js';
-import { BATCHES_ERROR_CODES } from './error-codes/batches.js';
 import { COMMON_ERROR_CODES } from './error-codes/common.js';
 import { CONNECTIONS_ERROR_CODES } from './error-codes/connections.js';
 import { ENV_ERROR_CODES } from './error-codes/env.js';
@@ -29,7 +28,6 @@ export const ERROR_CODES = {
     ...AGENT_TOKEN_ERROR_CODES,
     ...ARTIFACTS_ERROR_CODES,
     ...ATTACHMENTS_ERROR_CODES,
-    ...BATCHES_ERROR_CODES,
     ...COMMON_ERROR_CODES,
     ...CONNECTIONS_ERROR_CODES,
     ...ENV_ERROR_CODES,

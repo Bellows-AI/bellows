@@ -18,7 +18,7 @@ describe('the release skill', () => {
         expect(skill).toMatch(/^---\nname: release\n/);
         for (const [sibling, path] of [
             ['dt:fix', 'plugins/dev-toolkit/skills/fix/SKILL.md'],
-            ['batch-control', '.claude/skills/batch-control/SKILL.md'],
+            ['task-control', '.claude/skills/task-control/SKILL.md'],
         ] as const) {
             expect(skill).toContain(`\`${sibling}\``);
             expect(existsSync(new URL(path, root)), path).toBe(true);

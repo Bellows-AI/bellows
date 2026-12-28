@@ -59,18 +59,12 @@ export function staticRegistry(
         agentReplyComments?: OrgRuntime['agentReplyComments'];
         prs?: OrgRuntime['prs'];
         envVars?: OrgRuntime['envVars'];
-        batches?: OrgRuntime['batches'];
-        batchObserver?: OrgRuntime['batchObserver'];
-        /** Present when the org's board can merge: its absence refuses an automerge plan at start. */
-        batchMerger?: OrgRuntime['batchMerger'];
         /** Present when the org's board reads branches through an installation. */
         branchHead?: OrgRuntime['branchHead'];
         /** Present when the org's board lists branches through an installation. */
         listBranches?: OrgRuntime['listBranches'];
         /** Present when the org's board reads repo skills through an installation. */
         repoSkills?: OrgRuntime['repoSkills'];
-        /** The org's own runtime store, when a test needs two orgs that do not share one. */
-        batchesByOrg?: Readonly<Record<string, NonNullable<OrgRuntime['batches']>>>;
         connections?: OrgRuntime['connections'];
         /** Present when the org's board lists provider connections. */
         providerConnections?: OrgRuntime['providerConnections'];
@@ -101,9 +95,6 @@ export function staticRegistry(
         prs: parts.prs,
         envVars: parts.envVars,
         modelRequired: modelKeyRequired(config.deploymentMode),
-        batches: parts.batches,
-        batchObserver: parts.batchObserver,
-        batchMerger: parts.batchMerger,
         branchHead: parts.branchHead,
         listBranches: parts.listBranches,
         repoSkills: parts.repoSkills,
@@ -117,13 +108,10 @@ export function staticRegistry(
     return {
         for: async (orgId) => {
             if (parts.orgsFor && !parts.orgsFor.includes(orgId)) return null;
-            const batches = parts.batchesByOrg?.[orgId];
-            return batches ? { ...runtime, orgId, batches } : runtime;
+            return runtime;
         },
         list: async () => [{ id: LOCAL_ORG_ID, name: LOCAL_ORG_ID, installationId: null }],
         warmAll: async () => {},
-        reconcileBatches: async () => {},
-        observeBatchPrs: async () => {},
         followPrs: async () => {},
     };
 }

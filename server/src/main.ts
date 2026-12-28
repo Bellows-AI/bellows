@@ -32,7 +32,7 @@ import { crossOrgPool, requestPools } from './db/pool.js';
 import { createAppSlugProvider } from './github/app-token.js';
 import { createGitIdentityProvider, createPatIdentityProvider } from './github/git-identity.js';
 import { PAT_MODE_WARNING } from './github/pat-token.js';
-import { startBatchLoops } from './batch-loops.js';
+import { startPrFollower } from './pr-reader.js';
 import { type ArtifactBackend, createArtifactBackend, prepareArtifactBackend } from './artifacts/backend.js';
 import { admissionOccupancy } from './db/jobs/job-store-admission.js';
 import { createServerMetrics, type ServerMetrics } from './metrics.js';
@@ -204,9 +204,8 @@ function migrateAsOwner(owner: Sql, config: AppConfig): Promise<void> {
     return ready;
 }
 
-/** The PR-driven batch loops and the adoption of what a lost pod left mid-exchange: every replica, after the migrations. */
+/** The PR follower and the adoption of what a lost pod left mid-exchange: every replica, after the migrations. */
 function startRecovery({
-    config,
     orgs,
     metrics,
     ready,
@@ -214,7 +213,6 @@ function startRecovery({
     registry,
     track,
 }: {
-    config: AppConfig;
     orgs: OrgRegistry;
     metrics: ServerMetrics;
     ready: Promise<unknown>;
@@ -222,16 +220,9 @@ function startRecovery({
     registry: ProviderRegistry;
     track: Track;
 }): void {
-    // Dispatch survives a missed callback or a restart: the first pass runs now, then on an interval. The batch
-    // loops start only when BATCHES_ENABLED; the single-task PR follower always does (docs/batches.md).
+    // A missed webhook or a restart is backstopped by the PR follower: the first pass runs now, then on an interval.
     void ready.then(() =>
-        track(() =>
-            startBatchLoops({
-                batchesEnabled: config.batches.enabled,
-                orgs,
-                timedPass: (loop, fn) => metrics.timedPass(loop, fn),
-            })
-        )
+        track(() => startPrFollower({ followPrs: () => metrics.timedPass('pr_follow', () => orgs.followPrs()) }))
     );
 
     // What a lost board pod left mid-exchange or mid-persistence is adopted on every replica; each row is re-checked.
@@ -489,7 +480,7 @@ export async function start(options: StartOptions = {}): Promise<{ close(): Prom
     void ready.then(() => orgs.warmAll()).catch((e: Error) => logger('orgs').error({ err: e }, 'warm failed'));
 
     startCollectors({ crossOrg, secrets, secretLog, artifacts, config, metrics, ...mcp, track: stops.add });
-    startRecovery({ config, orgs, metrics, ready, integrations, registry, track: stops.add });
+    startRecovery({ orgs, metrics, ready, integrations, registry, track: stops.add });
 
     startDeliveries({ config, orgs, metrics, ready, track: stops.add });
     void ready.then(() => stops.add(() => membership.start(metrics.timedPass)));

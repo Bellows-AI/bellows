@@ -8,8 +8,6 @@ const unstubbed = (method: string) => async (): Promise<never> => {
 export const listingClient = (listRepositories: GitHubAppClient['listRepositories']): GitHubAppClient => ({
     listRepositories,
     readPullRequest: unstubbed('readPullRequest'),
-    mergePullRequest: unstubbed('mergePullRequest'),
-    readBranchState: unstubbed('readBranchState'),
     readBranchHead: unstubbed('readBranchHead'),
     readPrMergeBase: unstubbed('readPrMergeBase'),
     listBranches: unstubbed('listBranches'),

@@ -33,11 +33,6 @@ import {
 export interface CreateJobStoreDeps {
     sql: Sql;
     orgId: string;
-    /**
-     * `config.batches.enabled`, default on. Off, the claim skips every job of a batch thread and
-     * retry, follow-up and Done refuse one with `batches_disabled`; a job outside a batch is unchanged.
-     */
-    batches?: boolean;
     /** `config.deploymentMode`, default self-hosted. Cloud refuses a claim whose effective env or profile carries a Claude subscription OAuth token. */
     deploymentMode?: DeploymentMode;
     /** `config.cloudSubscriptionOrgIds`, default none: the cloud orgs whose claims may carry that token. */
@@ -210,8 +205,6 @@ export interface JobStoreContext
     orchestration?: OrchestrationLimits | undefined;
     sql: Sql;
     orgId: string;
-    /** The deployment's batch flag (`CreateJobStoreDeps.batches`). */
-    batches: boolean;
     /** `CreateJobStoreDeps.deploymentMode`, defaulted. */
     deploymentMode: DeploymentMode;
     /** `CreateJobStoreDeps.cloudSubscriptionOrgIds`, defaulted. */
@@ -256,7 +249,6 @@ export function createJobStoreContext(deps: CreateJobStoreDeps): JobStoreContext
         planDefaults = {},
         replayMaxActivePerOrg = DEFAULT_REPLAY_MAX_ACTIVE_PER_ORG,
         orchestration,
-        batches = true,
         deploymentMode = SELF_HOSTED,
         cloudSubscriptionOrgIds = new Set<string>(),
         metrics,
@@ -288,7 +280,6 @@ export function createJobStoreContext(deps: CreateJobStoreDeps): JobStoreContext
         planDefaults,
         replayMaxActivePerOrg,
         orchestration,
-        batches,
         deploymentMode,
         cloudSubscriptionOrgIds,
     };

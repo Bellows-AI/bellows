@@ -47,7 +47,6 @@ export const jobStores = (
         planDefaults: config.planDefaults,
         replayMaxActivePerOrg: config.replayMaxActivePerOrg,
         orchestration: config.orchestration,
-        batches: config.batches.enabled,
         deploymentMode: config.deploymentMode,
         cloudSubscriptionOrgIds: config.cloudSubscriptionOrgIds,
         ...(claimMetrics ? { metrics: claimMetrics } : {}),

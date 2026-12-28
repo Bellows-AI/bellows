@@ -39,7 +39,7 @@ new limit is one line.
 Update every page the change makes wrong, in the page's own style (see `site/README.md`). A new
 user-facing feature with no page gets a section in the closest guide; a new page also needs its
 entry in `site/docs.json` → `navigation`. Features behind a flag that is off by default
-(`BATCHES_ENABLED`) stay out, apart from the one note each page already has.
+stay out, apart from the one note each page already has.
 
 A screen shown in a screenshot that changed visibly gets a fresh capture at the same path and size,
 light theme, fictional data only (`acme`, `acme/notes-api`, `alex-doe`, `sam-roe`). If you cannot

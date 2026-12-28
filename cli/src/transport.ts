@@ -165,7 +165,7 @@ function unreachable(url: string, error: unknown): BoardError {
     return new BoardError(`cannot reach ${url}: ${reason}`, NO_RESPONSE_STATUS, null);
 }
 
-/** A refusal's path-addressed `issues` (a rejected batch plan), one per line under its message. */
+/** A refusal's path-addressed `issues` (a rejected request body), one per line under its message. */
 function issueLines(issues: unknown): string {
     if (!Array.isArray(issues)) return '';
     return issues

@@ -38,7 +38,7 @@ describe('scripts/gate-test-changed.sh: the test and test:db gates run what the 
         expect(lane(gate.calls)).toEqual(['npm run build -w core', 'node scripts/test-changed.mjs origin/main']);
     });
 
-    // The claim's base (a batch task's target) is what the change is measured against.
+    // The claim's base (a task's base branch) is what the change is measured against.
     it('measures against the claim’s base branch: a project branch', () => {
         const gate = runGate({ env: { BELLOWS_BASE_BRANCH: 'project-x' } });
         expect(gate.status).toBe(0);

@@ -38,7 +38,7 @@ export interface ClaimCandidateRow {
     skill_hidden: HiddenSkill[];
     /** The providers the thread ROOT holds a live binding for (094), read in the same RETURNING. */
     live_providers: string[];
-    /** The frozen target branch of the batch task the thread works (059), read in the same RETURNING; null outside a batch. */
+    /** The branch the thread's root was created with, read in the same RETURNING; null when it named none. */
     base_branch: string | null;
     /** The thread root's frozen round cap (163), read in the same RETURNING; null only where the schema was bypassed. */
     finish_rounds: number | null;

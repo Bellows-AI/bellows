@@ -8,9 +8,6 @@ import { mapResult, refusal, inconclusive, type Tagged, type ToolOutcome } from 
 import { secondsSince } from '../timing.js';
 import type { Tool, ToolContext } from './tool.js';
 import { getAgentInvocation, invokeAgent, listAgents } from './tools/agents.js';
-import { getBatchTasks } from './tools/batch-tasks.js';
-import { waitBatch } from './tools/batch-wait.js';
-import { BATCH_TOOLS } from './tools/batches.js';
 import { createAttachmentUpload } from './tools/attachments.js';
 import { listAvailableIntegrations, listConnections } from './tools/connections.js';
 import { listExecutors, listRepos } from './tools/discovery.js';
@@ -23,9 +20,6 @@ import { getTask, getTaskResult } from './tools/task-detail.js';
 import { waitTask } from './tools/task-wait.js';
 import { TASK_WRITE_TOOLS } from './tools/task-writes.js';
 import { whoami } from './tools/whoami.js';
-
-/** Every batch tool: what `BATCHES_ENABLED` off removes from `tools/list` (docs/mcp.md). */
-export const ALL_BATCH_TOOLS: readonly Tool[] = [...BATCH_TOOLS, waitBatch, getBatchTasks];
 
 /** Alphabetical by name: `tools/list` is the same on every replica and every call. */
 export const TOOLS: readonly Tool[] = [
@@ -51,7 +45,6 @@ export const TOOLS: readonly Tool[] = [
     listAgents,
     invokeAgent,
     getAgentInvocation,
-    ...ALL_BATCH_TOOLS,
 ].sort((a, b) => a.name.localeCompare(b.name));
 
 /** In-process cap on one caller's simultaneous tool calls (per replica). */
@@ -124,10 +117,6 @@ const openOutput = <S extends z.ZodType>(schema: S): S => {
     } as unknown as S;
 };
 
-/** The tools a board advertises: all of them, minus the batch tools while batches are disabled. */
-export const toolsFor = (batchesEnabled: boolean): readonly Tool[] =>
-    batchesEnabled ? TOOLS : TOOLS.filter((tool) => !ALL_BATCH_TOOLS.includes(tool));
-
 /** The tools a task principal sees: discover repos, start, read, wait on, follow up and stop tasks (docs/mcp.md). */
 export const ORCHESTRATION_TOOL_NAMES: readonly string[] = [
     'list_repos',
@@ -142,14 +131,14 @@ export const ORCHESTRATION_TOOL_NAMES: readonly string[] = [
 ];
 
 /** The tools one caller is offered: a task principal only the orchestration tools its scopes allow, so a replay reads. */
-export const toolsForCaller = (caller: Caller | null, batchesEnabled: boolean): readonly Tool[] =>
+export const toolsForCaller = (caller: Caller | null): readonly Tool[] =>
     caller?.task
-        ? toolsFor(batchesEnabled).filter(
+        ? TOOLS.filter(
               (tool) =>
                   ORCHESTRATION_TOOL_NAMES.includes(tool.name) &&
                   requiredScopes(tool).every((scope) => holds(caller, scope))
           )
-        : toolsFor(batchesEnabled);
+        : TOOLS;
 
 /** Registers every tool on a per-request server. */
 export function registerTools(

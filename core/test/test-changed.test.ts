@@ -255,18 +255,18 @@ describe('test:changed plan', () => {
 
 describe('a changed core module selects the consumers of its entry', () => {
     const tree = {
-        'core/src/entries/batch.ts': `export * from '../batch-plan.js';`,
+        'core/src/entries/pr.ts': `export * from '../pr-observation.js';`,
         'core/src/entries/contract.ts': `export * from '../roles.js';`,
-        'core/src/batch-plan.ts': 'export const plan = 1;',
+        'core/src/pr-observation.ts': 'export const plan = 1;',
         'core/src/roles.ts': 'export const ADMIN_ROLE = 1;',
         'core/src/orphan.ts': 'export const orphan = 1;',
-        'web/src/batch-panel.ts': `import { plan } from '@factory-ai/core/batch';`,
+        'web/src/pr-panel.ts': `import { plan } from '@factory-ai/core/pr';`,
         'web/src/roles-panel.ts': `import { ADMIN_ROLE } from '@factory-ai/core/contract';`,
-        'web/src/types-only.ts': `import type { plan } from '@factory-ai/core/batch';`,
-        'web/test/batch-panel.test.tsx': `import '../src/batch-panel.js';`,
+        'web/src/types-only.ts': `import type { plan } from '@factory-ai/core/pr';`,
+        'web/test/pr-panel.test.tsx': `import '../src/pr-panel.js';`,
         'web/test/roles-panel.test.tsx': `import '../src/roles-panel.js';`,
         'web/test/types-only.test.tsx': `import '../src/types-only.js';`,
-        'server/test/batch.test.ts': `import { plan } from '@factory-ai/core/batch';`,
+        'server/test/pr.test.ts': `import { plan } from '@factory-ai/core/pr';`,
         'server/test/roles.test.ts': `import { ADMIN_ROLE } from '@factory-ai/core/contract';`,
     };
     const planFor = (changed: string[]) =>
@@ -278,25 +278,25 @@ describe('a changed core module selects the consumers of its entry', () => {
 
     it('resolves a core entry specifier to the entry file, and follows the entry to its modules', () => {
         const importers = reverseImports(tree);
-        expect(importers(['core/src/entries/batch.ts']).sort()).toEqual([
-            'server/test/batch.test.ts',
-            'web/src/batch-panel.ts',
+        expect(importers(['core/src/entries/pr.ts']).sort()).toEqual([
+            'server/test/pr.test.ts',
+            'web/src/pr-panel.ts',
             'web/src/types-only.ts',
-            'web/test/batch-panel.test.tsx',
+            'web/test/pr-panel.test.tsx',
             'web/test/types-only.test.tsx',
         ]);
-        expect(importers(['core/src/batch-plan.ts'])).toContain('web/src/batch-panel.ts');
+        expect(importers(['core/src/pr-observation.ts'])).toContain('web/src/pr-panel.ts');
     });
 
-    it('runs only the importers of the batch entry for a batch-only module, never widening a package', () => {
-        const steps = planFor(['core/src/batch-plan.ts']);
+    it('runs only the importers of the pr entry for a pr-only module, never widening a package', () => {
+        const steps = planFor(['core/src/pr-observation.ts']);
         expect(steps[0]?.run).toEqual(['npm', 'run', 'build', '-w', 'core']);
         expect(steps.some((step) => step.label.startsWith('core changed') || step.label.startsWith('widened'))).toBe(
             false
         );
         const paths = selected(steps);
-        expect(paths).toContain('server/test/batch.test.ts');
-        expect(paths).toContain('web/test/batch-panel.test.tsx');
+        expect(paths).toContain('server/test/pr.test.ts');
+        expect(paths).toContain('web/test/pr-panel.test.tsx');
         expect(paths).not.toContain('web/test/roles-panel.test.tsx');
         expect(paths).not.toContain('server/test/roles.test.ts');
         // A type-only importer never loads the module under test, so it does not run.
@@ -309,7 +309,7 @@ describe('a changed core module selects the consumers of its entry', () => {
         const paths = selected(planFor(['core/src/roles.ts']));
         expect(paths).toContain('server/test/roles.test.ts');
         expect(paths).toContain('web/test/roles-panel.test.tsx');
-        expect(paths).not.toContain('server/test/batch.test.ts');
+        expect(paths).not.toContain('server/test/pr.test.ts');
     });
 
     it('fails open: a core file that no entry reaches widens to every consumer', () => {
@@ -324,25 +324,25 @@ describe('a changed core module selects the consumers of its entry', () => {
         expect(steps.some((step) => step.label.startsWith(WIDENED))).toBe(true);
     });
 
-    it('selects the DB suites that import the entry, not the whole DB suite, for a batch-only module', () => {
+    it('selects the DB suites that import the entry, not the whole DB suite, for a pr-only module', () => {
         const dbTree = {
             ...tree,
-            'server/test-db/batch-store.test.ts': `import { plan } from '@factory-ai/core/batch';`,
+            'server/test-db/pr-store.test.ts': `import { plan } from '@factory-ai/core/pr';`,
         };
         const result = planDb({
-            changed: ['core/src/batch-plan.ts'],
-            dbTests: ['server/test-db/batch-store.test.ts', 'server/test-db/other.test.ts'],
+            changed: ['core/src/pr-observation.ts'],
+            dbTests: ['server/test-db/pr-store.test.ts', 'server/test-db/other.test.ts'],
             namedByDb: none,
             namedInSource: none,
             importers: reverseImports(dbTree, { valueOnly: true }),
         });
-        expect(result).toEqual({ tests: ['server/test-db/batch-store.test.ts'] });
+        expect(result).toEqual({ tests: ['server/test-db/pr-store.test.ts'] });
     });
 
     it('runs the whole DB suite for a core file that no entry reaches', () => {
         const result = planDb({
             changed: ['core/src/orphan.ts'],
-            dbTests: ['server/test-db/batch-store.test.ts'],
+            dbTests: ['server/test-db/pr-store.test.ts'],
             namedByDb: none,
             namedInSource: none,
             importers: reverseImports(tree, { valueOnly: true }),
@@ -653,7 +653,7 @@ describe('test:changed plan with the spawn-inputs manifest', () => {
         const stray = manifestRun(['scripts/lanes/x.sh'], { spawnInputs: manifest });
         expect(stray.at(-1)?.label).toContain(WIDENED);
         expect(vitestArgs(stray).flat()).not.toContain(GATE);
-        const core = manifestRun(['core/src/batch-plan.ts'], { spawnInputs: manifest });
+        const core = manifestRun(['core/src/pr-observation.ts'], { spawnInputs: manifest });
         expect(vitestArgs(core)).toContainEqual(['run', LOCAL]);
         expect(vitestArgs(core).flat()).not.toContain(GATE);
     });

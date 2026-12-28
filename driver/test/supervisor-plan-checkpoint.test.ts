@@ -39,9 +39,7 @@ describe('the supervisor’s checkpoint environment', () => {
     });
 
     it('hands the checkpoint the claim’s base branch, and none for a task on the remote default', () => {
-        expect(envOf(withControl({ baseBranch: 'batch-sandbox' }))[SUPERVISOR_ENV.checkpointBase]).toBe(
-            'batch-sandbox'
-        );
+        expect(envOf(withControl({ baseBranch: 'sandbox-base' }))[SUPERVISOR_ENV.checkpointBase]).toBe('sandbox-base');
         expect(envOf(withControl({}))).not.toHaveProperty(SUPERVISOR_ENV.checkpointBase);
     });
 

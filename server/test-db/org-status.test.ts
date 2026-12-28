@@ -2,12 +2,10 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import type { Sql } from 'postgres';
 import { loadConfig } from '../src/config.js';
 import { type AuthStore, createAuthStore } from '../src/auth/store.js';
-import { createBatchStore } from '../src/db/batches/batch-store.js';
 import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
 import { OrgInactiveError } from '../src/db/org-status.js';
 import { PlanLimitError, type PlanLimits, planLimits } from '../src/db/plan-limits.js';
 import type { DeploymentMode } from '@factory-ai/core/contract';
-import { batchPlan, prTask } from './batch-fixtures.js';
 import { randomGithubId, testOrg, testUser } from './fixtures-accounts.js';
 import { craftJob, expireLease, withoutTransitionGuard } from './fixtures-jobs.js';
 import { useTestDb } from './harness.js';
@@ -151,12 +149,6 @@ describe.skipIf(!enabled)('the operator', () => {
         const refused = await create(store).catch((e: unknown) => e);
         expect(refused).toBeInstanceOf(OrgInactiveError);
         expect(refused).toMatchObject({ status: 'suspended' });
-        await expect(
-            createBatchStore({ sql, orgId: org, deploymentMode: 'cloud' }).create(
-                batchPlan('Suspended', [{ key: 's1', tasks: [prTask('a')] }]),
-                OPERATOR.id
-            )
-        ).rejects.toBeInstanceOf(OrgInactiveError);
         expect(await store.claim('w', LEASE_SECONDS)).toBeNull();
 
         expect(await operatorRows(org)).toEqual([
@@ -257,12 +249,6 @@ describe.skipIf(!enabled)('a self-hosted board', () => {
         await queued(org);
         await expect(create(store)).resolves.toMatchObject({ id: expect.any(String) });
         expect(await store.claim('w', LEASE_SECONDS)).not.toBeNull();
-        await expect(
-            createBatchStore({ sql, orgId: org }).create(
-                batchPlan('Self-hosted', [{ key: 's1', tasks: [prTask('a')] }]),
-                OPERATOR.id
-            )
-        ).resolves.toMatchObject({ id: expect.any(String) });
 
         const refused = await create(storeFor(testOrg(), 'self-hosted', {})).catch((e: unknown) => e);
         expect(refused).not.toBeInstanceOf(OrgInactiveError);

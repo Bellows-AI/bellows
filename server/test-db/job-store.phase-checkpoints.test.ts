@@ -17,7 +17,6 @@ import { join } from 'node:path';
 import { createFilesystemStore } from '../src/artifacts/fs-store.js';
 import type { ObjectStore } from '../src/artifacts/object-store.js';
 import { ARTIFACT_CAUSE, createArtifactStore } from '../src/db/artifact-store.js';
-import { createBatchStore } from '../src/db/batches/batch-store.js';
 import { createCommerceStore } from '../src/db/commerce-store.js';
 import { insertAdminActionEvent } from '../src/db/jobs/job-store-admin-event.js';
 import { applyMergeClosureIfMerged, mergeMethods } from '../src/db/jobs/job-store-merge.js';
@@ -31,7 +30,7 @@ import { readGlobalReconciliation, readUsageFacts } from '../src/db/usage-facts.
 import type { MetricRow } from '../src/telemetry/otlp.js';
 import { createPostgresTelemetryClient } from '../src/telemetry/postgres-client.js';
 import { createPostgresStore } from '../src/telemetry/store.js';
-import { BATCH_REPO, batchPlan, prTask, recordPr, startBatch } from './batch-fixtures.js';
+import { PR_REPO, recordPr } from './pr-fixtures.js';
 import { createWorld } from './usage-world.js';
 import { type CreateJobStoreDeps, createJobStoreContext } from '../src/db/jobs/job-store-context.js';
 import { claimMethods } from '../src/db/jobs/job-store-claim.js';
@@ -693,27 +692,6 @@ describe.skipIf(!enabled)('replays', () => {
         await refusedInvalid(followUp.id);
     });
 
-    it('refuses a batch task root as the source', async () => {
-        const source = await sourceRoot();
-        const [batch] = await sql<{ id: string }[]>`
-            insert into batch (org_id, plan_version, title, policy, concurrency)
-            values (${REPLAY_ORG}, 1, 'b', 'human', 1) returning id
-        `;
-        const batchId = batch!.id;
-        await sql`
-            insert into batch_stage (org_id, batch_id, key, position, policy)
-            values (${REPLAY_ORG}, ${batchId}, 's', 0, 'human')
-        `;
-        await sql`
-            insert into batch_task (org_id, batch_id, key, stage_key, position, objective, acceptance, verification)
-            values (${REPLAY_ORG}, ${batchId}, 'k', 's', 0, 'o', 'a', 'v')
-        `;
-        await sql`
-            update batch_task set root_job_id = ${source.id} where org_id = ${REPLAY_ORG} and batch_id = ${batchId}
-        `;
-        await refusedInvalid(source.id);
-    });
-
     it('starts from the recorded revision, exact, without reading anything', async () => {
         const source = await sourceRoot();
         const readers = readersAnswering(SHA_B, SHA_C);
@@ -1126,25 +1104,12 @@ describe.skipIf(!enabled)('replay isolation', () => {
         const replayJobId = await w.job({ org: ORG });
         await markReplay(replayJobId);
         await recordPr(createPrLifecycleStore({ sql, orgId: ORG }), replayJobId, 8);
-        const result = await storeOf().closeMergedPr(BATCH_REPO, 8, randomUUID());
+        const result = await storeOf().closeMergedPr(PR_REPO, 8, randomUUID());
         expect(result.closedRoots).toBe(0);
         const [row] = await sql<
             { done_at: Date | null }[]
         >`select done_at from job where org_id = ${ORG} and id = ${replayJobId}`;
         expect(row!.done_at).toBeNull();
-    });
-
-    it('a batch task cannot own a replay root', async () => {
-        const batches = createBatchStore({ sql, orgId: ORG, stop: async () => ({ result: 'ok' }) as never });
-        const batchId = await startBatch(
-            batches,
-            batchPlan('replay guard', [{ key: 's1', tasks: [prTask('t1')] }]),
-            MEMBER.id
-        );
-        const replayJobId = await crafted({}, true);
-        await expect(
-            sql`update batch_task set root_job_id = ${replayJobId} where org_id = ${ORG} and batch_id = ${batchId}`
-        ).rejects.toMatchObject({ constraint_name: 'batch_task_root_not_replay' });
     });
 
     it('a merge recorded before a replay publication closes no replay thread', async () => {
@@ -1153,10 +1118,10 @@ describe.skipIf(!enabled)('replay isolation', () => {
         await markReplay(replayJobId);
         const normal = await w.job({ org: ORG });
         // The merge arrives first: nothing is published to the PR yet, so only the ledger row is written.
-        await storeOf().closeMergedPr(BATCH_REPO, 9, randomUUID());
+        await storeOf().closeMergedPr(PR_REPO, 9, randomUUID());
         const ctx = createJobStoreContext({ sql, orgId: ORG, planDefaults: {} });
         for (const root of [replayJobId, normal]) {
-            await sql.begin((tx) => applyMergeClosureIfMerged(tx, ctx, { repo: BATCH_REPO, prNumber: 9 }, root));
+            await sql.begin((tx) => applyMergeClosureIfMerged(tx, ctx, { repo: PR_REPO, prNumber: 9 }, root));
         }
         const rows = await sql<
             { root_job_id: string }[]

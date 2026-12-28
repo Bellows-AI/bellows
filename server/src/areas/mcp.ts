@@ -30,7 +30,6 @@ export async function registerMcpArea(
     }
     await app.register(mcpRoutes, {
         version,
-        batches: config.batches.enabled,
         origin: new URL(config.mcp.resource).origin,
         metrics,
         streamsPerOrg: config.requestLimits.streamsPerOrg,

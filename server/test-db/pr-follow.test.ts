@@ -1,10 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { Sql } from 'postgres';
-import type { PrFacts } from '@factory-ai/core/batch';
-import type { PrReader } from '../src/batch-pr-observer.js';
-import { createBatchStore } from '../src/db/batches/batch-store.js';
-import type { BatchStore } from '../src/db/batches/batch-store-types.js';
+import type { PrFacts } from '@factory-ai/core/pr';
+import type { PrReader } from '../src/pr-reader.js';
 import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
 import { createPrLifecycleStore, type PrLifecycleStore } from '../src/db/pr-lifecycle-store.js';
 import type { WorkflowDefinition } from '../src/db/workflows/workflow-schema.js';
@@ -14,16 +12,7 @@ import { useTestDb } from './harness.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
 import { newAgent } from './fixtures-agents.js';
 import { mustCreate } from './fixtures-jobs.js';
-import {
-    batchPlan,
-    checks,
-    facts as batchFacts,
-    prTask,
-    recordPr,
-    rootOf,
-    setSucceeded,
-    startBatch,
-} from './batch-fixtures.js';
+import { checks, facts as prFacts } from './pr-fixtures.js';
 import { jobSlices } from './job-slices.js';
 import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
 import { claimMethods } from '../src/db/jobs/job-store-claim.js';
@@ -126,10 +115,10 @@ let nextPr = 3000;
 
 /** The PR as GitHub reports it: open, with its activity stamped `offsetMs` from now. */
 const openPr = (number: number, offsetMs = MINUTE): PrFacts =>
-    batchFacts(number, { repo: REPO, updatedAt: new Date(Date.now() + offsetMs).toISOString() });
+    prFacts(number, { repo: REPO, updatedAt: new Date(Date.now() + offsetMs).toISOString() });
 
 const mergedPr = (number: number): PrFacts =>
-    batchFacts(number, {
+    prFacts(number, {
         repo: REPO,
         state: 'closed',
         merged: true,
@@ -139,7 +128,7 @@ const mergedPr = (number: number): PrFacts =>
     });
 
 const closedPr = (number: number): PrFacts =>
-    batchFacts(number, { repo: REPO, state: 'closed', merged: false, updatedAt: new Date().toISOString() });
+    prFacts(number, { repo: REPO, state: 'closed', merged: false, updatedAt: new Date().toISOString() });
 
 /** Makes every followed PR due now, standing in for the interval passing. */
 const makeDue = () => sql`update pr_follow set next_poll_at = now() - interval '1 second' where org_id = ${ORG}`;
@@ -172,7 +161,7 @@ async function parkedThread(name: string): Promise<{ root: string; number: numbe
     return { root, number };
 }
 
-/** A workflow-less thread that finished and published `number`: the non-batch thread a merge closes. */
+/** A workflow-less thread that finished and published `number`: the thread a merge closes. */
 async function plainThread(): Promise<{ root: string; number: number }> {
     nextPr += 1;
     const number = nextPr;
@@ -221,7 +210,7 @@ describe.skipIf(!enabled)('PR follower — a lost webhook still converges', () =
         expect(continuation?.command).toBe('react to review');
     });
 
-    it('closes a non-batch thread whose PR merged, with no webhook delivered', async () => {
+    it('closes a thread whose PR merged, with no webhook delivered', async () => {
         const { root, number } = await plainThread();
         github.replies.set(number, mergedPr(number));
         expect(await doneAtOf(root)).toBeNull();
@@ -404,21 +393,6 @@ describe.skipIf(!enabled)('PR follower — what it reads', () => {
         expect(github.reads).toEqual([]);
     });
 
-    it('leaves a batch task PR to the batch observer', async () => {
-        const batches: BatchStore = createBatchStore({ sql, orgId: ORG, stop: (id, by) => jobs.stop(id, by) });
-        const id = await startBatch(batches, batchPlan('Follow', [{ key: 'one', tasks: [prTask('a')] }]), ALICE.id);
-        await batches.reconcile(id);
-        const root = await rootOf(batches, id, 'a');
-        nextPr += 1;
-        await recordPr(prs, root, nextPr, { repo: REPO });
-        await setSucceeded(sql, root);
-        github.replies.set(nextPr, openPr(nextPr));
-
-        await follower.observeDue();
-
-        expect(github.reads).toEqual([]);
-    });
-
     it("never reads another organization's PR", async () => {
         const otherPrs = createPrLifecycleStore({ sql, orgId: OTHER });
         const otherJobs = jobStoreOf({ sql, orgId: OTHER, prs: otherPrs });
@@ -572,7 +546,7 @@ describe.skipIf(!enabled)('PR follower — activity is consumed per wait', () =>
         const activeAt = row!.active_at;
         // Second resolution: an event 800 ms after the wait began is stamped with the second's start.
         const stamp = new Date(Math.floor(activeAt.getTime() / 1000) * 1000).toISOString();
-        github.replies.set(number, batchFacts(number, { repo: REPO, updatedAt: stamp }));
+        github.replies.set(number, prFacts(number, { repo: REPO, updatedAt: stamp }));
 
         await follower.observeDue();
 
@@ -588,7 +562,7 @@ describe.skipIf(!enabled)('PR follower — the cursor identifies what was observ
         const { root, number } = await plainThread();
         await prs.enterWait({ root, reason: 'review', repo: REPO, prNumber: number });
         const stamp = new Date(Math.floor(Date.now() / 1000) * 1000 + MINUTE).toISOString();
-        github.replies.set(number, batchFacts(number, { repo: REPO, updatedAt: stamp, checks: checks('passing') }));
+        github.replies.set(number, prFacts(number, { repo: REPO, updatedAt: stamp, checks: checks('passing') }));
         await follower.observeDue();
         expect((await prs.waitOf(root))?.pending).toBe(1);
 
@@ -601,7 +575,7 @@ describe.skipIf(!enabled)('PR follower — the cursor identifies what was observ
         expect((await prs.waitOf(root))?.pending).toBe(0);
 
         // Activity B lands in the same provider second; its webhook is lost.
-        github.replies.set(number, batchFacts(number, { repo: REPO, updatedAt: stamp, checks: checks('failing') }));
+        github.replies.set(number, prFacts(number, { repo: REPO, updatedAt: stamp, checks: checks('failing') }));
         await makeDue();
         await follower.observeDue();
 
@@ -625,7 +599,7 @@ describe.skipIf(!enabled)('PR follower — the cursor identifies what was observ
         const stamp = new Date().toISOString();
         await new Promise((resolve) => setTimeout(resolve, 1100));
         await prs.enterWait({ root, reason: 'review', repo: REPO, prNumber: number });
-        github.replies.set(number, batchFacts(number, { repo: REPO, updatedAt: stamp, headSha: 'h2' }));
+        github.replies.set(number, prFacts(number, { repo: REPO, updatedAt: stamp, headSha: 'h2' }));
 
         await follower.observeDue();
         expect((await prs.waitOf(root))?.pending).toBe(1);

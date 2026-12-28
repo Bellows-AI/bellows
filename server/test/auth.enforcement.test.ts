@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { describe, expect, it } from 'vitest';
-import Fastify, { type FastifyInstance } from 'fastify';
+import type { FastifyInstance } from 'fastify';
 import { subscribe, unsubscribe } from 'node:diagnostics_channel';
 import { buildApp } from '../src/app.js';
 import { bridgedRequestClass } from '../src/bridge-binding.js';
@@ -16,8 +16,6 @@ import type { Job } from '../src/db/jobs/job-store-job-types.js';
 import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import type { AppDeps } from '../src/app.js';
 import { staticRepoSource } from '../src/github/repo-source.js';
-import type { OrgRegistry } from '../src/orgs.js';
-import { batchRoutes } from '../src/routes/batches/batches.js';
 import { readVersion } from '../src/version.js';
 import type { MemoryAuthStore } from './helpers-auth-store.js';
 import { storeOutage } from './helpers-outage.js';
@@ -144,20 +142,7 @@ async function build(
  * must stay open or there is nothing to render a sign-in button in; and the worker routes must NOT
  * accept a session, or any member could steal another worker's lease.
  */
-const BATCH_PATHS: readonly (readonly [string, string])[] = [
-    ['POST', '/api/batches'],
-    ['GET', '/api/batches'],
-    ['GET', `/api/batches/${JOB_ID}`],
-    ['GET', `/api/batches/${JOB_ID}/report`],
-    ['PUT', `/api/batches/${JOB_ID}`],
-    ['POST', `/api/batches/${JOB_ID}/validate`],
-    ['POST', `/api/batches/${JOB_ID}/start`],
-    ['POST', `/api/batches/${JOB_ID}/cancel`],
-    ['POST', `/api/batches/${JOB_ID}/tasks/a/retry`],
-    ['POST', `/api/batches/${JOB_ID}/tasks/a/accept`],
-];
-
-// The person routes outside the job board and the batches: settings, workflows and the task read
+// The person routes outside the job board: settings, workflows and the task read
 // model. Each falls through to `user` by the safe default rather than being listed anywhere.
 const PERSON_ROUTES: readonly (readonly [string, string])[] = [
     ['POST', `/api/agents/${JOB_ID}/invoke`],
@@ -421,10 +406,6 @@ const ROUTE_TABLE: readonly (readonly [string, string])[] = [
     ['/api/provider-connections/:id/deactivation', 'user'],
     ['/api/provider-connections/:id/move-and-remove', 'user'],
     ['/api/provider-connections/:id/verify', 'user'],
-    // Batches are a person's: no batch path is a worker route or on the organization-token allowlist.
-    ...BATCH_PATHS.map(
-        ([, path]) => [path.replace(JOB_ID, ':id').replace('/tasks/a/', '/tasks/:key/'), 'user'] as [string, string]
-    ),
     // The person routes, as registered patterns (the concrete PERSON_ROUTES paths below drive inject).
     ...[
         '/api/tokens/org/:id/revoke',
@@ -794,8 +775,6 @@ describe('the two credentials are disjoint: claim and job-scoped routes', () => 
                 },
                 list: async () => [...boards.keys()].map((id) => ({ id, name: id, installationId: null })),
                 warmAll: async () => {},
-                reconcileBatches: async () => {},
-                observeBatchPrs: async () => {},
                 followPrs: async () => {},
             },
             store: telemetryStoreStub(),
@@ -952,75 +931,6 @@ describe('the two credentials are disjoint: cross-credential refusals', () => {
         // There is no row to be revoked: the secret simply matches or it does not. A deployment
         // rotates by changing the value on both sides.
         expect(response.statusCode).toBe(HTTP_UNAUTHORIZED);
-    });
-});
-
-describe('the batch routes are a person’s', () => {
-    it('has a row for every route the batch routes register', async () => {
-        const batches = Fastify();
-        const registered = new Set<string>();
-        batches.addHook('onRoute', (route) => {
-            // Fastify auto-registers HEAD beside each GET; the table lists the routes themselves.
-            if (route.method === 'HEAD') return;
-            registered.add(`${route.method} ${route.url.replace(':id', JOB_ID).replace(':key', 'a')}`);
-        });
-        await batches.register(batchRoutes({ orgs: {} as OrgRegistry, enabled: true }));
-        await batches.ready();
-        await batches.close();
-
-        const tabled = BATCH_PATHS.map(([method, path]) => `${method} ${path}`);
-        expect([...registered].sort()).toEqual([...tabled].sort());
-    });
-
-    it.each(BATCH_PATHS)('%s %s refuses the worker token', async (method, url) => {
-        const server = await build(githubAuth(), memoryAuthStore());
-        const response = await server.inject({
-            method: method as 'GET',
-            url,
-            ...(method === 'GET' ? {} : { payload: {} }),
-            headers: { authorization: `Bearer ${WORKER_TOKEN}` },
-        });
-        expect(response.statusCode).toBe(HTTP_UNAUTHORIZED);
-    });
-
-    it.each(BATCH_PATHS)('%s %s refuses an organization token with 403', async (method, url) => {
-        const store = memoryAuthStore();
-        const server = await build(githubAuth(), store);
-        const response = await server.inject({
-            method: method as 'GET',
-            url,
-            ...(method === 'GET' ? {} : { payload: {} }),
-            headers: { authorization: `Bearer ${store.seedAccessToken(ORG, 'org')}` },
-        });
-        expect(response.statusCode).toBe(HTTP_FORBIDDEN);
-        expect(response.json().code).toBe('FORBIDDEN');
-    });
-
-    it.each(BATCH_PATHS)('%s %s refuses a request with no credential', async (method, url) => {
-        const server = await build(githubAuth(), memoryAuthStore());
-        const response = await server.inject({
-            method: method as 'GET',
-            url,
-            ...(method === 'GET' ? {} : { payload: {} }),
-        });
-        expect(response.statusCode).toBe(HTTP_UNAUTHORIZED);
-    });
-
-    it('lets a signed-in member through the wall', async () => {
-        const store = memoryAuthStore();
-        const config = testConfig({ auth: githubAuth(), batches: { enabled: true } });
-        const server = track(
-            await buildApp({
-                config,
-                orgs: staticRegistry({ config, telemetry: stubTelemetryClient() }),
-                store: telemetryStoreStub(),
-                auth: store,
-            })
-        );
-        const cookie = await signedIn(store, store.seedMember(ORG, 'octocat'));
-        const response = await server.inject({ method: 'GET', url: '/api/batches', headers: { cookie } });
-        // No batch store behind this registry, so the route's own 503: it got past the hook.
-        expect(response.statusCode).toBe(HTTP_SERVICE_UNAVAILABLE);
     });
 });
 
@@ -1631,12 +1541,11 @@ describe('a bridged caller carries scopes the route class is checked against', (
         for (const body of texts(rb)) expect(body).not.toContain('alice');
     });
 
-    it('a read scope is let through to the read routes, including the two dry-run POSTs', async () => {
+    it('a read scope is let through to the read routes, including the dry-run POST', async () => {
         const { server, Request } = await scopedServer(['factory:read']);
         for (const [method, url] of [
             ['GET', '/api/jobs'],
             ['GET', '/api/repos'],
-            ['POST', `/api/batches/${JOB_ID}/validate`],
             ['POST', '/api/jobs/preflight'],
         ] as const) {
             const response = await inject(server, method, url, { Request });

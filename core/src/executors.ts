@@ -44,7 +44,7 @@ const scopeLabel = (scope: ExecutorScope): string => (scope === ORG_SCOPE ? 'org
 
 /**
  * The sentence a task naming no executor is refused with when its author has no usable profile to default to — at
- * create, at a batch launch and in preflight — so the caller learns what to configure before anything is queued.
+ * create and in preflight — so the caller learns what to configure before anything is queued.
  */
 export const noExecutorMessage =
     'No executor is selected and you have no usable executor profile to default to. Add one in Settings → ' +

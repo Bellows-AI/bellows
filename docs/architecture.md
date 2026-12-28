@@ -42,7 +42,7 @@ Then: [api.md](api.md) · [auth.md](auth.md) · [organizations.md](organizations
   switch never refetches. `server/test/routes.stats.scope.test.ts`.
 - **`buildApp` does not `listen`** — that is what lets `server/test/` drive the whole app
   in-process with `app.inject()` and stubbed clients.
-- **Every module in `core/src` is exported by exactly one `core/src/entries/<x>.ts`** (`contract`, `batch`, `usage`,
+- **Every module in `core/src` is exported by exactly one `core/src/entries/<x>.ts`** (`contract`, `pr`, `usage`,
   `integrations`), and consumers import `@factory-ai/core/<x>`; a file in no entry is "no exported member".
   `core/test/core-index.test.ts`.
 - **The session id is the only join key** between a metric and a checkout:
@@ -52,7 +52,7 @@ Then: [api.md](api.md) · [auth.md](auth.md) · [organizations.md](organizations
 - **Polling is the authority; no notification is load-bearing.** A webhook, a kick or a heartbeat answer
   only makes convergence faster; each has a periodic read behind it, and the source holds no
   `pg_notify`, `LISTEN` or Kubernetes watch. `core/test/polling-authority.test.ts`,
-  `server/test-db/pr-follow.test.ts`, `server/test/batch-reconciler.test.ts`,
+  `server/test-db/pr-follow.test.ts`,
   `server/test-db/job-store.settle.test.ts`, `driver/test/loop/`.
 - Metric definitions live in `../factory-stats/SPEC.md`, outside this repo.
 - **`driver/src` areas depend one way**: `board`, `publish`, `review`, `services` (root leaf modules only), then `gates`,

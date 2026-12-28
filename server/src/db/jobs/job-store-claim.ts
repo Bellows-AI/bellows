@@ -190,9 +190,8 @@ const REFUSED = Symbol('refused by a budget');
  * `exhausted` — attempts and interruption budget both spent — is what the dead retirement retires
  * and what the claim reports as `lastAttempt`: one definition, so the two never drift apart.
  *
- * `baseBranch` is the frozen target branch of the batch task the thread works, joined through the
- * root, else the branch the root was created with: every retry, follow-up and repair
- * bases on the same branch with no column to copy. Neither means the remote default.
+ * `baseBranch` is the branch the thread's root was created with: every retry and follow-up
+ * bases on the same branch with no column to copy. None means the remote default.
  *
  * `ownSession` is whether the row's session was minted by one of its own attempts,
  * read in the acquisition's RETURNING off the post-update row. Every inherited session is copied
@@ -243,7 +242,7 @@ async function reserveCandidate(
     refusal: ClaimRefusal,
     takeoverOnly: boolean
 ): Promise<ReservedCandidate | null> {
-    const { sql, orgId, admission, batches, deploymentMode } = ctx;
+    const { sql, orgId, admission, deploymentMode } = ctx;
     const { sameThreadRunning, recovering, baseBranch } = claimRules(ctx);
     const full = await fullScope(sql, admission, orgId);
     if (full === 'global') refusal.global = true;
@@ -257,11 +256,6 @@ async function reserveCandidate(
               -- A review is leased to its caller's claim in the request's own transaction (issue
               -- #774); the open queue never offers one.
               and j.review_of is null
-              -- BATCHES_ENABLED off: a batch task's thread is not offered, queued or running; its rows are
-              -- kept and offered again when the flag is on. A job outside a batch is unaffected.
-              and (${batches}::boolean or not exists (
-                  select 1 from batch_task bt where bt.org_id = j.org_id and bt.root_job_id = j.root_job_id
-              ))
               and j.lease_expires_at <= now()
               and (j.attempts < j.max_attempts or ${recovering})
               and (j.claim_deferred_until is null or j.claim_deferred_until <= now())
@@ -712,7 +706,7 @@ export interface ResolvedClaimEvidence {
 
 /**
  * claim()'s plan resolution, off the transaction's tables: the repository's `.bellows.yaml` at the
- * tip of the thread's base branch (its default branch outside a batch), read through the GitHub
+ * tip of the thread's base branch (the remote default when none), read through the GitHub
  * API and validated as one execution plan. A refusal — a typo, a port collision, an unreadable
  * branch — travels to the driver as `planRefusal`, so the task fails `config` before anything
  * launches, rather than as a 503 that would retry the claim forever; a GitHub outage rejects and
