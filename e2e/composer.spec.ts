@@ -61,6 +61,24 @@ test.describe('the guided task composer', () => {
     const prompt = (page: Page) => page.getByLabel('What should the agent do?');
     test.beforeEach(({ page }) => withExecutor(page));
 
+    test("the heading starts at the composer column's left edge at every width", async ({ page }) => {
+        for (const [width, height] of [
+            [1440, 900],
+            [390, 844],
+        ] as const) {
+            await page.setViewportSize({ width, height });
+            await page.goto('/tasks/new');
+            const heading = (await page
+                .getByRole('heading', { level: 1, name: 'What should we work on?' })
+                .boundingBox())!;
+            const column = (await page.locator('.chat-input').boundingBox())!;
+            expect(
+                Math.abs(heading.x - column.x),
+                `heading x ${heading.x} vs composer x ${column.x} at ${width}`
+            ).toBeLessThanOrEqual(2);
+        }
+    });
+
     test('No repository launches a task with no repository, branch or workflow', async ({ page }) => {
         const problems = watchConsole(page);
         const launches = countLaunches(page);
@@ -545,8 +563,8 @@ test.describe('attachments in the composer', () => {
         await page.goto('/tasks/new');
         const zone = page.locator('.task-compose');
         const overlay = zone.getByText('Drop files to attach');
-        // The page heading sits outside the input: a drop there still attaches.
-        const label = page.getByText('What should we work on?', { exact: true });
+        // The card around the input is the drop zone: a drop on the input attaches.
+        const label = prompt(page);
         await expect(overlay).toHaveCount(0);
         await dragFiles(label, 'dragenter', ['card.txt']);
         await expect(overlay).toBeVisible();
@@ -566,7 +584,10 @@ test.describe('attachments in the composer', () => {
         await stubAttachments(page);
         await page.goto('/tasks/new');
         await prompt(page).fill('keep this draft');
-        for (const target of [page.getByRole('heading', { name: 'New task' }), page.locator('.sidenav').first()]) {
+        for (const target of [
+            page.getByRole('heading', { name: 'What should we work on?' }),
+            page.locator('.sidenav').first(),
+        ]) {
             await dragFiles(target, 'dragover', ['stray.txt']);
             const notCancelled = await target.evaluate((node) => {
                 const data = new DataTransfer();

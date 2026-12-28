@@ -132,7 +132,7 @@ describe('the page-level file drop guard', () => {
             }
         });
         renderPageAt('/tasks/new');
-        const heading = await screen.findByRole('heading', { name: 'New task' });
+        const heading = await screen.findByRole('heading', { name: 'What should we work on?' });
         expect(fireEvent.dragOver(heading, withFiles())).toBe(false);
         expect(fireEvent.drop(heading, withFiles([file('stray.txt')]))).toBe(false);
         expect(screen.queryByText('stray.txt')).toBeNull();

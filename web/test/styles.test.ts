@@ -412,7 +412,6 @@ describe('the stylesheet — sizing and motion (#189)', () => {
         expect(body('.page')).toMatch(/max-width:\s*var\(--page-dense\)/);
         expect(body('.settings-content')).toMatch(/max-width:\s*var\(--page-standard\)/);
         expect(body('.chat-input')).toMatch(/max-width:\s*var\(--page-form\)/);
-        expect(body('.composer-heading')).toMatch(/max-width:\s*var\(--page-form\)/);
         const literal = [...stripComments(shippedCss()).matchAll(/^\s*max-width:\s*(\d+)px/gm)].filter(
             (m) => Number(m[1]) >= 600
         );

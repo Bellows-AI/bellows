@@ -38,7 +38,6 @@ export function ProxyField({
                 onChange={(event) => onChange(event.target.value)}
             />
             <p className="picker-help" id={`${ids}-proxy-help`}>
-                Checked from the Bellows server, which reads models from its <span className="mono">/v1/models</span>.
                 Runners must reach it too — a green check here does not prove they can.
                 {hidden ? ` The saved ${noun} URL is stored as a secret: enter it again to check the key.` : null}
             </p>
@@ -114,7 +113,7 @@ export function KeyField({
                 ) : (
                     meta.keyLink.text
                 )}
-                . Paste any key — the provider is detected from its prefix.
+                .
             </p>
             <CheckLine ids={ids} check={check} />
         </div>
@@ -124,14 +123,11 @@ export function KeyField({
 /** The optional base URL, for a gateway the member runs; LiteLLM and a subscription have none here. */
 export function AdvancedBase({
     ids,
-    name,
     value,
     hidden,
     onChange,
 }: {
     ids: string;
-    /** The env name the base URL is saved beside, for the help's sentence. */
-    name: string;
     value: string;
     /** A base URL is saved as a secret: it stays unless the member enters another. */
     hidden: boolean;
@@ -152,7 +148,7 @@ export function AdvancedBase({
                     onChange={(event) => onChange(event.target.value)}
                 />
                 <p className="picker-help" id={`${ids}-base-help`}>
-                    Only for a gateway you run. Saved as <span className="mono">{name}</span> beside your key.
+                    Runners must reach it too.
                     {hidden ? ' One is saved as a secret and stays unless you enter another.' : null}
                 </p>
             </div>

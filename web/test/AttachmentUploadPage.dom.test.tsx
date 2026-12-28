@@ -81,6 +81,13 @@ describe('the attachment upload page', () => {
         expect(FakeXhr.all).toHaveLength(0);
     });
 
+    it('says in one sentence that the link works once and expires', async () => {
+        setup();
+        const lead = await screen.findByText(/works once/i);
+        expect(lead.textContent).toBe('This link works once and expires soon.');
+        expect(screen.queryByText(/Your app asked/)).toBeNull();
+    });
+
     it('PUTs the raw file to the link with the name header and no credentials, shows progress, then the id', async () => {
         const { user } = setup();
         const f = file();

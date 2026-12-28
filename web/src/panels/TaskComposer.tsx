@@ -516,7 +516,6 @@ export function TaskComposer({
                     </p>
                 ) : null}
                 <RestoredNotices notices={composer.notices} onDismiss={composer.dismissNotices} />
-                <h2 className="composer-heading">What should we work on?</h2>
                 <ChatInput
                     id={PROMPT_ID}
                     label="What should the agent do?"

@@ -53,14 +53,10 @@
         gap: var(--space-3);
     }
 
-    /* The new-task heading, centred above the input. */
-    .composer-heading {
-        font-size: var(--text-2xl);
-        font-weight: 600;
-        line-height: 28px;
-        margin: var(--space-1) auto 0;
+    /* The new-task heading sits in the composer's own column, so it starts where the input card does. */
+    .composer-page-head {
+        margin: 0 auto;
         max-width: var(--page-form);
-        text-align: center;
         width: 100%;
     }
 
