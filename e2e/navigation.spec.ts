@@ -463,7 +463,7 @@ test.describe('the task inbox (issue 279)', () => {
 
     test('on a phone a row with no status text leaves no gap between its title and repository', async ({ page }) => {
         await page.setViewportSize({ width: 390, height: 900 });
-        await page.goto('/tasks?state=past');
+        await page.goto('/tasks');
         await settle(page, '/tasks');
         const quiet = page.locator('.inbox-row:has(.inbox-state .visually-hidden)').first();
         await expect(quiet).toBeVisible();
