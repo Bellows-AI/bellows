@@ -3,7 +3,7 @@
 //   node scripts/spec-requirements.mjs <requirements.yaml>...
 // Prints `file:line:col: error: …` per finding; for a valid contract, where its sources resolve, its review
 // state and its questions, open or decided. Exit: 0 valid, 1 errors found, 2 usage.
-// It does not decide whether the rules conflict or leave an input out: that needs a solver.
+// It does not decide whether the rules conflict or leave an input out: scripts/spec-solve.mjs does.
 import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -32,7 +32,7 @@ const SECTIONS = {
     inputs: { id: /^[a-z]+\.[a-z]+(_[a-z]+)*$/, fields: { type: 'type', values: 'values?', meaning: 'text' } },
     events: { id: NAME, fields: { meaning: 'text', changes: 'ref:inputs?' } },
     actions: { id: NAME, fields: { by: 'text', meaning: 'text', changes: 'ref:inputs?' } },
-    assumptions: { id: /^A\d+$/, fields: { statement: 'text', open: 'ref:unknowns?' } },
+    assumptions: { id: /^A\d+$/, fields: { statement: 'text', excludes: 'condition?', open: 'ref:unknowns?' } },
     guarantees: {
         id: /^R\d+$/,
         fields: {
