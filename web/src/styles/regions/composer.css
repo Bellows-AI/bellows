@@ -226,6 +226,7 @@
     .composer-notices-dismiss {
         background: transparent;
         border-color: transparent;
+        box-shadow: none;
         flex: none;
         padding: var(--space-2);
     }
@@ -406,6 +407,7 @@
         align-items: center;
         background: transparent;
         border-color: transparent;
+        box-shadow: none;
         border-radius: 50%;
         color: var(--ink-muted);
         display: inline-flex;

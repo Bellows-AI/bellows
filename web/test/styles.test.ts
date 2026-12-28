@@ -726,7 +726,7 @@ describe('the stylesheet — sizing and motion (#189)', () => {
     it('a borderless button variant draws no hairline shadow', () => {
         // The base button's light-theme `--shadow-hairline` paints a faint box around any variant that drops its
         // frame; a bare class skin on a button that sets border 0/none/transparent restates `box-shadow: none`.
-        const BUTTON_SKIN = /button|trigger|picker|toggle|step|option|chip/;
+        const BUTTON_SKIN = /button|trigger|picker|toggle|step|option|chip|add|close|dismiss|action|retry/;
         const FRAME_OFF = /border(?:-color)?:\s*[^;]*transparent|background:\s*transparent|border:\s*(?:0|none)\b/;
         const missing = rules(stripComments(shippedCss()))
             .filter(([prelude, body]) => BUTTON_SKIN.test(prelude) && !prelude.includes(':') && FRAME_OFF.test(body))
