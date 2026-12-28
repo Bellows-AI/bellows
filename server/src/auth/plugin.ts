@@ -18,7 +18,7 @@ import { grantedScopes, roleOf } from '../route-class.js';
 import { SESSION_COOKIE, hashToken, unsign } from './session.js';
 import type { AgentTokenIdentity } from './agent-token-store.js';
 import type { AuthStore, Caller, OrgTokenIdentity } from './store.js';
-import { enforceTaskBearer, type TaskCallerOf } from './task-caller.js';
+import { enforceTaskBearer, presentsTaskToken, refuseTaskToken, type TaskCallerOf } from './task-caller.js';
 import { enforceWorker, secretsMatch } from './worker-auth.js';
 
 /**
@@ -761,6 +761,8 @@ export async function registerAuth(app: FastifyInstance, deps: AuthPluginDeps): 
             return refuseBridged(reply);
         }
         if (requirement === 'open') return Promise.resolve();
+        // A task's gateway token opens the MCP endpoint and nothing else, also where no sign-in is asked for.
+        if (requirement !== 'mcp' && presentsTaskToken(request.headers)) return refuseTaskToken(reply);
         return enforcers[requirement](request, reply);
     };
 

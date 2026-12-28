@@ -29,6 +29,7 @@ export async function resolvedForClaim(
         claimSeq: Number(row.claim_seq),
         review: false,
         isReplay: false,
+        agent: false,
     };
     return resolveAttemptExecutor(
         {

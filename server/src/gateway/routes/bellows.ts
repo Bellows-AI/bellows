@@ -1,3 +1,4 @@
+import { boardAccessOf } from '../../db/board-access.js';
 import { ERROR_CODES } from '@factory-ai/core/contract';
 import { GATEWAY_ERROR, type GatewayRefusal, type GatewayRoute } from '../gateway-route.js';
 
@@ -19,13 +20,8 @@ const refusal = (status: number, code: string, message: string): GatewayRefusal 
 export const bellowsRoute: GatewayRoute = {
     id: 'bellows',
     async resolve(request, attempt, deps) {
-        if (attempt.rootRepo !== null) {
-            return refusal(
-                HTTP_FORBIDDEN,
-                ERROR_CODES.FORBIDDEN,
-                'The bellows route serves only a repository-free task.'
-            );
-        }
+        const access = boardAccessOf(attempt);
+        if (!access.ok) return refusal(HTTP_FORBIDDEN, ERROR_CODES.FORBIDDEN, access.message);
         const board = deps.config.boardUrl;
         if (board === null) {
             return refusal(
