@@ -6,7 +6,6 @@ import {
     identityView,
     initialDrafts,
     needsListing,
-    summaryRows,
     withChosen,
     withFailedListing,
     withListing,
@@ -16,13 +15,13 @@ import {
     type PendingSignInPayload,
     type RepoListing,
     type RepoMode,
-    type SummaryRow,
 } from '../onboarding.js';
 import { InstallAppLink } from '../components/InstallAppLink.js';
 import { Icon } from '../components/Icon.js';
 import { OnboardingOrganization } from '../components/OnboardingOrganization.js';
 import { PublicPageHeader } from '../components/PublicPageHeader.js';
 import { SetupStepper } from '../onboarding/SetupStepper.js';
+import { Skeleton } from '../components/Skeleton.js';
 import { StateNote } from '../components/StateNote.js';
 import { ThemeSelector } from '../components/ThemeSelector.js';
 import { PRODUCT_NAME } from '../brand.js';
@@ -188,8 +187,6 @@ function OnboardingMainContent({
     installRequested,
     selected,
     drafts,
-    rows,
-    total,
     error,
     blocker,
     submitting,
@@ -207,8 +204,6 @@ function OnboardingMainContent({
     installRequested: boolean;
     selected: ReadonlySet<string>;
     drafts: ReadonlyMap<string, OrgDraft>;
-    rows: readonly SummaryRow[];
-    total: string;
     error: string | null;
     blocker: string | null;
     submitting: boolean;
@@ -256,35 +251,14 @@ function OnboardingMainContent({
             </ul>
             <InstallAppLink returnTo={payload.returnTo} />
             {installRequested ? (
-                <p className="onboarding-note" role="status">
+                <p className="muted" role="status">
                     {INSTALL_REQUESTED_NOTE}
                 </p>
             ) : null}
-            <p className="onboarding-note">
-                GitHub sign-in provides your identity and organization membership. Repository names come from the
-                installed GitHub App. This choice changes what {PRODUCT_NAME} tracks, not your GitHub permissions.
+            <p className="muted">
+                This choice does not change your GitHub permissions.
+                {payload.reselect ? ` It replaces which organizations you enter ${PRODUCT_NAME} with.` : ''}
             </p>
-            <section className="onboarding-summary" aria-label="Your selection">
-                <h2>Your selection</h2>
-                <p className="onboarding-summary-total">{total}</p>
-                <ul className="onboarding-summary-rows">
-                    {rows.map((row) => (
-                        <li key={row.id} className="onboarding-summary-row">
-                            <span>{row.account}</span>
-                            <span>{row.label}</span>
-                            {row.active ? (
-                                <span className="muted">You will enter {PRODUCT_NAME} in this organization.</span>
-                            ) : null}
-                        </li>
-                    ))}
-                </ul>
-                {payload.reselect ? (
-                    <p className="muted">
-                        This replaces which organizations you enter {PRODUCT_NAME} with. Repository modes change only
-                        where shown above.
-                    </p>
-                ) : null}
-            </section>
             <div className="onboarding-actions" ref={actionsRef} tabIndex={-1} aria-busy={submitting}>
                 {error ? (
                     <div className="banner-bad" role="alert">
@@ -552,14 +526,7 @@ function OnboardingLoadState({ loadFailed, onRetry }: { loadFailed: boolean; onR
             </>
         );
     }
-    return (
-        <div className="onboarding-loading">
-            <div className="onboarding-loading-line" aria-hidden="true" />
-            <div className="onboarding-loading-line" aria-hidden="true" />
-            <div className="onboarding-loading-line" aria-hidden="true" />
-            <StateNote state="loading">Loading setup…</StateNote>
-        </div>
-    );
+    return <Skeleton shape="card" size="form" label="Loading setup…" />;
 }
 
 /**
@@ -647,17 +614,12 @@ export function OnboardingPage({
         return page(<NoInstallationsPanel returnTo={payload.returnTo} />);
     }
 
-    const rows = summaryRows(payload.installations, selected, drafts, payload.org);
-    const total = selected.size === 1 ? '1 organization selected' : `${selected.size} organizations selected`;
-
     return page(
         <OnboardingMainContent
             payload={payload}
             installRequested={installRequested}
             selected={selected}
             drafts={drafts}
-            rows={rows}
-            total={total}
             error={error}
             blocker={continueBlocker(
                 selected.size,

@@ -10,7 +10,7 @@ const SHOTS = 'artifacts/ui';
  * jsdom; only a browser proves the keyboard path, the `.env` round trip through real textarea
  * input, the unsaved-changes guard on in-app navigation, and that the save bar stays reachable with
  * many rows (jsdom has no layout). The three scopes live in the settings tree: Organization at
- * /settings/organization, Workspace at /settings/workspace, Per repository at /settings/repos. */
+ * /settings/organization/variables, Workspace at /settings/workspace, Per repository at /settings/repos. */
 
 /** The Organization scope's editor — the section on the Organization page. */
 function editorOf(page: Page) {
@@ -18,8 +18,8 @@ function editorOf(page: Page) {
 }
 
 async function open(page: Page) {
-    await page.goto('/settings/organization');
-    await expect(page.getByRole('heading', { name: 'Organization variables' })).toBeVisible({ timeout: 60_000 });
+    await page.goto('/settings/organization/variables');
+    await expect(page.getByRole('region', { name: 'Organization variables' })).toBeVisible({ timeout: 60_000 });
 }
 
 /**
@@ -62,8 +62,10 @@ test.describe('inline variables editor', () => {
         const problems = watchConsole(page);
 
         await open(page);
-        // The Organization section answers who and what scope before any editor.
-        await expect(page.getByText('Your role')).toBeVisible();
+        // The Organization page shows its tab strip, with Variables the current tab.
+        await expect(
+            page.getByRole('navigation', { name: 'Organization' }).getByRole('link', { name: 'Variables' })
+        ).toHaveAttribute('aria-current', 'page');
         const editor = editorOf(page);
         await expect(editor.getByRole('tab', { name: /^Variables/ })).toHaveAttribute('aria-selected', 'true');
         await expect(editor.getByRole('tab', { name: /^Secrets/ })).toBeVisible();
@@ -82,7 +84,7 @@ test.describe('inline variables editor', () => {
         await page.screenshot({ path: `${SHOTS}/settings-workspace-env.png`, fullPage: true });
 
         await page.goto('/settings/repos');
-        // The per-repository variables sit behind a row's Configure action.
+        // The per-repository variables open from a repository's name.
         await expect(page.getByRole('heading', { name: 'Repositories', exact: true })).toBeVisible({ timeout: 60_000 });
         const reposText = await page.locator('main').innerText();
         for (const token of FORBIDDEN) expect(reposText, `repos section contains ${token}`).not.toContain(token);
@@ -103,6 +105,29 @@ test.describe('inline variables editor', () => {
         await expect(editor.getByText(ENV_SECRETS_NOTE)).toHaveCount(0);
         expect(problems.join('\n')).toBe('');
     });
+
+    for (const theme of ['light', 'dark']) {
+        test(`the Variables and Secrets tabs draw no box in the ${theme} theme`, async ({ page }) => {
+            await open(page);
+            await page.evaluate((t) => document.documentElement.setAttribute('data-theme', t), theme);
+            const editor = editorOf(page);
+            for (const name of [/^Variables/, /^Secrets/]) {
+                const tab = editor.getByRole('tab', { name });
+                const box = await tab.evaluate((el) => {
+                    const s = getComputedStyle(el);
+                    return {
+                        top: s.borderTopWidth,
+                        left: s.borderLeftWidth,
+                        right: s.borderRightWidth,
+                        shadow: s.boxShadow,
+                    };
+                });
+                expect(box, `${name} tab box`).toEqual({ top: '0px', left: '0px', right: '0px', shadow: 'none' });
+            }
+            await page.screenshot({ path: `${SHOTS}/env-tabs-${theme}.png`, fullPage: true });
+            await page.evaluate(() => document.documentElement.removeAttribute('data-theme'));
+        });
+    }
 
     test('add, edit and delete a variable by keyboard, with the row following each save', async ({ page }) => {
         const problems = watchConsole(page);
@@ -289,12 +314,38 @@ test.describe('inline variables editor', () => {
         // The safe answer keeps the draft exactly as it was.
         await page.getByRole('button', { name: 'Continue editing' }).click();
         await expect(page.getByText('Discard unsaved changes?')).toBeHidden();
-        await expect(page).toHaveURL(/\/settings\/organization$/);
+        await expect(page).toHaveURL(/\/settings\/organization\/variables$/);
         await expect(editor.getByText('E2E_GUARD_VAR')).toBeVisible();
 
         await page.getByRole('link', { name: 'Workspace', exact: true }).first().click();
         await page.getByRole('button', { name: 'Discard changes' }).click();
         await expect(page).toHaveURL(/\/settings\/workspace$/);
+        expect(problems.join('\n')).toBe('');
+    });
+
+    test('switching Organization tabs with a dirty draft asks, and Keep editing stays on Variables', async ({
+        page,
+    }) => {
+        const problems = watchConsole(page);
+        await open(page);
+        await clearScope(page);
+
+        const editor = editorOf(page);
+        await editor.getByRole('button', { name: 'New variable' }).click();
+        await editor.getByLabel('Variable name').fill('E2E_TAB_VAR');
+        await page.keyboard.press('Enter');
+
+        // The tabs are real navigations, so the settings area's blocker sees them. This board is open, so its
+        // other tab is Notifications; the Members tab of a GitHub board is the same link.
+        await page
+            .getByRole('navigation', { name: 'Organization' })
+            .getByRole('link', { name: 'Notifications' })
+            .click();
+        await expect(page.getByText('Discard unsaved changes?')).toBeVisible();
+        await page.getByRole('button', { name: 'Continue editing' }).click();
+        await expect(page.getByText('Discard unsaved changes?')).toBeHidden();
+        await expect(page).toHaveURL(/\/settings\/organization\/variables$/);
+        await expect(editor.getByText('E2E_TAB_VAR')).toBeVisible();
         expect(problems.join('\n')).toBe('');
     });
 

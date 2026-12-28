@@ -124,6 +124,7 @@ function AddProviderForm({
 
     return (
         <ProviderWizard
+            showSteps
             connection={connection}
             orgName={session?.organization.name ?? ''}
             executorTitle="Executor"

@@ -85,23 +85,25 @@ describe('the task page header', () => {
         const html = renderHeader({ jobs: [job()] });
         expect(html).toContain('<section class="panel task-controls" aria-label="Task controls">');
         expect(html).not.toContain('page-header-meta');
-        expect(html).toMatch(/<span class="pill pill-accent" aria-live="polite">.*Succeeded · Needs review<\/span>/);
+        // The page writes the status word even for a plain success; no status here is a pill.
+        expect(html).toMatch(/<span aria-live="polite"><span class="task-status">.*<span>Succeeded<\/span>/);
         const running = renderHeader({ jobs: [job({ status: 'running', finishedAt: null, exitCode: null })] });
-        expect(running).toMatch(
-            /<span class="pill pill-ok" aria-live="polite"><span class="sidenav-dot sidenav-dot-running"/
-        );
+        expect(running).toMatch(/<span aria-live="polite"><span class="task-status">.*>Running<\/span>/);
         const waiting = { status: 'queued' as const, waitReason: 'review' as const, finishedAt: null, exitCode: null };
-        expect(renderHeader({ jobs: [job(waiting)] })).toContain('class="pill pill-done task-pill-wait"');
-        expect(renderHeader({ jobs: [job({ doneAt: '2026-09-01T13:00:00.000Z' })] })).toContain(
-            'class="pill pill-done task-pill-done"'
+        expect(renderHeader({ jobs: [job(waiting)] })).toMatch(
+            /<span class="task-status">.*>Waiting for review<\/span>/
         );
+        const done = renderHeader({ jobs: [job({ doneAt: '2026-09-01T13:00:00.000Z' })] });
+        expect(done).toMatch(/<span>Done<\/span>/);
+        expect(done).not.toContain('visually-hidden');
+        expect(html).not.toMatch(/<span class="pill[^"]*"[^>]*>(<[^>]*>)*(Succeeded|Running|Done)/);
     });
 
     it('shows Needs answer ahead of Running while any question in the thread is answerable', () => {
         const live = { status: 'running' as const, finishedAt: null, exitCode: null };
         const asking = renderHeader({ jobs: [job(), job({ ...live, id: 'head', questions: [question()] })] });
         expect(asking).toMatch(
-            /<span class="pill pill-accent" aria-live="polite"><svg[\s\S]*?<\/svg>Needs answer<\/span>/
+            /<span aria-live="polite"><span class="task-status">.*<span class="is-answer">Needs answer<\/span>/
         );
         expect(asking).not.toContain('Running');
         const answered = question({ status: 'answered', answerable: false, answers: { 'Which database?': 'SQLite' } });
@@ -120,10 +122,66 @@ describe('the task page header', () => {
         expect(html).not.toContain('acme/web');
     });
 
-    it('adds a Verification failed pill while the newest run has a failed gate', () => {
-        const gates = [{ name: 'lint', status: 'failed' as const, exitCode: 1, output: 'nope' }];
-        expect(renderHeader({ jobs: [job({ gates })] })).toContain('Verification failed');
-        expect(renderHeader({ jobs: [job()] })).not.toContain('Verification failed');
+    describe('the one status line', () => {
+        const failedGate = (name: string) => ({ name, status: 'failed' as const, exitCode: 1, output: 'nope' });
+        /** The status line's text, tags stripped, and its markup. */
+        const statusLine = (html: string): { text: string; markup: string } => {
+            const markup = html.slice(
+                html.indexOf('<p class="task-controls-state"'),
+                html.indexOf('</p>', html.indexOf('task-controls-state'))
+            );
+            return { text: markup.replace(/<!-- -->/g, '').replace(/<[^>]+>/g, ''), markup };
+        };
+
+        it('says the failed check and the duration in one line, with one emphasised element', () => {
+            const TASK_MS = 1_800_000;
+            for (const status of ['failed', 'succeeded'] as const) {
+                const html = renderHeader({
+                    jobs: [job({ status, gates: [failedGate('lint')], taskWallClockMs: TASK_MS })],
+                });
+                const line = statusLine(html);
+                expect(line.text, status).toBe('Failed: lint · 30m');
+                expect(line.markup.match(/is-failed/g), status).toHaveLength(1);
+                expect(html).not.toContain('Verification failed');
+                expect(html).not.toContain('pill-bad');
+            }
+        });
+
+        it('names every failed check', () => {
+            const html = renderHeader({
+                jobs: [job({ gates: [failedGate('lint'), failedGate('test')], taskWallClockMs: 1_800_000 })],
+            });
+            expect(statusLine(html).text).toBe('Failed: lint, test · 30m');
+        });
+
+        it('keeps the status alone, with no failure wording, while every check passed', () => {
+            const gates = [{ name: 'lint', status: 'passed' as const, exitCode: 0, output: '' }];
+            const html = renderHeader({ jobs: [job({ gates, taskWallClockMs: 1_800_000 })] });
+            expect(statusLine(html).text).toBe('Succeeded · 30m');
+            expect(html).not.toContain('Failed');
+        });
+
+        it('writes the status word in plain ink for a plain success, never a bare dot before the separator', () => {
+            const html = renderHeader({ jobs: [job({ taskWallClockMs: 1_800_000 })] });
+            const line = statusLine(html);
+            expect(line.markup).not.toContain('visually-hidden');
+            expect(line.markup).toContain('<span>Succeeded</span>');
+            expect(line.markup).not.toContain('is-failed');
+            expect(line.text).toBe('Succeeded · 30m');
+        });
+
+        it('keeps the duration out of the live region, so a tick announces nothing', () => {
+            const html = renderHeader({ jobs: [job({ taskWallClockMs: 1_800_000 })] });
+            const live = html.slice(html.indexOf('<span aria-live="polite">'), html.indexOf('</span></span>') + 14);
+            expect(live).not.toContain('30m');
+        });
+
+        it('a queued task never wears the failed wording, whatever its earlier gates said', () => {
+            const html = renderHeader({
+                jobs: [job({ status: 'queued', finishedAt: null, exitCode: null, gates: [failedGate('lint')] })],
+            });
+            expect(statusLine(html).text).toMatch(/^Queued/);
+        });
     });
 
     it('preserves Stop run while waiting, and says the board waits for review', () => {

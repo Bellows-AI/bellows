@@ -1,12 +1,12 @@
 import { OBJECTIVE_MODE } from '@factory-ai/core/contract';
-import { cleanup, render as mount, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render as mount, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import type { Job } from '../src/api/useJobs.js';
 import { RecentTasksPanel } from '../src/panels/RecentTasksPanel.js';
 
 /**
- * The dashboard's Task board section, queried by role and name under jsdom: the task's identity is the ROOT
+ * The dashboard's Recent tasks section, queried by role and name under jsdom: the task's identity is the ROOT
  * COMMAND's first line — the agent's closing summary is outcome text, not identity — linked to
  * the task page, the finish stamp is relative with the precise time on hover/focus, a failed
  * poll keeps the last good rows beside its alert, and the null-not-zero contract survives to
@@ -77,24 +77,20 @@ const render = (jobs: Job[] | null, error: string | null) =>
         </MemoryRouter>
     );
 
-const cells = () => screen.getAllByRole('cell');
-
-describe('the task board section', () => {
+describe('the recent tasks section', () => {
     afterEach(cleanup);
 
     it('keeps titles and dates out of the identifier face and right-aligns the figures', () => {
         const { container } = render([job({})], null);
         expect(container.querySelector('.mono')).toBeNull();
-        expect(container.querySelectorAll('td.align-end')).toHaveLength(3);
+        expect(container.querySelectorAll('td.align-end')).toHaveLength(1);
     });
 
-    it('heads the section Recent tasks with a Task board pill and the range/scope caption', () => {
-        render([job({})], null);
+    it('heads the section Recent tasks with no Task board pill', () => {
+        const { container } = render([job({})], null);
         expect(screen.getByRole('heading', { level: 2, name: 'Recent tasks' })).toBeTruthy();
-        // The range/scope note rides on the pill: a tooltip, and the note's accessible name.
-        const note = screen.getByRole('note', { name: 'Task board — not affected by range or scope' });
-        expect(note.textContent).toBe('Task board');
-        expect(note.getAttribute('title')).toBe('Not affected by range or scope');
+        expect(screen.queryByRole('note')).toBeNull();
+        expect(container.textContent).not.toContain('Task board');
         // View all tasks sits in the head row, beside the title.
         const link = screen.getByRole('link', { name: 'View all tasks' });
         expect(link.getAttribute('href')).toBe('/tasks');
@@ -102,25 +98,56 @@ describe('the task board section', () => {
         expect(screen.queryByText('Latest finished tasks from the board')).toBeNull();
     });
 
-    it('shows the author as an avatar, with the name as its alt text and tooltip', () => {
-        render([job({})], null);
-        const avatar = screen.getByRole('img', { name: 'Alice Doe' });
-        expect(avatar.getAttribute('src')).toBe('https://example.com/alice.png');
-        expect(avatar.parentElement?.getAttribute('title')).toBe('Alice Doe');
+    it('shows the author as visible text beside a decorative avatar', () => {
+        const { container } = render([job({})], null);
+        // The stretched row link covers tooltips, so the login must be readable without hovering.
+        expect(screen.getByText('alice')).toBeTruthy();
+        const avatar = container.querySelector('img.task-avatar');
+        expect(avatar?.getAttribute('src')).toBe('https://example.com/alice.png');
+        expect(avatar?.getAttribute('alt')).toBe('');
         cleanup();
-        // No avatar: the name stays as text.
+        // No avatar: the login stays as text.
         render([job({ author: { id: 'u-bob', login: 'bob', name: null, avatarUrl: null } })], null);
         expect(screen.queryByRole('img')).toBeNull();
-        expect(screen.getByText('bob').getAttribute('title')).toBe('bob');
+        expect(screen.getByText('bob')).toBeTruthy();
+    });
+
+    it("puts the exact finish time in the title link's own tooltip, after the title", () => {
+        render([job({ finishedAt: '2026-08-21T13:40:00.000Z' })], null);
+        const link = screen.getByRole('link', { name: 'fix the failing gates' });
+        expect(link.getAttribute('title')).toBe('fix the failing gates · 2026-08-21 13:40');
+    });
+
+    it('sorts Author by the login the cell shows, not by a name it hides', () => {
+        // Logins and names order oppositely: by login amy < zed, by name Aaron < Zoe.
+        const zed = { id: 'u-zed', login: 'zed', name: 'Aaron Doe', avatarUrl: null };
+        const amy = { id: 'u-amy', login: 'amy', name: 'Zoe Doe', avatarUrl: null };
+        const { container } = render(
+            [job({ id: 'a', author: zed, command: 'by zed' }), job({ id: 'b', author: amy, command: 'by amy' })],
+            null
+        );
+        fireEvent.click(screen.getByRole('button', { name: 'Author' }));
+        const th = screen.getByRole('button', { name: 'Author' }).closest('th');
+        expect(th?.getAttribute('aria-sort')).toBe('ascending');
+        const logins = [...container.querySelectorAll('tbody tr .by-user-user')].map((el) => el.textContent);
+        expect(logins).toEqual(['amy', 'zed']);
     });
 
     it.each([
-        ['succeeded', {}, 'Succeeded · Needs review'],
-        ['failed', { status: 'failed' }, 'Failed · Needs review'],
+        ['succeeded', {}, 'Succeeded'],
+        ['failed', { status: 'failed' }, 'Failed'],
         ['marked done', { doneAt: '2026-08-21T13:50:00.000Z' }, 'Done'],
     ] as [string, Partial<Job>, string][])('renders %s as the taskStatusLabel', (_name, over, label) => {
         render([job(over)], null);
         expect(within(screen.getByRole('table')).getByText(label)).toBeTruthy();
+    });
+
+    it('renders status as a dot and text, hiding only a plain success from sight', () => {
+        render([job({ doneAt: '2026-08-21T13:50:00.000Z' }), job({ id: 'f', status: 'failed' })], null);
+        const table = screen.getByRole('table');
+        expect(table.querySelector('.pill')).toBeNull();
+        expect(within(table).getByText('Done').className).toContain('visually-hidden');
+        expect(within(table).getByText('Failed').className).toContain('is-failed');
     });
 
     it('never renders the raw job status', () => {
@@ -156,22 +183,19 @@ describe('the task board section', () => {
         expect(stamp?.getAttribute('title')).toBe('2026-08-21 13:40');
     });
 
-    it('renders the thread wall clock, not the head run’s own slice', () => {
-        // One row per task: the row carries the head run's own banked clock beside the
-        // thread total, and the panel shows the thread figure — what the task view's head clock
-        // shows.
-        render([job({ wallClockMs: 300_000, taskWallClockMs: 1_200_000 })], null);
-        const text = cells().map((cell) => cell.textContent);
-        expect(text).toContain('20m');
-        expect(text).not.toContain('5m');
+    it('drops the Context and Wall clock columns', () => {
+        render([job({ taskWallClockMs: 1_200_000, runtime: null })], null);
+        const headers = screen.getAllByRole('columnheader').map((th) => th.textContent);
+        expect(headers).toEqual(['Task', 'Status', 'Author', 'Finished']);
     });
 
-    it('renders unmeasured context and wall clock as em dashes, never zeros', () => {
-        const { container } = render([job()], null);
-        const text = cells().map((cell) => cell.textContent);
-        expect(text).toContain('—');
-        expect(text).not.toContain('0');
-        expect(container.textContent).not.toContain('NaN');
+    it('opens the task from anywhere in the row through its one title link', () => {
+        const { container } = render([job({})], null);
+        const row = container.querySelector('tbody tr');
+        expect(row?.classList.contains('row-link')).toBe(true);
+        const links = within(row as HTMLElement).getAllByRole('link');
+        expect(links).toHaveLength(1);
+        expect(links[0]?.classList.contains('row-link-target')).toBe(true);
     });
 
     it('links to the full task list after the table', () => {

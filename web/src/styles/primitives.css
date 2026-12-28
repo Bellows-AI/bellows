@@ -99,16 +99,6 @@
         gap: var(--space-2) var(--space-4);
     }
 
-    .page-header-eyebrow {
-        color: var(--ink-muted);
-        flex-basis: 100%;
-        font-size: var(--text-xs);
-        font-weight: 600;
-        letter-spacing: 0.08em;
-        margin: 0;
-        text-transform: uppercase;
-    }
-
     /* The title + description column. `min-width: 0` is load-bearing — this slot carries task
        titles (a command's first line) and must wrap, not push the meta and actions off the page. */
     .page-header-leading {
@@ -306,8 +296,10 @@
     .tabs [role='tab'],
     .tabs [role='radio'] {
         background: transparent;
+        border: 0;
         border-bottom: 2px solid transparent;
         border-radius: 0;
+        box-shadow: none;
         color: var(--ink-muted);
         margin-bottom: -1px;
     }
@@ -431,6 +423,7 @@
         min-height: 40px;
         overflow-wrap: anywhere;
         padding: var(--space-2) var(--space-3);
+        box-shadow: none;
     }
 
     .select-trigger:hover,
@@ -643,6 +636,7 @@
         padding: 5px var(--space-2);
         cursor: pointer;
         user-select: none;
+        box-shadow: none;
     }
 
     table.data th.align-end,
@@ -679,6 +673,35 @@
     table.data.data-compact td {
         padding: var(--space-2) var(--space-2);
         vertical-align: middle;
+    }
+
+    /* A row with a detail page opens it from anywhere in the row: one real link, `.row-link-target`,
+        whose `::after` stretches over the row. Controls inside keep their own clicks, above the
+        stretched area, and the link draws the global focus ring. Never an `onClick` on the row. */
+    .row-link {
+        position: relative;
+    }
+
+    .row-link:hover {
+        background: var(--surface-raised);
+    }
+
+    .row-link-target::after {
+        content: '';
+        inset: 0;
+        position: absolute;
+    }
+
+    .row-link:hover .row-link-target {
+        color: var(--accent);
+    }
+
+    .row-link button:not(.row-link-target),
+    .row-link a:not(.row-link-target),
+    .row-link label,
+    .row-link input {
+        position: relative;
+        z-index: 1;
     }
 
     /* A row's actions, with a hierarchy (issue 411): the common action as a visible button, the
@@ -791,6 +814,11 @@
 
     .kv dt {
         color: var(--ink-muted);
+    }
+
+    /* A row whose value is a control (the consent page's organization select) centers its label on it. */
+    .kv dt:has(+ dd > select) {
+        align-self: center;
     }
 
     /* A value may be one unbroken run (a worktree path, a login): it breaks anywhere rather than
@@ -1184,12 +1212,25 @@
         }
     }
 
+    /* A section header: the title (or its one sentence) and the button beside it. The button's label never
+       wraps; when the two do not fit one line the button drops under the title instead. */
     .panel-head {
         align-items: center;
         display: flex;
-        gap: var(--space-4);
+        flex-wrap: wrap;
+        gap: var(--space-2) var(--space-4);
         justify-content: space-between;
         margin-bottom: var(--space-2);
+    }
+
+    .panel-head > :is(h2, p) {
+        flex: 1 1 16rem;
+        min-width: 0;
+    }
+
+    .panel-head > button {
+        flex: none;
+        white-space: nowrap;
     }
 
     /* A status or type chip: the text is the whole message, the tone only reinforces it. An
@@ -1240,11 +1281,25 @@
         color: var(--accent);
     }
 
-    /* Purple means "question" and nothing else: the Question notification event tag. */
-    .pill-question {
-        background: var(--question-wash);
-        border-color: var(--question-border);
-        color: var(--question);
+    /* A task's status: a dot and plain muted text. Only a failure and a question are emphasized (600,
+       in their own token) — the label always renders, a plain success's merely leaves the eye. */
+    .task-status {
+        align-items: center;
+        color: var(--ink-muted);
+        display: inline-flex;
+        font-size: var(--text-sm);
+        gap: var(--space-2);
+        min-width: 0;
+    }
+
+    .task-status .is-failed {
+        color: var(--lamp-stop);
+        font-weight: 600;
+    }
+
+    .task-status .is-answer {
+        color: var(--accent);
+        font-weight: 600;
     }
 
     /* Tags in a row wrap rather than overlap what follows. */
@@ -1328,6 +1383,7 @@
         display: inline-flex;
         min-height: 0;
         padding: 0;
+        box-shadow: none;
     }
 
     /* A page-level notice: a lamp's wash and edge (the accent's for info), ink text, and the
@@ -1505,6 +1561,7 @@
         text-align: left;
         text-decoration: none;
         width: 100%;
+        box-shadow: none;
     }
 
     .popover-option:hover,
@@ -1699,9 +1756,9 @@
         min-width: 0;
     }
 
-    .usage-figure[aria-current='true'] {
-        border-left: 3px solid var(--accent);
-        padding-left: var(--space-2);
+    .usage-figure[aria-current='true'] .usage-figure-label {
+        color: var(--accent);
+        font-weight: 600;
     }
 
     .usage-figure dd {
@@ -1742,6 +1799,38 @@
 
     .state-note.error {
         color: var(--lamp-stop);
+    }
+
+    /* The loading stand-in: static blocks sized like the rows or card they replace, no animation. */
+    .skeleton-row,
+    .skeleton-card {
+        background: var(--surface-strong);
+        border-radius: var(--radius-lg);
+    }
+
+    .skeleton-row {
+        height: 36px;
+        margin-bottom: var(--space-2);
+    }
+
+    .skeleton-row-list {
+        height: 64px;
+    }
+
+    .skeleton-card {
+        height: 160px;
+    }
+
+    .skeleton-card-form {
+        height: 480px;
+    }
+
+    .skeleton-card-page {
+        height: 60vh;
+    }
+
+    .skeleton-card-inline {
+        height: 225px;
     }
 
     ul.usage-coverage {

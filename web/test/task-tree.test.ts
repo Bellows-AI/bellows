@@ -61,10 +61,10 @@ describe('taskStatusLabel', () => {
     });
 
     it('marks a terminal result the user has not closed as needing review', () => {
-        expect(taskStatusLabel(status({ status: 'succeeded' }))).toBe('Succeeded · Needs review');
-        expect(taskStatusLabel(status({ status: 'failed' }))).toBe('Failed · Needs review');
-        expect(taskStatusLabel(status({ status: 'dead' }))).toBe('Failed · Needs review');
-        expect(taskStatusLabel(status({ status: 'stopped' }))).toBe('Stopped · Needs review');
+        expect(taskStatusLabel(status({ status: 'succeeded' }))).toBe('Succeeded');
+        expect(taskStatusLabel(status({ status: 'failed' }))).toBe('Failed');
+        expect(taskStatusLabel(status({ status: 'dead' }))).toBe('Failed');
+        expect(taskStatusLabel(status({ status: 'stopped' }))).toBe('Stopped');
     });
 
     it('reads a closed task as done, whatever the verdict was', () => {
@@ -100,10 +100,10 @@ describe('taskStatusLabel', () => {
     it('appends the terminal wait reason to the ordinary needs-review copy once the wait has ended', () => {
         expect(
             taskStatusLabel(status({ status: 'succeeded', waitReason: 'review', waitTerminalReason: 'exhausted' }))
-        ).toBe('Succeeded · Needs review · exhausted');
+        ).toBe('Review exhausted');
         expect(
             taskStatusLabel(status({ status: 'failed', waitReason: 'review', waitTerminalReason: 'cancelled' }))
-        ).toBe('Failed · Needs review · cancelled');
+        ).toBe('Failed · cancelled');
     });
 });
 

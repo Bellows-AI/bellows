@@ -7,7 +7,6 @@ import { afterEach, expect, vi } from 'vitest';
 import { LOCAL_AUTHOR } from '../../e2e/fixtures/threads.js';
 import type { Session } from '../src/api/useSession.js';
 import { AppShell } from '../src/components/AppShell.js';
-import { BatchesGate } from '../src/components/BatchesGate.js';
 import { SetupRedirect } from '../src/onboarding/SetupRedirect.js';
 import { SettingsLayout } from '../src/pages/SettingsLayout.js';
 import { TasksLayout } from '../src/pages/TasksLayout.js';
@@ -166,7 +165,6 @@ export const OPEN_BOARD_SESSION: Session = {
     organizations: [],
     mode: 'none',
     mcp: false,
-    batches: false,
     deploymentMode: 'self-hosted',
     subscriptionToken: true,
     githubCredential: 'none',
@@ -244,13 +242,6 @@ export const inTasks = (...children: RouteObject[]): RouteObject => ({
     children,
 });
 
-/** `/batches/*`: behind the deployment flag, as in the app. */
-export const inBatches = (...children: RouteObject[]): RouteObject => ({
-    path: 'batches',
-    element: <BatchesGate />,
-    children,
-});
-
 /** Mounts one element at `path` under a memory data router, for a component that needs router context. */
 export function renderAt(element: ReactNode, path = '/') {
     acceptJsdomSignals();
@@ -278,4 +269,17 @@ export function stubObjectUrls() {
         created,
         revoked,
     };
+}
+
+const SENTENCE_END = /[.!?](\s|$)/g;
+
+/**
+ * The copy guard of a settings page: under the title at most one sentence, and no section description
+ * (a paragraph right under a panel heading). Said in `site/` instead.
+ */
+export function expectQuietSettingsCopy(): void {
+    const description = document.querySelector('.page-header-description');
+    const sentences = (description?.textContent ?? '').match(SENTENCE_END)?.length ?? 0;
+    expect(sentences).toBeLessThanOrEqual(1);
+    expect(document.querySelector('.panel-head + p.muted:not([role])')).toBeNull();
 }

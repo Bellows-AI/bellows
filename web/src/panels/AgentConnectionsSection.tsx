@@ -10,6 +10,7 @@ import {
 import { type ConnectionView, listConnections } from '../api/connections.js';
 import { ConfirmDialog } from '../components/ConfirmDialog.js';
 import { SearchSelect } from '../components/SearchSelect.js';
+import { Skeleton } from '../components/Skeleton.js';
 import { StateNote } from '../components/StateNote.js';
 
 type OwnConnections =
@@ -114,7 +115,7 @@ function DelegationList({
     busy: boolean;
     onRevoke: (row: DelegationView) => void;
 }) {
-    if (list.status === 'loading') return <StateNote state="loading">Loading connections…</StateNote>;
+    if (list.status === 'loading') return <Skeleton shape="rows" label="Loading connections…" />;
     if (list.status === 'error') {
         return (
             <>

@@ -139,6 +139,20 @@ describe('TaskInboxPage tab counts', () => {
         expect(html).not.toContain('inbox-counts');
     });
 
+    it('draws no count, and names none, on a tab whose count is zero', () => {
+        const html = renderInbox({
+            navigation: navigation({ review: 0, running: 2, past: 0, archived: 0 }),
+            items: [taskSummary()],
+            nextCursor: null,
+            initial: false,
+        });
+        // Needs attention (running + review) and Running carry the 2; the zero tabs carry nothing.
+        expect((html.match(/class="inbox-tab-count"/g) ?? []).length).toBe(2);
+        expect(html).toContain('aria-label="Running, 2 across the organization"');
+        expect(html).not.toContain('Past, 0');
+        expect(html).not.toContain('Archived, 0');
+    });
+
     it('reads the same counts whatever the filters', () => {
         const html = renderInbox(
             {
@@ -255,10 +269,10 @@ describe('TaskInboxPage rows', () => {
             initial: false,
         });
         const [row] = rowsOf(html);
-        expect(row).toMatch(/<span class="pill pill-accent"><svg[\s\S]*?<\/svg>Needs answer<\/span>/);
+        expect(row).toContain('<span class="is-answer">Needs answer</span>');
+        expect(row).not.toContain('pill');
         expect(row).not.toContain('Running');
-        // Its turn: the accent edge.
-        expect(row).toMatch(/^<li class="inbox-row inbox-row-turn">/);
+        expect(row).toMatch(/^<li class="inbox-row row-link">/);
     });
 
     it('makes the title the one link to the detail view, with repo, author and a precise age', () => {
@@ -313,30 +327,51 @@ describe('TaskInboxPage rows', () => {
         expect(html).not.toContain('last run words');
     });
 
-    it('draws each state as a toned pill from the one precedence', () => {
+    it('draws each state as dot and plain text from the one precedence, never a pill', () => {
         const { html } = everyState();
         const rows = rowsOf(html);
         expect(rows).toHaveLength(6);
-        expect(rows[0]).toContain('pill pill-ok');
-        expect(rows[1]).toContain('pill pill-done');
+        for (const row of rows) expect(row).not.toContain('pill');
+        expect(rows[0]).toContain('>Running</span>');
+        expect(rows[0]).toContain('sidenav-dot-running');
+        expect(rows[1]).toContain('>Queued</span>');
         expect(rows[2]).toContain('sidenav-dot-stopping');
-        expect(rows[3]).toContain('pill pill-bad');
-        expect(rows[4]).toContain('pill pill-done');
-        expect(rows[5]).toContain('pill pill-done inbox-state-done');
-        const review = renderInbox({
-            navigation: navigation({ review: 1 }),
-            items: [taskSummary()],
-            nextCursor: null,
-            initial: false,
-        });
-        expect(review).toContain('pill pill-accent');
+        expect(rows[3]).toContain('<span class="is-failed">Failed</span>');
+        expect(rows[4]).toContain('>Stopped</span>');
+        expect(rows[5]).toContain('<span class="visually-hidden">Done</span>');
         const waiting = renderInbox({
             navigation: navigation({ review: 1 }),
             items: [taskSummary({ status: 'queued', waitReason: 'review' })],
             nextCursor: null,
             initial: false,
         });
-        expect(waiting).toContain('pill pill-done inbox-state-waiting');
+        expect(waiting).toContain('>Waiting for review</span>');
+    });
+
+    it('hides a plain success label from sight, once, and drops the Needs review suffix', () => {
+        const html = renderInbox({
+            navigation: navigation({ review: 2 }),
+            items: [taskSummary(), taskSummary({ id: '22222222-2222-4222-8222-222222222222', status: 'failed' })],
+            nextCursor: null,
+            initial: false,
+        });
+        const [success, failed] = rowsOf(html) as [string, string];
+        expect(success).toContain('<span class="visually-hidden">Succeeded</span>');
+        expect(success.match(/Succeeded/g)).toHaveLength(1);
+        expect(failed).toContain('<span class="is-failed">Failed</span>');
+        expect(html).not.toContain('Needs review</span>');
+        expect(html).not.toContain('· Needs review');
+    });
+
+    it('names a review that timed out instead of the quiet success', () => {
+        const html = renderInbox({
+            navigation: navigation({ review: 1 }),
+            items: [taskSummary({ waitReason: 'review', waitTerminalReason: 'timed out' })],
+            nextCursor: null,
+            initial: false,
+        });
+        expect(html).toContain('>Review timed out</span>');
+        expect(html).not.toContain('visually-hidden');
     });
 
     it('holds exactly one link per row, and it is the title', () => {
@@ -344,7 +379,7 @@ describe('TaskInboxPage rows', () => {
         for (const row of rowsOf(html)) {
             expect((row.match(/<a /g) ?? []).length).toBe(1);
             expect(row).toMatch(
-                /^<li class="inbox-row[^"]*"><span class="inbox-mark"[^>]*>.*?<\/span><span class="inbox-title"><a /
+                /^<li class="inbox-row[^"]*"><span class="inbox-mark"[^>]*>.*?<\/span><span class="inbox-title"><a class="row-link-target"/
             );
         }
     });
@@ -374,7 +409,7 @@ describe('TaskInboxPage rows', () => {
 });
 
 describe('TaskInboxPage rows — grouping, executor, live line, edges', () => {
-    it('groups the rows under a day heading with its count, in the list order', () => {
+    it('groups the rows under a day heading, in the list order', () => {
         const now = Date.now();
         const html = renderInbox({
             navigation: navigation({ review: 3 }),
@@ -386,20 +421,14 @@ describe('TaskInboxPage rows — grouping, executor, live line, edges', () => {
             nextCursor: null,
             initial: false,
         });
-        const heads = [
-            ...html.matchAll(
-                /<h2 class="inbox-group-head">([^<]*)<span class="inbox-group-count">(\d+)<\/span><\/h2>/g
-            ),
-        ];
-        expect(heads.map((m) => [m[1], m[2]])).toEqual([
-            ['Today', '2'],
-            ['Older', '1'],
-        ]);
+        const heads = [...html.matchAll(/<h2 class="inbox-group-head">([^<]*)<\/h2>/g)];
+        expect(heads.map((m) => m[1])).toEqual(['Today', 'Older']);
+        expect(html).not.toContain('inbox-group-count');
         // The column header is gone: the day headings label the list.
         expect(html).not.toContain('inbox-columns');
     });
 
-    it('shows the executor under the repository when the task names one', () => {
+    it('names the repository as text only, never its executor or an icon', () => {
         const html = renderInbox({
             navigation: navigation({ review: 2 }),
             items: [
@@ -409,9 +438,10 @@ describe('TaskInboxPage rows — grouping, executor, live line, edges', () => {
             nextCursor: null,
             initial: false,
         });
-        const [withExecutor, without] = rowsOf(html);
-        expect(withExecutor).toContain('<span class="inbox-executor">claude-k8s</span>');
-        expect(without).not.toContain('inbox-executor');
+        const [withExecutor] = rowsOf(html);
+        expect(withExecutor).not.toContain('claude-k8s');
+        expect(withExecutor).not.toContain('inbox-executor');
+        expect(withExecutor).not.toContain('inbox-repo-name"><svg');
     });
 
     it("marks a running task's activity as live, and a finished summary as not", () => {
@@ -445,7 +475,12 @@ describe('TaskInboxPage rows — grouping, executor, live line, edges', () => {
             initial: false,
         });
         const classes = rowsOf(html).map((row) => row.match(/^<li class="([^"]*)"/)?.[1]);
-        expect(classes).toEqual(['inbox-row inbox-row-turn', 'inbox-row inbox-row-failed', 'inbox-row', 'inbox-row']);
+        expect(classes).toEqual([
+            'inbox-row row-link',
+            'inbox-row row-link',
+            'inbox-row row-link',
+            'inbox-row row-link',
+        ]);
     });
 });
 
@@ -484,12 +519,31 @@ describe('TaskInboxPage page states', () => {
         expect(html).not.toContain('No tasks match');
     });
 
+    it.each([
+        ['attention', 'Nothing needs your attention'],
+        ['running', 'Nothing is running'],
+        ['past', 'No past tasks'],
+        ['archived', 'No archived tasks'],
+    ])('names the empty %s tab, with no Clear filters, when nothing narrows it', (state, note) => {
+        const html = renderInbox({
+            navigation: navigation({ review: 3 }),
+            items: [],
+            nextCursor: null,
+            initial: false,
+            filters: { state, q: null, repo: null, author: null, sort: 'newest' } as UseTasks['filters'],
+        });
+        expect(html).toContain(`<p class="state-note">${note}</p>`);
+        expect(html).not.toContain('No tasks match');
+        expect(html).not.toContain('Clear filters</a>');
+    });
+
     it('answers a filtered empty set with Clear filters, never the first-task CTA', () => {
         const html = renderInbox({
             navigation: navigation({ review: 3 }),
             items: [],
             nextCursor: null,
             initial: false,
+            filters: { state: 'attention', q: 'nothing', repo: null, author: null, sort: 'newest' },
         });
         expect(html).toContain('No tasks match these filters');
         expect(html).toContain('href="/tasks"');
@@ -512,6 +566,10 @@ describe('TaskInboxPage page states', () => {
         expect(html).toContain('Retry');
         // Nothing was ever shown, so there is no "last successful update" to fall back on.
         expect(html).not.toContain('showing the last successful update');
+        // A failed read is not an empty tab: no tab's "nothing here" line, and no filter wording.
+        for (const note of ['Nothing needs your attention', 'Nothing is running', 'No past tasks', 'No archived tasks'])
+            expect(html).not.toContain(note);
+        expect(html).not.toContain('No tasks match');
     });
 
     it('keeps the rows beside the refresh error', () => {
@@ -553,12 +611,13 @@ describe('TaskInboxPage states and tabs', () => {
 
     it('says loading, no-results and a failed first page through the shared state note', () => {
         const loading = renderInbox({ navigation: null, items: null, nextCursor: null, initial: true });
-        expect(loading).toContain('<p class="state-note" role="status">Loading tasks…</p>');
+        expect(loading).toContain('role="status"><span class="visually-hidden">Loading tasks…</span>');
         const none = renderInbox({
             navigation: navigation({ review: 3 }),
             items: [],
             nextCursor: null,
             initial: false,
+            filters: { state: 'attention', q: 'nothing', repo: null, author: null, sort: 'newest' },
         });
         expect(none).toContain('<p class="state-note">No tasks match these filters</p>');
         const failed = renderInbox({

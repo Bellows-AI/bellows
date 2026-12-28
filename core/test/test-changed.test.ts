@@ -543,8 +543,8 @@ describe('what a changed web panel selects over the real tree', () => {
         // The suites mounting the page that renders it, and the suites that mount the whole app.
         expect(selected.sort()).toEqual([
             'web/test/auth.dom.test.tsx',
-            'web/test/integrations-catalog.dom.test.tsx',
-            'web/test/integrations-overview.dom.test.tsx',
+            'web/test/integration-detail.dom.test.tsx',
+            'web/test/integrations-page.dom.test.tsx',
             'web/test/integrations-state-matrix.dom.test.tsx',
             'web/test/navigation.dom.test.tsx',
             'web/test/onboarding-steps.dom.test.tsx',

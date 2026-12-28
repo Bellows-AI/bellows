@@ -144,6 +144,7 @@ function RunResponseBody({
     onOpenChange,
     liveRef,
     questions,
+    waitingForPerson,
 }: {
     terminal: boolean;
     job: Job;
@@ -151,6 +152,8 @@ function RunResponseBody({
     onOpenChange: (open: boolean) => void;
     liveRef?: Ref<HTMLPreElement> | undefined;
     questions: ReactNode;
+    /** A question or a connection request is open: the run is waiting for a member, not an executor. */
+    waitingForPerson: boolean;
 }) {
     const hasOutput = job.output !== null;
     if (!terminal) {
@@ -160,7 +163,7 @@ function RunResponseBody({
                 {questions}
                 {hasOutput ? (
                     <RawOutput text={job.output!} open={open} live onOpenChange={onOpenChange} liveRef={liveRef} />
-                ) : (
+                ) : waitingForPerson ? null : (
                     <p className="muted">Waiting for the executor…</p>
                 )}
             </>
@@ -223,12 +226,12 @@ function RunNotes({ job }: { job: Job }) {
             {job.workflowNode !== null ? <span className="muted">node {job.workflowNode}</span> : null}
             <ActingForNote job={job} />
             {job.stoppedBy !== null ? (
-                <span className="pill chat-stop">
+                <span className="muted">
                     {job.status === 'stopped' ? 'stopped by' : 'stop requested by'} {job.stoppedBy.login}
                 </span>
             ) : null}
-            {job.doneAt !== null ? <span className="pill chat-done">done</span> : null}
-            {job.doneBy !== null ? <span className="pill chat-done">done by {job.doneBy.login}</span> : null}
+            {job.doneAt !== null ? <span className="muted">done</span> : null}
+            {job.doneBy !== null ? <span className="muted">done by {job.doneBy.login}</span> : null}
         </p>
     );
 }
@@ -276,6 +279,10 @@ export function TaskRun({
                 onOpenChange={setOpen}
                 liveRef={liveRef}
                 questions={<RunQuestions job={job} onAnswer={onAnswer} connect={connect} />}
+                waitingForPerson={
+                    job.questions.some((question) => question.answerable) ||
+                    (connect !== undefined && job.integrationRequirements.length > 0)
+                }
             />
             <RunNotes job={job} />
         </article>
@@ -442,7 +449,11 @@ function GateRow({ gate, terminal }: { gate: GateCheck; terminal: boolean }) {
                         {running ? <span className="run-spinner" aria-hidden="true" /> : null}
                         {gateStatusLabel(gate.status, terminal)}
                     </span>
-                    {gate.exitCode !== null ? <span className="chat-exit">exit {gate.exitCode}</span> : null}
+                    {/* A passed check's exit 0 is no news, and red would call it a failure; a code
+                        that contradicts the verdict is still shown. */}
+                    {gate.exitCode !== null && !(gate.status === 'passed' && gate.exitCode === 0) ? (
+                        <span className="chat-exit">exit {gate.exitCode}</span>
+                    ) : null}
                 </summary>
                 <GateResultView result={gate.result} />
                 {gate.output !== null ? (

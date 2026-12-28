@@ -1,9 +1,10 @@
 import type { ReactNode, RefObject } from 'react';
 import type { InstallationRepo } from '../api/useRepos.js';
 import { Icon } from './Icon.js';
+import { Skeleton } from './Skeleton.js';
 import { StateNote } from './StateNote.js';
 import { commitDate } from '../format.js';
-import { NOT_AVAILABLE, repoKey } from './repository-setup.js';
+import { repoKey } from './repository-setup.js';
 import { ScrollRegion } from './ScrollRegion.js';
 import { useEndReached } from './use-end-reached.js';
 
@@ -16,11 +17,6 @@ import { useEndReached } from './use-end-reached.js';
  * does not check them out, so nothing here states a selection, a clone or a size.
  */
 
-/** An unreported fact, in words (never `0`, never a bare dash). */
-function NotAvailable() {
-    return <span className="repo-na">{NOT_AVAILABLE}</span>;
-}
-
 type Installation = { account: string | null; repositorySelection: 'all' | 'selected' | null } | null;
 
 export interface RepositoryListNoticesProps {
@@ -28,10 +24,10 @@ export interface RepositoryListNoticesProps {
     /** When the cached list was fetched — shown beside the cached warning, never faked. */
     fetchedAt?: string | null;
     /**
-     * The list's transient posture — loading in flight, or a hard failure with no rows in hand.
-     * Stated here because an absent list is not an empty one.
+     * The list's hard failure with no rows in hand. Stated here because an absent list is not an empty
+     * one; the first read's loading is the list's own skeleton, below the search field.
      */
-    listNotice: { state: 'loading' | 'error'; text: string } | null;
+    listNotice: { state: 'error'; text: string } | null;
 }
 
 /** The installation line's sentence, or null when there is no installation to name yet. */
@@ -43,23 +39,16 @@ function installationNote(installation: Installation): string | null {
     return `Installation: ${installation.account ?? 'GitHub App'}${scope}.`;
 }
 
-/** The header's one muted line: the organization and the GitHub installation it reads from. */
-export function RepositoryHeaderMeta({
-    organization,
-    installation,
-}: {
-    organization: string | null;
-    installation: Installation;
-}) {
-    const parts = [organization ? `Organization: ${organization}` : null, installationNote(installation)];
-    const line = parts.filter(Boolean).join(' · ');
+/** The header's one muted line: the GitHub installation the list reads from. The organization is the app header's. */
+export function RepositoryHeaderMeta({ installation }: { installation: Installation }) {
+    const line = installationNote(installation);
     return line ? <span className="muted">{line}</span> : null;
 }
 
 export function RepositoryListNotices({ cachedError, fetchedAt, listNotice }: RepositoryListNoticesProps) {
     return (
         <>
-            {listNotice ? <StateNote state={listNotice.state}>{listNotice.text}</StateNote> : null}
+            {listNotice ? <StateNote state="error">{listNotice.text}</StateNote> : null}
             {cachedError ? (
                 <StateNote state="error">
                     Showing a cached list{fetchedAt ? ` from ${commitDate(fetchedAt)}` : ''}: {cachedError}
@@ -78,13 +67,15 @@ export interface RepositorySetupListProps {
     onConfigure: (key: string) => void;
     /** A successful response arrived: only then may "no match" be stated. */
     loaded: boolean;
+    /** The first read is in flight with nothing to show: the list's place holds a skeleton, never above the search. */
+    firstRead: boolean;
     /** The count line beside the search; null before the search answered. */
     countText: string | null;
     /** The next page: the end sentinel and its failure. */
     more: { hasMore: boolean; loadingMore: boolean; error: string | null; onEnd: () => void; onRetry: () => void };
 }
 
-/** One repository's row: identity, branch and Configure. */
+/** One repository's row: its name is the button that opens it; the branch is said only when GitHub reports one. */
 function RepositoryRow({
     repo,
     configured,
@@ -92,25 +83,27 @@ function RepositoryRow({
 }: { repo: InstallationRepo } & Pick<RepositorySetupListProps, 'configured' | 'onConfigure'>) {
     const key = repoKey(repo);
     return (
-        <tr className={configured === key ? 'repo-row-configured' : undefined}>
+        <tr className={configured === key ? 'row-link repo-row-configured' : 'row-link'}>
             <td data-label="Repository">
-                <span className="repo-name" title={key}>
+                <button
+                    type="button"
+                    className="tertiary row-link-target repo-name"
+                    title={key}
+                    aria-current={configured === key}
+                    onClick={() => onConfigure(key)}
+                >
                     <Icon name="repo" />
                     {key}
-                </span>{' '}
-                <span className="pill">{repo.private ? 'Private' : 'Public'}</span>
+                </button>
+                {repo.private ? <span className="muted">Private</span> : null}
             </td>
             <td data-label="Branch">
-                <span className="repo-branch">
-                    <Icon name="git-branch" />
-                    {repo.defaultBranch ?? <NotAvailable />}
-                </span>
-            </td>
-            <td>
-                <button type="button" aria-current={configured === key} onClick={() => onConfigure(key)}>
-                    Configure
-                    <Icon name="chevron-right" />
-                </button>
+                {repo.defaultBranch ? (
+                    <span className="repo-branch">
+                        <Icon name="git-branch" />
+                        {repo.defaultBranch}
+                    </span>
+                ) : null}
             </td>
         </tr>
     );
@@ -135,6 +128,7 @@ export function RepositorySetupList({
     configured,
     onConfigure,
     loaded,
+    firstRead,
     countText,
     more,
 }: RepositorySetupListProps) {
@@ -175,9 +169,6 @@ export function RepositorySetupList({
                                 <tr>
                                     <th scope="col">Repository</th>
                                     <th scope="col">Branch</th>
-                                    <th scope="col">
-                                        <span className="visually-hidden">Configure</span>
-                                    </th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -205,6 +196,8 @@ export function RepositorySetupList({
                         </div>
                     ) : null}
                 </>
+            ) : firstRead ? (
+                <Skeleton shape="rows" label="Loading repositories…" />
             ) : (
                 <RepositoryListEmpty loaded={loaded} search={search} />
             )}

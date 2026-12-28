@@ -72,18 +72,6 @@
         width: 8px;
     }
 
-    .toolbar-value {
-        align-items: center;
-        background: var(--surface-sunken);
-        border: 1px solid var(--line);
-        border-radius: var(--radius-lg);
-        color: var(--ink);
-        display: inline-flex;
-        font: inherit;
-        min-height: 30px;
-        padding: 5px 10px;
-    }
-
     /* Custom opens this dialog (issue 246) rather than an inline expansion: the Range trigger
        stays a single control, and the draft form floats over the dimmed page in the shared
        `dialog` panel, at the task-remove and unsaved-changes confirmations' width. */
@@ -334,6 +322,7 @@
         display: inline-flex;
         justify-content: center;
         padding: 0;
+        box-shadow: none;
     }
 
     .info-tip-button:hover,
@@ -423,7 +412,7 @@
         max-width: 52ch;
     }
 
-    /* Recent tasks' heading row: the title and its Task board source pill. */
+    /* Recent tasks' heading row: the title and its View all link. */
     .recent-tasks-head {
         align-items: center;
         display: flex;
@@ -440,9 +429,41 @@
         margin-inline-start: auto;
     }
 
-    /* A status pill is words, not a figure: it keeps the sans face the mono data cells would hand it. */
-    .recent-tasks td .pill {
-        font-family: var(--font-sans);
+    /* The title takes the width the other columns leave and is cut with an ellipsis: table cells are
+       nowrap, so without this a long title sets the table's width and pushes Status and Author out of
+       the panel. `max-width: 0` with `width: 100%` is the auto-layout form of "take the rest". */
+    .recent-tasks .data td:first-child {
+        max-width: 0;
+        min-width: 12ch;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        width: 100%;
+    }
+
+    /* On a phone a row stacks: the title on its own line, then status, author and time on the next, so the last
+       column is never cut by the panel's edge. The header row steps aside, as on every card list. */
+    @media (max-width: 640px) {
+        .recent-tasks .data thead {
+            display: none;
+        }
+
+        .recent-tasks .data tbody tr {
+            align-items: baseline;
+            column-gap: var(--space-3);
+            display: flex;
+            flex-wrap: wrap;
+            padding: var(--space-2) 0;
+        }
+
+        .recent-tasks .data td {
+            border-bottom: 0;
+            padding: 0;
+        }
+
+        .recent-tasks .data td:first-child {
+            flex: 0 0 100%;
+            max-width: none;
+        }
     }
 
     .chart-wrap {
@@ -672,6 +693,7 @@
         font-size: var(--text-sm);
         margin-inline-start: var(--space-2);
         padding: 0;
+        box-shadow: none;
     }
 
     .usage-by-model {

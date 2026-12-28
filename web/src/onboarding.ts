@@ -226,53 +226,6 @@ export const firstInvalidOrg = (
     return null;
 };
 
-/** One line of the final "Your selection" summary. */
-export interface SummaryRow {
-    id: string;
-    account: string;
-    label: string;
-    active: boolean;
-}
-
-/** One org's summary label: its tracking mode, spelled out — the same three sentences the
- * disclosure's collapsed summary uses. */
-const orgSummaryLabel = (draft: OrgDraft): string => {
-    if (draft.mode === 'all') return 'All current and future repositories';
-    if (draft.listing.kind === 'ready') {
-        return `${draft.chosen.size} specific ${draft.chosen.size === 1 ? 'repository' : 'repositories'}`;
-    }
-    return 'Specific repositories (not reviewable right now)';
-};
-
-/**
- * The summary's rows: one per selected org, payload order, naming its mode — "All current and
- * future repositories", "N specific repositories", or the not-reviewable mark for a specific
- * choice under no readable listing. The active org is the requested one when it is selected,
- * otherwise the first selected org; nothing selected means nothing to summarize.
- */
-export const summaryRows = (
-    installations: ReadonlyArray<{ id: string; account: string }>,
-    selected: ReadonlySet<string>,
-    drafts: ReadonlyMap<string, OrgDraft>,
-    requestedOrgId: string | null
-): SummaryRow[] => {
-    const rows: SummaryRow[] = [];
-    for (const installation of installations) {
-        if (!selected.has(installation.id)) continue;
-        const draft = drafts.get(installation.id);
-        if (!draft) continue;
-        rows.push({
-            id: installation.id,
-            account: installation.account,
-            label: orgSummaryLabel(draft),
-            active: false,
-        });
-    }
-    const active = rows.find((row) => row.id === requestedOrgId) ?? rows[0];
-    if (active) rows[rows.indexOf(active)]!.active = true;
-    return rows;
-};
-
 /** How the screen names the signed-in person — display name plus login, or the login alone —
  * and the initial its avatar fallback shows. No email, no numeric id, no token. */
 export interface IdentityView {

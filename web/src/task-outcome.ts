@@ -143,13 +143,20 @@ export function threadInterruptions(jobs: Job[]): ThreadInterruption[] {
         .sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
 }
 
-/** A gate status's pill tone: passed is the ok lamp, failed the bad one, a running gate grey. */
+/** The names of the gates that failed, in the order the run listed them. */
+export const failedGateNames = (gates: GateCheck[] | null | undefined): string[] =>
+    (gates ?? []).filter((gate) => gate.status === 'failed').map((gate) => gate.name);
+
+/**
+ * A gate status's mark: only the exceptions wear a pill — failed the bad one, a running gate grey.
+ * Passed, pending and skipped are plain muted text: nothing to act on, nothing to look at.
+ */
 export const GATE_PILL: Record<GateCheck['status'], string> = {
-    passed: 'pill pill-ok',
+    passed: 'muted',
     failed: 'pill pill-bad',
     running: 'pill pill-done',
-    pending: 'pill',
-    skipped: 'pill',
+    pending: 'muted',
+    skipped: 'muted',
 };
 
 /** A gate status in the reader's words: a gate left `pending` on a finished run never ran. */

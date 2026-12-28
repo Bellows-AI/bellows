@@ -5,6 +5,7 @@ import { AccessTokenDialog } from './AccessTokenDialog.js';
 import { ConfirmDialog } from '../components/ConfirmDialog.js';
 import { taskTime } from '../format.js';
 import { StateNote } from '../components/StateNote.js';
+import { Skeleton } from '../components/Skeleton.js';
 
 /** One token row: its label and timestamps, and Revoke — or the fact that it already is one.
  * Split out of `AccessTokensPanel` so its own conditional cell does not add to the panel's
@@ -33,16 +34,14 @@ function AccessTokenRow({ token, flash, onRevoke }: { token: AccessTokenView; fl
     );
 }
 
-/** The token table, or the dashed empty state with its own New token button. Split out of
+/** The token table, or the empty state's one line (the panel head holds the only New token button). Split out of
  * `AccessTokensPanel` so its conditionals do not add to the panel's cognitive complexity. */
 function TokenList({
     tokens,
     loading,
     emptyText,
     failed,
-    ready,
     flash,
-    onNew,
     onRevoke,
 }: {
     tokens: readonly AccessTokenView[];
@@ -50,23 +49,13 @@ function TokenList({
     emptyText: string;
     /** The latest read failed: an empty list is then unconfirmed, never "none yet". */
     failed: boolean;
-    /** The first list read has succeeded: until then a token cannot be created. */
-    ready: boolean;
     flash: ReadonlySet<string>;
-    onNew: () => void;
     onRevoke: (id: string) => void;
 }) {
-    if (loading) return <p className="muted">Loading…</p>;
+    if (loading) return <Skeleton shape="rows" label="Loading…" />;
     if (tokens.length === 0 && failed) return null;
     if (tokens.length === 0) {
-        return (
-            <div className="token-empty">
-                <p className="muted">{emptyText}</p>
-                <button type="button" className="primary token-new" disabled={!ready} onClick={onNew}>
-                    New token
-                </button>
-            </div>
-        );
+        return <StateNote state="empty">{emptyText}</StateNote>;
     }
     return (
         <table className="data">
@@ -251,9 +240,7 @@ export function AccessTokensPanel({
                 loading={loading}
                 emptyText={EMPTY_TEXT[scope]}
                 failed={error !== null}
-                ready={ready}
                 flash={flash}
-                onNew={() => setCreating(true)}
                 onRevoke={(id) => setPending(tokens.find((t) => t.id === id) ?? null)}
             />
             <AccessTokenDialog

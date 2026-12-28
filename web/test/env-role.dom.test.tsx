@@ -3,7 +3,7 @@ import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { ENV_ADMIN_NOTE } from '../src/panels/EnvVarsSection.js';
-import { SettingsOrganizationPage } from '../src/pages/SettingsOrganizationPage.js';
+import { organizationRoute } from './organization-route.js';
 import { SettingsRepositoriesPage } from '../src/pages/SettingsRepositoriesPage.js';
 import { SettingsWorkspacePage } from '../src/pages/SettingsWorkspacePage.js';
 import { inSettings, inShell, renderPage, stubFetch } from './dom.js';
@@ -13,7 +13,7 @@ const renderPageAt = (path: string) =>
     renderPage(path, [
         inShell(
             inSettings(
-                { path: 'organization', element: <SettingsOrganizationPage /> },
+                organizationRoute,
                 { path: 'repos', element: <SettingsRepositoriesPage /> },
                 { path: 'workspace', element: <SettingsWorkspacePage /> }
             )
@@ -56,7 +56,7 @@ const writeControls = (editor: ReturnType<typeof within>) => [
 ];
 
 async function orgEditor() {
-    renderPageAt('/settings/organization');
+    renderPageAt('/settings/organization/variables');
     const editor = within(await screen.findByRole('region', { name: 'Organization variables' }));
     await editor.findByText('ORG_FLAG');
     return editor;
@@ -65,7 +65,7 @@ async function orgEditor() {
 async function repoEditor() {
     const user = userEvent.setup();
     renderPageAt('/settings/repos');
-    await user.click(await screen.findByRole('button', { name: 'Configure' }));
+    await user.click(await screen.findByRole('button', { name: REPO }));
     const editor = within(await screen.findByRole('region', { name: REPO }));
     await editor.findByText('REPO_FLAG');
     return editor;

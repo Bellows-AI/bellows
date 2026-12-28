@@ -14,7 +14,7 @@ description: "What Bellows connects to, what each connection lets tasks do, and 
 | Webhook | Replay finished events for add-ons | An admin, through a URL |
 | Model providers | The key and endpoint an executor's model runs on | You (your own) or an admin (the organization's), under **Settings → Providers and executors** |
 
-Open **Settings → Integrations** to see what you have connected. **Browse integrations** lists everything available.
+Open **Settings → Integrations**. One list shows GitHub, Jira and Linear. Click **Connect** on a row to connect it. A connected Jira or Linear row shows its site and account, and opens that connection's page when you click anywhere on it. Several connections of one service are several rows. A row says **Needs reconnect** when its connection needs you; the row menu has **Connect another**.
 
 ## Model provider connections
 
@@ -54,7 +54,7 @@ Connect Jira so that a task can read a ticket. Tasks can look issues up. If you 
 
 <Steps>
   <Step title="Open Integrations">
-    Go to **Settings → Integrations**, then **Browse integrations**, and choose **Jira**.
+    Go to **Settings → Integrations** and find the **Jira** row.
   </Step>
   <Step title="Connect">
     Click **Connect**. In the **Connect Jira** dialog you can:
@@ -80,7 +80,7 @@ One Atlassian account can be connected in several Bellows organizations, and eac
 
 ### The organization's Jira connection
 
-An admin can add one Jira connection for the whole organization, backed by an Atlassian service account. Go to **Settings → Integrations**, section **Organization connections**, and click **Add organization Jira connection**. Fill **Jira site**, **Service account email** and **API token** (a scoped API token of the service account), then click **Save connection**. Bellows checks the token with Jira before it saves it, and never shows it again. **Replace token** swaps the token, and **Remove** ends the connection. Members see the connection read-only.
+An admin can add one Jira connection for the whole organization, backed by an Atlassian service account. Go to **Settings → Integrations**, open the **Jira** row menu and choose **Connect for the whole organization**. Fill **Jira site**, **Service account email** and **API token** (a scoped API token of the service account), then click **Save connection**. Bellows checks the token with Jira before it saves it, and never shows it again. The connection shows as its own row, **Connected for the organization**. Its row menu has **Replace token**, which swaps the token, and **Remove**, which ends the connection. Members see the row without a menu.
 
 When Jira rejects the token, the connection shows **Needs attention** until an admin replaces it. On a task, the connection picker lists it as **Organization**, and picks it for you when you have no Jira connection of your own.
 
@@ -100,7 +100,7 @@ Connect Linear so that a task can read an issue. Tasks can look issues up, searc
 
 <Steps>
   <Step title="Open Integrations">
-    Go to **Settings → Integrations**, then **Browse integrations**, and choose **Linear**.
+    Go to **Settings → Integrations** and find the **Linear** row.
   </Step>
   <Step title="Connect">
     Click **Connect**. In the **Connect Linear** dialog you can turn on **Allow adding comments**. Without it tasks can only look Linear up.
@@ -128,7 +128,7 @@ Discord sends task events to a channel you choose. It uses a webhook, not an acc
   </Step>
   <Step title="Add the notification in Bellows">
     - **Settings → Workspace**, section **My notifications**, for updates to your own tasks.
-    - **Settings → Organization**, section **Organization notifications**, for a channel shared by the whole organization. Admins can write it.
+    - **Settings → Organization**, tab **Notifications**, for a channel shared by the whole organization. Admins can write it.
 
     Click **Add notification**, choose the **Channel** (Discord), paste the **Webhook URL** and pick the **Events**.
   </Step>
@@ -143,7 +143,7 @@ The webhook URL is stored encrypted and never shown again. When you edit a notif
 
 ## Webhook for replay add-ons
 
-A webhook tells an add-on that a replay finished, so it does not have to poll. An admin opens **Settings → Organization**, section **Organization notifications**, clicks **Add notification**, chooses the channel **Webhook**, pastes an https URL (stored encrypted, never shown again) and keeps the event **Replay finished**.
+A webhook tells an add-on that a replay finished, so it does not have to poll. An admin opens **Settings → Organization**, tab **Notifications**, clicks **Add notification**, chooses the channel **Webhook**, pastes an https URL (stored encrypted, never shown again) and keeps the event **Replay finished**.
 
 Factory posts one JSON request per finished replay with the keys `event`, `eventId`, `id` (the replay), `sourceId` (null when the source was deleted), `status` (`succeeded`, `failed`, `dead` or `stopped`), `startExact`, `occurredAt` and `link`, and the headers `x-factory-event` and `x-factory-delivery`.
 

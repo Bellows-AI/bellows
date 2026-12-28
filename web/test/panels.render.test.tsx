@@ -425,7 +425,7 @@ describe('token usage series granularity', () => {
     it('names the buckets beside the legend, with no paragraph before the chart', () => {
         expect(telemetry.series.granularity).toBe('week');
         const weeklyHtml = renderToStaticMarkup(<TokenUsagePanel telemetry={telemetry} meta={telemetryMeta()} />);
-        expect(weeklyHtml).toContain('>By ISO week</span>');
+        expect(weeklyHtml).toContain('>Weekly</span>');
         expect(weeklyHtml).toContain('panel panel-compact');
         expect(weeklyHtml).not.toContain('<p class="muted">');
         expect(weeklyHtml.indexOf('<svg')).toBeGreaterThan(-1);

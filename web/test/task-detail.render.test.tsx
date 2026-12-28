@@ -137,7 +137,7 @@ describe('TaskDetail — the follow-up composer states', () => {
             label: 'a task the user has already marked done offers no composer, and shows the verdict',
             args: { jobs: [job({ doneAt: '2026-09-01T13:00:00.000Z' })] },
             composer: false,
-            has: ['chat-done'],
+            has: ['<span class="muted">done</span>'],
         },
         // Only done closes a task: a run that never reported a session — an opencode
         // task, an agent-less workflow step — still takes a follow-up, which the board starts fresh.
@@ -248,12 +248,31 @@ describe('TaskDetail — checks', () => {
         expect(html).toContain('<details');
     });
 
-    it('draws only the counts that happened — "0 failed" is no news, and never a pill', () => {
+    it('draws only the counts that happened — "0 failed" is no news — and a passed count is plain text', () => {
         const html = renderDetail({ jobs: [job({ gates: [gates[0]!] })] });
         // One count row: the Verification tile's head.
-        expect(html.match(/<span class="pill pill-ok">1(<!-- -->)? (<!-- -->)?passed<\/span>/g)?.length).toBe(1);
+        expect(html.match(/<span class="muted">1(<!-- -->)? (<!-- -->)?passed<\/span>/g)?.length).toBe(1);
         expect(html).not.toMatch(/>0(<!-- -->)? (<!-- -->)?(failed|running)</);
         expect(html).not.toContain('pill-bad');
+        expect(html).not.toContain('pill-ok');
+    });
+
+    it('a passed check is plain text with no exit code; a failed one keeps its pill and code', () => {
+        const html = renderDetail({ jobs: [job({ gates })] });
+        const row = (name: string) => {
+            const from = html.indexOf(`<span>${name}</span>`);
+            return html.slice(from, html.indexOf('</summary>', from));
+        };
+        expect(row('test')).toContain('<span class="muted">passed</span>');
+        expect(row('test')).not.toContain('exit');
+        expect(row('test')).not.toContain('pill');
+        expect(row('lint')).toContain('<span class="pill pill-bad">failed</span>');
+        expect(row('lint')).toContain('exit 1');
+    });
+
+    it('shows a code that contradicts a passed verdict', () => {
+        const odd = [{ name: 'test', status: 'passed' as const, exitCode: 3, output: '' }];
+        expect(renderDetail({ jobs: [job({ gates: odd })] })).toContain('exit 3');
     });
 
     it('opens failed gates and leaves passed ones collapsed', () => {
@@ -280,7 +299,7 @@ describe('TaskDetail — checks', () => {
         });
         const start = html.indexOf('task-section-aside', html.indexOf('task-verification'));
         const counts = html.slice(start, html.indexOf('</summary>', start));
-        expect(counts).toContain('pill pill-ok');
+        expect(counts).not.toContain('pill-ok');
         expect(counts).toContain('pill pill-bad');
         expect(counts).toContain('pill pill-done');
         expect(counts.indexOf('failed')).toBeLessThan(counts.indexOf('passed'));
@@ -590,13 +609,15 @@ describe('TaskDetail — main column', () => {
         const rail = layout.slice(layout.indexOf('task-rail'), layout.indexOf('task-main'));
         const main = layout.slice(layout.indexOf('task-main'));
         const orderIn = (region: string, headings: string[]) => {
-            const order = headings.map((h) => region.indexOf(`<h2>${h}</h2>`));
+            const order = headings.map((h) => region.indexOf(`>${h}</h2>`));
             expect(order.every((at) => at >= 0)).toBe(true);
             expect(order).toEqual([...order].sort((a, b) => a - b));
         };
         orderIn(main, ['Conversation']);
         // The follow-up input docks under the conversation, with no heading of its own.
-        expect(main.indexOf('<h2>Conversation</h2>')).toBeLessThan(main.indexOf('id="follow-up-command"'));
+        expect(main.indexOf('<h2 class="visually-hidden">Conversation</h2>')).toBeLessThan(
+            main.indexOf('id="follow-up-command"')
+        );
         // Controls first, then the tiles in the mockup's order.
         expect(rail.indexOf('task-controls')).toBeLessThan(rail.indexOf('<h2>Outcome</h2>'));
         orderIn(rail, ['Outcome', 'Verification', 'Task activity', 'Services']);

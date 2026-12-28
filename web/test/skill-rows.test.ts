@@ -5,7 +5,7 @@ import {
     managedHiddenNote,
     needsOf,
     shadowedForMe,
-    versionLabel,
+    updatedDate,
 } from '../src/settings/skill-rows.js';
 
 const stored = (over: Partial<StoredSkill> = {}): StoredSkill => ({
@@ -93,9 +93,9 @@ describe('builtinHiddenNote', () => {
     });
 });
 
-describe('versionLabel', () => {
-    it('is the 7-character sha and the date, without the author', () => {
-        expect(versionLabel(stored().current)).toBe('abcdef0 · 2026-11-03');
+describe('updatedDate', () => {
+    it('is the date of the current version, without the sha or the author', () => {
+        expect(updatedDate(stored().current)).toBe('2026-11-03');
     });
 });
 

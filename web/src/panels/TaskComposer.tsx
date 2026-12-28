@@ -355,21 +355,6 @@ function ListPending({ loading, error, onRetry }: { loading: string; error: stri
 }
 
 /**
- * The composer's stand-in while the session is still being checked: the held draft belongs to a
- * session, so nothing is restored — and nothing is typed over — before the session is known.
- * Static blocks, no shimmer.
- */
-export function TaskComposerSkeleton() {
-    return (
-        <section className="panel composer-skeleton" aria-busy="true">
-            <p className="muted">Loading your draft…</p>
-            <div className="composer-skeleton-block" />
-            <div className="composer-skeleton-line" />
-        </section>
-    );
-}
-
-/**
  * The guided new-task composer, the default right pane of the tasks area.
  *
  * Props in, markup out — every fetch lives in the hooks the pages own (`useWorkspace`, `useJobs`,
@@ -531,7 +516,6 @@ export function TaskComposer({
                     </p>
                 ) : null}
                 <RestoredNotices notices={composer.notices} onDismiss={composer.dismissNotices} />
-                <h2 className="composer-heading">What should we work on?</h2>
                 <ChatInput
                     id={PROMPT_ID}
                     label="What should the agent do?"

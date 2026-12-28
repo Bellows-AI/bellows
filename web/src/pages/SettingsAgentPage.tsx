@@ -5,6 +5,7 @@ import { draftOf, emptyDraft } from '../agents/agent-draft.js';
 import { useAgent } from '../api/useAgents.js';
 import { trackedRepos } from '../api/useRepos.js';
 import { PageHeader } from '../components/PageHeader.js';
+import { Skeleton } from '../components/Skeleton.js';
 import { StateNote } from '../components/StateNote.js';
 import { AgentDetailHeader } from '../panels/AgentDetailHeader.js';
 import { AgentForm } from '../panels/AgentForm.js';
@@ -25,7 +26,7 @@ export function SettingsAgentPage() {
     return (
         <>
             {id === undefined ? (
-                <PageHeader eyebrow="Settings · Agents" title={title} />
+                <PageHeader title={title} />
             ) : (
                 <AgentDetailHeader
                     agentId={id}
@@ -34,7 +35,7 @@ export function SettingsAgentPage() {
                     isAdmin={isAdmin}
                 />
             )}
-            {read.status === 'loading' ? <StateNote state="loading">Loading the agent…</StateNote> : null}
+            {read.status === 'loading' ? <Skeleton shape="card" size="form" label="Loading the agent…" /> : null}
             {read.status === 'error' ? <StateNote state="error">{read.error}</StateNote> : null}
             {id === undefined ? (
                 <AgentForm

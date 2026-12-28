@@ -115,7 +115,6 @@ test('an admin issues a token, runs the agent and finds the task in the history'
     await expect(page.getByRole('heading', { name: 'Triage' })).toBeVisible();
     await expect(page.getByRole('link', { name: 'Tokens' })).toHaveAttribute('aria-current', 'page');
 
-    // The empty list renders a second New token button, so the header's is picked by its panel.
     await page.locator('.panel-head').getByRole('button', { name: 'New token', exact: true }).click();
     await page.getByLabel('Label').fill('ci');
     await page.getByRole('button', { name: 'Create token' }).click();

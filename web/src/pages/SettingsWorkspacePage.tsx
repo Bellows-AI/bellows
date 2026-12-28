@@ -1,5 +1,6 @@
 import { DraftReturnBanner } from '../components/DraftReturnBanner.js';
 import { PageHeader } from '../components/PageHeader.js';
+import { Skeleton } from '../components/Skeleton.js';
 import { StateNote } from '../components/StateNote.js';
 import { EnvVarsSection } from '../panels/EnvVarsSection.js';
 import { NotificationSubscriptionsSection } from '../panels/NotificationSubscriptionsSection.js';
@@ -10,7 +11,7 @@ import { useSettingsPage } from './SettingsLayout.js';
  * summary once it has landed. Split out of `SettingsWorkspacePage` so its own loading/data check
  * does not add to the page's cognitive complexity. */
 function WorkspaceEnvEditor({ env }: { env: UseEnv }) {
-    if (env.loading && !env.data) return <StateNote state="loading">Loading environment…</StateNote>;
+    if (env.loading && !env.data) return <Skeleton shape="rows" label="Loading environment…" />;
     if (!env.data) return null;
     return (
         <EnvVarsSection
@@ -32,7 +33,7 @@ export function SettingsWorkspacePage() {
     const { env, session } = useSettingsPage();
     return (
         <>
-            <PageHeader eyebrow="Settings" title="Workspace" />
+            <PageHeader title="Workspace" />
             <DraftReturnBanner />
 
             <NotificationSubscriptionsSection session={session} scope="workspace" />

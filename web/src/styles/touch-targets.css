@@ -19,7 +19,8 @@
         .tabs [role='radio'],
         .tabs a,
         .page-header-actions button,
-        table.data button {
+        table.data button,
+        .row-actions button {
             align-items: center;
             display: inline-flex;
             min-height: var(--touch);

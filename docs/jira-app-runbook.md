@@ -41,7 +41,7 @@ Both or neither: one alone refuses to boot, naming the missing one. Restart the 
 
 ## 4. Check it
 
-1. Sign in, Settings, Integrations, Browse integrations, the Jira card's Connect, optionally name one site, Continue to Atlassian.
+1. Sign in, Settings, Integrations, the Jira row's Connect, optionally name one site, Continue to Atlassian.
 2. Approve the consent. The page returns to Integrations with "Jira connected." and one card per site the account
    can reach (or the one named).
 3. "Allow adding comments" on a connection's page asks Atlassian again with `write:jira-work` added; the row then shows `write`.

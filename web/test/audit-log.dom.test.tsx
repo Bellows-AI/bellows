@@ -3,12 +3,11 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import type { AuditEvent } from '../src/api/audit.js';
-import { SettingsOrganizationPage } from '../src/pages/SettingsOrganizationPage.js';
+import { organizationRoute } from './organization-route.js';
 import { inSettings, inShell, renderPage, stubFetch, stubObjectUrls, type FetchCall } from './dom.js';
 import { boardHandler, type SettingsBoard, settingsBoard } from './settings-board.js';
 
-const renderPageAt = (path: string) =>
-    renderPage(path, [inShell(inSettings({ path: 'organization', element: <SettingsOrganizationPage /> }))]);
+const renderPageAt = (path: string) => renderPage(path, [inShell(inSettings(organizationRoute))]);
 
 /**
  * The audit log section on /settings/organization over a stubbed board: an admin reads the picked days newest first
@@ -24,6 +23,7 @@ const event = (over: Partial<AuditEvent>): AuditEvent => ({
     actorLogin: 'e2e-member',
     action: 'auth.sign_in',
     target: 'u1',
+    targetName: 'e2e-member',
     detail: {},
     ...over,
 });
@@ -58,6 +58,49 @@ function stubAudit(board: SettingsBoard, audit: AuditEvent[] | { status: number 
 
 const auditCalls = (calls: FetchCall[]) => calls.filter((call) => call.url.startsWith('/api/audit'));
 
+/** A row as an older server sent it: no `targetName` field at all. */
+const withoutName = ({ targetName: _name, ...rest }: AuditEvent): AuditEvent => rest;
+
+const UUID = '3f2b1c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d';
+
+/** The Target cells of the rows shown, newest first. */
+const targets = (table: HTMLElement) =>
+    within(table)
+        .getAllByRole('row')
+        .slice(1)
+        .map((row) => within(row).getAllByRole('cell')[3]!);
+
+describe('the audit log target', () => {
+    it('names the target, keeps the id in the title, and never shows a raw id', async () => {
+        stubAudit(settingsBoard(), [
+            event({ at: '2026-11-10T09:30:00.000Z', action: 'member.role', target: UUID, targetName: 'sam-roe' }),
+            event({ at: '2026-11-11T09:30:00.000Z', action: 'auth.sign_in', target: UUID, targetName: 'sam-roe' }),
+            event({ at: '2026-11-12T09:30:00.000Z', action: 'member.remove', target: UUID, targetName: null }),
+            event({ at: '2026-11-13T09:30:00.000Z', action: 'token.personal.revoke', target: UUID, targetName: null }),
+            event({ at: '2026-11-14T09:30:00.000Z', action: 'connection.revoke', target: UUID, targetName: null }),
+            event({ at: '2026-11-15T09:30:00.000Z', action: 'task.admin_action', target: UUID, targetName: null }),
+            event({ at: '2026-11-16T09:30:00.000Z', action: 'org.export', target: UUID, targetName: null }),
+            withoutName(event({ at: '2026-11-17T09:30:00.000Z', action: 'env.write', target: UUID })),
+        ]);
+        renderPageAt('/settings/organization/audit-log');
+
+        const table = await screen.findByRole('region', { name: 'Audit events' });
+        const cells = targets(table);
+        expect(cells.map((cell) => cell.textContent)).toEqual([
+            '—',
+            '—',
+            'Deleted task',
+            'Deleted connection',
+            'Deleted token',
+            'Unknown member',
+            '—',
+            'sam-roe',
+        ]);
+        expect(cells[7]!.querySelector('[title]')?.getAttribute('title')).toBe(UUID);
+        expect(table.textContent).not.toContain(UUID);
+    });
+});
+
 describe('the audit log section', () => {
     it('shows an admin the picked days newest first, and exports the answer unchanged', async () => {
         const urls = stubObjectUrls();
@@ -73,7 +116,7 @@ describe('the audit log section', () => {
             event({ at: '2026-11-12T11:00:00.000Z', actorKind: 'system', actorLogin: null, action: 'something.new' }),
         ]);
         const user = userEvent.setup();
-        renderPageAt('/settings/organization');
+        renderPageAt('/settings/organization/audit-log');
 
         const table = await screen.findByRole('region', { name: 'Audit events' });
         const rows = within(table).getAllByRole('row').slice(1);
@@ -103,7 +146,7 @@ describe('the audit log section', () => {
     it('reads the new days when the range changes, and says when nothing was recorded', async () => {
         const calls = stubAudit(settingsBoard(), []);
         const user = userEvent.setup();
-        renderPageAt('/settings/organization');
+        renderPageAt('/settings/organization/audit-log');
 
         await screen.findByText('Nothing was recorded in these days.');
         const before = auditCalls(calls).length;
@@ -124,7 +167,7 @@ describe('the audit log section', () => {
         });
         stubAudit(settingsBoard(), [event({})]);
         const user = userEvent.setup();
-        renderPageAt('/settings/organization');
+        renderPageAt('/settings/organization/audit-log');
 
         await screen.findByRole('region', { name: 'Audit events' });
         const exportButton = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Export' });
@@ -152,7 +195,7 @@ describe('the audit log section', () => {
 
     it('names a failed read, and offers no export', async () => {
         stubAudit(settingsBoard(), { status: 500 });
-        renderPageAt('/settings/organization');
+        renderPageAt('/settings/organization/audit-log');
 
         const section = await screen.findByRole('region', { name: 'Audit log' });
         await within(section).findByText(/boom/);
@@ -161,7 +204,7 @@ describe('the audit log section', () => {
 
     it('renders nothing for a member, who never reads the log', async () => {
         const calls = stubAudit(settingsBoard({ role: MEMBER_ROLE }), [event({})]);
-        renderPageAt('/settings/organization');
+        renderPageAt('/settings/organization/audit-log');
 
         await screen.findByRole('heading', { name: 'Organization' });
         await waitFor(() => expect(calls.some((call) => call.url === '/api/env')).toBe(true));

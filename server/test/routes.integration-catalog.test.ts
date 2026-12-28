@@ -104,7 +104,7 @@ describe('GET /api/integrations/catalog states', () => {
             category: 'Issue tracking',
             state: 'connectable',
             connections: 0,
-            connect: { path: '/settings/integrations/available' },
+            connect: { path: '/settings/integrations' },
         });
         expect(entry(body.providers, 'jira')?.capabilities?.write).toContain('write:jira-work');
     });
@@ -116,7 +116,7 @@ describe('GET /api/integrations/catalog states', () => {
             category: 'Issue tracking',
             state: 'connectable',
             connections: 0,
-            connect: { path: '/settings/integrations/available' },
+            connect: { path: '/settings/integrations' },
             capabilities: { read: ['read'], write: ['write'] },
         });
         const jiraOnly = await catalog(await boot());
@@ -163,7 +163,7 @@ describe('GET /api/integrations/catalog states', () => {
         const alone = await catalog(await boot({ rows: { alice: [lapsed] } }));
         expect(entry(alone.body.providers, 'jira')).toMatchObject({
             state: 'needs_reconnect',
-            connect: { path: '/settings/integrations/available' },
+            connect: { path: '/settings/integrations' },
         });
         const beside = await catalog(await boot({ rows: { alice: [lapsed, view('c2')] } }));
         expect(entry(beside.body.providers, 'jira')?.state).toBe('connected');

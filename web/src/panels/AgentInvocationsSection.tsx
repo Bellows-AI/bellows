@@ -2,16 +2,16 @@ import type { AgentView, InvocationStatus } from '@factory-ai/core/contract';
 import { Link } from 'react-router-dom';
 import { AGENT_SOURCE_LABELS, INVOCATION_STATUS_LABELS, useInvocations } from '../api/agent-ops.js';
 import { RelativeTime } from '../components/RelativeTime.js';
+import { taskTime } from '../format.js';
+import { Skeleton } from '../components/Skeleton.js';
 import { StateNote } from '../components/StateNote.js';
 
-const STATUS_PILL: Record<InvocationStatus, string> = {
-    queued: 'pill pill-done',
+/** The exceptions that keep a pill: a failure, a question and a live run. Every other outcome is plain text. */
+const STATUS_PILL: Partial<Record<InvocationStatus, string>> = {
     running: 'pill pill-ok',
-    succeeded: 'pill pill-ok',
     failed: 'pill pill-bad',
     blocked: 'pill pill-accent',
     question: 'pill pill-accent',
-    canceled: 'pill pill-done',
 };
 
 const REPLY_LABELS = { pending: 'Reply pending', delivered: 'Reply posted', failed: 'Reply failed' } as const;
@@ -27,7 +27,7 @@ export function AgentInvocationsSection({ agent }: { agent: AgentView }) {
                     Refresh
                 </button>
             </div>
-            {history.status === 'loading' ? <StateNote state="loading">Loading invocations…</StateNote> : null}
+            {history.status === 'loading' ? <Skeleton shape="rows" label="Loading invocations…" /> : null}
             {history.status === 'error' ? <StateNote state="error">{history.error}</StateNote> : null}
             {history.status === 'ok' && history.items.length === 0 ? (
                 <StateNote state="empty">No invocations yet.</StateNote>
@@ -45,7 +45,7 @@ export function AgentInvocationsSection({ agent }: { agent: AgentView }) {
                     </thead>
                     <tbody>
                         {history.items.map((row) => (
-                            <tr key={row.invocation_id}>
+                            <tr key={row.invocation_id} className={row.task_id === null ? undefined : 'row-link'}>
                                 <td data-label="Started">
                                     <RelativeTime at={row.created_at} />
                                 </td>
@@ -67,7 +67,17 @@ export function AgentInvocationsSection({ agent }: { agent: AgentView }) {
                                     )}
                                 </td>
                                 <td data-label="Task">
-                                    {row.task_id === null ? '—' : <Link to={`/tasks/${row.task_id}`}>Open task</Link>}
+                                    {row.task_id === null ? (
+                                        '—'
+                                    ) : (
+                                        <Link
+                                            className="row-link-target"
+                                            to={`/tasks/${row.task_id}`}
+                                            aria-label={`Open task from ${taskTime(row.created_at)}`}
+                                        >
+                                            Open task
+                                        </Link>
+                                    )}
                                 </td>
                             </tr>
                         ))}

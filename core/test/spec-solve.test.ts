@@ -52,21 +52,30 @@ async function run(files: string[], options?: { rlimit?: number }) {
     const code = await main(files, (line) => out.push(line), options);
     return { code, text: out.join('\n') };
 }
-/** The same questions answered by trying every input, without the solver. */
+/**
+ * The same questions answered by trying every input, without the solver. Each actor is asked only about the inputs its
+ * rows or an exclusion name: the others cannot change its answer, and all of them together are too many to list.
+ */
 function byEnumeration(contract: Contract) {
     const holds = (when: Condition, input: Input) =>
         Object.entries(when).every(([id, value]) => listOf(value).includes(input[id] as Value));
-    const inputs = contract.inputs.reduce<Input[]>(
-        (all, { id, values }) => all.flatMap((input) => (values ?? [true, false]).map((v) => ({ ...input, [id]: v }))),
-        [{}]
-    );
-    const permitted = inputs.filter(
-        (input) => !contract.assumptions.some((a) => a.excludes && holds(a.excludes, input))
-    );
+    const excluded = contract.assumptions.flatMap((a) => (a.excludes ? [a.excludes] : []));
+    const permittedFor = (actor: string) => {
+        const conditions = contract.decisions.filter((row) => row.by === actor).map((row) => row.when);
+        const named = new Set([...conditions, ...excluded].flatMap((when) => Object.keys(when)));
+        return contract.inputs
+            .filter(({ id }) => named.has(id))
+            .reduce<Input[]>(
+                (all, { id, values }) =>
+                    all.flatMap((input) => (values ?? [true, false]).map((v) => ({ ...input, [id]: v }))),
+                [{}]
+            )
+            .filter((input) => !excluded.some((when) => holds(when, input)));
+    };
     const kinds = new Set<string>();
     const reached = new Set<string>();
-    for (const input of permitted) {
-        for (const actor of new Set(contract.actions.map((action) => action.by))) {
+    for (const actor of new Set(contract.actions.map((action) => action.by))) {
+        for (const input of permittedFor(actor)) {
             const rows = contract.decisions.filter((row) => row.by === actor && holds(row.when, input));
             for (const row of rows) reached.add(row.id);
             if (rows.length === 0) kinds.add('gap');

@@ -38,7 +38,7 @@ Light theme, captured from the web app with fictional data (org `acme`, repo `ac
 | `images/quickstart/05-task-review.png`   | 1280 × 920 | Task page waiting for review, with the published PR           |
 | `images/quickstart/07-connect-model.png` | 1280 × 980 | Setup step 2, Connect a provider: the Provider connection and Default executor parts, with Anthropic picked and a checked key |
 | `images/quickstart/08-connect-tracker.png` | 1280 × 800 | Setup step 3, Connect your issue tracker                    |
-| `images/guides/07-members.png`           | 1056 × 849 | Settings → Organization: Members, Removed members, Invite members (fictional members `alex-doe`, `sam-roe`, `kim-lee`, `jo-park`) |
+| `images/guides/07-members.png`           | 1056 × 849 | Settings → Organization, Members tab: members, removed members, invite row (needs a retake: the old image shows the stacked page; fictional members `alex-doe`, `sam-roe`, `kim-lee`, `jo-park`) |
 | `images/guides/06-inbox.png`             | 1440 × 640 | Needs attention with 3–5 tasks in mixed states                |
 
 This repo is public: screenshots and examples must not show a real organization, repository,

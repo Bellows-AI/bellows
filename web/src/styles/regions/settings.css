@@ -3,61 +3,8 @@
    in docs/design-system.md. */
 @layer components {
 
-    /* Settings → Providers and executors: the defaults strip, the All / Organization / Personal filter and one card
+    /* Settings → Providers and executors: the All / Organization / Personal filter and one card
        per provider (head, inline models, its executors table, footer action). */
-    .defaults-strip {
-        display: grid;
-        gap: var(--space-3);
-        grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
-        margin-bottom: var(--space-4);
-    }
-
-    .default-card {
-        margin: 0;
-        background: var(--surface-soft);
-        border: 1px solid var(--line);
-        border-radius: var(--radius-xl);
-        display: flex;
-        flex-direction: column;
-        gap: var(--space-1);
-        min-width: 0;
-        padding: var(--space-3) var(--space-4);
-    }
-
-    .default-card-key {
-        color: var(--ink-muted);
-        font-size: var(--text-xs);
-        font-weight: 600;
-        text-transform: uppercase;
-    }
-
-    .default-card-value {
-        align-items: center;
-        display: flex;
-        font-weight: 600;
-        gap: var(--space-2);
-        overflow-wrap: anywhere;
-    }
-
-    .default-card-note {
-        font-size: var(--text-sm);
-        overflow-wrap: anywhere;
-    }
-
-    .default-card .tertiary {
-        align-self: flex-start;
-    }
-
-    .default-card.is-cant-run {
-        background: var(--warn-wash);
-        border-color: var(--warn-border);
-    }
-
-    .default-card-cant-run {
-        color: var(--lamp-wait);
-        font-weight: 600;
-    }
-
     .provider-cant-run {
         align-items: center;
         background: var(--warn-wash);
@@ -202,20 +149,6 @@
         overflow-wrap: anywhere;
     }
 
-    .token-empty {
-        align-items: center;
-        border: 1px dashed var(--line-strong);
-        border-radius: var(--radius-lg);
-        display: flex;
-        flex-direction: column;
-        gap: var(--space-3);
-        padding: var(--space-6);
-    }
-
-    .token-empty p {
-        margin: 0;
-    }
-
     .token-copy-row {
         align-items: stretch;
         display: flex;
@@ -255,6 +188,7 @@
         margin: var(--space-3) 0;
         min-width: 0;
         padding: 0;
+        box-shadow: none;
     }
 
     .picker-field > label,
@@ -262,6 +196,26 @@
         font-size: var(--text-sm);
         font-weight: 600;
         padding: 0;
+    }
+
+    /* The audit log's From, To and Export on one row: the fields align to the button's baseline. */
+    .audit-range {
+        align-items: flex-end;
+        display: flex;
+        flex-wrap: wrap;
+        gap: var(--space-4);
+        margin-bottom: var(--space-3);
+    }
+
+    .audit-range > .picker-field {
+        margin: 0;
+    }
+
+    /* The sign-in link printed after a refused clipboard: selectable text that wraps instead of widening the panel. */
+    .invite-link-fallback {
+        margin: var(--space-2) 0 0;
+        overflow-wrap: anywhere;
+        user-select: all;
     }
 
     .picker-help {
@@ -479,15 +433,8 @@
         gap: var(--space-1);
     }
 
-    /* An unmeasured fact, in words: quieter than a measurement, never a zero. */
-    .repo-na {
-        color: var(--ink-muted);
-        font-family: var(--font-sans);
-        font-size: var(--text-sm);
-    }
-
-    /* The repository table (issue 223): fixed, sized columns so Repository, Branch and Configure
-       all fit at common desktop widths instead of the shared `.data` nowrap pushing Configure past
+    /* The repository table (issue 223): fixed, sized columns so Repository and Branch
+       fit at common desktop widths instead of the shared `.data` nowrap pushing the row past
        the panel edge. Column order mirrors the <thead> in RepositorySetup.tsx. */
     table.repo-table {
         min-width: 480px;
@@ -509,31 +456,13 @@
         width: 160px;
     }
 
-    /* Configure stays reachable without hunting for it: pinned to the wrap's trailing edge, with
-       the canvas fill the table sits on, opaque so scrolled content never shows through and invisible
-       until something scrolls under it. */
-    table.repo-table th:last-child,
-    table.repo-table td:last-child {
-        background: var(--surface);
-        position: sticky;
-        right: 0;
-        width: 120px;
-    }
-
-    /* The configured row (concept 06's selected row): the accent wash, layered over the canvas
-       fill on the sticky cell so scrolled content never shows through a translucent wash. */
+    /* The configured row (concept 06's selected row): the accent wash. */
     table.repo-table tr.repo-row-configured td {
         background: var(--accent-wash);
     }
 
-    table.repo-table tr.repo-row-configured td:last-child {
-        background: linear-gradient(var(--accent-wash), var(--accent-wash)), var(--surface);
-    }
-
     /* Narrow widths stack rows as cards, mirroring the environment editor's pattern (issue 222):
-       the header row steps aside and each cell names itself via data-label. The sticky Configure
-       column has nothing to stick to once cells are block-level, so it resets to a plain
-       trailing action. */
+       the header row steps aside and each cell names itself via data-label. */
     @media (max-width: 640px) {
         table.repo-table {
             min-width: 0;
@@ -572,12 +501,9 @@
             width: auto;
         }
 
-        table.repo-table td:last-child {
-            background: none;
-            box-shadow: none;
-            padding-top: var(--space-2);
-            position: static;
-            width: auto;
+        /* An unknown branch leaves its cell empty; its label goes with it. */
+        table.repo-table td:empty {
+            display: none;
         }
 
         table.repo-table td[data-label]::before {
@@ -637,11 +563,6 @@
         margin-right: auto;
     }
 
-    /* A table cell's action word never wraps; action rows get this from .action-row. */
-    .repo-table button {
-        white-space: nowrap;
-    }
-
     /* A labelled checkbox row, the one boolean-control primitive this design system has — no
        dedicated toggle/switch family exists. */
     .settings-toggle {
@@ -671,36 +592,8 @@
         margin-top: var(--space-1);
     }
 
-    /* The Skills page's one explanation: collapsed, so the lists are what the page opens on. */
-    .skills-about {
-        margin-bottom: var(--space-3);
-    }
-
-    .skills-about > summary {
-        cursor: pointer;
-        font-size: var(--text-sm);
-        font-weight: 600;
-        padding: 6px 0;
-    }
-
-    /* The Skills page: the precedence strip, the head actions, a row's quiet notes and the
+    /* The Skills page: the head actions, a row's quiet notes and the
        read-only view of one skill's SKILL.md and files. */
-    .skill-precedence {
-        align-items: center;
-        color: var(--ink-muted);
-        display: flex;
-        flex-wrap: wrap;
-        font-size: var(--text-sm);
-        gap: var(--space-2);
-        margin-bottom: var(--space-3);
-    }
-
-    .skill-precedence-item {
-        align-items: center;
-        display: inline-flex;
-        gap: var(--space-2);
-    }
-
     .skill-head-actions {
         display: flex;
         flex-wrap: wrap;
@@ -714,20 +607,65 @@
     .skill-note {
         color: var(--ink-muted);
         font-size: var(--text-xs);
-        margin: var(--space-1) 0 0;
+        margin: 0;
     }
 
     .skill-note-warn {
         color: var(--lamp-wait);
     }
 
+    /* The one-line description takes the rest of its column (`max-width: 0` on the cell keeps the
+       text from widening the table) and ends in an ellipsis. */
+    td:has(> .skill-description) {
+        max-width: 0;
+        width: 100%;
+    }
+
     .skill-description {
         color: var(--ink-muted);
         display: block;
-        max-width: 360px;
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
+    }
+
+    /* A name that opens its row sits on its column's left edge, beside its header and its note. Block, so the
+       line box's descender gap never sits between the name and its note, or below the pair; a repository's name
+       keeps its own inline-flex, which holds its glyph on the name's line. */
+    table.data td > button.row-link-target:not(.repo-name) {
+        display: block;
+    }
+
+    table.data td > button.row-link-target {
+        min-height: 0;
+        padding-inline: 0;
+        text-align: left;
+    }
+
+    @media (max-width: 640px) {
+        /* On a card the description wraps to two lines, then an ellipsis, and the card shrinks to its panel. */
+        table.data.table-cards td:has(> .skill-description) {
+            max-width: none;
+            width: auto;
+        }
+
+        table.data.table-cards {
+            min-width: 0;
+            width: 100%;
+        }
+
+        .skill-description {
+            -webkit-box-orient: vertical;
+            -webkit-line-clamp: 2;
+            display: -webkit-box;
+            white-space: normal;
+        }
+    }
+
+    @media (max-width: 900px) {
+        table.data td > button.row-link-target {
+            min-height: var(--touch);
+        }
     }
 
     .skill-view {
@@ -958,7 +896,9 @@
         gap: 10px;
     }
 
-    .pill-list .pill {
+    /* A long name clips with an ellipsis (its full text rides in `title`), pill or plain text alike. */
+    .pill-list .pill,
+    .pill-list-item {
         max-width: 24ch;
         overflow: hidden;
         text-overflow: ellipsis;
@@ -1027,12 +967,8 @@
         display: flex;
         flex-wrap: wrap;
         gap: var(--space-2);
+        justify-content: flex-end;
         padding: 10px var(--space-3) 10px var(--space-4);
-    }
-
-    .env-box-head h3 {
-        font-size: var(--text-base);
-        margin: 0 auto 0 0;
     }
 
     .env-box > .env-hint {
@@ -1150,6 +1086,7 @@
         justify-content: center;
         padding: 0;
         width: 36px;
+        box-shadow: none;
     }
 
     .env-icon-button:hover:not(:disabled) {
@@ -1364,92 +1301,6 @@
         line-height: 34px;
     }
 
-    .settings-group {
-        margin: 0 0 var(--space-6);
-    }
-
-    /* Organization identity: one compact row under the page header, no raised box. */
-    .org-identity {
-        align-items: center;
-        display: flex;
-        flex-wrap: wrap;
-        gap: var(--space-2) var(--space-3);
-        margin: 0 0 var(--space-6);
-    }
-
-    .org-identity-name {
-        font-size: var(--text-lg);
-        min-width: 0;
-        overflow-wrap: anywhere;
-    }
-
-    .settings-rows {
-        list-style: none;
-        margin: 0;
-        padding: 0;
-    }
-
-    .settings-row-item + .settings-row-item {
-        border-top: 1px solid var(--line);
-    }
-
-    .settings-row {
-        align-items: center;
-        color: inherit;
-        display: flex;
-        gap: var(--space-3);
-        min-height: var(--touch);
-        padding: 10px var(--space-4);
-        text-decoration: none;
-    }
-
-    a.settings-row:hover {
-        background: var(--surface-strong);
-    }
-
-    .settings-row-icon,
-    .settings-row-chevron {
-        color: var(--ink-muted);
-        display: inline-flex;
-        flex: none;
-    }
-
-    .settings-row-text {
-        display: flex;
-        flex: 1;
-        flex-direction: column;
-        gap: 2px;
-        min-width: 0;
-    }
-
-    .settings-row-text h3 {
-        font-size: var(--text-md);
-        line-height: 22px;
-        margin: 0;
-    }
-
-    .settings-row-status,
-    .settings-row-fact {
-        color: var(--ink-muted);
-        font-size: var(--text-sm);
-        margin: 0;
-        /* Root paths and git errors are long; a word that cannot wrap must not widen the page. */
-        overflow-wrap: anywhere;
-    }
-
-    .settings-row-status.pill {
-        width: fit-content;
-    }
-
-    /* The environment's per-scope edits: siblings of the row's link, indented under its text. */
-    .settings-row-scopes {
-        color: var(--ink-muted);
-        font-size: var(--text-sm);
-        list-style: none;
-        margin: 0;
-        padding: 0 var(--space-4) 10px 44px;
-    }
-
     .scope-context {
         margin: 0 0 var(--space-3);
         max-width: 68ch;
@@ -1560,8 +1411,6 @@
 
     .integration-list {
         display: grid;
-        gap: var(--space-3);
-        grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
         list-style: none;
         margin: 0;
         padding: 0;
@@ -1569,77 +1418,39 @@
 
     .integration-card {
         align-items: center;
-        background: var(--surface-soft);
-        border-radius: var(--radius-lg);
+        border-top: 1px solid var(--line);
         color: var(--ink);
         display: flex;
         flex-wrap: wrap;
         gap: var(--space-3);
         min-width: 0;
-        padding: 14px var(--space-4);
-        text-decoration: none;
+        padding: var(--space-3) 0;
     }
 
-    .integration-card:hover {
-        background: var(--surface-hover);
+    .integration-card:first-child {
+        border-top: 0;
     }
 
     /* A basis the actions cannot squeeze below: when they do not fit beside it they wrap under it. */
     .integration-card-text {
+        color: inherit;
         display: grid;
         flex: 1 1 11rem;
         min-width: 0;
+        text-decoration: none;
     }
 
     .integration-card-title {
         font-weight: 600;
     }
 
-    .integration-card-site,
-    .integration-card-account {
+    .integration-card-line {
         color: var(--ink-muted);
         font-size: var(--text-sm);
         overflow-wrap: anywhere;
     }
 
-    .integration-empty {
-        display: grid;
-        gap: var(--space-2);
-    }
-
-    .integration-preview {
-        display: grid;
-        gap: var(--space-3);
-        margin-top: var(--space-6);
-    }
-
-    .integration-preview h2 {
-        margin: 0;
-    }
-
-    @media (max-width: 900px) {
-        .integration-preview button {
-            min-height: var(--touch);
-        }
-    }
-
-    .catalog-filters {
-        display: flex;
-        flex-wrap: wrap;
-        gap: var(--space-2);
-        margin-bottom: var(--space-4);
-    }
-
-    .catalog-filter {
-        min-height: var(--touch);
-    }
-
-    .catalog-filter[aria-pressed='true'] {
-        background: var(--surface-strong);
-        border-color: var(--ink-muted);
-    }
-
-    .catalog-card-state {
+    .integration-card-state {
         align-items: center;
         display: flex;
         flex-wrap: wrap;
@@ -1658,24 +1469,12 @@
         min-height: var(--touch);
     }
 
-    @media (max-width: 640px) {
-        .integration-card {
-            align-items: flex-start;
-            flex-wrap: wrap;
-        }
-
-        .integration-card .pill {
-            margin-left: 44px;
-        }
-    }
-
     /* ── settings touch targets (44px, issue 189) ── */
     @media (max-width: 900px) {
         .scope-detail > summary,
         .provider-foot button,
         .provider-empty-state button,
         .provider-models button,
-        .default-card button,
         .providers-filter [role='radio'],
         .providers-retry,
         .settings-toggle,
@@ -1702,7 +1501,6 @@
         button.notification-subscription-add,
         .integration-actions button,
         .picker-advanced > summary,
-        .skills-about > summary,
         .picker-field-actions button,
         .picker-actions button {
             align-items: center;
@@ -1712,8 +1510,7 @@
         }
 
         /* The Advanced summary keeps its native disclosure marker. */
-        .picker-advanced > summary,
-        .skills-about > summary {
+        .picker-advanced > summary {
             display: list-item;
         }
 

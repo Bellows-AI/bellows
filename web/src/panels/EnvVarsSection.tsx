@@ -27,6 +27,8 @@ export interface EnvVarsSectionProps {
     title: string;
     /** The title is an identifier (a repository's owner/name) and sets in the mono face. */
     monoTitle?: boolean;
+    /** The title stays the editor's accessible name but is not drawn (a page whose tab already says it). */
+    hideTitle?: boolean;
     /** The scope's stored rows. A secret's value is null (write-only) and is never rendered. */
     vars: readonly EnvStoredRow[];
     /** The whole-list PUT; its echo becomes the new baseline. */
@@ -82,7 +84,7 @@ function EnvTabs({
                     onKeyDown={onKeyDown}
                 >
                     {TAB_LABEL[value]}
-                    <span className="env-tab-count">{counts[value]}</span>
+                    {counts[value] > 0 ? <span className="env-tab-count">{counts[value]}</span> : null}
                     {dirty[value] ? (
                         <span className="env-mark env-mark-changed" role="img" aria-label="Unsaved changes" />
                     ) : null}
@@ -250,13 +252,12 @@ function useEnvEditor({ vars, onSave, draftId, draftLabel, readOnly = false }: E
 
 type EnvEditor = ReturnType<typeof useEnvEditor>;
 
-/** The box head: the tab's title, the name filter, the raw toggle (variables only) and New. */
+/** The box head (the tab already names it): the name filter, the raw toggle (variables only) and New. */
 function EnvBoxHead({ editor }: { editor: EnvEditor }) {
     const { tab, rawMode, locked } = editor;
     const word = TAB_LABEL[tab].toLowerCase();
     return (
         <div className="env-box-head">
-            <h3>{TAB_LABEL[tab]}</h3>
             {rawMode ? null : (
                 <label className="search-field env-search">
                     <Icon name="search" />
@@ -394,7 +395,12 @@ export function EnvVarsSection(props: EnvVarsSectionProps) {
     const { rows, baseline } = editor.rowsState;
     return (
         <section className="env-editor" aria-labelledby={`${uid}-title`}>
-            <h2 id={`${uid}-title`} className={props.monoTitle ? 'env-editor-title mono' : 'env-editor-title'}>
+            <h2
+                id={`${uid}-title`}
+                className={
+                    props.hideTitle ? 'visually-hidden' : props.monoTitle ? 'env-editor-title mono' : 'env-editor-title'
+                }
+            >
                 {props.title}
             </h2>
             {editor.readOnly ? <p className="muted">{ENV_ADMIN_NOTE}</p> : null}

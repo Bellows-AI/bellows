@@ -65,7 +65,8 @@ describe('a deactivated provider', () => {
         expect(within(anthropic).getByText(/Deactivated by an admin\. The key is kept\./)).toBeTruthy();
         expect(within(anthropic).getByRole('button', { name: 'Reactivate' })).toBeTruthy();
         const row = within(anthropic).getByRole('row', { name: /Claude Code · Opus/ });
-        expect(within(row).getByText('Can’t run')).toBeTruthy();
+        // The card says why once; the row is only dimmed.
+        expect(within(row).queryByText('Can’t run')).toBeNull();
         expect(row.className).toMatch(/is-cant-run/);
         // The spare provider can run.
         expect(within(await card('Backup')).queryByText('Deactivated')).toBeNull();
@@ -125,20 +126,22 @@ describe('a deactivated provider', () => {
 });
 
 describe('a provider whose key was rejected', () => {
-    it('shows the pill, the sentence with the time and the message, Replace key, and its executors as Can’t run', async () => {
+    it('shows the pill, the sentence with the provider’s message, Replace key, and its executors as Can’t run', async () => {
         stubFetch(boardHandler(board({}, providerConnection('Anthropic', { cantRun: KEY_REJECTED }))));
         renderProviderPage(PAGE);
         const anthropic = await card('Anthropic');
 
-        expect(within(anthropic).getByText('Key rejected')).toBeTruthy();
+        expect(within(anthropic).getAllByText('Key rejected')).toHaveLength(1);
         expect(
-            within(anthropic).getByText(/Anthropic refused this key on 2026-11-27 10:30:00 UTC: invalid x-api-key\./)
+            within(anthropic).getByText(
+                'The key is invalid. New tasks are refused and queued ones wait until you replace it. invalid x-api-key.'
+            )
         ).toBeTruthy();
-        expect(within(anthropic).getByText(/a queued one waits until the key is replaced/)).toBeTruthy();
         expect(within(anthropic).getByRole('button', { name: 'Replace key' })).toBeTruthy();
         expect(within(anthropic).queryByRole('button', { name: 'Reactivate' })).toBeNull();
         const row = within(anthropic).getByRole('row', { name: /Claude Code · Opus/ });
-        expect(within(row).getByText('Can’t run')).toBeTruthy();
+        // The card says why once; the row is only dimmed.
+        expect(within(row).queryByText('Can’t run')).toBeNull();
         expect(row.className).toMatch(/is-cant-run/);
     });
 
@@ -209,7 +212,8 @@ describe('Deactivate and Reactivate', () => {
             ).toHaveLength(1)
         );
         await waitFor(() => expect(within(anthropic).getByText('Deactivated')).toBeTruthy());
-        expect(within(anthropic).getAllByText('Can’t run')).toHaveLength(2);
+        expect(within(anthropic).queryByText('Can’t run')).toBeNull();
+        expect(within(anthropic).getAllByText('Deactivated')).toHaveLength(1);
     });
 
     it('says nothing about a default when none is on the provider', async () => {
@@ -295,7 +299,8 @@ describe('a provider that is not allowed', () => {
         const anthropic = await card('Anthropic');
 
         const row = within(anthropic).getByRole('row', { name: /Claude Code · Opus/ });
-        expect(within(row).getByText('Can’t run')).toBeTruthy();
+        // The card says why once; the row is only dimmed.
+        expect(within(row).queryByText('Can’t run')).toBeNull();
         expect(within(anthropic).getByText('Not allowed')).toBeTruthy();
         expect(within(anthropic).getByText(/Move its executors to an API-key provider/)).toBeTruthy();
         expect(within(anthropic).queryByRole('button', { name: 'Reactivate' })).toBeNull();
@@ -305,7 +310,7 @@ describe('a provider that is not allowed', () => {
     });
 });
 
-describe('the amber default card', () => {
+describe('the default warning for a provider that cannot run', () => {
     it.each([
         ['deactivated', DEACTIVATED, 'is deactivated'],
         ['not allowed', NOT_ALLOWED, 'is not allowed'],
@@ -314,14 +319,9 @@ describe('the amber default card', () => {
         stubFetch(boardHandler(board({}, providerConnection('Anthropic', { cantRun }))));
         renderProviderPage(PAGE);
         await card('Anthropic');
-        const org = screen.getByRole('group', { name: 'Organization default' });
-        expect(org.className).toMatch(/is-cant-run/);
-        expect(within(org).getByText('Can’t run')).toBeTruthy();
-        expect(org.textContent).toContain(
+        expect((await screen.findByRole('alert')).textContent).toBe(
             `Can’t run: provider Anthropic ${cause}. Tasks that name no executor are refused until you fix it or pick another default.`
         );
-        // A default that can run stays plain.
-        expect(screen.getByRole('group', { name: 'Your default' }).className).not.toMatch(/is-cant-run/);
     });
 });
 
@@ -528,6 +528,7 @@ describe('a provider that is out of budget', () => {
         expect(within(anthropic).getByRole('button', { name: 'Replace key' })).toBeTruthy();
         expect(within(anthropic).queryByRole('button', { name: 'Reactivate' })).toBeNull();
         const row = within(anthropic).getByRole('row', { name: /Claude Code · Opus/ });
-        expect(within(row).getByText('Can’t run')).toBeTruthy();
+        // The card says why once; the row is only dimmed.
+        expect(within(row).queryByText('Can’t run')).toBeNull();
     });
 });

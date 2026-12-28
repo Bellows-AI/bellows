@@ -149,20 +149,6 @@ function questionWaitMs(questions: readonly QuestionWait[], since: number, now: 
     return waited;
 }
 
-/**
- * Names every repo rather than reporting a count. "3 repositories combined" hides which three,
- * and the figures are only interpretable if you know what went into them.
- */
-export function describeRepos(repos: { owner: string; name: string }[]): string {
-    if (!repos.length) return 'no repositories configured';
-    const owners = new Set(repos.map((r) => r.owner));
-    // One owner is the common case, so repeating it on every entry is noise.
-    if (owners.size === 1 && repos.length > 1) {
-        return `${[...owners][0]}/{${repos.map((r) => r.name).join(', ')}}`;
-    }
-    return repos.map((r) => `${r.owner}/${r.name}`).join(', ');
-}
-
 const TOKENS_THOUSAND = 1000;
 const TOKENS_MILLION = 1_000_000;
 const TOKENS_BILLION = 1_000_000_000;
