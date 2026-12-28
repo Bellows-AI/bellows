@@ -9,6 +9,7 @@ import type { SuspendResult } from './job-store-job-types.js';
 import type { JobStore } from './job-store-types.js';
 import type { ParamValues, WorkflowDefinition } from '../workflows/workflow-schema.js';
 import type { ExecutorScope, ReplayOverrides } from '@factory-ai/core/contract';
+import type { TaskClaim } from './caller-claim.js';
 import type { JobStatus } from './job-store-job-types.js';
 import type { AgentSnapshot } from '../agents/agent-store.js';
 
@@ -94,6 +95,8 @@ export interface JobActionStore {
             idempotency?: IdempotencyInput | undefined;
             /** The root of the task whose task principal asked (188); absent for a person's or an agent's create. */
             orchestratorRootJobId?: string | undefined;
+            /** The task caller's own claim, held by the writing transaction; absent for everyone else. */
+            callerClaim?: TaskClaim | undefined;
         }
     ): Promise<{ id: string; replayed?: boolean }>;
 
@@ -125,7 +128,9 @@ export interface JobActionStore {
         /** Uploads to bind to the follow-up itself; `AttachmentRefusedError` when any is not the author's ready file. */
         attachmentIds?: readonly string[],
         /** The model this turn runs, overriding the parent's; absent or null copies the parent's. Never the agent. */
-        model?: string | null
+        model?: string | null,
+        /** The task caller's own claim, held by the writing transaction; absent for everyone else. */
+        callerClaim?: TaskClaim
     ): Promise<{ id: string; replayed?: boolean } | FollowUpRefusal>;
 
     /**
@@ -170,7 +175,8 @@ export interface JobActionStore {
         createdBy: string | null,
         idempotency?: IdempotencyInput,
         /** The route's verdict that the caller is an org admin: it admits a thread whose owner is someone else. */
-        admin?: boolean
+        admin?: boolean,
+        callerClaim?: TaskClaim
     ): Promise<{ id: string; replayed?: boolean } | RetryRefusal>;
 
     /**
@@ -221,7 +227,7 @@ export interface JobActionStore {
      * `stoppedBy` is the authenticated caller's id, passed by the route. Stamped at request time
      * with the same first-writer coalesce as the flag it rides beside.
      */
-    stop(id: string, stoppedBy: string | null): Promise<StopResult>;
+    stop(id: string, stoppedBy: string | null, callerClaim?: TaskClaim): Promise<StopResult>;
 
     /**
      * The user's archive, which replaces the remove: the thread leaves the active list and its runs, logs, PR links

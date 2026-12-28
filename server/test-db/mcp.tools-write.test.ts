@@ -552,6 +552,67 @@ describe.skipIf(!enabled)('the task write tools — database', () => {
     });
 });
 
+// `job-store.caller-claim.test.ts` holds the rule and its races; here, that each tool's write asks it.
+describe.skipIf(!enabled)('a task caller whose claim changed after its request arrived', () => {
+    const TOKEN = 'gwt_TASK';
+
+    async function coordinator() {
+        const callers = new Map<string, Caller>();
+        let alice!: Caller;
+        const { url, userOf } = await boot((people) => {
+            alice = people.alice;
+            return callers;
+        });
+        const { id } = await jobs.create('coordinate', userOf('alice'), { repo: null, executor: null });
+        const run = await claimed(id);
+        const task = { jobId: id, rootJobId: id, claimSeq: run.claimSeq };
+        callers.set(TOKEN, { ...alice, scopes: ['factory:read', 'factory:write'], task });
+        const child = async () =>
+            (await call(url, TOKEN, 'create_task', { command: 'child', repo: REPO })).data.id as string;
+        const finished = await child();
+        await claimed(finished);
+        await settle(finished, 'succeeded');
+        const queued = await child();
+        const writes: [string, Record<string, unknown>][] = [
+            ['create_task', { command: 'late', repo: REPO }],
+            ['follow_up_task', { jobId: finished, command: 'late' }],
+            ['stop_task', { jobId: queued, confirm: true }],
+        ];
+        return { url, id, writes };
+    }
+    const states = () => sql`select id, status, cancel_requested_at from job where org_id = ${ORG} order by id`;
+
+    it('is refused every write once it was asked to stop, and nothing is written', async () => {
+        const { url, id, writes } = await coordinator();
+        await jobs.stop(id, null);
+        const before = await states();
+        for (const [tool, args] of writes) {
+            const answer = await call(url, TOKEN, tool, args);
+            expect(answer.data, tool).toMatchObject({ outcome: 'refused', code: 'FORBIDDEN', status: 403 });
+            expect(answer.data.message, tool).toMatch(/Nothing was written/);
+        }
+        expect(await states()).toEqual(before);
+    });
+
+    it('is never refused for good while its lease is moving, and nothing is written', async () => {
+        const { url, id, writes } = await coordinator();
+        await sql`update job set lease_expires_at = now() - interval '1 second' where id = ${id}`;
+        const before = await states();
+        for (const [tool, args] of writes) {
+            expect((await call(url, TOKEN, tool, args)).data, tool).toMatchObject({ outcome: 'inconclusive' });
+        }
+        expect(await states()).toEqual(before);
+    });
+
+    it('makes them all while its claim is live', async () => {
+        const { url, writes } = await coordinator();
+        for (const [tool, args] of writes) {
+            const answer = await call(url, TOKEN, tool, args);
+            expect(answer.isError, `${tool}: ${JSON.stringify(answer.data)}`).toBeFalsy();
+        }
+    });
+});
+
 describe.skipIf(!enabled)('what a task that starts tasks reads — database', () => {
     const gwt = (name: string) => `gwt_${name.padEnd(43, 'x')}`;
     const MESSAGE = /may read only itself and the tasks it started/;
@@ -594,7 +655,7 @@ describe.skipIf(!enabled)('what a task that starts tasks reads — database', ()
                     {
                         ...people.alice,
                         scopes: readOnly.includes(name) ? ['factory:read'] : ['factory:read', 'factory:write'],
-                        task: { jobId: root, rootJobId: root },
+                        task: { jobId: root, rootJobId: root, claimSeq: 1 },
                     },
                 ])
             );

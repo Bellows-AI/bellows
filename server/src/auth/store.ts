@@ -100,7 +100,7 @@ export interface Caller {
      */
     scopes: readonly Scope[] | 'all';
     /** The attempt behind a task principal (a repository-free task's gwt_ on the MCP endpoint); absent for every other credential. */
-    task?: { jobId: string; rootJobId: string } | undefined;
+    task?: { jobId: string; rootJobId: string; claimSeq: number } | undefined;
     /** The OAuth grant family an MCP access token belongs to; absent for every other credential. */
     grantFamilyId?: string | undefined;
     /** The hash of the web session behind this request; absent for every other credential. */

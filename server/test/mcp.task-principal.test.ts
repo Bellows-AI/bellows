@@ -64,7 +64,11 @@ async function boot(
         if (token === 'gwt_TASK') {
             return {
                 ok: true,
-                caller: { ...member, scopes: ['factory:read', 'factory:write'], task: { jobId: JOB, rootJobId: JOB } },
+                caller: {
+                    ...member,
+                    scopes: ['factory:read', 'factory:write'],
+                    task: { jobId: JOB, rootJobId: JOB, claimSeq: 1 },
+                },
             };
         }
         if (token === 'gwt_REPO') return { ok: false, reason: 'forbidden', message: 'No board for this task' };
@@ -321,7 +325,11 @@ describe('createTaskCallerOf', () => {
         });
         expect(await resolve('free')).toEqual({
             ok: true,
-            caller: { ...member, scopes: ['factory:read', 'factory:write'], task: { jobId: JOB, rootJobId: 'root-1' } },
+            caller: {
+                ...member,
+                scopes: ['factory:read', 'factory:write'],
+                task: { jobId: JOB, rootJobId: 'root-1', claimSeq: 1 },
+            },
         });
         expect(await resolve('bound')).toMatchObject({ ok: false, reason: 'forbidden' });
         expect(await resolve('agent')).toMatchObject({ ok: false, reason: 'forbidden' });

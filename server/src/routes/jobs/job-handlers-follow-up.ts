@@ -1,6 +1,7 @@
 import { ADMIN_ROLE, ERROR_CODES } from '@factory-ai/core/contract';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { callerOf } from '../../auth/plugin.js';
+import type { TaskClaim } from '../../db/jobs/caller-claim.js';
 import type { JobActionStore } from '../../db/jobs/job-store-action-types.js';
 import type { OrgRegistry } from '../../orgs.js';
 import { bad, body } from '../helpers.js';
@@ -15,6 +16,12 @@ import { taskRefsOf } from './job-task-refs.js';
  * of a thread another member owns. A request with no caller is never an admin.
  */
 export const adminOf = (request: FastifyRequest): boolean => callerOf(request)?.role === ADMIN_ROLE;
+
+/** The claim a task principal's write must still hold when it commits; undefined for every other caller. */
+export function callerClaimOf(request: FastifyRequest): TaskClaim | undefined {
+    const task = callerOf(request)?.task;
+    return task && { jobId: task.jobId, claimSeq: task.claimSeq };
+}
 
 // A person's action on a finished task: queue an adjustment as a continuation of the run it just
 // did. The store decides every refusal atomically with the insert, so a follow-up can never land
@@ -65,7 +72,8 @@ export async function handleFollowUp(orgs: OrgRegistry, request: FastifyRequest,
                 connectionIds,
                 admin,
                 attachmentIds,
-                model.value
+                model.value,
+                callerClaimOf(request)
             )
     );
     if (!created.ok) return reply;

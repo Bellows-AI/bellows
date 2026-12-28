@@ -3,6 +3,7 @@
  * and reopen — and the reclaim a thread queues once its last member is done.
  */
 
+import { onTarget, type TaskClaim } from './caller-claim.js';
 import type { JobActionStore } from './job-store-action-types.js';
 import { waitAdvisoryXactLock } from '../pool.js';
 import { refuseOrchestrationOf, type OrchestrationLimits } from './job-store-orchestration.js';
@@ -233,6 +234,8 @@ export interface FollowUpRowInput {
     githubApp?: boolean | undefined; // the `github` connection a skill may require
     /** The model this turn runs; null or absent copies the parent's `agent_model`. The agent is always the parent's. */
     model?: string | null | undefined;
+    /** The task caller's own claim, held by the writing transaction; absent for everyone else. */
+    callerClaim?: TaskClaim | undefined;
 }
 
 /**
@@ -245,7 +248,8 @@ const adminActs = (createdBy: string | null, admin: boolean | undefined): boolea
 export type FollowUpRowResult = CreatedRef | 'missing' | 'task_done' | 'task_archived' | 'not_finished' | 'forbidden';
 
 export async function createFollowUpRow(sql: Sql, input: FollowUpRowInput): Promise<FollowUpRowResult> {
-    return sql.begin((tx) => followUpInTx(tx, input));
+    const { orgId, parentId, callerClaim: claim } = input;
+    return onTarget(sql, { orgId, id: parentId, claim }, (tx) => followUpInTx(tx, input));
 }
 
 /**
@@ -469,7 +473,8 @@ async function replayedFor(
  * thread's own worktree because the worktree is keyed by `root_job_id`.
  */
 export async function createRetryRow(sql: Sql, input: RetryRowInput): Promise<RetryRowResult> {
-    return sql.begin((tx) => retryInTx(tx, input));
+    const { orgId, id, callerClaim: claim } = input;
+    return onTarget(sql, { orgId, id, claim }, (tx) => retryInTx(tx, input));
 }
 
 export interface RetryRowInput {
@@ -479,6 +484,7 @@ export interface RetryRowInput {
     idempotency?: IdempotencyInput | undefined;
     /** The route's org-admin verdict; ignored for a null caller. */
     admin?: boolean | undefined;
+    callerClaim?: TaskClaim | undefined;
 }
 
 export type RetryRowResult = CreatedRef | 'missing' | 'not_finished' | 'task_done' | 'task_archived' | 'forbidden';
@@ -970,9 +976,17 @@ export function threadActionMethods(
     return {
         // The rest tuple keeps the interface's five parameters (the params ceiling is for hand-written signatures).
         async createFollowUp(
-            ...[parentId, command, createdBy, idempotency, connectionIds, admin, attachmentIds, model]: Parameters<
-                JobActionStore['createFollowUp']
-            >
+            ...[
+                parentId,
+                command,
+                createdBy,
+                idempotency,
+                connectionIds,
+                admin,
+                attachmentIds,
+                model,
+                callerClaim,
+            ]: Parameters<JobActionStore['createFollowUp']>
         ) {
             return createFollowUpRow(ctx.sql, {
                 orgId: ctx.orgId,
@@ -984,12 +998,15 @@ export function threadActionMethods(
                 admin,
                 attachmentIds,
                 model,
+                callerClaim,
                 githubApp: ctx.githubApp,
             });
         },
 
-        async createRetry(id, createdBy, idempotency, admin) {
-            return createRetryRow(ctx.sql, { orgId: ctx.orgId, id, createdBy, idempotency, admin });
+        async createRetry(
+            ...[id, createdBy, idempotency, admin, callerClaim]: Parameters<JobActionStore['createRetry']>
+        ) {
+            return createRetryRow(ctx.sql, { orgId: ctx.orgId, id, createdBy, idempotency, admin, callerClaim });
         },
 
         async editCommand(id, command, caller) {

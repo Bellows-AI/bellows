@@ -19,7 +19,7 @@ import { guard } from '../../error-handler.js';
 import { refuseOutsideSubtree, resolveLeasedRoute, resolveClaimRoute, resolveJobRoute } from '../route-guards.js';
 import { UUID } from '../../identifiers.js';
 import { markIdlePoll } from '../../board-span.js';
-import { adminOf } from './job-handlers-follow-up.js';
+import { adminOf, callerClaimOf } from './job-handlers-follow-up.js';
 import type { Job, SettleOutcome } from '../../db/jobs/job-store-job-types.js';
 import {
     HTTP_ACCEPTED,
@@ -104,7 +104,7 @@ export async function handleRetry(orgs: OrgRegistry, request: FastifyRequest, re
     const created = await guardKeyed(
         reply,
         (e) => request.log.error({ err: e }, 'job retry failed'),
-        () => store.createRetry(id, createdBy, idempotency.value, adminOf(request))
+        () => store.createRetry(id, createdBy, idempotency.value, adminOf(request), callerClaimOf(request))
     );
     if (!created.ok) return reply;
     if (typeof created.value === 'string') return retryRefusal(reply, created.value);
@@ -196,7 +196,7 @@ export async function handleStop(orgs: OrgRegistry, request: FastifyRequest, rep
         reply,
         (e) => request.log.error({ err: e }, 'job stop failed'),
         // The actor comes from the session, never a body — the same rule as create.
-        () => store.stop(id, callerOf(request)?.user.id ?? null)
+        () => store.stop(id, callerOf(request)?.user.id ?? null, callerClaimOf(request))
     );
     if (!result.ok) return reply;
     if (result.value === 'missing') return notFoundJob(reply);

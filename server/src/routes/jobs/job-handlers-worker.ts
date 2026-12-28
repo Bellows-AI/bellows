@@ -48,6 +48,7 @@ import {
     sessionEvidenceOf,
     runtimeVitals,
 } from './job-limits.js';
+import { callerClaimOf } from './job-handlers-follow-up.js';
 import type { JobActionStore } from '../../db/jobs/job-store-action-types.js';
 import type { JobAdmissionStore } from '../../db/jobs/job-store-admission.js';
 import type { JobClaimStore } from '../../db/jobs/job-store-claim.js';
@@ -188,6 +189,7 @@ export async function handleCreateJob(orgs: OrgRegistry, request: FastifyRequest
                 ...(workflow ? { workflow } : {}),
                 idempotency: idempotency.value,
                 ...(orchestratorRootJobId !== null ? { orchestratorRootJobId } : {}),
+                callerClaim: callerClaimOf(request),
             })
     );
     if (!created.ok) return reply;

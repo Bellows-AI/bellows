@@ -1,0 +1,92 @@
+import { setTimeout } from 'node:timers/promises';
+import type { Sql, TransactionSql } from 'postgres';
+
+/** The claim a task caller's token was minted for. A person's call has none. */
+export interface TaskClaim {
+    jobId: string;
+    claimSeq: number;
+}
+
+/** A task caller's write found its own claim not live. `retryable`: the claim is moving, or it or the target could not be read. */
+export class CallerClaimError extends Error {
+    constructor(
+        readonly retryable: boolean,
+        cause?: unknown
+    ) {
+        super(
+            retryable
+                ? 'This write could not be confirmed. Nothing was written. Retry shortly.'
+                : 'This task was stopped, finished or taken over. Nothing was written.',
+            cause === undefined ? undefined : { cause }
+        );
+        this.name = 'CallerClaimError';
+    }
+}
+
+/**
+ * Holds a task caller's own claim for the write that follows, as the transaction's FIRST statement; throws
+ * `CallerClaimError` when it is not live. Nothing to do for a person (`claim` undefined). The rule is the one of
+ * `attempt-of-gateway-token.ts`, asked again: that check ran when the request arrived.
+ *
+ * `for share` on the caller's row makes a stop, a settle and a takeover wait for this commit, or makes this see them.
+ * It lets two calls of one task run together, and a settling child insert its wake (an FK's KEY SHARE on the parent).
+ */
+export async function holdCallerClaim(tx: TransactionSql, orgId: string, claim: TaskClaim | undefined): Promise<void> {
+    if (claim === undefined) return;
+    const row = await readHeld(tx, orgId, claim).catch((e: unknown) => {
+        throw new CallerClaimError(true, e);
+    });
+    if (!row?.current) throw new CallerClaimError(false);
+    if (!row.live) throw new CallerClaimError(true);
+}
+
+async function readHeld(tx: TransactionSql, orgId: string, claim: TaskClaim) {
+    const held = await tx`select id from job where org_id = ${orgId} and id = ${claim.jobId} for share`;
+    if (held.length === 0) return;
+    // A statement of its own: the one that waited for the lock may answer what it computed before the wait. Not
+    // now(), the transaction's start.
+    const [row] = await tx<{ current: boolean; live: boolean }[]>`
+        select claim_seq = ${claim.claimSeq} and status = 'running' and finished_at is null
+                   and cancel_requested_at is null as current,
+               coalesce(lease_expires_at > clock_timestamp(), false) as live
+        from job where org_id = ${orgId} and id = ${claim.jobId}
+    `;
+    return row;
+}
+
+const LOCK_NOT_AVAILABLE = '55P03';
+const TARGET_TRIES = 5;
+const TARGET_RETRY_MS = 50;
+
+/**
+ * A task caller's write on an existing task, in one transaction: its own claim, then the target's root and row, then
+ * `write`. It waits for its own row alone, holding nothing; the target is taken `nowait`, and one in use rolls
+ * everything back and is tried again. So no order of these locks can deadlock with a settle (its row, then its root)
+ * or a disconnect (many roots, ascending). A person's write goes straight to `write`.
+ */
+export async function onTarget<T>(
+    sql: Sql,
+    target: { orgId: string; id: string; claim: TaskClaim | undefined },
+    write: (tx: TransactionSql) => Promise<T>
+): Promise<T> {
+    const { orgId, id, claim } = target;
+    if (claim === undefined) return sql.begin(write) as Promise<T>;
+    for (let tries = 1; ; tries += 1) {
+        try {
+            return (await sql.begin(async (tx) => {
+                await holdCallerClaim(tx, orgId, claim);
+                await tx`
+                    select id from job
+                    where org_id = ${orgId} and id = (select root_job_id from job where org_id = ${orgId} and id = ${id})
+                    for no key update nowait
+                `;
+                await tx`select id from job where org_id = ${orgId} and id = ${id} for update nowait`;
+                return write(tx);
+            })) as T;
+        } catch (e) {
+            if ((e as { code?: unknown }).code !== LOCK_NOT_AVAILABLE) throw e;
+            if (tries === TARGET_TRIES) throw new CallerClaimError(true, e);
+        }
+        await setTimeout(TARGET_RETRY_MS);
+    }
+}
