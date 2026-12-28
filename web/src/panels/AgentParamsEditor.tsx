@@ -18,11 +18,14 @@ const TYPE_LABELS: Record<AgentParamType, string> = {
 function ParamGroup({
     param,
     index,
+    invalid,
     onPatch,
     onRemove,
 }: {
     param: ParamDraft;
     index: number;
+    /** The editor's validation failed: Advanced opens so a hidden field is reachable. */
+    invalid: boolean;
     onPatch: (change: Partial<ParamDraft>) => void;
     onRemove: () => void;
 }) {
@@ -82,29 +85,6 @@ function ParamGroup({
             </label>
             {param.type === 'string' ? (
                 <>
-                    <label className="settings-toggle">
-                        <input
-                            type="checkbox"
-                            checked={param.untrusted}
-                            onChange={(event) => onPatch({ untrusted: event.target.checked })}
-                        />
-                        Untrusted text
-                    </label>
-                    <p className="picker-help">
-                        Text written outside this agent's configuration, such as a pull request body. It is fenced as
-                        data in the prompt and cannot fill a workflow parameter.
-                    </p>
-                    <div className="picker-field">
-                        <label htmlFor={`${ids}-max`}>Max length</label>
-                        <input
-                            id={`${ids}-max`}
-                            className="field"
-                            type="text"
-                            inputMode="numeric"
-                            value={param.maxLength}
-                            onChange={(event) => onPatch({ maxLength: event.target.value })}
-                        />
-                    </div>
                     <div className="picker-field">
                         <label htmlFor={`${ids}-pattern`}>Pattern</label>
                         <input
@@ -115,6 +95,35 @@ function ParamGroup({
                             onChange={(event) => onPatch({ pattern: event.target.value })}
                         />
                     </div>
+                    <details
+                        className="picker-advanced"
+                        open={invalid || param.untrusted || param.maxLength !== ''}
+                    >
+                        <summary>Advanced</summary>
+                        <label className="settings-toggle">
+                            <input
+                                type="checkbox"
+                                checked={param.untrusted}
+                                onChange={(event) => onPatch({ untrusted: event.target.checked })}
+                            />
+                            Untrusted text
+                        </label>
+                        <p className="picker-help">
+                            Text written outside this agent's configuration, such as a pull request body. It is fenced
+                            as data in the prompt and cannot fill a workflow parameter.
+                        </p>
+                        <div className="picker-field">
+                            <label htmlFor={`${ids}-max`}>Max length</label>
+                            <input
+                                id={`${ids}-max`}
+                                className="field"
+                                type="text"
+                                inputMode="numeric"
+                                value={param.maxLength}
+                                onChange={(event) => onPatch({ maxLength: event.target.value })}
+                            />
+                        </div>
+                    </details>
                 </>
             ) : null}
             {param.type === 'enum' ? (
@@ -163,6 +172,7 @@ export function AgentParamsEditor({
                     key={param.key}
                     param={param}
                     index={index}
+                    invalid={error !== undefined}
                     onPatch={(change) => patch(param.key, change)}
                     onRemove={() => onChange(params.filter((p) => p.key !== param.key))}
                 />

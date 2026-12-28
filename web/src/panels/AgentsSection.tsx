@@ -85,8 +85,7 @@ export function AgentsSection({
                                 <td data-label="Name">
                                     <Link className="row-link-target" to={`/settings/agents/${agent.id}`}>
                                         {agent.name}
-                                    </Link>{' '}
-                                    <span className="mono">{agent.slug}</span>
+                                    </Link>
                                     {agent.description === '' ? null : <p className="muted">{agent.description}</p>}
                                 </td>
                                 <td data-label="Repositories">

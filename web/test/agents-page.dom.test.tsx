@@ -158,6 +158,8 @@ describe('the agents list', () => {
         expect(headers).toEqual(['Name', 'Repositories', 'Runtime and model', 'Enabled', 'Actions']);
         const [, first, second] = within(table).getAllByRole('row');
         expect(first?.textContent).toContain('Claude Code');
+        expect(first?.textContent).not.toContain('triage');
+        expect(second?.textContent).not.toContain('review');
         expect(first?.textContent).toContain('claude-sonnet-5-5');
         expect(second?.textContent).toContain('acme/web +1');
         expect(second?.textContent).toContain('Executor default');
@@ -427,6 +429,18 @@ describe('the agent form', () => {
         expect(
             (await screen.findAllByRole('alert')).some((alert) => alert.textContent?.includes('{{param.nope}}'))
         ).toBe(true);
+    });
+
+    it('keeps Max length and Untrusted text under Advanced, open when one is set or the form is invalid', async () => {
+        const user = userEvent.setup();
+        mountForm(ADMIN_ROLE, '/settings/agents/new', { agents: [] });
+        await user.click(await screen.findByRole('button', { name: 'Add parameter' }));
+        const advanced = screen.getByText('Advanced').closest('details') as HTMLDetailsElement;
+        expect(advanced.open).toBe(false);
+        expect(within(advanced).getByLabelText('Max length')).toBeTruthy();
+        expect(within(advanced).getByRole('checkbox', { name: 'Untrusted text' })).toBeTruthy();
+        await user.type(within(advanced).getByLabelText('Max length'), '200');
+        expect(advanced.open).toBe(true);
     });
 
     it('offers only organization workflows and sends the parameter map', async () => {
