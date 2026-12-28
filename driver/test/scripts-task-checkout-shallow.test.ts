@@ -48,9 +48,9 @@ describe.skipIf(!hasGit())('the task checkout script (a shallow clone)', () => {
         expect(runScript({ ...fx.syncEnv(), BASE_BRANCH: 'sandbox-base' })).toMatchObject({ ok: true, reason: null });
         expect(originRefs()).toEqual([
             'refs/remotes/origin/HEAD',
-            'refs/remotes/origin/sandbox-base',
             `refs/remotes/origin/${fx.branch()}`,
             'refs/remotes/origin/main',
+            'refs/remotes/origin/sandbox-base',
         ]);
         expect(git(fx.checkout(), 'rev-parse', 'HEAD')).toBe(git(fx.checkout(), 'rev-parse', `origin/${fx.branch()}`));
     });
