@@ -36,7 +36,7 @@ Classes defined here: `login-gate`, `login-card`, `login-button`, `public-brand`
 `public-header-actions`, `onboarding-purpose`, `onboarding-banner-body`, `onboarding-identity`,
 `onboarding-orgs`, `onboarding-org-head`, `onboarding-org-name`, `onboarding-org-mark`,
 `onboarding-org-summary`, `onboarding-mode-option`, `onboarding-mode-help`, `onboarding-repos`,
-`onboarding-repo-count`, `onboarding-note`, `onboarding-summary-total`, `onboarding-summary-rows`,
+`onboarding-repo-count`,
 `onboarding-actions`, `onboarding-blocker`, `identity-head`,
 `identity-name`, `setup-steps`, `setup-step-mark`, `setup-step-done`,
 `setup-step-skipped`, `setup-actions`, `setup-back`, `setup-tools`, `setup-tool`, `setup-tool-body`,

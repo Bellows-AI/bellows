@@ -302,58 +302,6 @@
         margin: var(--space-2) 0 0;
     }
 
-    /* The plain-language access note and the final summary: the decision and its consequence,
-       read top to bottom (issue 187). */
-    .onboarding-note {
-        color: var(--ink-muted);
-        font-size: var(--text-sm);
-        line-height: 18px;
-        margin: 0;
-    }
-
-    .onboarding-summary {
-        background: var(--surface-raised);
-        border: 1px solid var(--line);
-        border-radius: var(--radius-xl);
-        padding: var(--space-4) var(--space-6);
-    }
-
-    .onboarding-summary h2 {
-        font-size: var(--text-md);
-        line-height: 22px;
-        margin: 0 0 var(--space-1);
-    }
-
-    .onboarding-summary p {
-        margin: 0;
-    }
-
-    .onboarding-summary-total {
-        color: var(--ink-muted);
-        font-size: var(--text-sm);
-        margin-bottom: var(--space-2);
-    }
-
-    .onboarding-summary-rows {
-        display: flex;
-        flex-direction: column;
-        list-style: none;
-        margin: 0 0 var(--space-2);
-        padding: 0;
-    }
-
-    .onboarding-summary-row {
-        border-top: 1px solid var(--line);
-        column-gap: var(--space-2);
-        display: flex;
-        flex-wrap: wrap;
-        padding: var(--space-2) 0;
-    }
-
-    .onboarding-summary-row span:first-child {
-        font-weight: 600;
-    }
-
     /* The action region: global error, disabled reason, and Continue — the last thing on the
        page in both reading and focus order. It is a programmatic focus target after a refused
        submission, so it keeps the browser's focus ring: keyboard users must see where focus
@@ -858,8 +806,7 @@
             padding: var(--space-6) var(--space-4);
         }
 
-        .onboarding-org,
-        .onboarding-summary {
+        .onboarding-org {
             padding: var(--space-3);
         }
 
