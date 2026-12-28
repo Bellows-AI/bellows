@@ -148,6 +148,30 @@ describe('specs/task-delegation/requirements.yaml', () => {
         expect(rowsThat('unarchive_below')).toEqual([{ 'above.archive': 'restored' }]);
     });
 
+    it('answers what it could not confirm with a retry, never with a refusal or an end', () => {
+        const caller = { 'caller.kind': ['coordinator', 'task'], 'attempt.kind': 'turn' };
+        const unsettled = { 'attempt.at_commit': ['moving', 'unreadable'], 'user.allowed': true };
+        const steer = ['follow_up', 'stop', 'retry'];
+        expect(rowsThat('ask_retry')).toEqual([{ 'call.door': 'mcp', 'attempt.seen': ['moving', 'unreadable'] }]);
+        expect(rowsThat('answer_unavailable')).toEqual([
+            {
+                ...caller,
+                'attempt.kind': ['turn', 'replay'],
+                'call.kind': 'read',
+                'call.target': 'unconfirmed',
+            },
+            { ...caller, ...unsettled, 'caller.kind': 'coordinator', 'call.kind': 'create', 'tree.room': 'free' },
+            { ...caller, ...unsettled, 'call.kind': 'spawn', 'spawn.repo': 'in_reach', 'tree.room': 'free' },
+            { ...caller, 'call.kind': steer, 'call.target': 'unconfirmed' },
+            { ...caller, ...unsettled, 'call.kind': steer, 'call.target': 'subtree' },
+        ]);
+        const unfinished = { 'run.unfinished': true };
+        expect(rowsThat('look_again')).toEqual([
+            { ...unfinished, 'root.role': 'subtask', 'above.stop': 'none', 'asker.run': 'unconfirmed' },
+            { ...unfinished, 'above.stop': 'unconfirmed' },
+        ]);
+    });
+
     it('stops a run only for a stop above it, or a subtask whose caller ended', () => {
         expect(rowsThat('stop_below')).toEqual([
             { 'above.stop': 'asked', 'run.unfinished': true },
