@@ -440,8 +440,21 @@ describe('the agent form', () => {
         expect(advanced.open).toBe(false);
         expect(within(advanced).getByLabelText('Max length')).toBeTruthy();
         expect(within(advanced).getByRole('checkbox', { name: 'Untrusted text' })).toBeTruthy();
-        await user.type(within(advanced).getByLabelText('Max length'), '200');
+        // A person reaches it: open the summary, then the field takes input.
+        await user.click(within(advanced).getByText('Advanced'));
         expect(advanced.open).toBe(true);
+        await user.type(within(advanced).getByLabelText('Max length'), '200');
+        expect((within(advanced).getByLabelText('Max length') as HTMLInputElement).value).toBe('200');
+    });
+
+    it('opens Advanced on submit when the form is invalid, so a hidden field can take focus', async () => {
+        const user = userEvent.setup();
+        mountForm(ADMIN_ROLE, '/settings/agents/new', { agents: [] });
+        await user.click(await screen.findByRole('button', { name: 'Add parameter' }));
+        const advanced = screen.getByText('Advanced').closest('details') as HTMLDetailsElement;
+        expect(advanced.open).toBe(false);
+        await user.click(screen.getByRole('button', { name: 'Save agent' }));
+        await waitFor(() => expect(advanced.open).toBe(true));
     });
 
     it('offers only organization workflows and sends the parameter map', async () => {

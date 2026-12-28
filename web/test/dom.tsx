@@ -274,7 +274,7 @@ export function stubObjectUrls() {
 const SENTENCE_END = /[.!?](\s|$)/g;
 
 /**
- * The copy guard of a settings page (BEL-986): under the title at most one sentence, and no section description
+ * The copy guard of a settings page: under the title at most one sentence, and no section description
  * (a paragraph right under a panel heading). Said in `site/` instead.
  */
 export function expectQuietSettingsCopy(): void {

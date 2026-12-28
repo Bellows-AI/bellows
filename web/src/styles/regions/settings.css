@@ -606,20 +606,59 @@
     .skill-note {
         color: var(--ink-muted);
         font-size: var(--text-xs);
-        margin: var(--space-1) 0 0;
+        margin: 0;
     }
 
     .skill-note-warn {
         color: var(--lamp-wait);
     }
 
+    /* The one-line description takes the rest of its column (`max-width: 0` on the cell keeps the
+       text from widening the table) and ends in an ellipsis. */
+    td:has(> .skill-description) {
+        max-width: 0;
+        width: 100%;
+    }
+
     .skill-description {
         color: var(--ink-muted);
         display: block;
-        max-width: 360px;
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
+    }
+
+    /* A name that opens its row sits on its column's left edge, beside its header and its note. */
+    table.data td > button.row-link-target {
+        min-height: 0;
+        padding-inline: 0;
+        text-align: left;
+    }
+
+    @media (max-width: 640px) {
+        /* On a card the description wraps to two lines, then an ellipsis, and the card shrinks to its panel. */
+        table.data.table-cards td:has(> .skill-description) {
+            max-width: none;
+            width: auto;
+        }
+
+        table.data.table-cards {
+            min-width: 0;
+            width: 100%;
+        }
+
+        .skill-description {
+            -webkit-box-orient: vertical;
+            -webkit-line-clamp: 2;
+            display: -webkit-box;
+            white-space: normal;
+        }
+    }
+
+    @media (max-width: 900px) {
+        table.data td > button.row-link-target {
+            min-height: var(--touch);
+        }
     }
 
     .skill-view {

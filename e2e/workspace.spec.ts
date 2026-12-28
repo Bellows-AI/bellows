@@ -92,8 +92,8 @@ test('no settings action word wraps at 1024px', async ({ page }) => {
     /** Labels whose text runs over more than one line box, among the visible buttons in main. */
     const wrapped = () =>
         page.locator('main').evaluate((main) =>
-            // Tabs pair a label with a count pill, two boxes whose tops differ by design.
-            [...main.querySelectorAll<HTMLButtonElement>('button:not([role="tab"])')]
+            // Tabs pair a label with a count pill, two boxes whose tops differ by design; a row's name is a name, not an action word.
+            [...main.querySelectorAll<HTMLButtonElement>('button:not([role="tab"]):not(.row-link-target)')]
                 .filter((button) => button.offsetParent !== null && button.textContent?.trim())
                 .filter((button) => {
                     const range = document.createRange();
@@ -180,4 +180,31 @@ test('Opening another repository with a dirty variables draft asks before switch
     await page.getByRole('button', { name: 'Discard changes' }).click();
     await expect(editor.getByRole('heading').first()).not.toHaveText(firstTitle);
     await expect(editor.getByText('E2E_REPO_SWITCH')).toHaveCount(0);
+});
+
+test('on a phone every card and description on a settings list ends inside its panel', async ({ page }) => {
+    await signedIn(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    for (const [path, ready] of [
+        ['/settings/skills', 'Built-in'],
+        ['/settings/repos', 'Repositories'],
+        ['/settings/agents', 'Agents'],
+        ['/settings/providers', 'Providers and executors'],
+        ['/settings/workspace', 'Workspace'],
+    ] as const) {
+        await page.goto(path);
+        await expect(page.getByRole('heading', { name: ready, exact: true }).first()).toBeVisible({ timeout: 60_000 });
+        const escaping = await page.locator('main').evaluate((main) => {
+            const edge = (node: Element) => node.getBoundingClientRect().right;
+            return [...main.querySelectorAll('.table-cards tr, .skill-description, .provider-card')]
+                .filter((node) => node.getClientRects().length > 0)
+                .filter((node) => {
+                    const panel = node.closest('section') ?? main;
+                    const bounds = node.classList.contains('provider-card') ? main : panel;
+                    return edge(node) > edge(bounds) + 0.5;
+                })
+                .map((node) => `${node.className || node.tagName}: ${node.textContent?.slice(0, 40)}`);
+        });
+        expect(escaping, path).toEqual([]);
+    }
 });

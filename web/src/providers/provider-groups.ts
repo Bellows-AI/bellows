@@ -188,11 +188,11 @@ export const CANT_RUN_WORD: Record<ProviderCantRunReason, string> = {
     budget_exhausted: 'out of budget',
 };
 
-/** "provider X is deactivated": the cause a refusal, a disabled action and a default card each say. */
+/** "provider X is deactivated": the cause a refusal, a disabled action and the default warning each say. */
 export const cantRunCause = (name: string | null, reason: ProviderCantRunReason): string =>
     `${name === null ? 'its provider' : `provider ${name}`} is ${CANT_RUN_WORD[reason]}`;
 
-/** The amber default card's sentence. */
+/** The default warning's sentence for a default whose provider cannot run. */
 export const cantRunDefaultNote = (name: string | null, reason: ProviderCantRunReason): string =>
     `Can’t run: ${cantRunCause(name, reason)}. Tasks that name no executor are refused until you fix it or pick another default.`;
 
