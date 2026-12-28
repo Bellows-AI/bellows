@@ -125,7 +125,7 @@ export function ExecutorCard({
                         disabled={locked || draft.agents.length === 1}
                         onChange={(next) => draft.setAgent(next as ExecutorType)}
                     />
-                    <p className="picker-help">{lock ?? PROVIDER_META[provider].agentHelp}</p>
+                    {lock ? <p className="picker-help">{lock}</p> : null}
                 </div>
                 <div className="picker-field">
                     <span className="model-label">Default model</span>
@@ -138,12 +138,8 @@ export function ExecutorCard({
                         before={typed}
                         variant="form"
                         disabled={locked}
-                        help="Pick one the provider offers, or type any model name it serves."
                         onChange={draft.setModel}
                     />
-                    <p className="picker-help">
-                        What tasks run on by default. A task can still pick another model from this provider.
-                    </p>
                 </div>
             </div>
             <div className="picker-field">

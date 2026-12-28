@@ -90,9 +90,7 @@ function RequestDetails({
                     ],
                 ]}
             />
-            <p className="muted">
-                Only continue if you started this.
-            </p>
+            <p className="muted">Only continue if you started this.</p>
         </>
     );
 }

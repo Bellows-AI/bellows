@@ -77,11 +77,7 @@ function SessionGate({ children }: { children: ReactNode }) {
             <main className="login-gate">
                 <div className="login-card">
                     <h1>{PRODUCT_NAME}</h1>
-                    {error ? (
-                        <LoginProblem message={error} />
-                    ) : (
-                        <p>Sign in with GitHub to continue.</p>
-                    )}
+                    {error ? <LoginProblem message={error} /> : <p>Sign in with GitHub to continue.</p>}
                     {reason ? <LoginProblem message={REASONS[reason] ?? 'Sign-in failed.'} /> : null}
                     {/*
                         A plain link, and it has to be. A `fetch` cannot follow a 302 to github.com, and a
