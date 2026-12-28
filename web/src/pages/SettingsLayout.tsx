@@ -19,8 +19,8 @@ import type { GuardApi, UnsavedDraft } from '../components/UnsavedChangesDialog.
  * The layout route of the settings area: `/settings` and everything under it.
  *
  * It owns the configuration reads the sections share. The workspace read feeds the executors
- * page (the rows and the whole-list PUT) and the overview, so it must be ONE instance above both;
- * the repository read feeds the repositories page, the overview and the environment editors; the
+ * page (the rows and the whole-list PUT), so it is ONE instance above the sections;
+ * the repository read feeds the repositories page and the environment editors; the
  * environment read feeds the org, workspace and per-repository editors. Navigating between the sections refetches nothing, and
  * leaving the area unmounts both — the same route-scoping by mount that TasksLayout gives
  * `/tasks*`, and the reason the sidenav can stay poll-free.

@@ -1,6 +1,6 @@
 import { ERROR_CODES, type AgentView } from '@factory-ai/core/contract';
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { deleteAgent, setAgentEnabled } from '../api/agents.js';
 import { ConfirmDialog } from '../components/ConfirmDialog.js';
 import { RowActions } from '../components/RowActions.js';
@@ -31,7 +31,6 @@ export function AgentsSection({
     runtimeOf: (executor: string) => string | null;
     onChanged: () => void;
 }) {
-    const navigate = useNavigate();
     const [busyId, setBusyId] = useState<string | null>(null);
     const [notice, setNotice] = useState<string | null>(null);
     const [pending, setPending] = useState<Pending | null>(null);
@@ -82,10 +81,11 @@ export function AgentsSection({
                     </thead>
                     <tbody>
                         {agents.map((agent) => (
-                            <tr key={agent.id}>
+                            <tr key={agent.id} className="row-link">
                                 <td data-label="Name">
-                                    <Link to={`/settings/agents/${agent.id}`}>{agent.name}</Link>{' '}
-                                    <span className="mono">{agent.slug}</span>
+                                    <Link className="row-link-target" to={`/settings/agents/${agent.id}`}>
+                                        {agent.name}
+                                    </Link>
                                     {agent.description === '' ? null : <p className="muted">{agent.description}</p>}
                                 </td>
                                 <td data-label="Repositories">
@@ -113,10 +113,7 @@ export function AgentsSection({
                                 <td data-label="Actions">
                                     <RowActions
                                         rowName={agent.name}
-                                        primary={{
-                                            label: canWrite ? 'Edit' : 'View',
-                                            onSelect: () => navigate(`/settings/agents/${agent.id}`),
-                                        }}
+                                        primary={null}
                                         actions={
                                             canWrite
                                                 ? [

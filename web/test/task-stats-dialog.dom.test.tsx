@@ -94,7 +94,7 @@ describe('TaskStatsDialog gate and PR activity', () => {
         [A]: withActivity(activityAnswer(A, tokens, task), gates, prs),
     });
 
-    it('lists gate counts by outcome, the measured duration and a reused badge with its source', () => {
+    it('lists gate counts by outcome, the measured duration and a plain reused label with its source', () => {
         const dialog = open(
             [job({ id: A })],
             answered(
@@ -115,9 +115,10 @@ describe('TaskStatsDialog gate and PR activity', () => {
         expect(within(gates).getByText('Passed').nextSibling?.textContent).toBe('2');
         expect(within(gates).getByText('Failed').nextSibling?.textContent).toBe('1');
         expect(within(gates).getByText('2m 30s')).toBeTruthy();
-        // Reuse is a good outcome: the badge is the neutral info pill, never the loud red `badge`.
+        // Reuse is a good outcome: plain muted text, never a pill and never the loud red `badge`.
         const badge = within(gates).getByText('reused');
-        expect(badge.classList.contains('pill-accent')).toBe(true);
+        expect(badge.classList.contains('muted')).toBe(true);
+        expect(badge.closest('.pill')).toBeNull();
         expect(badge.classList.contains('badge')).toBe(false);
         expect(within(gates).getByText(/Reused the result of execution 0a1b2c3d: tree unchanged/)).toBeTruthy();
     });

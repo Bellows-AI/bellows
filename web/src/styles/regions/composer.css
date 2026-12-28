@@ -53,14 +53,10 @@
         gap: var(--space-3);
     }
 
-    /* The new-task heading, centred above the input. */
-    .composer-heading {
-        font-size: var(--text-2xl);
-        font-weight: 600;
-        line-height: 28px;
-        margin: var(--space-1) auto 0;
+    /* The new-task heading sits in the composer's own column, so it starts where the input card does. */
+    .composer-page-head {
+        margin: 0 auto;
         max-width: var(--page-form);
-        text-align: center;
         width: 100%;
     }
 
@@ -129,8 +125,12 @@
         position: absolute;
     }
 
+    /* The paperclip rides the first line, not the last: its center is the first line's (12px field padding +
+       half the 20px line), which is also the send arrow's center on a one-line field. */
     .chat-input-box > .attachment-add {
+        bottom: auto;
         left: 8px;
+        top: 10px;
     }
 
     /* The round arrow at every width; disabled (the muted fill) until there is text. */
@@ -226,30 +226,9 @@
     .composer-notices-dismiss {
         background: transparent;
         border-color: transparent;
+        box-shadow: none;
         flex: none;
         padding: var(--space-2);
-    }
-
-    /* The composer's stand-in while the session is checked: static blocks, no shimmer. */
-    .composer-skeleton {
-        display: flex;
-        flex-direction: column;
-        gap: var(--space-3);
-    }
-
-    .composer-skeleton-block,
-    .composer-skeleton-line {
-        background: var(--surface-sunken);
-        border-radius: var(--radius-lg);
-    }
-
-    .composer-skeleton-block {
-        height: 160px;
-    }
-
-    .composer-skeleton-line {
-        height: 40px;
-        width: 50%;
     }
 
     /* The guided composer (issue 176, compacted by 228): label-above-control fields, the
@@ -428,6 +407,7 @@
         align-items: center;
         background: transparent;
         border-color: transparent;
+        box-shadow: none;
         border-radius: 50%;
         color: var(--ink-muted);
         display: inline-flex;
@@ -660,6 +640,11 @@
 
         .chat-input-box:has(> .attachment-add) > .chat-input-field {
             padding-left: 58px;
+        }
+
+        /* The 44px target centers on the first line (17px padding + 10px half-line - 22px half-target). */
+        .chat-input-box > .attachment-add {
+            top: 5px;
         }
     }
 }

@@ -143,7 +143,7 @@ export function OnboardingOrganization({
                     </span>
                     {installation.account}
                 </label>
-                {requested ? <span className="pill pill-accent">Requested for this sign-in</span> : null}
+                {requested ? <span className="muted">Requested for this sign-in</span> : null}
             </div>
             {selected ? (
                 <>

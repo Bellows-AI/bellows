@@ -302,60 +302,6 @@
         margin: var(--space-2) 0 0;
     }
 
-    /* The plain-language access note and the final summary: the decision and its consequence,
-       read top to bottom (issue 187). */
-    .onboarding-note {
-        border-left: 2px solid var(--line-strong);
-        color: var(--ink-muted);
-        font-size: var(--text-sm);
-        line-height: 18px;
-        margin: 0;
-        padding-left: var(--space-3);
-    }
-
-    .onboarding-summary {
-        background: var(--surface-raised);
-        border: 1px solid var(--line);
-        border-radius: var(--radius-xl);
-        padding: var(--space-4) var(--space-6);
-    }
-
-    .onboarding-summary h2 {
-        font-size: var(--text-md);
-        line-height: 22px;
-        margin: 0 0 var(--space-1);
-    }
-
-    .onboarding-summary p {
-        margin: 0;
-    }
-
-    .onboarding-summary-total {
-        color: var(--ink-muted);
-        font-size: var(--text-sm);
-        margin-bottom: var(--space-2);
-    }
-
-    .onboarding-summary-rows {
-        display: flex;
-        flex-direction: column;
-        list-style: none;
-        margin: 0 0 var(--space-2);
-        padding: 0;
-    }
-
-    .onboarding-summary-row {
-        border-top: 1px solid var(--line);
-        column-gap: var(--space-2);
-        display: flex;
-        flex-wrap: wrap;
-        padding: var(--space-2) 0;
-    }
-
-    .onboarding-summary-row span:first-child {
-        font-weight: 600;
-    }
-
     /* The action region: global error, disabled reason, and Continue — the last thing on the
        page in both reading and focus order. It is a programmatic focus target after a refused
        submission, so it keeps the browser's focus ring: keyboard users must see where focus
@@ -369,6 +315,16 @@
 
     .onboarding-actions button {
         min-width: 140px;
+    }
+
+    /* The consent decision: Allow and Deny side by side at one height, wrapping when the row is narrow. */
+    .onboarding-actions.consent-actions {
+        flex-direction: row;
+        flex-wrap: wrap;
+    }
+
+    .consent-actions button {
+        min-height: 40px;
     }
 
     /* Continue is `aria-disabled`, never `disabled` (a blocked attempt must still be receivable),
@@ -394,25 +350,6 @@
         font-size: var(--text-sm);
         line-height: 18px;
         margin: 0;
-    }
-
-    /* The pending-load placeholders: static blocks shaped like the identity and organization
-       rows they stand in for — labeled by the status line, no shimmer, no invented names. */
-    .onboarding-loading {
-        display: flex;
-        flex-direction: column;
-        gap: var(--space-3);
-    }
-
-    .onboarding-loading-line {
-        background: var(--surface-raised);
-        border: 1px solid var(--line);
-        border-radius: var(--radius-xl);
-        height: 48px;
-    }
-
-    .onboarding-loading-line:first-child {
-        width: 40%;
     }
 
     /* The setup walk's stepper: one muted row above the h1, each step a numbered mark and
@@ -621,7 +558,7 @@
        checked one takes the accent edge), the key with its Show toggle, the live check line in its lamp color, the
        agent and model side by side, and the primary with its reason under it. The step is ProviderWizard's
        three steps: the connection, then the default executor's card (`.executor-card`, dimmed and inert while
-       its `aria-disabled` waits for the key check) with its Default and scope chips. */
+       its `aria-disabled` waits for the key check) with its Default and scope text. */
     .model-label {
         font-size: var(--text-sm);
         font-weight: 600;
@@ -686,7 +623,10 @@
         display: flex;
         font: inherit;
         gap: var(--space-2);
+        /* The finished step is a button: without this its 36px floor centers the label lower than the span steps. */
+        min-height: 0;
         padding: 0;
+        box-shadow: none;
     }
 
     .wizard-step .num {
@@ -711,9 +651,14 @@
     }
 
     .wizard-body {
+        padding-top: var(--space-1);
+    }
+
+    /* Only the dialog fixes the body's height (an opened Advanced scrolls inside it); onboarding's page takes the
+       list's full height and scrolls as a page, so no choice hides in an inner scroll area. */
+    .dialog .wizard-body {
         height: 432px;
         overflow-y: auto;
-        padding-top: var(--space-1);
     }
 
     .wizard-choice {
@@ -858,20 +803,6 @@
         font-weight: 600;
     }
 
-    .chip {
-        border: 1px solid var(--line-strong);
-        border-radius: 999px;
-        color: var(--ink-muted);
-        font-size: var(--text-xs);
-        padding: 0 var(--space-2);
-    }
-
-    .chip.default {
-        background: var(--accent-wash);
-        border-color: var(--accent-border);
-        color: var(--accent);
-    }
-
     .wait-note {
         color: var(--ink-muted);
         font-size: var(--text-sm);
@@ -893,8 +824,7 @@
             padding: var(--space-6) var(--space-4);
         }
 
-        .onboarding-org,
-        .onboarding-summary {
+        .onboarding-org {
             padding: var(--space-3);
         }
 
@@ -948,6 +878,7 @@
         .onboarding-org-summary {
             align-items: center;
             display: inline-flex;
+            justify-content: center;
             min-height: var(--touch);
             min-width: var(--touch);
         }

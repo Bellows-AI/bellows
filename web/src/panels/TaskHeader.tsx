@@ -4,27 +4,22 @@ import { useDownwardAnchor } from '../anchor.js';
 import { AGENT_SOURCE_LABELS, agentSourceUrlOf } from '../api/agent-ops.js';
 import { isTerminal, type Job, type JobAgent } from '../api/useJobs.js';
 import { PRODUCT_NAME } from '../brand.js';
-import { Icon, type IconName } from '../components/Icon.js';
+import { Icon } from '../components/Icon.js';
 import { PageHeader } from '../components/PageHeader.js';
 import { RelativeTime } from '../components/RelativeTime.js';
+import { TaskStatus } from '../components/TaskStatus.js';
 import { wallClock } from '../format.js';
 import { taskTitleText } from '../task-title.js';
 import {
     type FollowUpEligibility,
     type FollowUpViewer,
+    failedGateNames,
     followUpEligibility,
     gateCounts,
     isWaitingForReview,
     threadOwnerOf,
 } from '../task-outcome.js';
-import {
-    type TaskTone,
-    taskDotClass,
-    taskStatusLabel,
-    taskSummary,
-    taskTone,
-    threadNeedsAnswer,
-} from '../task-tree.js';
+import { type TaskTone, taskStatusLabel, taskSummary, taskTone, threadNeedsAnswer } from '../task-tree.js';
 
 /** The composer's field — Ask for another pass lands the caret there instead of sending anything. */
 export const FOLLOW_UP_INPUT_ID = 'follow-up-command';
@@ -46,42 +41,40 @@ export const notAuthorMessage = (latest: Job): string =>
     `Only ${threadOwnerOf(latest)?.login ?? 'the task author'} can continue this session. You can still mark it done.`;
 
 /**
- * Each tone's pill, per the status table in `docs/design-system.md`: the class, then the mark —
- * a glyph, or `lamp` for the embedded status dot a live run wears. The label is always
- * `taskStatusLabel`'s text; the mark is `aria-hidden`.
- */
-const TONE_PILL: Record<TaskTone, { className: string; mark: IconName | 'lamp' | null }> = {
-    none: { className: 'pill', mark: null },
-    answer: { className: 'pill pill-accent', mark: 'circle-dot' },
-    queued: { className: 'pill pill-done', mark: 'clock' },
-    running: { className: 'pill pill-ok', mark: 'lamp' },
-    stopping: { className: 'pill pill-done', mark: 'lamp' },
-    waiting: { className: 'pill pill-done task-pill-wait', mark: 'clock' },
-    review: { className: 'pill pill-accent', mark: 'circle-dot' },
-    failed: { className: 'pill pill-bad', mark: 'alert-circle' },
-    stopped: { className: 'pill pill-done', mark: 'minus-circle' },
-    done: { className: 'pill pill-done task-pill-done', mark: 'check-circle' },
-};
-
-/**
- * A task's state as the one toned pill the header and the outcome rail share — the same
+ * A task's state as the one status the header and the outcome rail share — the same
  * `taskTone` precedence the inbox row and the sidebar dot read, so the four never disagree.
  * `live` makes it the page's one polite live region — the header's; a poll that lands the same
  * text announces nothing, and a second live copy would announce every change twice.
  */
-export function TaskStatePill({ jobs, live = false }: { jobs: Job[]; live?: boolean }) {
+export function ThreadStatus({ jobs, live = false }: { jobs: Job[]; live?: boolean }) {
     const job = { ...jobs[jobs.length - 1]!, needsAnswer: threadNeedsAnswer(jobs) };
-    const pill = TONE_PILL[taskTone(job)];
+    // Always the word: the page has no list around it to explain a bare dot, and "· 30m" would follow nothing.
+    const { label, tone } = withFailedChecks(
+        { label: taskStatusLabel(job), tone: taskTone(job) },
+        failedGateNames(job.gates)
+    );
     return (
-        <span className={pill.className} aria-live={live ? 'polite' : undefined}>
-            {pill.mark === 'lamp' ? (
-                <span className={`sidenav-dot ${taskDotClass(job)}`} aria-hidden="true" />
-            ) : pill.mark !== null ? (
-                <Icon name={pill.mark} size={14} />
-            ) : null}
-            {taskStatusLabel(job)}
+        <span aria-live={live ? 'polite' : undefined}>
+            <TaskStatus label={label} tone={tone} />
         </span>
     );
+}
+
+/**
+ * Failed checks folded into the one status, never a second mark beside it. A run that finished
+ * without failing is a failure of its checks ("Failed: lint"); a failed run says which check;
+ * any other state — still running, queued, waiting — keeps its own word and notes the checks after
+ * it, so a task that never finished never wears the failed wording.
+ */
+function withFailedChecks(
+    status: { label: string; tone: TaskTone },
+    names: string[]
+): { label: string; tone: TaskTone } {
+    if (names.length === 0) return status;
+    const list = names.join(', ');
+    if (status.tone === 'review') return { label: `Failed: ${list}`, tone: 'failed' };
+    if (status.label === 'Failed') return { ...status, label: `Failed: ${list}` };
+    return { ...status, label: `${status.label} · ${list} failed` };
 }
 
 /** The one primary action the matrix (plan §3.2) gives the newest run. */
@@ -260,15 +253,13 @@ export function TaskHeader({
     /** The task's whole chain, oldest first — null until the thread poll lands. */ jobs: Job[] | null;
 }) {
     if (jobs === null || jobs.length === 0) {
-        // No task yet, so there is nothing to name — the detail poll has not landed. No eyebrow:
-        // "Tasks" over "Tasks" says the same thing twice.
+        // No task yet, so there is nothing to name — the detail poll has not landed.
         return <PageHeader title="Tasks" />;
     }
     const rootTask = jobs[0]!;
     const displayName = taskTitleText(rootTask);
     return (
         <PageHeader
-            eyebrow="Tasks"
             title={displayName}
             titleClassName="task-heading"
             titleTooltip={displayName}
@@ -370,30 +361,23 @@ export function TaskControls({
     const archived = rootTask.archivedAt !== null;
     // The task's live summary — the newest run's activity line, while there is one.
     const summary = taskSummary(latestTask.id, jobs);
-    const verificationFailed = gateCounts(latestTask.gates).failed > 0;
     const waiting = isWaitingForReview(latestTask);
+    const duration = wallClock(latestTask.taskWallClockMs, latestTask.status === 'running' ? latestTask : null);
     // The board checks the same: the task's author or an org admin renames (the viewer's role comes from the session).
     const canRename = !viewer.loading && (viewer.admin || (viewer.id !== null && rootTask.author?.id === viewer.id));
     const marking = doneId === latestTask.id;
     return (
         <section className="panel task-controls" aria-label="Task controls">
-            {/* The overall wall clock: everything the board has banked for the task, plus the head
-            run's live segment while it is going — the 2s poll is the ticker. A task that has
+            {/* One line: the status (the page's one live region), then the overall wall clock —
+            everything the board has banked for the task, plus the head run's live segment while it
+            is going; the 2s poll is the ticker, so it stays outside the live region. A task that has
             never run says so with a dash, not a zero. */}
-            <p className="task-clock">
-                Wall clock{' '}
-                <span className="task-clock-value">
-                    {wallClock(latestTask.taskWallClockMs, latestTask.status === 'running' ? latestTask : null)}
-                </span>
-            </p>
             <p className="task-controls-state">
-                <TaskStatePill jobs={jobs} live />
-                {verificationFailed ? (
-                    <span className="pill pill-bad">
-                        <Icon name="alert-circle" size={14} />
-                        Verification failed
-                    </span>
-                ) : null}
+                <ThreadStatus jobs={jobs} live />
+                <span aria-hidden="true"> · </span>
+                <span className="task-clock" title="Wall clock">
+                    {duration}
+                </span>
             </p>
             {summary !== null ? <p className="task-summary">{summary}</p> : null}
             {latestTask.providerHold != null ? <ProviderHoldNote hold={latestTask.providerHold} /> : null}

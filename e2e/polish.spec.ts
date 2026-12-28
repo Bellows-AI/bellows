@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
+import { wrappedButtons } from './page-health.js';
 
 /**
  * The application-wide interaction, contrast, and motion check (issue 189): the rendered values
@@ -49,9 +50,6 @@ const TEXT_PAIRS: readonly Pair[] = [
     ['--lamp-done', '--surface'],
     ['--lamp-done', '--surface-soft'],
     ['--lamp-done', '--surface-raised'],
-    ['--question', '--surface'],
-    ['--question', '--surface-soft'],
-    ['--question', '--surface-raised'],
 ] as const;
 
 /** Non-text pairs at the 3:1 boundary threshold: the series fill and the focus ring's worst
@@ -78,8 +76,11 @@ const COMPOSITE_PAIRS: readonly Composite[] = [
         [`pill-warn on ${surface}`, '--lamp-wait', [surface, '--warn-wash']],
         [`pill-bad on ${surface}`, '--lamp-stop', [surface, '--bad-wash']],
         [`pill-done on ${surface}`, '--lamp-done', [surface, '--done-wash']],
-        [`pill-question on ${surface}`, '--question', [surface, '--question-wash']],
         [`pill-accent on ${surface}`, '--accent', [surface, '--accent-wash']],
+        // The task status text (`.task-status`): muted label, and the two emphasized ones on bare surfaces.
+        [`task-status on ${surface}`, '--ink-muted', [surface]],
+        [`task-status failed on ${surface}`, '--lamp-stop', [surface]],
+        [`task-status answer on ${surface}`, '--accent', [surface]],
         [`inbox-chip on ${surface}`, '--ink', [surface, '--accent-wash']],
         [`banner-warn on ${surface}`, '--ink', [surface, '--warn-wash']],
         [`banner-bad on ${surface}`, '--ink', [surface, '--bad-wash']],
@@ -89,13 +90,12 @@ const COMPOSITE_PAIRS: readonly Composite[] = [
     ['primary button hover', '--ink-inverse', ['--accent-hover']],
     ['primary button pressed', '--ink-inverse', ['--accent-pressed']],
     ['primary button disabled', '--ink-muted', ['--surface-strong']],
-    // The tinted verdict buttons (.chat-remove, .chat-stop, .chat-done, danger) rest transparent, so their
+    // The tinted verdict buttons (.chat-remove, .chat-stop, danger) rest transparent, so their
     // label is measured on each surface they sit on, then on their own hover wash.
     ...(
         [
             ['chat-remove / danger', '--lamp-stop', '--bad-wash'],
             ['chat-stop', '--lamp-wait', '--warn-wash'],
-            ['chat-done', '--lamp-run', '--ok-wash'],
         ] as const
     ).flatMap(([name, ink, wash]): Composite[] => [
         ...SITTING_ON.map((surface): Composite => [`${name} at rest on ${surface}`, ink, [surface]]),
@@ -287,6 +287,95 @@ test.describe('polish (issue 189)', () => {
         });
     }
 
+    // No caller selects a figure today, so the state is forced on one: the selected label is accent text and must
+    // clear AA over whatever fill it sits on, in both themes.
+    for (const theme of ['dark', 'light'] as const) {
+        test(`the selected token figure's label clears AA in the ${theme} theme`, async ({ page }) => {
+            await page.goto('/');
+            const figure = page.locator('.usage-figure').first();
+            await figure.waitFor({ state: 'attached' });
+            await setTheme(page, theme);
+            await figure.evaluate((el) => el.setAttribute('aria-current', 'true'));
+            const ratio = await page
+                .locator(".usage-figure[aria-current='true'] .usage-figure-label")
+                .evaluate((label) => {
+                    const canvas = document.createElement('canvas');
+                    canvas.width = 1;
+                    canvas.height = 1;
+                    const context = canvas.getContext('2d', { willReadFrequently: true })!;
+                    const bytes = (css: string) => {
+                        context.clearRect(0, 0, 1, 1);
+                        context.fillStyle = css;
+                        context.fillRect(0, 0, 1, 1);
+                        const d = context.getImageData(0, 0, 1, 1).data;
+                        return { rgb: [d[0]!, d[1]!, d[2]!], alpha: d[3]! / 255 };
+                    };
+                    // The first ancestor that paints an opaque fill; a translucent one is composited on top of it.
+                    const washes: Array<{ rgb: number[]; alpha: number }> = [];
+                    let node: Element | null = label;
+                    let base = [0, 0, 0];
+                    while (node) {
+                        const fill = bytes(getComputedStyle(node).backgroundColor);
+                        if (fill.alpha === 1) {
+                            base = fill.rgb;
+                            break;
+                        }
+                        if (fill.alpha > 0) washes.push(fill);
+                        node = node.parentElement;
+                    }
+                    let background = base;
+                    for (const wash of washes.reverse())
+                        background = wash.rgb.map((c, i) => wash.alpha * c + (1 - wash.alpha) * background[i]!);
+                    const luminance = (rgb: number[]) => {
+                        const [r, g, b] = rgb.map((c) => {
+                            const v = c / 255;
+                            return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+                        });
+                        return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+                    };
+                    const fg = luminance(bytes(getComputedStyle(label).color).rgb);
+                    const bg = luminance(background);
+                    const [hi, lo] = fg > bg ? [fg, bg] : [bg, fg];
+                    return (hi + 0.05) / (lo + 0.05);
+                });
+            expect(ratio, `selected figure label in ${theme}`).toBeGreaterThanOrEqual(TEXT_THRESHOLD);
+        });
+    }
+
+    // A section header's button never wraps its label at 390px: the header drops it under the title.
+    test('a section header button keeps its label on one line on a phone', async ({ page }) => {
+        await page.setViewportSize({ width: 390, height: 844 });
+        let measured = 0;
+        for (const path of ['/settings/organization/notifications', '/settings/workspace']) {
+            await page.goto(path);
+            await expect(page.locator('.panel-head > button').first()).toBeVisible({ timeout: 30_000 });
+            const result = await wrappedButtons(page, '.panel-head > button');
+            expect(result.wrapped, `${path} buttons that wrap`).toEqual([]);
+            measured += result.measured;
+        }
+        expect(measured, 'header buttons measured').toBeGreaterThan(0);
+    });
+
+    // A count is shown only above zero, as the inbox tabs do.
+    test('no section or tab wears a count of zero', async ({ page }) => {
+        const zeros: string[] = [];
+        for (const path of [
+            '/settings/organization/notifications',
+            '/settings/organization/variables',
+            '/settings/workspace',
+        ]) {
+            await page.goto(path);
+            await expect(page.locator('main h2, main [role="tab"]').first()).toBeVisible({ timeout: 30_000 });
+            await page.waitForLoadState('networkidle');
+            const counts = await page.locator('.count, .env-tab-count').allTextContents();
+            zeros.push(...counts.filter((text) => text.trim() === '0').map((text) => `${path}: ${text}`));
+            // Whatever tab or heading is on screen, its text does not end in a bare 0.
+            const heads = await page.locator('main h2, main [role="tab"]').allTextContents();
+            zeros.push(...heads.filter((text) => /\D0$/.test(text.trim())).map((text) => `${path}: ${text}`));
+        }
+        expect(zeros).toEqual([]);
+    });
+
     // The inbox tabs are links, which matrix.spec.ts's compact-target sweep exempts; every other
     // control here is in that sweep at 390.
     test('the inbox tabs clear 44px at 390px', async ({ page }) => {
@@ -309,7 +398,7 @@ test.describe('polish (issue 189)', () => {
 
 test('data cells and status lines read in Inter with tabular figures, never mono', async ({ page }) => {
     let cells = 0;
-    for (const route of ['/', '/settings/organization']) {
+    for (const route of ['/', '/settings/organization/notifications']) {
         await page.goto(route);
         await page.waitForLoadState('networkidle');
         // The dashboard's data table (By model, collapsed) mounts once the stats read lands.
@@ -329,4 +418,150 @@ test('data cells and status lines read in Inter with tabular figures, never mono
     }
     expect(cells, 'at least one data cell or status line was measured').toBeGreaterThan(0);
     expect(await page.evaluate(() => document.fonts.check('14px "Inter"'))).toBe(true);
+});
+
+/**
+ * A dialog never opens on top of another. An observer records the most `role="dialog"` elements the document ever
+ * held at once, so a second one that flashes open between two steps is caught as well as one that stays.
+ */
+const MAX_DIALOGS_KEY = 'maxDialogs';
+const watchDialogs = (page: Page) =>
+    page.addInitScript((key) => {
+        // sessionStorage outlives the full page loads between settings pages, so the maximum covers the whole walk.
+        new MutationObserver(() => {
+            const open = document.querySelectorAll('[role="dialog"]').length;
+            if (open > Number(sessionStorage.getItem(key) ?? 0)) sessionStorage.setItem(key, String(open));
+        }).observe(document, { childList: true, subtree: true });
+    }, MAX_DIALOGS_KEY);
+const maxDialogs = (page: Page) => page.evaluate((key) => Number(sessionStorage.getItem(key) ?? 0), MAX_DIALOGS_KEY);
+
+test.describe('dialogs', () => {
+    const PREFIX = 'E2E POLISH';
+    const spare = `${PREFIX} Spare`;
+    const used = `${PREFIX} Used`;
+    const executor = `${PREFIX} Executor`;
+
+    test('a dialog never opens over another', async ({ page }) => {
+        test.setTimeout(120_000);
+        await watchDialogs(page);
+        await page.route('**/api/provider-connections/verify', (route) =>
+            route.fulfill({ json: { ok: true, models: ['model-e2e-a'] } })
+        );
+        const create = async (name: string, provider: string) => {
+            const response = await page.request.post('/api/provider-connections', {
+                data: { scope: 'org', name, provider, key: 'sk-e2e-polish' },
+            });
+            expect(response.status(), `create ${name}`).toBe(201);
+            return ((await response.json()) as { id: string }).id;
+        };
+        const actions = (owner: string) => page.getByRole('button', { name: `Actions for ${owner}`, exact: true });
+        const menuAction = async (owner: string, action: string) => {
+            await actions(owner).evaluate((el) => el.scrollIntoView({ block: 'center' }));
+            await actions(owner).click();
+            await page.getByRole('menu').getByRole('menuitem', { name: action, exact: true }).click();
+        };
+        const connectionId = await create(used, 'anthropic');
+        await create(spare, 'openrouter');
+        const made = await page.request.post('/api/org/executors', {
+            data: {
+                name: executor,
+                type: 'claude-code',
+                config: { model: 'claude-sonnet-5-5' },
+                gateFixRounds: 3,
+                runnerClass: null,
+                providerConnectionId: connectionId,
+            },
+        });
+        expect(made.status(), 'create executor').toBe(201);
+        try {
+            await page.goto('/settings/providers');
+
+            // Add provider: the wizard's steps are one dialog, never a second one per step.
+            await page.getByRole('button', { name: 'Add provider' }).first().click();
+            const wizard = page.getByRole('dialog', { name: 'Add provider' });
+            await wizard.getByRole('radio', { name: /^Anthropic/ }).check();
+            await wizard.getByRole('button', { name: 'Next' }).click();
+            await wizard.getByLabel('API key').fill('sk-ant-api03-e2e-polish');
+            await expect(wizard.getByRole('status', { name: 'Key check' })).toContainText('✓', { timeout: 10_000 });
+            await wizard.getByRole('button', { name: 'Next' }).click();
+            await expect(page.getByRole('dialog')).toHaveCount(1);
+            await wizard.getByRole('button', { name: 'Cancel' }).click();
+            await expect(page.getByRole('dialog')).toHaveCount(0);
+
+            // Add executor: the provider's own dialog.
+            await page.getByRole('button', { name: `Add executor on ${used}`, exact: true }).click();
+            await expect(page.getByRole('dialog', { name: 'Add executor' })).toHaveCount(1);
+            await expect(page.getByRole('dialog')).toHaveCount(1);
+            await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+            await expect(page.getByRole('dialog')).toHaveCount(0);
+
+            // Removing a provider with executors asks to move them; one with none asks once.
+            await menuAction(`provider ${used}`, 'Remove');
+            await expect(page.getByRole('dialog')).toHaveCount(1);
+            await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+            await expect(page.getByRole('dialog')).toHaveCount(0);
+            await menuAction(`provider ${spare}`, 'Remove');
+            await expect(page.getByRole('dialog')).toHaveCount(1);
+            await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+            await expect(page.getByRole('dialog')).toHaveCount(0);
+
+            // The organization default: made from a row's menu without a dialog; Remove then refuses with one
+            // notice, and once the default is cleared the delete confirmation is the only dialog, through to its end.
+            await menuAction(`executor ${executor}`, 'Make organization default');
+            await expect(page.getByRole('dialog')).toHaveCount(0);
+            await menuAction(`executor ${executor}`, 'Remove');
+            await expect(page.getByRole('dialog')).toHaveCount(1);
+            await page.getByRole('dialog').getByRole('button', { name: 'OK' }).click();
+            await expect(page.getByRole('dialog')).toHaveCount(0);
+            await menuAction(`executor ${executor}`, 'Clear organization default');
+            await expect(page.getByRole('dialog')).toHaveCount(0);
+            await menuAction(`executor ${executor}`, 'Remove');
+            await expect(page.getByRole('dialog')).toHaveCount(1);
+            await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+            await expect(page.getByRole('dialog')).toHaveCount(0);
+            await menuAction(`executor ${executor}`, 'Remove');
+            await expect(page.getByRole('dialog')).toHaveCount(1);
+            await page.getByRole('dialog').getByRole('button', { name: 'Delete profile' }).click();
+            await expect(page.getByRole('dialog')).toHaveCount(0);
+            await expect(page.getByRole('row').filter({ hasText: executor })).toHaveCount(0);
+
+            // Skill upload: the editor opens in the page, never in a dialog, and a refused file says so inline.
+            await page.goto('/settings/skills');
+            await page.getByRole('button', { name: 'Upload .zip' }).first().click();
+            await expect(page.getByRole('dialog')).toHaveCount(0);
+            const chooser = page.getByLabel('Choose a .zip file');
+            await expect(chooser).toBeAttached();
+            await chooser.setInputFiles({
+                name: 'not-a-skill.zip',
+                mimeType: 'application/zip',
+                buffer: Buffer.from('x'),
+            });
+            await expect(page.getByRole('dialog')).toHaveCount(0);
+            await page.getByRole('button', { name: 'Close editor' }).click();
+
+            // The unsaved-changes confirmation, raised by leaving a dirty skill editor: one dialog, and the draft
+            // survives Continue editing.
+            await page.goto('/settings/skills');
+            await page.getByRole('button', { name: 'New skill' }).first().click();
+            await page.getByLabel('Name', { exact: true }).fill('polish-draft');
+            await page.getByRole('link', { name: 'Providers' }).first().click();
+            await expect(page.getByRole('dialog')).toHaveCount(1);
+            await page.getByRole('button', { name: 'Continue editing' }).click();
+            await expect(page.getByRole('dialog')).toHaveCount(0);
+            await expect(page.getByLabel('Name', { exact: true })).toHaveValue('polish-draft');
+
+            expect(await maxDialogs(page), 'the most dialogs open at once during the walk').toBeLessThanOrEqual(1);
+        } finally {
+            const org = (await (await page.request.get('/api/org/executors')).json()) as {
+                executors: { id: string; name: string }[];
+            };
+            for (const row of org.executors.filter((r) => r.name.startsWith(PREFIX)))
+                await page.request.delete(`/api/org/executors/${row.id}`);
+            const listed = (await (await page.request.get('/api/provider-connections')).json()) as {
+                connections: { id: string; name: string }[];
+            };
+            for (const row of listed.connections.filter((r) => r.name.startsWith(PREFIX)))
+                await page.request.delete(`/api/provider-connections/${row.id}`);
+        }
+    });
 });

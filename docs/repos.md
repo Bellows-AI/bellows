@@ -13,7 +13,7 @@ Which repositories an organization sees, where that list comes from, and what it
 | Whole-list readers: `bellows repo list` and the MCP `list_repos` tool follow `cursor` to the last page | `cli/src/board.ts`, `server/src/mcp/tools/discovery.ts` | `cli/test/discovery.test.ts`, `server/test/mcp.tools-discovery.test.ts` |
 | Picker paging: `q`, `cursor`, `total`/`matched`, order by last push | `server/src/routes/repos.ts`, `web/src/api/useRepoSearch.ts`, `web/src/components/RepoCombobox.tsx` | `server/test/routes.repos.test.ts`, `web/test/use-repo-search.dom.test.tsx`, `web/test/repo-combobox.dom.test.tsx` |
 | Settings → Repositories page: the server-searched, scroll-paged tracked list and each repo's env config | `web/src/pages/SettingsRepositoriesPage.tsx`, `web/src/components/repository-setup.ts` | `web/test/repository-setup.test.ts`, `web/test/repository-setup.render.test.tsx`, `web/test/repository-selection.dom.test.tsx` |
-| Inbox filter, agent form and batch editor repository pickers (server search) | `web/src/pages/TaskInboxPage.tsx`, `web/src/panels/AgentForm.tsx`, `web/src/panels/BatchEditor.tsx` | `web/test/task-inbox.dom.test.tsx`, `web/test/agents-page.dom.test.tsx`, `web/test/batch-editor.dom.test.tsx` |
+| Inbox filter and agent form repository pickers (server search) | `web/src/pages/TaskInboxPage.tsx`, `web/src/panels/AgentForm.tsx` | `web/test/task-inbox.dom.test.tsx`, `web/test/agents-page.dom.test.tsx` |
 | Scoping of stored reads | `server/src/stats-service.ts`, `core/src/telemetry.ts` | `core/test/telemetry.stats.test.ts` |
 
 ## Invariants

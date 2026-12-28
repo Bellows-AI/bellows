@@ -3,13 +3,15 @@ import { useLocation } from 'react-router-dom';
 import type { TaskNavigation } from '../api/useTasks.js';
 import type { StatsPayload } from '../api/useStats.js';
 import { switchOrg } from '../api/org.js';
-import { countLabel, navItems } from '../nav-model.js';
+import { countLabel, NAV_ITEMS } from '../nav-model.js';
 import { NavItemLink, NewTaskLink, SettingsSectionItems } from './NavItems.js';
 import { OrgSelector } from './OrgSelector.js';
 
 /** What the drawer calls itself, and what its way out says — asserted by name in e2e. */
 export const DIALOG_LABEL = 'Navigation';
 export const CLOSE_LABEL = 'Close navigation';
+
+const COUNT_KINDS = ['running', 'review', 'past'] as const;
 
 /**
  * The mobile navigation drawer (issue 160).
@@ -31,7 +33,6 @@ export function MobileNavDialog({
     onNavigate,
     navigation,
     meta,
-    session = null,
 }: {
     open: boolean;
     onClose: () => void;
@@ -39,8 +40,6 @@ export function MobileNavDialog({
     /** The same prop SideNav gets — the shell's one poll, never a second one. Null off `/tasks*`. */
     navigation: TaskNavigation | null;
     meta: StatsPayload['meta'] | null;
-    /** The shell's session; decides which primary items are listed, as it does for SideNav. */
-    session?: { batches: boolean } | null;
 }) {
     // The Settings tree renders only inside the settings area, the same gating SideNav applies —
     // navigation for the section you are in, not a second table of contents.
@@ -64,7 +63,7 @@ export function MobileNavDialog({
                         column is display:none here, so the list carries the Primary label. */}
                     <nav aria-label="Primary">
                         <ul className="sidenav-items">
-                            {navItems(session).map((item) => (
+                            {NAV_ITEMS.map((item) => (
                                 <li key={item.to}>
                                     <NavItemLink item={item} onNavigate={onNavigate} />
                                 </li>
@@ -77,9 +76,13 @@ export function MobileNavDialog({
                                     live region: the poll would announce itself on every refresh.
                                     They and the New task link sit inside the landmark, as the
                                     sidenav's preview does. */}
-                                <p className="mobile-nav-count">{countLabel('running', navigation.counts.running)}</p>
-                                <p className="mobile-nav-count">{countLabel('review', navigation.counts.review)}</p>
-                                <p className="mobile-nav-count">{countLabel('past', navigation.counts.past)}</p>
+                                {COUNT_KINDS.map((kind) =>
+                                    navigation.counts[kind] > 0 ? (
+                                        <p key={kind} className="mobile-nav-count">
+                                            {countLabel(kind, navigation.counts[kind])}
+                                        </p>
+                                    ) : null
+                                )}
                                 <NewTaskLink onNavigate={onNavigate} />
                             </>
                         ) : null}

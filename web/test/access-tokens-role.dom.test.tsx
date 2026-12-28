@@ -29,8 +29,8 @@ describe('organization access tokens by role', () => {
         renderPageAt('/account');
         await screen.findByText(MEMBER_SENTENCE);
         await screen.findByRole('heading', { name: 'Personal access tokens' });
-        // Empty lists: each panel offers one in its head and one in the empty state.
-        expect(screen.getAllByRole('button', { name: 'New token' })).toHaveLength(2);
+        // Empty lists: each panel offers exactly one, in its head.
+        expect(screen.getAllByRole('button', { name: 'New token' })).toHaveLength(1);
         expect(calls.filter((c) => c.url === '/api/tokens/org')).toEqual([]);
     });
 
@@ -38,7 +38,7 @@ describe('organization access tokens by role', () => {
         stubTokens();
         renderPageAt('/account');
         await screen.findByRole('heading', { name: 'Organization access tokens' });
-        await waitFor(() => expect(screen.getAllByRole('button', { name: 'New token' })).toHaveLength(4));
+        await waitFor(() => expect(screen.getAllByRole('button', { name: 'New token' })).toHaveLength(2));
         expect(screen.queryByText(MEMBER_SENTENCE)).toBeNull();
     });
 });

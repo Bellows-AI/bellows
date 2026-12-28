@@ -19,6 +19,7 @@ import { TaskOutcome } from './TaskOutcome.js';
 import { type OnAnswer, TaskRun, Verification } from './TaskRun.js';
 import { TaskSection } from './TaskSection.js';
 import { ScrollRegion } from '../components/ScrollRegion.js';
+import { Skeleton } from '../components/Skeleton.js';
 
 /** No run's activity has been answered yet — every run reads as loading. */
 const NO_ACTIVITY: ThreadActivity = {};
@@ -347,7 +348,7 @@ export function TaskDetail({
     agent = null,
     connection = null,
 }: {
-    /** The page's head: title, id line, batch backlink. Rendered whatever the poll holds. */
+    /** The page's head: title, id line. Rendered whatever the poll holds. */
     header: ReactNode;
     /** The right column's first tile (the page's `TaskControls`); null until the thread lands. */
     controls: ReactNode;
@@ -403,7 +404,7 @@ export function TaskDetail({
                     {error !== null ? (
                         <ThreadError message={error} onRetry={onRetry} />
                     ) : (
-                        <p className="muted">Loading the task…</p>
+                        <Skeleton shape="card" size="form" label="Loading the task…" />
                     )}
                 </section>
             </>
@@ -443,7 +444,7 @@ export function TaskDetail({
                     {/* The one scroll region: the composer below is its sibling, never inside it. */}
                     <section className="task-conversation" aria-label="Conversation" ref={conversation.ref}>
                         <div className="panel-head">
-                            <h2>Conversation</h2>
+                            <h2 className="visually-hidden">Conversation</h2>
                         </div>
                         {jobs.map((task, index) => (
                             <TaskRun

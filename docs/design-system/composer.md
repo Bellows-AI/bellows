@@ -5,7 +5,7 @@ primitives and the system contracts: [../design-system.md](../design-system.md).
 
 | Concern | Code | Test |
 | --- | --- | --- |
-| The new-task page: the chat input with the context chips in its control row (no title field; the title derives from it), a note atop each listbox, counter only near the limit, skeleton; the whole page is the drop zone | `web/src/panels/TaskComposer.tsx`, `web/src/pages/TaskComposerPage.tsx` | `web/test/task-composer.render.test.tsx`, `web/test/styles.test.ts`, `e2e/composer.spec.ts` |
+| The new-task page: the chat input with the context chips in its control row (no title field; the title derives from it), a note atop each listbox, counter only near the limit, a card `Skeleton` while the session is checked; the whole page is the drop zone | `web/src/panels/TaskComposer.tsx`, `web/src/pages/TaskComposerPage.tsx` | `web/test/task-composer.render.test.tsx`, `web/test/styles.test.ts`, `e2e/composer.spec.ts` |
 | Validation, blockers, readiness derivation | `web/src/task-composer.ts` | `web/test/task-composer-logic.test.ts` |
 | Draft persistence and restore | `web/src/use-composer-draft.ts` | `web/test/composer-draft.test.tsx` |
 | The shell's draft store: new-task fields and files, follow-up drafts per thread root, object-URL revocation | `web/src/composer-draft.tsx` | `web/test/composer-draft.test.tsx`, `web/test/composer-draft.dom.test.tsx` |
@@ -31,17 +31,16 @@ primitives and the system contracts: [../design-system.md](../design-system.md).
   (`400 UNKNOWN_REPO`) in `server/src/routes/jobs/job-handlers-worker.ts`,
   `server/test/routes.executor-lifecycle.test.ts`.
 
-`.chat-input` is the one chat input, reused by both composers, never restyled per composer. It has no surface of its own; the card (`.chat-input-box`) is one rounded block (12px radius, `--surface-raised` ground, `1px --line-strong` border, `--shadow-soft`, 48px minimum) holding a bare field (`.chat-input-field`, grows with its text via `field-sizing: content` up to half the viewport), the paperclip bottom-left and the round arrow (`.chat-input-send`) bottom-right. Focus is on the card (`:focus-within`): an accent border and a 3px accent halo, with a 1px accent outline on the field so the keyboard ring stays findable. The arrow shows at every width, muted until there is text; Enter sends on a desktop screen, Shift+Enter is a new line and Ctrl/⌘+Enter still sends. On the compact shell (900px and under) the arrow is a 36px circle in its 44px target and return is a new line. There is no keyboard hint under the field; the row below holds the caller controls and the status. The page's heading stays; the empty-prompt state is silent (Start is simply disabled).
+`.chat-input` is the one chat input, reused by both composers, never restyled per composer. It has no surface of its own; the card (`.chat-input-box`) is one rounded block (12px radius, `--surface-raised` ground, `1px --line-strong` border, `--shadow-soft`, 48px minimum) holding a bare field (`.chat-input-field`, grows with its text via `field-sizing: content` up to half the viewport), the paperclip beside the first line (centered on it, which is the arrow's center on a one-line field) and the round arrow (`.chat-input-send`) bottom-right. Focus is on the card (`:focus-within`): an accent border and a 3px accent halo, with a 1px accent outline on the field so the keyboard ring stays findable. The arrow shows at every width, muted until there is text; Enter sends on a desktop screen, Shift+Enter is a new line and Ctrl/⌘+Enter still sends. On the compact shell (900px and under) the arrow is a 36px circle in its 44px target and return is a new line. There is no keyboard hint under the field; the row below holds the caller controls and the status. The page's heading stays; the empty-prompt state is silent (Start is simply disabled).
 
 Classes defined here: `chat-input`, `chat-input-field`, `chat-input-box`, `chat-input-bar`, `chat-input-controls`,
 `chat-input-end`, `chat-input-send`, `composer-label`, `composer-fields`,
 `composer-helper`, `composer-param-input`, `composer-param-error`, `composer-param-details`,
-`composer-heading`, `composer-visually-hidden`, `composer-blocker`, `composer-note`, `composer-counter`, `is-over`,
+`composer-page-head`, `composer-visually-hidden`, `composer-blocker`, `composer-note`, `composer-counter`, `is-over`,
 `composer-context-item`, `composer-context-value`,
 `composer-skill-menu`, `composer-skill-list`, `composer-skill-option`, `composer-skill-name`, `composer-skill-match`,
 `composer-skill-source`, `composer-skill-tip`, `composer-trigger-missing`,
-`composer-notices-body`, `composer-notices-dismiss`, `composer-skeleton-block`,
-`composer-skeleton-line`, `task-compose`, `task-compose-body`, `task-compose-inline`, `attachment-add`,
+`composer-notices-body`, `composer-notices-dismiss`, `task-compose`, `task-compose-body`, `task-compose-inline`, `attachment-add`,
 `attachment-list`, `attachment-chip`, `attachment-tile`, `attachment-spinner`,
 `attachment-media`, `attachment-thumb`, `attachment-body`, `attachment-name`, `attachment-meta`, `attachment-state`,
 `attachment-action`, `attachment-retry`, `attachment-remove`, `attachment-download`,

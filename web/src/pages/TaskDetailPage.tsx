@@ -10,7 +10,6 @@ import { useThreadActivity } from '../api/useJobActivity.js';
 import type { SubmittedFiles } from '../api/taskWrites.js';
 import type { UseTasks } from '../api/useTasks.js';
 import { useComposerDraftStore } from '../composer-draft.js';
-import { BatchBacklink } from '../components/BatchBacklink.js';
 import { TaskDeletionNote } from '../components/TaskDeletionNote.js';
 import { TaskArchiveDialog } from '../components/TaskArchiveDialog.js';
 import { TaskRenameDialog } from '../components/TaskRenameDialog.js';
@@ -363,7 +362,6 @@ export function TaskDetailPage() {
                 header={
                     <>
                         <TaskHeader jobs={detail.jobs} />
-                        <BatchBacklink rootId={detail.jobs?.[0]?.id ?? null} enabled={session?.batches === true} />
                         <TaskDeletionNote jobs={detail.jobs} />
                     </>
                 }

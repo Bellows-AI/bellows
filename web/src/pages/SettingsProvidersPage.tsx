@@ -4,6 +4,7 @@ import { useProviderConnections } from '../api/useProviderConnections.js';
 import { DraftReturnBanner } from '../components/DraftReturnBanner.js';
 import { OrgExecutorConfirmDialog } from '../components/OrgExecutorConfirmDialog.js';
 import { PageHeader } from '../components/PageHeader.js';
+import { Skeleton } from '../components/Skeleton.js';
 import { StateNote } from '../components/StateNote.js';
 import { PersonalExecutorRemoval } from '../panels/PersonalExecutorRemoval.js';
 import { DefaultExecutorNotice } from '../providers/DefaultExecutorNotice.js';
@@ -12,9 +13,6 @@ import { type ProviderDialog, ProviderDialogs } from '../providers/ProviderDialo
 import { ProvidersBody } from '../providers/ProvidersBody.js';
 import { useProviderActions } from '../providers/useProviderActions.js';
 import { useSettingsPage } from './SettingsLayout.js';
-
-export const PROVIDERS_PAGE_PURPOSE =
-    'A provider holds a key. An executor runs an agent and a model on a provider. Tasks run on your default executor unless they pick another.';
 
 const EMPTY_TITLE = 'No providers yet';
 const EMPTY_BODY =
@@ -44,7 +42,7 @@ export function SettingsProvidersPage() {
 
     let body: ReactNode = null;
     if (data === null || rows === null) {
-        body = readError ? null : <StateNote state="loading">Loading providers and executors…</StateNote>;
+        body = readError ? null : <Skeleton shape="rows" label="Loading providers and executors…" />;
     } else if (empty && !readError) {
         body = (
             <section className="panel provider-card provider-empty-state" aria-labelledby="providers-empty-title">
@@ -56,36 +54,18 @@ export function SettingsProvidersPage() {
             </section>
         );
     } else {
-        body = (
-            <ProvidersBody
-                data={data}
-                connections={rows}
-                admin={admin}
-                busy={page.busy}
-                actions={page.actions}
-                onClearMine={() =>
-                    void page.run(() => workspace.clearDefaultExecutor(), 'You now run on the organization default.')
-                }
-            />
-        );
+        body = <ProvidersBody data={data} connections={rows} admin={admin} busy={page.busy} actions={page.actions} />;
     }
 
     return (
         <>
             <PageHeader
-                eyebrow="Settings"
                 title="Providers and executors"
-                description={PROVIDERS_PAGE_PURPOSE}
                 actions={
                     data !== null && rows !== null && !empty ? (
-                        <>
-                            <button type="button" onClick={() => setDialog({ kind: 'executor' })}>
-                                Add executor
-                            </button>
-                            <button type="button" className="primary" onClick={addProvider}>
-                                Add provider
-                            </button>
-                        </>
+                        <button type="button" className="primary" onClick={addProvider}>
+                            Add provider
+                        </button>
                     ) : null
                 }
             />

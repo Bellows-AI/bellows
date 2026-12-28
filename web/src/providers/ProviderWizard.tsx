@@ -122,6 +122,7 @@ export function ProviderWizard({
     executor,
     leading,
     firstBack,
+    showSteps,
     error,
     finish,
 }: {
@@ -134,6 +135,8 @@ export function ProviderWizard({
     leading: ReactNode;
     /** Back on step 1: onboarding's link to Repositories, null in the dialog. */
     firstBack: ReactNode | null;
+    /** The step list: the dialog draws it; onboarding's frame already shows its own stepper. */
+    showSteps: boolean;
     error: string | null;
     finish: WizardFinish;
 }) {
@@ -153,7 +156,9 @@ export function ProviderWizard({
     const primary = finish.busy ? finish.busyLabel : finish.primary;
     return (
         <div>
-            <WizardSteps labels={['Provider', 'Connection', executorTitle]} step={step} onStep={setStep} />
+            {showSteps ? (
+                <WizardSteps labels={['Provider', 'Connection', executorTitle]} step={step} onStep={setStep} />
+            ) : null}
             <div className="wizard-body">
                 {step === 0 ? (
                     <ProviderCards

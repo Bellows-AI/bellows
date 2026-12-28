@@ -209,7 +209,7 @@ export function TaskConnectView({
             aria-describedby={error !== null ? errorId : undefined}
         >
             <p>
-                <span className="pill question-chip">{label}</span> {leadOf(requirement, actor)}
+                <b className="question-chip">{label}</b> {leadOf(requirement, actor)}
             </p>
             {requirement.target !== null ? (
                 <p className="question-status">The task needs: {requirement.target}</p>

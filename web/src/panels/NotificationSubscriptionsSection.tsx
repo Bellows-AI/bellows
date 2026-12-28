@@ -16,19 +16,23 @@ import {
     DeleteSubscriptionDialog,
     NotificationSubscriptionDialog,
 } from '../components/NotificationSubscriptionDialog.js';
+import { Skeleton } from '../components/Skeleton.js';
 import { StateNote } from '../components/StateNote.js';
-import { NotificationSubscriptionsPanel, type TestOutcome } from './NotificationSubscriptionsPanel.js';
+import {
+    NotificationSubscriptionsPanel,
+    ORG_NO_SUBSCRIPTIONS_NOTE,
+    type TestOutcome,
+} from './NotificationSubscriptionsPanel.js';
 
-const COPY: Record<SubscriptionScope, { heading: string; tableLabel: string; intro: string }> = {
+const COPY: Record<SubscriptionScope, { heading: string; tableLabel: string; emptyNote?: string }> = {
     org: {
         heading: 'Organization notifications',
         tableLabel: 'Organization notification subscriptions',
-        intro: 'Send task events to a channel for the whole organization. Each subscription picks the events, and can be limited to some repositories.',
+        emptyNote: ORG_NO_SUBSCRIPTIONS_NOTE,
     },
     workspace: {
         heading: 'My notifications',
         tableLabel: 'My notification subscriptions',
-        intro: 'Updates for tasks you start and actions you take.',
     },
 };
 
@@ -141,7 +145,7 @@ export function NotificationSubscriptionsSection({
                 {error ? (
                     <StateNote state="error">{error}</StateNote>
                 ) : (
-                    <StateNote state="loading">Loading notifications…</StateNote>
+                    <Skeleton shape="rows" label="Loading notifications…" />
                 )}
             </section>
         );

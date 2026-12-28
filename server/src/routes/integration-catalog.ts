@@ -24,9 +24,8 @@ const HTTP_UNAUTHORIZED = 401;
 const HTTP_UNAVAILABLE = 503;
 const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 100;
-/** Where a member connects a provider, and where they manage what is connected: board pages, not provider URLs. */
-const CONNECT_PATH = '/settings/integrations/available';
-const MANAGE_PATH = '/settings/integrations';
+/** Where a member connects a provider and manages what is connected: one board page, not a provider URL. */
+const INTEGRATIONS_PATH = '/settings/integrations';
 
 type State = 'connectable' | 'connected' | 'needs_reconnect' | 'planned' | 'unavailable';
 
@@ -78,8 +77,8 @@ function entryOf(provider: IntegrationProvider, configured: boolean, own: Connec
         state,
         connections: active.length,
         ...(capabilities ? { capabilities } : {}),
-        ...(state === 'connected' ? {} : { connect: { path: CONNECT_PATH } }),
-        ...(active.length > 0 ? { manage: { path: MANAGE_PATH } } : {}),
+        ...(state === 'connected' ? {} : { connect: { path: INTEGRATIONS_PATH } }),
+        ...(active.length > 0 ? { manage: { path: INTEGRATIONS_PATH } } : {}),
     };
 }
 

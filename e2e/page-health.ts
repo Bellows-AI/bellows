@@ -24,3 +24,19 @@ export async function useTheme(page: Page, theme: Theme): Promise<void> {
     await page.emulateMedia({ colorScheme: theme });
     await page.addInitScript((t) => localStorage.setItem('factory.theme', t), theme);
 }
+
+/**
+ * The labels of the visible buttons under `scope` that break onto more than one line, and how many buttons were
+ * measured. A button label never wraps: a section header drops the button under its title instead.
+ */
+export async function wrappedButtons(page: Page, scope: string): Promise<{ measured: number; wrapped: string[] }> {
+    return page.locator('main').evaluate((main, selector) => {
+        const buttons = [...main.querySelectorAll<HTMLElement>(selector)].filter((el) => el.offsetParent !== null);
+        const wrapped = buttons.filter((button) => {
+            const range = document.createRange();
+            range.selectNodeContents(button);
+            return new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size > 1;
+        });
+        return { measured: buttons.length, wrapped: wrapped.map((button) => button.textContent?.trim() ?? '') };
+    }, scope);
+}

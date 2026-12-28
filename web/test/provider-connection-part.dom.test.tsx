@@ -94,7 +94,7 @@ describe('provider cards', () => {
         pressNext();
         const proxy = screen.getByLabelText('Proxy URL');
         expect(document.getElementById(proxy.getAttribute('aria-describedby') ?? '')?.textContent).toContain(
-            '/v1/models'
+            'Runners must reach it too'
         );
         expect(screen.queryByLabelText(/^Base URL/)).toBeNull();
         fireEvent.change(screen.getByLabelText('Virtual key'), { target: { value: 'sk-virtual' } });
@@ -216,9 +216,7 @@ describe('who the connection is for', () => {
         await keyInput();
         expect(screen.queryByRole('radio', { name: /^Everyone in/ })).toBeNull();
         expect(screen.getByText(/Only an admin can add a key for everyone in Bellows AI/)).toBeTruthy();
-        expect(screen.getByText(/Saved as your personal connection/).textContent).toContain(
-            'Nobody — admins included — can read the key back'
-        );
+        expect(screen.getByText(/Nobody — admins included — can read the key back/)).toBeTruthy();
         fireEvent.change(screen.getByLabelText('API key'), { target: { value: 'sk-ant-api03-mine' } });
         await waitFor(() => expect(status().textContent).toContain('✓'));
         pressNext();

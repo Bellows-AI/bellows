@@ -10,7 +10,7 @@ On Bellows Cloud each organization has a plan and a status. This page describes 
 Your plan sets how many tasks can run and queue, how long a run may take, how many tokens your runs may use in a period, and how much space attachments, run logs and transcripts may take. You do not have to watch these:
 
 - **Running tasks.** Tasks beyond your running limit stay **Queued** until one of yours ends.
-- **Run time.** A run that reaches its time limit stops and shows **Stopped · Needs review**. **Follow up** continues it. Time spent waiting for your answer does not count.
+- **Run time.** A run that reaches its time limit stops and shows **Stopped**. **Follow up** continues it. Time spent waiting for your answer does not count.
 - **Queued tasks, tokens, stored files.** A request over the limit is refused, and the message names the limit and its value, for example "The organization's plan allows 20 queued tasks at once". Tasks already running are not affected. The code is `PLAN_LIMIT` with HTTP `429`.
 
 To get room again: wait for queued tasks to start, wait for the token period to renew, remove attachments, or change the plan.

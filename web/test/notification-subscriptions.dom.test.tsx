@@ -14,19 +14,14 @@ import {
     MEMBER_NOTE,
     NO_SUBSCRIPTIONS_NOTE,
 } from '../src/panels/NotificationSubscriptionsPanel.js';
-import { SettingsOrganizationPage } from '../src/pages/SettingsOrganizationPage.js';
+import { organizationRoute } from './organization-route.js';
 import { SettingsWorkspacePage } from '../src/pages/SettingsWorkspacePage.js';
-import { inSettings, inShell, renderPage, stubFetch, type FetchCall } from './dom.js';
+import { expectQuietSettingsCopy, inSettings, inShell, renderPage, stubFetch, type FetchCall } from './dom.js';
 import { boardHandler, settingsBoard, subscription } from './settings-board.js';
 
 const renderPageAt = (path: string) =>
     renderPage(path, [
-        inShell(
-            inSettings(
-                { path: 'organization', element: <SettingsOrganizationPage /> },
-                { path: 'workspace', element: <SettingsWorkspacePage /> }
-            )
-        ),
+        inShell(inSettings(organizationRoute, { path: 'workspace', element: <SettingsWorkspacePage /> })),
     ]);
 
 /**
@@ -57,7 +52,7 @@ describe('the organization notifications on the organization page', () => {
         const board = settingsBoard();
         const calls = stubFetch(boardHandler(board));
         const user = userEvent.setup();
-        renderPageAt('/settings/organization');
+        renderPageAt('/settings/organization/notifications');
 
         await user.click(await screen.findByRole('button', { name: ADD_SUBSCRIPTION_LABEL }));
         const dialog = await screen.findByRole('dialog', { name: 'Add notification' });
@@ -85,7 +80,7 @@ describe('the organization notifications on the organization page', () => {
     it('the webhook channel offers only the replay event and posts it', async () => {
         const calls = stubFetch(boardHandler(settingsBoard({ connectorKinds: ['discord', 'webhook'] })));
         const user = userEvent.setup();
-        renderPageAt('/settings/organization');
+        renderPageAt('/settings/organization/notifications');
 
         await user.click(await screen.findByRole('button', { name: ADD_SUBSCRIPTION_LABEL }));
         const dialog = await screen.findByRole('dialog', { name: 'Add notification' });
@@ -119,7 +114,7 @@ describe('the organization notifications on the organization page', () => {
     it('create refuses an empty webhook and no event in the dialog, sending nothing', async () => {
         const calls = stubFetch(boardHandler(settingsBoard()));
         const user = userEvent.setup();
-        renderPageAt('/settings/organization');
+        renderPageAt('/settings/organization/notifications');
 
         await user.click(await screen.findByRole('button', { name: ADD_SUBSCRIPTION_LABEL }));
         const dialog = await screen.findByRole('dialog', { name: 'Add notification' });
@@ -140,7 +135,7 @@ describe('the organization notifications on the organization page', () => {
         const board = settingsBoard({ subscriptions: { org: [row], workspace: [] } });
         const calls = stubFetch(boardHandler(board));
         const user = userEvent.setup();
-        renderPageAt('/settings/organization');
+        renderPageAt('/settings/organization/notifications');
 
         await orgTable();
         await pick(user, /Actions for Discord/, 'Edit');
@@ -172,7 +167,7 @@ describe('the organization notifications on the organization page', () => {
         });
         const calls = stubFetch(boardHandler(board));
         const user = userEvent.setup();
-        renderPageAt('/settings/organization');
+        renderPageAt('/settings/organization/notifications');
 
         await orgTable();
         await pick(user, /Actions for Discord/, 'Edit');
@@ -188,7 +183,7 @@ describe('the organization notifications on the organization page', () => {
         const row = subscription({ repos: ['acme/api'] });
         const calls = stubFetch(boardHandler(settingsBoard({ subscriptions: { org: [row], workspace: [] } })));
         const user = userEvent.setup();
-        renderPageAt('/settings/organization');
+        renderPageAt('/settings/organization/notifications');
 
         const table = await orgTable();
         await user.click(within(table).getByRole('switch', { name: /enabled/i }));
@@ -218,7 +213,7 @@ describe('the organization notifications on the organization page', () => {
         const row = subscription();
         const calls = stubFetch(boardHandler(settingsBoard({ subscriptions: { org: [row], workspace: [] } })));
         const user = userEvent.setup();
-        renderPageAt('/settings/organization');
+        renderPageAt('/settings/organization/notifications');
 
         await orgTable();
         await pick(user, /Actions for Discord/, 'Delete');
@@ -256,7 +251,7 @@ describe('the organization notifications on the organization page', () => {
             )
         );
         const user = userEvent.setup();
-        renderPageAt('/settings/organization');
+        renderPageAt('/settings/organization/notifications');
 
         const table = await orgTable();
         const send = () => user.click(within(table).getByRole('button', { name: 'Send test notification' }));
@@ -279,7 +274,7 @@ describe('the organization notifications on the organization page', () => {
             )
         );
         const user = userEvent.setup();
-        renderPageAt('/settings/organization');
+        renderPageAt('/settings/organization/notifications');
 
         const table = await orgTable();
         await user.click(within(table).getByRole('button', { name: 'Send test notification' }));
@@ -312,7 +307,7 @@ describe('the organization notifications on the organization page', () => {
             )
         );
         const user = userEvent.setup();
-        renderPageAt('/settings/organization');
+        renderPageAt('/settings/organization/notifications');
 
         await user.click(await screen.findByRole('button', { name: ADD_SUBSCRIPTION_LABEL }));
         const dialog = await screen.findByRole('dialog', { name: 'Add notification' });
@@ -328,7 +323,7 @@ describe('the organization notifications on the organization page', () => {
     it('a member sees the read-only table and the sentence, with no write controls', async () => {
         const board = settingsBoard({ role: MEMBER_ROLE, subscriptions: { org: [subscription()], workspace: [] } });
         stubFetch(boardHandler(board));
-        renderPageAt('/settings/organization');
+        renderPageAt('/settings/organization/notifications');
 
         const table = await orgTable();
         expect(within(table).getByRole('row', { name: /Discord/ })).toBeTruthy();
@@ -344,7 +339,7 @@ describe('the organization notifications on the organization page', () => {
                 method === 'GET' && url === ORG_PATH ? { status: 503, body: { error: 'store down' } } : undefined
             )
         );
-        renderPageAt('/settings/organization');
+        renderPageAt('/settings/organization/notifications');
 
         const region = await screen.findByRole('region', { name: 'Organization notifications' }).catch(() => null);
         const alert = await screen.findAllByRole('alert');
@@ -362,7 +357,7 @@ describe('the organization notifications on the organization page', () => {
                     : undefined
             )
         );
-        renderPageAt('/settings/organization');
+        renderPageAt('/settings/organization/notifications');
 
         expect(
             (await screen.findAllByRole('alert')).some((node) => /unexpected response/.test(node.textContent ?? ''))
@@ -381,7 +376,8 @@ describe('my notifications on the workspace page', () => {
 
         const table = await personalTable();
         expect(screen.queryByText(MEMBER_NOTE)).toBeNull();
-        expect(screen.getByText(/updates for tasks you start and actions you take/i)).toBeTruthy();
+        expect(screen.queryByText(/updates for tasks you start and actions you take/i)).toBeNull();
+        expectQuietSettingsCopy();
         expect(within(table).getByRole('row', { name: /Task blocked/ })).toBeTruthy();
 
         await user.click(screen.getByRole('button', { name: ADD_SUBSCRIPTION_LABEL }));
@@ -427,28 +423,33 @@ describe('the compact notification rows', () => {
         'task.admin_action',
     ];
 
-    it('renders each event as a tag with its label and an aria-hidden icon', async () => {
-        const { table } = await open(ALL_EVENTS);
-        const pills = Array.from(table.querySelectorAll<HTMLElement>('[data-label="Events"] .pill'));
-        expect(pills.map((pill) => pill.textContent)).toEqual(ALL_EVENTS.map((kind) => EVENT_KIND_LABELS[kind]));
-        for (const pill of pills) expect(pill.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
+    it('marks a plain-text repository name for the pill list\u2019s clip, keeping the full name in its title', async () => {
+        const long = `acme/${'a-very-long-repository-name-'.repeat(4)}`;
+        const { table } = await open(['task.ready'], [long]);
+        const name = within(table).getByTitle(long);
+        expect(name.classList.contains('pill-list-item')).toBe(true);
+        expect(name.textContent).toBe(long);
     });
 
-    it('tones the Question tag purple and only the Question tag', async () => {
-        const { table } = await open(ALL_EVENTS);
-        const toned = Array.from(table.querySelectorAll<HTMLElement>('[data-label="Events"] .pill-question'));
-        expect(toned.map((pill) => pill.textContent)).toEqual([EVENT_KIND_LABELS['task.question']]);
+    it('writes the events as one comma-separated line of plain text: no pill, no icon', async () => {
+        const { table } = await open([...ALL_EVENTS, 'task.failed']);
+        const cell = table.querySelector('[data-label="Events"]') as HTMLElement;
+        expect(cell.textContent).toBe(
+            [...ALL_EVENTS, 'task.failed' as const].map((kind) => EVENT_KIND_LABELS[kind]).join(', ')
+        );
+        expect(cell.querySelector('.pill, svg')).toBeNull();
     });
 
-    it('renders an all-repositories scope as one neutral tag, and named repos as one tag each', async () => {
+    it('renders an all-repositories scope as one plain label, and named repos as one each', async () => {
         const all = await open(['task.ready']);
-        const allTags = Array.from(all.table.querySelectorAll('[data-label="Repos"] .pill'));
-        expect(allTags.map((pill) => pill.textContent)).toEqual(['All repositories']);
+        const allCell = all.table.querySelector('[data-label="Repos"]') as HTMLElement;
+        expect(allCell.textContent).toBe('All repositories');
+        expect(allCell.querySelector('svg')).toBeNull();
         cleanup();
 
         const named = await open(['task.ready'], ['acme/api', 'acme/web']);
-        const tags = Array.from(named.table.querySelectorAll<HTMLElement>('[data-label="Repos"] .pill'));
-        expect(tags.map((pill) => pill.textContent)).toEqual(['acme/api', 'acme/web']);
+        const tags = Array.from(named.table.querySelectorAll<HTMLElement>('[data-label="Repos"] .pill-list > span'));
+        expect(tags.map((pill) => pill.textContent)).toEqual(['acme/api,', 'acme/web']);
         expect(tags.map((pill) => pill.title)).toEqual(['acme/api', 'acme/web']);
     });
 
@@ -488,26 +489,23 @@ describe('the compact notification rows', () => {
 
 describe('the notification states are StateNote lines', () => {
     /** The note inside one named region: other sections on the page raise their own. */
-    const stateNote = (region: string) => screen.getByRole('region', { name: region }).querySelector('.state-note');
+    const stateNote = (region: string) =>
+        screen.queryByRole('region', { name: region })?.querySelector('.state-note') ?? null;
 
     it('an empty organization shows the empty note and one Add button to an admin', async () => {
         stubFetch(boardHandler(settingsBoard()));
-        renderPageAt('/settings/organization');
+        renderPageAt('/settings/organization/notifications');
 
-        await screen.findByRole('region', { name: 'Organization notifications' });
-        expect(stateNote('Organization notifications')?.textContent).toBe(
-            `${NO_SUBSCRIPTIONS_NOTE} ${EMPTY_WRITER_NOTE}`
-        );
+        await waitFor(() => expect(stateNote('Organization notifications')?.textContent).toBe('No notifications yet.'));
         expect(screen.getAllByRole('button', { name: ADD_SUBSCRIPTION_LABEL })).toHaveLength(1);
         expect(screen.queryByRole('table')).toBeNull();
     });
 
     it('an empty organization shows a member the note alone and no Add button', async () => {
         stubFetch(boardHandler(settingsBoard({ role: MEMBER_ROLE })));
-        renderPageAt('/settings/organization');
+        renderPageAt('/settings/organization/notifications');
 
-        await screen.findByRole('region', { name: 'Organization notifications' });
-        expect(stateNote('Organization notifications')?.textContent).toBe(NO_SUBSCRIPTIONS_NOTE);
+        await waitFor(() => expect(stateNote('Organization notifications')?.textContent).toBe('No notifications yet.'));
         expect(screen.queryByRole('button', { name: ADD_SUBSCRIPTION_LABEL })).toBeNull();
     });
 
@@ -515,8 +513,9 @@ describe('the notification states are StateNote lines', () => {
         stubFetch(boardHandler(settingsBoard({ role: MEMBER_ROLE })));
         renderPageAt('/settings/workspace');
 
-        await screen.findByRole('region', { name: 'My notifications' });
-        expect(stateNote('My notifications')?.textContent).toBe(`${NO_SUBSCRIPTIONS_NOTE} ${EMPTY_WRITER_NOTE}`);
+        await waitFor(() =>
+            expect(stateNote('My notifications')?.textContent).toBe(`${NO_SUBSCRIPTIONS_NOTE} ${EMPTY_WRITER_NOTE}`)
+        );
         expect(screen.getAllByRole('button', { name: ADD_SUBSCRIPTION_LABEL })).toHaveLength(1);
     });
 
@@ -526,7 +525,7 @@ describe('the notification states are StateNote lines', () => {
                 method === 'GET' && url === ORG_PATH ? { status: 503, body: { error: 'store down' } } : undefined
             )
         );
-        renderPageAt('/settings/organization');
+        renderPageAt('/settings/organization/notifications');
 
         await waitFor(() => expect(document.querySelector('.state-note.error')?.textContent).toBe('store down'));
         expect(screen.queryByText(NO_SUBSCRIPTIONS_NOTE)).toBeNull();

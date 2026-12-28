@@ -19,6 +19,7 @@ never utilities, and every color it renders resolves through a token.
 | Appearance control | `web/src/components/ThemeSelector.tsx` | `e2e/auth.spec.ts` (`e2e/appearance.ts`) |
 | Popover anchoring: downward-only by default, upward (flipping below only for want of room) by side | `web/src/anchor.ts` | `web/test/anchor.test.ts` |
 | The one searchable list: the composer's chip or, with `variant="form"`, a field-framed full-width trigger (`.select-trigger.in-form`); search, note, rows, `down`/`up` placement | `web/src/components/SearchSelect.tsx` | `web/test/search-select.dom.test.tsx`, `e2e/composer.spec.ts` |
+| Task status: a dot and plain text, `quiet` hides a plain success's label from sight only; the one map keyed by `taskTone` | `web/src/components/TaskStatus.tsx`, `web/src/task-tree.ts` | `web/test/task-status.dom.test.tsx`, `web/test/task-tree.test.ts` |
 | Token usage: four figures, breakdowns, info popover, notes (no data fetch) | `web/src/components/usage/` (`TokenFigures.tsx`, `PrecisionBadge.tsx`, `CoverageNote.tsx`, `UsageBreakdown.tsx`, `ModelUsageTable.tsx`, `InfoTip.tsx`, `UsageDiagnostics.tsx`, `UsageStateNote.tsx`, `usage-format.ts`) | `web/test/usage-components.render.test.tsx`, `web/test/usage-breakdown.dom.test.tsx`, `web/test/usage-format.test.ts`, `e2e/specimen.spec.ts` |
 | Icon set and `ICON_NAMES` | `web/src/components/Icon.tsx` | `web/test/icon.test.tsx` |
 | Page content widths: `--page-dense` (`.page`), `--page-standard` (settings), `--page-form` (composer); `--measure-wide`, `--measure-narrow` (task stats, onboarding) | `web/src/styles/tokens.css`, `web/src/styles/primitives.css` | `web/test/styles.test.ts` |
@@ -30,7 +31,7 @@ never utilities, and every color it renders resolves through a token.
 | Primitive-state reference sheet | `e2e/specimen/main.tsx`, `e2e/specimen/specimen.css` | `e2e/specimen.spec.ts` (`npm run verify:ui:nightly`) |
 | Specimen sections (Surfaces, Type, Icons, Actions, Data, Forms, States, Tokens), one icon per `ICON_NAMES`, token explorer over `tokens.css` | `e2e/specimen/main.tsx`, `e2e/specimen/tokens.tsx`, `e2e/specimen/matrix.ts` (`GROUPS`, `SECTIONS`) | `e2e/specimen.spec.ts` (`specimen documentation`) |
 | Every route family's overflow at 4 widths in one theme; rendered contrast in both themes; axe-core in both themes, its open findings listed in `AXE_KNOWN` | — | `e2e/matrix.spec.ts` |
-| DOM regression matrix (`@nightly`, no screenshots): major routes plus batches list, draft and monitor in both themes at 1440 and 390 held to fit, no NaN text and a clean console; held reads are never an alert, every refused read (dashboard `StatusBanner` included) announces as one | `web/src/components/StatusBanner.tsx` | `e2e/state-matrix.spec.ts`, `web/test/dashboard-telemetry.test.tsx` |
+| DOM regression matrix (`@nightly`, no screenshots): major routes in both themes at 1440 and 390 held to fit, no NaN text and a clean console; held reads are never an alert, every refused read (dashboard `StatusBanner` included) announces as one | `web/src/components/StatusBanner.tsx` | `e2e/state-matrix.spec.ts`, `web/test/dashboard-telemetry.test.tsx` |
 
 ## Invariants
 
@@ -38,7 +39,7 @@ never utilities, and every color it renders resolves through a token.
 - Color literals live only in the two `:root` blocks of `tokens.css`; a token with no call site fails the suite, and `@theme inline` exposure is not a call site.
 - Every class a shipped stylesheet defines must be named in this document or a lane doc under `docs/design-system/`, **and** have a caller literal under `web/src` or `e2e/specimen`. Every file under `web/src/{components,panels,pages,charts}` needs a row in those same documents. `web/test/styles.test.ts` is the enforcement for all three.
 - A lane PR edits its own region file and its own lane doc; primitives, tokens and the contracts below change here. Each region file ends with that lane's 44px compact-shell segment; shell-wide controls belong to `touch-targets.css`, and `web/test/styles.test.ts` holds the owner map and the lists' disjointness.
-- Status color carries one meaning everywhere: blue is your turn, green the machine working or finished well, red failed, grey parked, amber warnings only, purple a question and only on the Question notification event tag. The text label always renders and the icon is `aria-hidden`. The per-state maps are `TONE` in `web/src/panels/TaskHeader.tsx` and `STATE_PILL` in `web/src/pages/TaskInboxPage.tsx`, keyed by `taskTone` in `web/src/task-tree.ts`.
+- Status color carries one meaning everywhere: blue is your turn, green the machine working or finished well, red failed, grey parked, amber warnings only. Status never rides on color alone: a failure and a question always show text, and a plain success may hide its label from sight but keeps it for screen readers. The one task map is `web/src/components/TaskStatus.tsx`, keyed by `taskTone` in `web/src/task-tree.ts`; `web/test/task-status.dom.test.tsx`.
 - Surface tiers: flat = `--surface` + `--line` (`panel-flat`), soft = `--surface-soft` (the resting `panel`: borderless in dark apart from the task rail's `--line` hairline; in light white, `--line` border and `--shadow-hairline` on the darker canvas; `bad` keeps its border), raised = `--surface-raised` (dialogs, popovers, composer). `web/test/styles.test.ts`, `e2e/specimen/main.tsx`.
 - Depth and light-theme roles are tokens, never literals at the call site: `--shadow-hairline` (panels, cards, secondary buttons) and `--shadow-soft` (the composer card) are `none` in dark; `--surface-nav` (sidebar, one step under the canvas), `--nav-active-bg`/`--nav-active-ink` (accent wash and accent text in light), `--button-fill`/`--button-line` (white fill and `--line-strong` frame in light) are the shell and secondary-button skins. Light AA is re-measured by `e2e/matrix.spec.ts` and `e2e/polish.spec.ts` on raised, canvas and sunken: ink 0.205 and ink-muted 0.500 on every surface, accent text and `--ink-inverse` on the 0.535/0.190 accent fill (0.550 measured 4.41:1 on the sunken tier). Status pills are 999px in light. The chat thread has no dividers between turns (28px space; the member's bubble marks the start) and agent replies are plain text, never cards.
 - The light washes are opaque tints mixed into `--surface-raised`; the dark ones are translucent. `e2e/polish.spec.ts` measures every pill, chip and banner on raised, canvas and sunken in both themes — a translucent light wash drops below AA on the light canvas.
@@ -56,15 +57,15 @@ never utilities, and every color it renders resolves through a token.
 
 New and changed UI follows these rules:
 
-- No colored left borders or inset left stripes; 1px `--line` dividers are structure, not status — `web/src/styles/primitives.css`, `web/src/styles/regions/`.
+- No colored left borders or inset left stripes, in either `box-shadow` spelling; 1px `--line` dividers are structure, not status. A button skin that drops its frame restates `box-shadow: none`, or the light theme's hairline draws a box around it — `web/test/styles.test.ts` ("no rule draws a left stripe", "a borderless button variant draws no hairline shadow"), `web/src/styles/primitives.css`.
 - A `pill` marks an exception: a failure, a warning, a question or a live run. Type, scope, defaults and ordinary outcomes are plain text — `.pill` in `web/src/styles/primitives.css`.
-- A state is said once per row. A label hidden from sight stays for screen readers through `visually-hidden` — `web/src/pages/TaskInboxPage.tsx`.
+- A state is said once per row. A label hidden from sight stays for screen readers through `visually-hidden` — `web/src/pages/TaskInboxPage.tsx`. Only lists whose context explains a bare dot (inbox, Recent tasks) hide a plain success's label; the task page always writes the status word — `web/src/panels/TaskHeader.tsx`.
 - At most one sentence describes a page, and a section has none; explanations live in `site/`. The consequence of an irreversible action or an access change always stays — `web/src/components/PageHeader.tsx`, `web/src/components/ConfirmDialog.tsx`.
 - A problem is said on the row it affects, with the link or action that fixes it — `web/src/panels/BuiltinSkillsSection.tsx`.
 - Plain words only: no internal vocabulary, no hash or id a person cannot act on — `web/src/task-tree.ts`.
-- A row with a detail view opens it from anywhere in the row, through one real link or button stretched over it; its other controls keep their own clicks — `.inbox-title` in `web/src/styles/regions/inbox.css`.
-- Loading holds the shape of what it replaces, so nothing moves when it lands; an error or an empty list is a `StateNote`, never a skeleton — `web/src/components/StateNote.tsx`.
-- A dialog never opens on top of another dialog — `web/src/components/ConfirmDialog.tsx`.
+- A row with a detail view opens it from anywhere in the row, through one real link or button stretched over it; its other controls keep their own clicks — `.row-link`, `.row-link-target` in `web/src/styles/primitives.css`; a row without a detail page wears neither.
+- Loading holds the shape of what it replaces, so nothing moves when it lands; a first read is a `Skeleton`, an error or an empty list is a `StateNote`, never a skeleton — `web/src/components/Skeleton.tsx`, `web/src/components/StateNote.tsx`.
+- A dialog never opens on top of another dialog; the providers page holds one dialog state — `web/src/components/ConfirmDialog.tsx`, `e2e/polish.spec.ts` ("a dialog never opens over another").
 
 ## Stated limits
 
@@ -74,7 +75,7 @@ New and changed UI follows these rules:
 
 ## Shared classes
 
-Shell and navigation: `shell-main`, `page-header-eyebrow`, `page-header-leading`,
+Shell and navigation: `shell-main`, `page-header-leading`,
 `task-heading`, `page-header-description`, `page-header-meta`, `page-header-actions`, `skip-link`, `appbar-brand`,
 `appbar-org`, `appbar-trigger`, `appbar-actions`, `sidenav-brand`, `sidenav-items`, `sidenav-link`,
 `sidenav-sublink`, `sidenav-subitems`, `sidenav-count`, `sidenav-newtask`, `sidenav-preview`,
@@ -87,12 +88,12 @@ Controls and overlays: `action-row`, `visually-hidden`, `primary`, `tertiary`, `
 `popover-search-select`, `popover-head`, `popover-search`, `popover-search-input`, `popover-list`, `popover-match`,
 `popover-prefix`, `popover-action`, `popover-error`,
 `theme-field`, `theme-label`, `org-selector`, `org-select-name`, `user-menu-button`, `user-menu-login`,
-`user-menu-panel`, `avatar-fallback`, `avatar-lg`, `task-avatar`, `row-actions-trigger`,
+`user-menu-panel`, `avatar-fallback`, `avatar-lg`, `task-avatar`, `row-actions-trigger`, `row-link`, `row-link-target`,
 `dialog-layer`, `dialog-backdrop`, `dialog-position`, `lamp-glow`.
 
 Surfaces and feedback: `panel-flat`, `panel-head`, `status`, `alert`, `error`, `muted`,
 `badge-warn`, `banner-warn`, `banner-bad`, `banner-info`, `banner-title`, `pill-ok`, `pill-warn`,
-`pill-bad`, `pill-done`, `pill-accent`, `pill-question`, `pill-list`, `count`, `switch`, `inbox-chip`.
+`pill-bad`, `pill-done`, `pill-accent`, `pill-list`, `task-status`, `is-failed`, `is-answer`, `count`, `switch`, `inbox-chip`.
 
 Data display: `table-wrap`, `data`, `sortable`, `align-end`, `asc`, `kv`, `by-user-user`,
 `table-cards`, `cell-wrap`, `data-compact`, `search-field`, `updated-at`, `icon`.
@@ -102,18 +103,18 @@ Token usage: `usage-figures`, `usage-figure`, `usage-figure-label`, `usage-preci
 `usage-variants`, `usage-child-row`, `usage-diagnostics`, `usage-state-note`.
 
 Shared state line: `state-note` (+ `error`) via `StateNote.tsx` — loading `role=status`, error `role=alert`, empty plain; `web/test/state-note.dom.test.tsx`.
+Loading stand-in: `skeleton`, `skeleton-row` (`table` height), `skeleton-row-list`, `skeleton-card`, `skeleton-card-form`, `skeleton-card-page`, `skeleton-card-inline` via `Skeleton.tsx` — one polite status, static blocks; `web/test/skeleton.dom.test.tsx`, `e2e/skeleton.spec.ts`.
 Scrollable table or log wells: `ScrollRegion.tsx` (focusable, named); `web/test/scroll-region.dom.test.tsx`.
 
 ## Shared UI units
 
 `AppBar.tsx`, `AppShell.tsx`, `Avatar.tsx`, `ConfirmDialog.tsx`, `DraftReturnBanner.tsx`, `Icon.tsx`, `KeyValues.tsx`,
 `MobileNavDialog.tsx`, `NavItems.tsx`, `OrgSelector.tsx`, `PatModeBanner.tsx`, `PageHeader.tsx`, `RelativeTime.tsx`, `RouteError.tsx`,
-`ScrollRegion.tsx`, `SideNav.tsx`, `StateNote.tsx`, `StatusBanner.tsx`, `ThemeSelector.tsx`, `UserMenu.tsx` (all `web/src/components/`);
+`ScrollRegion.tsx`, `SideNav.tsx`, `Skeleton.tsx`, `StateNote.tsx`, `StatusBanner.tsx`, `ThemeSelector.tsx`, `UserMenu.tsx` (all `web/src/components/`);
 `SettingsLayout.tsx`, `TasksLayout.tsx` (`web/src/pages/`).
 
 ## Lanes
 
 [inbox](design-system/inbox.md) · [composer](design-system/composer.md) ·
 [task-detail](design-system/task-detail.md) · [settings](design-system/settings.md) ·
-[dashboard](design-system/dashboard.md) · [entry](design-system/entry.md) ·
-[batches](design-system/batches.md)
+[dashboard](design-system/dashboard.md) · [entry](design-system/entry.md)

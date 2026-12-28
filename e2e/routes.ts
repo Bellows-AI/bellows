@@ -94,20 +94,19 @@ export const COMPOSER_SHOT: Shot = {
     open: async (page) => {
         await withExecutor(page);
         await page.goto('/tasks/new');
-        return heading(page, 'New task');
+        return heading(page, 'What should we work on?');
     },
 };
 
 export const SETTINGS_SHOTS: readonly Shot[] = [
-    onOpenBoard('settings-overview', '/settings', 'Overview'),
-    onOpenBoard('settings-organization', '/settings/organization', 'Organization'),
+    onOpenBoard('settings-organization-notifications', '/settings/organization/notifications', 'Organization'),
+    onOpenBoard('settings-organization-variables', '/settings/organization/variables', 'Organization'),
     onOpenBoard('settings-workspace', '/settings/workspace', 'Workspace'),
     onOpenBoard('settings-repos', '/settings/repos', 'Repositories'),
     onOpenBoard('settings-providers', '/settings/providers', 'Providers and executors'),
     onOpenBoard('settings-integrations', '/settings/integrations', 'Integrations'),
     onOpenBoard('settings-skills', '/settings/skills', 'Skills'),
     onOpenBoard('settings-agents', '/settings/agents', 'Agents'),
-    onOpenBoard('settings-integrations-available', '/settings/integrations/available', 'Browse integrations'),
 ];
 
 export const ENTRY_SHOTS: readonly Shot[] = [

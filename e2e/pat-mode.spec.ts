@@ -15,7 +15,7 @@ async function servePatBoard(page: Page): Promise<void> {
 }
 
 // The SPA re-reads `/api/auth/me` on its own schedule; dropping the handler lets an in-flight
-// `route.fetch()` settle instead of throwing into the finished test (as e2e/batches-disabled.spec.ts does).
+// `route.fetch()` settle instead of throwing into the finished test.
 test.afterEach(async ({ page }) => {
     await page.unrouteAll({ behavior: 'ignoreErrors' });
 });

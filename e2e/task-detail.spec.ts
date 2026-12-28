@@ -95,7 +95,7 @@ test.describe('the task detail actions', () => {
         await page.screenshot({ path: `${SHOTS}/task-detail-queued.png`, fullPage: true });
 
         await header(page).getByRole('button', { name: 'Stop run' }).click();
-        await expect(page.locator('.task-controls')).toContainText('Stopped · Needs review', { timeout: 10_000 });
+        await expect(page.locator('.task-controls')).toContainText('Stopped', { timeout: 10_000 });
         await expect(header(page).getByRole('button', { name: 'Mark done' })).toBeVisible();
 
         // Running: claimed the way a driver claims. The overflow offers Rename and Archive (which stops
@@ -396,6 +396,27 @@ test.describe('the task detail page', () => {
         expect(text).not.toMatch(/NaN|undefined/);
         await page.screenshot({ path: `${SHOTS}/task-stats-dialog.png`, fullPage: true });
 
+        // The chart and the totals stay inside the panel; the runs table scrolls in its own region.
+        const fits = async (width: number) => {
+            await page.setViewportSize({ width, height: 900 });
+            const sizes = await dialog.evaluate((panel) => ({
+                panel: [panel.scrollWidth, panel.clientWidth],
+                pulse: [...panel.querySelectorAll('.pulse, .task-stats-totals')].map((el) => [
+                    el.scrollWidth,
+                    el.clientWidth,
+                ]),
+                runs: panel.querySelector('.task-stats-runs')!.getBoundingClientRect().right,
+                panelRight: panel.getBoundingClientRect().right,
+            }));
+            expect(sizes.panel[0], `${width}px: the panel scrolls sideways`).toBeLessThanOrEqual(sizes.panel[1]!);
+            for (const [scroll, client] of sizes.pulse) {
+                expect(scroll, `${width}px: chart or totals cut`).toBeLessThanOrEqual(client!);
+            }
+            expect(sizes.runs, `${width}px: the runs region leaves the panel`).toBeLessThanOrEqual(sizes.panelRight);
+        };
+        await fits(1440);
+        await fits(390);
+
         await page.setViewportSize({ width: 390, height: 900 });
         const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
         expect(overflow, 'the statistics modal overflows the page at 390px').toBeLessThanOrEqual(0);
@@ -608,6 +629,30 @@ test.describe('the task detail page', () => {
         }
     });
 
+    test('a check with a very long name keeps its exit code on one line, at both widths', async ({ page }) => {
+        const me = await sessionAuthor(page);
+        const longName = `lint ${'every-package-in-the-monorepo '.repeat(6)}`.trim();
+        const renamed = authoredBy(failedGateThread, me).map((job) => ({
+            ...job,
+            gates: job.gates?.map((gate) => (gate.name === 'lint' ? { ...gate, name: longName } : gate)) ?? null,
+        }));
+        await routeThread(page, renamed);
+        for (const width of [1440, 390]) {
+            await page.setViewportSize({ width, height: 900 });
+            await page.goto(`/tasks/${failedGateThread[0]!.id}`);
+            const exit = page.locator('.chat-gate-list .chat-exit', { hasText: 'exit 1' });
+            await expect(exit).toBeVisible();
+            const lines = await exit.evaluate((el) => {
+                const range = document.createRange();
+                range.selectNodeContents(el);
+                return new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size;
+            });
+            expect(lines, `${width}px: "exit 1" lines`).toBe(1);
+            const wide = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+            expect(wide, `${width}px: page overflow`).toBeLessThanOrEqual(0);
+        }
+    });
+
     test('a failed gate opens only its own output, counts only what happened, and the follow-up is sent', async ({
         page,
     }) => {
@@ -623,8 +668,9 @@ test.describe('the task detail page', () => {
         });
         await page.goto(`/tasks/${failedGateThread[0]!.id}`);
 
-        await expect(page.locator('.task-controls')).toContainText('Failed · Needs review');
-        await expect(page.locator('.task-controls')).toContainText('Verification failed');
+        // One status line names the failed check; no second "Verification failed" pill.
+        await expect(page.locator('.task-controls-state')).toContainText('Failed: lint');
+        await expect(page.locator('.task-controls')).not.toContainText('Verification failed');
 
         // A failed gate opens the Verification tile; its head still counts what happened.
         const verification = page.locator('.task-verification');
@@ -718,12 +764,15 @@ test.describe('the follow-up composer attachments', () => {
 
         // Settings must finish its first reads before the trip back, or leaving it cancels them mid-flight.
         // A response resolves on its headers; `finished()` waits for the body too, which a navigation would abort.
-        const settingsLoaded = ['/api/workspace', '/api/repos', '/api/env'].map((path) =>
-            page.waitForResponse((r) => new URL(r.url()).pathname === path).then((r) => r.finished())
-        );
+        // `/settings` lands on an Organization tab: the layout's three reads, then the tab's own (the roster for an
+        // admin on a GitHub board, the notification list otherwise).
+        const loaded = (path: string) =>
+            page.waitForResponse((r) => new URL(r.url()).pathname === path).then((r) => r.finished());
+        const settingsLoaded = ['/api/workspace', '/api/repos', '/api/env'].map(loaded);
+        const tabLoaded = Promise.race([loaded('/api/org/members'), loaded('/api/org/notification-subscriptions')]);
         await page.locator('.sidenav-link', { hasText: 'Settings' }).click();
-        await expect(page).toHaveURL(/\/settings$/);
-        await Promise.all(settingsLoaded);
+        await expect(page).toHaveURL(/\/settings\/organization\/(members|notifications)$/);
+        await Promise.all([...settingsLoaded, tabLoaded]);
         await page.goBack();
         await expect(box).toHaveValue('also check the export');
         await expect(chips.getByText('notes.txt')).toBeVisible();
@@ -830,7 +879,7 @@ test.describe('the attachments in the task history', () => {
 /** Stops the task the page shows (a queued stop lands directly) so no spec leaves a claimable task behind. */
 async function stopShownTask(page: Page): Promise<void> {
     await header(page).getByRole('button', { name: 'Stop run' }).click();
-    await expect(page.locator('.task-controls')).toContainText('Stopped · Needs review', { timeout: 10_000 });
+    await expect(page.locator('.task-controls')).toContainText('Stopped', { timeout: 10_000 });
 }
 
 test.describe('the task title', () => {

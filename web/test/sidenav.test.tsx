@@ -144,27 +144,21 @@ describe('SideNav', () => {
         expect(render('/settings/workspace')).toContain('aria-current="page"');
     });
 
-    it('on /settings the Overview child is the one page, and the parent is only lit (#274)', () => {
-        const html = render('/settings');
+    it('on a settings section that child is the one page, and the parent is only lit (#274)', () => {
+        const html = render('/settings/organization');
         expect(html.match(/aria-current="page"/g) ?? []).toHaveLength(1);
-        const overview = anchorWith(html, 'Overview');
-        expect(overview).toContain('sidenav-sublink is-active');
-        expect(overview).toContain('aria-current="page"');
+        const organization = anchorWith(html, 'Organization');
+        expect(organization).toContain('sidenav-sublink is-active');
+        expect(organization).toContain('aria-current="page"');
         const parent = anchorWith(html, 'Settings');
         expect(parent).toContain('sidenav-link is-active');
         expect(parent).toContain('aria-current="false"');
         // The tree still expands, so every section is one click away.
-        expect(html).toContain('href="/settings/organization"');
         expect(html).toContain('href="/settings/providers"');
     });
 
-    it('renders Overview first in the Settings tree, and only inside settings', () => {
-        const inside = render('/settings/workspace');
-        const overview = inside.indexOf('>Overview</a>');
-        expect(overview).toBeGreaterThan(-1);
-        expect(overview).toBeLessThan(inside.indexOf('href="/settings/organization"'));
-        // End-matched: a section page does not light the overview.
-        expect(anchorWith(inside, 'Overview')).not.toContain('is-active');
+    it('has no Overview in the Settings tree', () => {
+        expect(render('/settings/workspace')).not.toContain('Overview');
         expect(render('/')).not.toContain('Overview');
     });
 

@@ -298,10 +298,6 @@ function ExecutorForm(props: FormProps) {
                     onChange={setChosen}
                 />
                 {explanation ? <StateNote state="error">{explanation}</StateNote> : null}
-                <p className="picker-help">
-                    An organization executor can use organization providers only; a personal one, yours or the
-                    organization’s.
-                </p>
             </div>
             {isEdit ? (
                 <p className="picker-help">{SCOPE_LABEL[scope]} executor. Its scope does not change here.</p>

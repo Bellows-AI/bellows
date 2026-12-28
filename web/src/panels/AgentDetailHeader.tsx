@@ -37,7 +37,6 @@ export function AgentDetailHeader({
     return (
         <>
             <PageHeader
-                eyebrow="Settings · Agents"
                 title={title}
                 actions={
                     agent === null ? undefined : (

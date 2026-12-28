@@ -281,12 +281,15 @@ export function countLaunches(page: Page): { bodies: unknown[] } {
 }
 
 /**
- * Add a personal executor the way a member does with no JSON at all: open the dialog from the page header, keep the
+ * Add a personal executor the way a member does with no JSON at all: open the dialog from the first provider card, keep the
  * first provider, the default agent and the provider's first model, name it, and save. The mocked board holds the
  * whole-list PUT a personal save is.
  */
 export async function addExecutorViaDialog(page: Page, name: string): Promise<void> {
-    await page.getByRole('button', { name: 'Add executor', exact: true }).click();
+    await page
+        .getByRole('button', { name: /^Add executor on / })
+        .first()
+        .click();
     const dialog = page.getByRole('dialog', { name: 'Add executor' });
     await dialog.getByRole('radio', { name: 'Only me' }).check();
     await dialog.getByLabel('Executor name').fill(name);

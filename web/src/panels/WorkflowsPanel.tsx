@@ -3,6 +3,7 @@ import type { WorkflowResult, WorkflowSummaryView } from '../api/useWorkflows.js
 import { taskTime } from '../format.js';
 import { StateNote } from '../components/StateNote.js';
 import { ScrollRegion } from '../components/ScrollRegion.js';
+import { Skeleton } from '../components/Skeleton.js';
 
 /** A create draft: the name, the scope (repo is curl-only from this panel — see `useWorkflowsManagement`),
  * and the definition as raw JSON text, the way a member would paste it against the API directly. */
@@ -63,7 +64,7 @@ function WorkflowRow({
         <tr>
             <td>{workflow.name}</td>
             <td>
-                <span className="pill">{workflow.scope}</span>
+                <span className="muted">{workflow.scope}</span>
             </td>
             <td>{taskTime(workflow.createdAt)}</td>
             <td>{taskTime(workflow.updatedAt)}</td>
@@ -100,7 +101,7 @@ function WorkflowList({
     onEdit: (id: string) => void;
     onDelete: (id: string) => void;
 }) {
-    if (loading) return <p className="muted">Loading…</p>;
+    if (loading) return <Skeleton shape="rows" label="Loading…" />;
     // Null post-load means the fetch failed — the panel's own error line already covers it above,
     // so "No workflows yet." (a positive, successfully-empty answer) must not also render here.
     if (workflows === null) return null;

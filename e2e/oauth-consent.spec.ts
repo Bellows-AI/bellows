@@ -94,6 +94,14 @@ test('Allow returns a code, the connected app lists, and Disconnect makes the ne
     await expect(page.getByText(/unverified/i)).toBeVisible();
     await expect(page.getByText(`127.0.0.1:${REDIRECT_PORT}`)).toBeVisible();
     await expect(page.getByRole('button', { name: 'Deny' })).toBeVisible();
+    // Allow is the one primary; Deny is the same height, beside it in one row.
+    const allow = (await page.getByRole('button', { name: 'Allow' }).boundingBox())!;
+    const deny = (await page.getByRole('button', { name: 'Deny' }).boundingBox())!;
+    expect(deny.height).toBeCloseTo(allow.height, 0);
+    expect(deny.y).toBeCloseTo(allow.y, 0);
+    expect(deny.x).toBeGreaterThan(allow.x + allow.width - 1);
+    // Neither button takes focus on arrival: Enter never decides for the member.
+    await expect(page.getByRole('button', { name: 'Allow' })).not.toBeFocused();
     await page.screenshot({ path: `${SHOTS}/oauth-consent.png`, fullPage: true });
 
     const back = await captureRedirect(page, () => page.getByRole('button', { name: 'Allow' }).click());

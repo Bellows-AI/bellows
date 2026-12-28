@@ -71,11 +71,16 @@ test('invite, remove and restore a member — the restored member’s link lands
 }) => {
     await throughSignIn(page);
     await setRole(ADMIN_ROLE);
-    await page.goto('/settings/organization');
+    await page.goto('/settings/organization/members');
 
-    const invite = page.locator('section.panel', { has: page.getByRole('heading', { name: 'Invite members' }) });
+    const invite = page.locator('section.panel', {
+        hasText: 'Anyone in your GitHub organization can join by signing in.',
+    });
+    await expect(invite.getByRole('button', { name: 'Copy invite link' })).toBeVisible();
     await expect(invite.getByText("GitHub's member list is unavailable")).toBeVisible();
-    const link = (await invite.locator('.mono').textContent()) ?? '';
+    // The page prints no link: the button copies the one the board reports.
+    const invitations = await page.request.get('/api/org/members/invitations');
+    const link = ((await invitations.json()) as { signInUrl: string }).signInUrl;
     expect(link).toMatch(/\/api\/auth\/github\?org=\d+&reselect=1$/);
     await page.screenshot({ path: `${SHOTS}/settings-members-invite.png`, fullPage: true });
 
