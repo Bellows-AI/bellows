@@ -33,6 +33,7 @@ export class CallerClaimError extends Error {
  *
  * Lock order (`connection-bindings.ts` `lockRootRowsInTx`): a disconnect locks many roots by ascending id, so a write
  * on another thread takes the caller's row and that thread's root in the same order.
+ * On its own thread the caller's row comes first, as in its own settle, which then takes the root.
  */
 export async function holdCallerClaim(
     tx: TransactionSql,
@@ -54,6 +55,7 @@ async function readHeld(tx: TransactionSql, orgId: string, claim: TaskClaim, tar
             select id from job
             where org_id = ${orgId} and id < ${claim.jobId}
               and id = (select root_job_id from job where org_id = ${orgId} and id = ${targetId})
+              and id <> (select root_job_id from job where org_id = ${orgId} and id = ${claim.jobId})
             for no key update
         `;
     }

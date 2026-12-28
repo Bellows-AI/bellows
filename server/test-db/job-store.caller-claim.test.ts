@@ -257,6 +257,39 @@ describe.skipIf(!enabled)('a task caller’s write holds its own claim — datab
         expect(await stopping).toMatchObject({ result: 'requested' });
     });
 
+    // The caller is a follow-up itself: its own settle takes its row, then its root.
+    it.each(['stop', 'follow-up'] as const)(
+        'never deadlocks with its own settle on a %s of its own thread',
+        async (kind) => {
+            let root = '';
+            let own = { id: '', leaseToken: '', claimSeq: 0 };
+            do {
+                if (own.id) await store.complete(own.id, own.leaseToken, OK);
+                root = await make();
+                const first = (await store.claim('worker-1', LEASE_SECONDS))!;
+                await store.session(root, first.leaseToken, randomUUID());
+                await store.complete(root, first.leaseToken, OK);
+                const next = await store.createFollowUp(root, 'more', USER.id);
+                if (typeof next === 'string') throw new Error(next);
+                own = (await store.claim('worker-1', LEASE_SECONDS))!;
+                expect(own.id).toBe(next.id);
+            } while (root > own.id);
+            const claim = { jobId: own.id, claimSeq: own.claimSeq };
+            const lock = (id: string) => (tx: TransactionSql) =>
+                tx`select id from job where org_id = ${ORG} and id = ${id} for no key update`;
+            const settle = await holding(db.sql, lock(own.id));
+            const write =
+                kind === 'stop'
+                    ? store.stop(own.id, USER.id, claim)
+                    : store.createFollowUp(own.id, 'x', USER.id, undefined, undefined, false, undefined, null, claim);
+            await untilBlocked(db.sql);
+            await settle.release(lock(root));
+            expect(await write).toEqual(
+                kind === 'stop' ? expect.objectContaining({ result: 'requested' }) : 'not_finished'
+            );
+        }
+    );
+
     it('answers a stop whose target stays locked as retryable', async () => {
         const f = await family();
         const settle = await holding(
