@@ -16,7 +16,7 @@ import {
 } from '../src/panels/NotificationSubscriptionsPanel.js';
 import { organizationRoute } from './organization-route.js';
 import { SettingsWorkspacePage } from '../src/pages/SettingsWorkspacePage.js';
-import { inSettings, inShell, renderPage, stubFetch, type FetchCall } from './dom.js';
+import { expectQuietSettingsCopy, inSettings, inShell, renderPage, stubFetch, type FetchCall } from './dom.js';
 import { boardHandler, settingsBoard, subscription } from './settings-board.js';
 
 const renderPageAt = (path: string) =>
@@ -376,7 +376,8 @@ describe('my notifications on the workspace page', () => {
 
         const table = await personalTable();
         expect(screen.queryByText(MEMBER_NOTE)).toBeNull();
-        expect(screen.getByText(/updates for tasks you start and actions you take/i)).toBeTruthy();
+        expect(screen.queryByText(/updates for tasks you start and actions you take/i)).toBeNull();
+        expectQuietSettingsCopy();
         expect(within(table).getByRole('row', { name: /Task blocked/ })).toBeTruthy();
 
         await user.click(screen.getByRole('button', { name: ADD_SUBSCRIPTION_LABEL }));
@@ -430,36 +431,25 @@ describe('the compact notification rows', () => {
         expect(name.textContent).toBe(long);
     });
 
-    it('renders each event as a tag with its label and an aria-hidden icon', async () => {
-        const { table } = await open(ALL_EVENTS);
-        const tags = Array.from(table.querySelectorAll<HTMLElement>('[data-label="Events"] .pill-list > span'));
-        expect(tags.map((tag) => tag.textContent)).toEqual(ALL_EVENTS.map((kind) => EVENT_KIND_LABELS[kind]));
-        for (const tag of tags) expect(tag.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
-    });
-
-    it('keeps a pill only on a warning, a failure and a question; every other event is plain text', async () => {
-        const { table } = await open([...ALL_EVENTS, 'task.failed', 'task.canceled']);
-        const pills = Array.from(table.querySelectorAll<HTMLElement>('[data-label="Events"] .pill'));
-        expect(pills.map((pill) => pill.textContent)).toEqual(
-            (['task.blocked', 'task.question', 'task.failed'] as const).map((kind) => EVENT_KIND_LABELS[kind])
+    it('writes the events as one comma-separated line of plain text: no pill, no icon', async () => {
+        const { table } = await open([...ALL_EVENTS, 'task.failed']);
+        const cell = table.querySelector('[data-label="Events"]') as HTMLElement;
+        expect(cell.textContent).toBe(
+            [...ALL_EVENTS, 'task.failed' as const].map((kind) => EVENT_KIND_LABELS[kind]).join(', ')
         );
-    });
-
-    it('tones the Question tag purple and only the Question tag', async () => {
-        const { table } = await open(ALL_EVENTS);
-        const toned = Array.from(table.querySelectorAll<HTMLElement>('[data-label="Events"] .pill-question'));
-        expect(toned.map((pill) => pill.textContent)).toEqual([EVENT_KIND_LABELS['task.question']]);
+        expect(cell.querySelector('.pill, svg')).toBeNull();
     });
 
     it('renders an all-repositories scope as one plain label, and named repos as one each', async () => {
         const all = await open(['task.ready']);
-        const allTags = Array.from(all.table.querySelectorAll('[data-label="Repos"] .pill-list > span'));
-        expect(allTags.map((pill) => pill.textContent)).toEqual(['All repositories']);
+        const allCell = all.table.querySelector('[data-label="Repos"]') as HTMLElement;
+        expect(allCell.textContent).toBe('All repositories');
+        expect(allCell.querySelector('svg')).toBeNull();
         cleanup();
 
         const named = await open(['task.ready'], ['acme/api', 'acme/web']);
         const tags = Array.from(named.table.querySelectorAll<HTMLElement>('[data-label="Repos"] .pill-list > span'));
-        expect(tags.map((pill) => pill.textContent)).toEqual(['acme/api', 'acme/web']);
+        expect(tags.map((pill) => pill.textContent)).toEqual(['acme/api,', 'acme/web']);
         expect(tags.map((pill) => pill.title)).toEqual(['acme/api', 'acme/web']);
     });
 

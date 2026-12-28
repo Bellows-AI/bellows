@@ -98,15 +98,18 @@ const panelOf = async (heading: RegExp) => {
 };
 
 async function openNew(user: User) {
-    const mine = await panelOf(/^My workspace/);
+    const mine = await panelOf(/^Yours/);
     await user.click(await mine.findByRole('button', { name: 'New skill' }));
     return within(await screen.findByRole('region', { name: 'New skill' }));
 }
 
 async function openEdit(user: User, name: string) {
-    const mine = await panelOf(/^My workspace/);
+    const mine = await panelOf(/^Yours/);
     await user.click(
-        within(await mine.findByRole('row', { name: new RegExp(name) })).getByRole('button', { name: 'Edit' })
+        within(await mine.findByRole('row', { name: new RegExp(name) })).getByRole('button', {
+            name: name,
+            expanded: false,
+        })
     );
     return within(await screen.findByRole('region', { name: `Edit ${name}` }));
 }
@@ -232,8 +235,8 @@ describe('the Skills inline editor', () => {
 
         const editor = await openEdit(user, 'one');
         await user.type(await editor.findByDisplayValue(/# one/), 'x');
-        const mine = await panelOf(/^My workspace/);
-        await user.click(within(mine.getByRole('row', { name: /two/ })).getByRole('button', { name: 'Edit' }));
+        const mine = await panelOf(/^Yours/);
+        await user.click(within(mine.getByRole('row', { name: /two/ })).getByRole('button', { name: 'two' }));
 
         expect((await screen.findAllByText('Discard unsaved changes?')).length).toBeGreaterThan(0);
         await user.click(screen.getByRole('button', { name: 'Continue editing' }));
@@ -293,13 +296,13 @@ describe('an open skill draft survives async transitions', () => {
         await user.type(await editor.findByDisplayValue(/# one/), 'x');
         await user.click(editor.getByRole('button', { name: 'Save new version' }));
 
-        const mine = await panelOf(/^My workspace/);
+        const mine = await panelOf(/^Yours/);
         await waitFor(() =>
             expect((mine.getByRole('button', { name: 'New skill' }) as HTMLButtonElement).disabled).toBe(true)
         );
         expect((mine.getByRole('button', { name: 'Upload .zip' }) as HTMLButtonElement).disabled).toBe(true);
         const two = within(mine.getByRole('row', { name: /two/ }));
-        expect((two.getByRole('button', { name: 'Edit' }) as HTMLButtonElement).disabled).toBe(true);
+        expect((two.getByRole('button', { name: 'two' }) as HTMLButtonElement).disabled).toBe(true);
         expect((two.getByRole('button', { name: 'Actions for two' }) as HTMLButtonElement).disabled).toBe(true);
         release();
         await waitFor(() => expect(screen.queryByRole('region', { name: 'Edit one' })).toBeNull());
@@ -319,7 +322,7 @@ describe('an open skill draft survives async transitions', () => {
         data.afterEnabled = () => {
             data.listFails = true;
         };
-        const mine = await panelOf(/^My workspace/);
+        const mine = await panelOf(/^Yours/);
         await user.click(within(mine.getByRole('row', { name: /two/ })).getByRole('switch'));
 
         expect(await mine.findByText('the store is down')).toBeTruthy();
@@ -341,7 +344,7 @@ describe('an open skill draft survives async transitions', () => {
         data.afterEnabled = () => {
             data.rows = [rows[1]!];
         };
-        const mine = await panelOf(/^My workspace/);
+        const mine = await panelOf(/^Yours/);
         await user.click(within(mine.getByRole('row', { name: /two/ })).getByRole('switch'));
 
         await waitFor(() => expect(mine.queryAllByRole('row')).not.toHaveLength(0));
@@ -353,7 +356,7 @@ describe('the Skills zip upload', () => {
     afterEach(cleanup);
 
     async function openZip(user: User) {
-        const mine = await panelOf(/^My workspace/);
+        const mine = await panelOf(/^Yours/);
         await user.click(await mine.findByRole('button', { name: 'Upload .zip' }));
         return within(await screen.findByRole('region', { name: 'New skill' }));
     }
@@ -441,7 +444,7 @@ describe('the Skills zip upload', () => {
         const calls = mount(store([row]));
         renderPageAt('/settings/skills');
 
-        const mine = await panelOf(/^My workspace/);
+        const mine = await panelOf(/^Yours/);
         await user.click(await mine.findByRole('button', { name: 'Actions for mine' }));
         await user.click(
             within(await screen.findByRole('menu')).getByRole('menuitem', { name: 'Upload new version (.zip)' })

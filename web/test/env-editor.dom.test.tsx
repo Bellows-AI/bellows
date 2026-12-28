@@ -131,7 +131,8 @@ describe('the rows and tabs', () => {
         await user.click(tab('Secrets'));
         expect(tab('Secrets').getAttribute('aria-selected')).toBe('true');
         expect(rowNames()).toEqual(['TOKEN']);
-        expect(screen.getByRole('heading', { level: 3, name: 'Secrets' }).isConnected).toBe(true);
+        expect(screen.queryByRole('heading', { level: 3 })).toBeNull();
+        expect(screen.getByRole('tabpanel', { name: /Secrets/ }).isConnected).toBe(true);
         expect(screen.getByRole('button', { name: 'New secret' }).isConnected).toBe(true);
         expect(screen.queryByRole('button', { name: 'Raw editor' })).toBeNull();
 

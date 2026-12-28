@@ -4,7 +4,7 @@ import { Icon } from './Icon.js';
 import { Skeleton } from './Skeleton.js';
 import { StateNote } from './StateNote.js';
 import { commitDate } from '../format.js';
-import { NOT_AVAILABLE, repoKey } from './repository-setup.js';
+import { repoKey } from './repository-setup.js';
 import { ScrollRegion } from './ScrollRegion.js';
 import { useEndReached } from './use-end-reached.js';
 
@@ -16,11 +16,6 @@ import { useEndReached } from './use-end-reached.js';
  * the sentences are pinned in repository-setup.render.test.tsx. The board tracks repositories, it
  * does not check them out, so nothing here states a selection, a clone or a size.
  */
-
-/** An unreported fact, in words (never `0`, never a bare dash). */
-function NotAvailable() {
-    return <span className="repo-na">{NOT_AVAILABLE}</span>;
-}
 
 type Installation = { account: string | null; repositorySelection: 'all' | 'selected' | null } | null;
 
@@ -87,7 +82,7 @@ export interface RepositorySetupListProps {
     more: { hasMore: boolean; loadingMore: boolean; error: string | null; onEnd: () => void; onRetry: () => void };
 }
 
-/** One repository's row: identity, branch and Configure. */
+/** One repository's row: its name is the button that opens it; the branch is said only when GitHub reports one. */
 function RepositoryRow({
     repo,
     configured,
@@ -95,25 +90,27 @@ function RepositoryRow({
 }: { repo: InstallationRepo } & Pick<RepositorySetupListProps, 'configured' | 'onConfigure'>) {
     const key = repoKey(repo);
     return (
-        <tr className={configured === key ? 'repo-row-configured' : undefined}>
+        <tr className={configured === key ? 'row-link repo-row-configured' : 'row-link'}>
             <td data-label="Repository">
-                <span className="repo-name" title={key}>
+                <button
+                    type="button"
+                    className="tertiary row-link-target repo-name"
+                    title={key}
+                    aria-current={configured === key}
+                    onClick={() => onConfigure(key)}
+                >
                     <Icon name="repo" />
                     {key}
-                </span>{' '}
-                <span className="muted">{repo.private ? 'Private' : 'Public'}</span>
+                </button>
+                {repo.private ? <span className="muted">Private</span> : null}
             </td>
             <td data-label="Branch">
-                <span className="repo-branch">
-                    <Icon name="git-branch" />
-                    {repo.defaultBranch ?? <NotAvailable />}
-                </span>
-            </td>
-            <td>
-                <button type="button" aria-current={configured === key} onClick={() => onConfigure(key)}>
-                    Configure
-                    <Icon name="chevron-right" />
-                </button>
+                {repo.defaultBranch ? (
+                    <span className="repo-branch">
+                        <Icon name="git-branch" />
+                        {repo.defaultBranch}
+                    </span>
+                ) : null}
             </td>
         </tr>
     );
@@ -179,9 +176,6 @@ export function RepositorySetupList({
                                 <tr>
                                     <th scope="col">Repository</th>
                                     <th scope="col">Branch</th>
-                                    <th scope="col">
-                                        <span className="visually-hidden">Configure</span>
-                                    </th>
                                 </tr>
                             </thead>
                             <tbody>

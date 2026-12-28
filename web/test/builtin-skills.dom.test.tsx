@@ -89,22 +89,27 @@ function mount(role: Role, d: Data, connections = [connection('acme.atlassian.ne
 }
 
 const panel = async () => {
-    const title = await screen.findByRole('heading', { level: 2, name: /^Built-in/ });
+    const title = await screen.findByRole('heading', { level: 2, name: 'Built-in' });
     return within(title.closest('section')!);
 };
 
 afterEach(cleanup);
 
 describe('the Built-in section', () => {
-    it('lists the built-ins only, with a count and the read-only lock line', async () => {
+    it('lists the built-ins only: no count, no lock line, columns Name, Description, Enabled', async () => {
         mount(ADMIN_ROLE, data({ catalog: [entry('factory-git'), entry('mine', { source: 'workspace' })] }));
         renderPageAt('/settings/skills');
 
         const builtin = await panel();
         expect(await builtin.findByRole('row', { name: /factory-git/ })).toBeTruthy();
         expect(builtin.queryByText('mine')).toBeNull();
-        expect(builtin.getByText('Ships with Bellows · read-only')).toBeTruthy();
-        expect(builtin.getByRole('heading', { level: 2 }).textContent).toBe('Built-in1');
+        expect(builtin.queryByText(/Ships with Bellows/)).toBeNull();
+        expect(builtin.getByRole('heading', { level: 2 }).textContent).toBe('Built-in');
+        expect(builtin.getAllByRole('columnheader').map((h) => h.textContent)).toEqual([
+            'Name',
+            'Description',
+            'Enabled',
+        ]);
     });
 
     it('a member sees disabled switches; an admin sees live ones', async () => {
@@ -170,7 +175,7 @@ describe('the Built-in section', () => {
         renderPageAt('/settings/skills');
 
         const row = await (await panel()).findByRole('row', { name: /factory-git/ });
-        await user.click(within(row).getByRole('button', { name: 'View' }));
+        await user.click(within(row).getByRole('button', { name: 'factory-git', expanded: false }));
 
         expect(await screen.findByText(/ships with Bellows v9\.9\.9/)).toBeTruthy();
         expect(screen.getByText(/# factory-git source/)).toBeTruthy();
@@ -183,7 +188,7 @@ describe('the Built-in section', () => {
         renderPageAt('/settings/skills');
 
         const row = await (await panel()).findByRole('row', { name: /factory-git/ });
-        await user.click(within(row).getByRole('button', { name: 'View' }));
+        await user.click(within(row).getByRole('button', { name: 'factory-git', expanded: false }));
 
         expect((await screen.findByText(/the bundle is unreadable/)).getAttribute('role')).toBe('alert');
         expect(screen.queryByText(/ships with Bellows/)).toBeNull();
@@ -198,17 +203,17 @@ describe('the Built-in section', () => {
         expect(builtin.queryByRole('table')).toBeNull();
     });
 
-    it('Jira not connected: the row says Needs Jira and the section links to Integrations', async () => {
+    it('Jira not connected: the row says Needs a Jira connection and links to Integrations', async () => {
         mount(ADMIN_ROLE, data({ catalog: [entry('factory-jira', { requires: needsJira })] }), []);
         renderPageAt('/settings/skills');
 
         const builtin = await panel();
         const row = await builtin.findByRole('row', { name: /factory-jira/ });
-        expect(within(row).getByText('Hidden from tasks · Needs Jira')).toBeTruthy();
-        expect(within(row).getByText('Jira not connected')).toBeTruthy();
-        expect(builtin.getByRole('link', { name: /Set up in Integrations/ }).getAttribute('href')).toBe(
+        expect(row.textContent).toContain('Needs a Jira connection');
+        expect(within(row).getByRole('link', { name: 'Jira connection' }).getAttribute('href')).toBe(
             '/settings/integrations'
         );
+        expect(builtin.queryByText(/hidden from tasks until/)).toBeNull();
     });
 
     it('Jira connected: no note', async () => {
@@ -229,8 +234,8 @@ describe('the Built-in section', () => {
 
         const builtin = await panel();
         const row = await builtin.findByRole('row', { name: /factory-jira/ });
-        expect(within(row).queryByText(/Hidden from tasks/)).toBeNull();
+        expect(row.textContent).not.toContain('Needs');
+        expect(within(row).queryByRole('link')).toBeNull();
         expect(await builtin.findByText(/connection status could not be read/i)).toBeTruthy();
-        expect(builtin.queryByRole('link', { name: /Set up in Integrations/ })).toBeNull();
     });
 });

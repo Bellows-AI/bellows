@@ -270,3 +270,16 @@ export function stubObjectUrls() {
         revoked,
     };
 }
+
+const SENTENCE_END = /[.!?](\s|$)/g;
+
+/**
+ * The copy guard of a settings page: under the title at most one sentence, and no section description
+ * (a paragraph right under a panel heading). Said in `site/` instead.
+ */
+export function expectQuietSettingsCopy(): void {
+    const description = document.querySelector('.page-header-description');
+    const sentences = (description?.textContent ?? '').match(SENTENCE_END)?.length ?? 0;
+    expect(sentences).toBeLessThanOrEqual(1);
+    expect(document.querySelector('.panel-head + p.muted:not([role])')).toBeNull();
+}

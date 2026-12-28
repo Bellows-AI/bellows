@@ -12,11 +12,11 @@ import { ADMIN_ROLE } from '@factory-ai/core/contract';
  *
  * `AUTH_MODE=none` attributes everything to a stand-in account whose login is unrepresentable as a
  * real GitHub login and whose numeric id is 0 — a value GitHub never issues. Neither fact may
- * render as GitHub data: no link, no avatar, no "0", and a sentence saying what the caller actually
+ * render as GitHub data: no link, no avatar, and a sentence saying what the caller actually
  * is, because a page of dashes with no explanation reads as broken.
  */
 export function IdentityPanel({ session }: { session: Session }) {
-    const { user, role, membership, account, mode } = session;
+    const { user, role, membership, mode } = session;
     const local = mode === 'none' || user.githubUserId === 0;
     return (
         <div className="identity">
@@ -49,16 +49,8 @@ export function IdentityPanel({ session }: { session: Session }) {
             </div>
             <KeyValues
                 pairs={[
-                    // A 0 is the stand-in marker, not an id; the dash says "no GitHub id here" and
-                    // the sentence above explains why.
-                    ['GitHub id', local ? '—' : <span className="mono">{user.githubUserId}</span>],
                     ['Role', role],
-                    // 'First seen' — there are no invites any more; the row's creation is
-                    // the first sign-in that reported this membership.
-                    ['First seen', taskTime(membership.invitedAt)],
                     ['Member since', taskTime(membership.claimedAt)],
-                    ['Account created', taskTime(account.createdAt)],
-                    ['Last sign-in', taskTime(account.lastLoginAt)],
                 ]}
             />
         </div>

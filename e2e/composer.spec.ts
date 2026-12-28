@@ -316,7 +316,10 @@ test.describe('the draft survives the configuration detour (F1)', () => {
         await prompt(page).fill('tidy the changelog');
 
         await composer.getByRole('link', { name: 'Add an executor in Settings' }).click();
-        await page.getByRole('button', { name: 'Add executor', exact: true }).click();
+        await page
+            .getByRole('button', { name: /^Add executor on / })
+            .first()
+            .click();
         await page.getByRole('dialog', { name: 'Add executor' }).getByRole('button', { name: 'Cancel' }).click();
         await page.getByRole('link', { name: 'Back to new task' }).click();
 

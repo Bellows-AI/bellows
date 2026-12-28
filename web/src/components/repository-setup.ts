@@ -1,8 +1,5 @@
 /** The repository page's pure decision layer: the count line and the key. */
 
-/** What an unmeasured fact says — never a zero, and never a bare dash with no text behind it. */
-export const NOT_AVAILABLE = 'Not available';
-
 export const repoKey = (repo: { owner: string; name: string }): string => `${repo.owner}/${repo.name}`;
 
 const COUNT = new Intl.NumberFormat('en-US');

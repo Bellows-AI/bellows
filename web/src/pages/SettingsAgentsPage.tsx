@@ -24,7 +24,7 @@ export function SettingsAgentsPage() {
         <>
             <PageHeader
                 title="Agents"
-                description="Saved, reusable agent configurations: a prompt template, the repositories it may use and the runtime that runs it."
+                description="Saved agents: a prompt, the repositories it may use and the runtime that runs it."
                 actions={
                     isAdmin ? (
                         <button type="button" className="primary" onClick={() => navigate('/settings/agents/new')}>

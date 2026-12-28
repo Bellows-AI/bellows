@@ -120,6 +120,7 @@ test('an admin creates, edits, disables and deletes an agent', async ({ page }) 
     await expect(page.getByLabel('Slug')).toHaveValue('triage-issues');
     await page.getByRole('button', { name: 'Add parameter' }).click();
     await page.getByLabel('Parameter name').fill('issue');
+    await page.locator('details.picker-advanced', { hasText: 'Untrusted text' }).locator('summary').click();
     await page.getByRole('checkbox', { name: 'Untrusted text' }).check();
     await page.getByLabel('Prompt template').fill('Triage {{param.issue}} and report.');
     await expect(page.getByLabel('Rendered prompt, sample values')).toContainText(

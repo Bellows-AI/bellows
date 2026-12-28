@@ -24,7 +24,7 @@ import {
     type TestOutcome,
 } from './NotificationSubscriptionsPanel.js';
 
-const COPY: Record<SubscriptionScope, { heading: string; tableLabel: string; intro?: string; emptyNote?: string }> = {
+const COPY: Record<SubscriptionScope, { heading: string; tableLabel: string; emptyNote?: string }> = {
     org: {
         heading: 'Organization notifications',
         tableLabel: 'Organization notification subscriptions',
@@ -33,7 +33,6 @@ const COPY: Record<SubscriptionScope, { heading: string; tableLabel: string; int
     workspace: {
         heading: 'My notifications',
         tableLabel: 'My notification subscriptions',
-        intro: 'Updates for tasks you start and actions you take.',
     },
 };
 

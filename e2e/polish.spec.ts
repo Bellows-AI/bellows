@@ -49,9 +49,6 @@ const TEXT_PAIRS: readonly Pair[] = [
     ['--lamp-done', '--surface'],
     ['--lamp-done', '--surface-soft'],
     ['--lamp-done', '--surface-raised'],
-    ['--question', '--surface'],
-    ['--question', '--surface-soft'],
-    ['--question', '--surface-raised'],
 ] as const;
 
 /** Non-text pairs at the 3:1 boundary threshold: the series fill and the focus ring's worst
@@ -78,7 +75,6 @@ const COMPOSITE_PAIRS: readonly Composite[] = [
         [`pill-warn on ${surface}`, '--lamp-wait', [surface, '--warn-wash']],
         [`pill-bad on ${surface}`, '--lamp-stop', [surface, '--bad-wash']],
         [`pill-done on ${surface}`, '--lamp-done', [surface, '--done-wash']],
-        [`pill-question on ${surface}`, '--question', [surface, '--question-wash']],
         [`pill-accent on ${surface}`, '--accent', [surface, '--accent-wash']],
         // The task status text (`.task-status`): muted label, and the two emphasized ones on bare surfaces.
         [`task-status on ${surface}`, '--ink-muted', [surface]],

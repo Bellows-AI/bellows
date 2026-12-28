@@ -65,21 +65,17 @@ test('the workspace page carries no checkout state; the repositories page lists 
     await page.goto('/settings/repos');
     const tracked = page.getByRole('region', { name: 'Tracked repositories' });
     await expect(tracked).toBeVisible();
-    await expect(tracked.getByRole('button', { name: 'Configure' }).first()).toBeVisible({ timeout: 60_000 });
+    await expect(tracked.locator('.row-link-target').first()).toBeVisible({ timeout: 60_000 });
     await expect(page.getByRole('button', { name: 'Save selection' })).toHaveCount(0);
     await expect(page.getByRole('checkbox')).toHaveCount(0);
     const reposText = await page.locator('main').innerText();
     for (const gone of ['Checkout status', 'Last commit', 'ORG_WORKSPACE_ROOT', 'Not checked out']) {
         expect(reposText, gone).not.toContain(gone);
     }
-    // The compact table keeps its cells in the sans face: branch, visibility text and Configure never inherit the
+    // The compact table keeps its cells in the sans face: branch and the repository name never inherit the
     // monospace the shared table once gave non-first cells.
     const firstRow = tracked.locator('tbody tr').first();
-    for (const target of [
-        firstRow.locator('td[data-label="Branch"]'),
-        firstRow.locator('td[data-label="Repository"] .muted'),
-        firstRow.getByRole('button', { name: 'Configure' }),
-    ]) {
+    for (const target of [firstRow.locator('td[data-label="Branch"]'), firstRow.locator('.row-link-target')]) {
         expect(await target.evaluate((node) => getComputedStyle(node).fontFamily)).not.toMatch(
             /IBM Plex Mono|monospace/
         );
@@ -96,8 +92,8 @@ test('no settings action word wraps at 1024px', async ({ page }) => {
     /** Labels whose text runs over more than one line box, among the visible buttons in main. */
     const wrapped = () =>
         page.locator('main').evaluate((main) =>
-            // Tabs pair a label with a count pill, two boxes whose tops differ by design.
-            [...main.querySelectorAll<HTMLButtonElement>('button:not([role="tab"])')]
+            // Tabs pair a label with a count pill, two boxes whose tops differ by design; a row's name is a name, not an action word.
+            [...main.querySelectorAll<HTMLButtonElement>('button:not([role="tab"]):not(.row-link-target)')]
                 .filter((button) => button.offsetParent !== null && button.textContent?.trim())
                 .filter((button) => {
                     const range = document.createRange();
@@ -118,10 +114,10 @@ test('no settings action word wraps at 1024px', async ({ page }) => {
         expect(await wrapped(), path).toEqual([]);
     }
 
-    // The repositories page with its detail open: the table's Configure and the repository
+    // The repositories page with its detail open: the table's repository name and the repository
     // editor's footer share the narrowed width.
     await page.goto('/settings/repos');
-    await page.getByRole('button', { name: 'Configure' }).click();
+    await page.locator('.repo-table .row-link-target').first().click();
     const detailHeading = page.getByRole('heading', { name: /^Selected repository:/ });
     await expect(detailHeading).toBeVisible({ timeout: 60_000 });
     await expect(detailHeading).toBeFocused();
@@ -154,7 +150,7 @@ test('the workspace section renders nothing malformed', async ({ page }) => {
     await page.screenshot({ path: `${SHOTS}/settings-workspace-env.png`, fullPage: true });
 });
 
-test('Configure on another repository with a dirty variables draft asks before switching', async ({ page }) => {
+test('Opening another repository with a dirty variables draft asks before switching', async ({ page }) => {
     await signedIn(page);
     // The seed tracks one repository: the repos answer gains a second so a switch exists.
     await page.route('**/api/repos', async (route) => {
@@ -165,7 +161,7 @@ test('Configure on another repository with a dirty variables draft asks before s
         await route.fulfill({ response, json: body });
     });
     await page.goto('/settings/repos');
-    const configure = page.getByRole('button', { name: 'Configure' });
+    const configure = page.locator('.repo-table .row-link-target');
     await expect(configure).toHaveCount(2, { timeout: 60_000 });
     await configure.first().click();
     const editor = page.locator('section.env-editor');
@@ -184,4 +180,31 @@ test('Configure on another repository with a dirty variables draft asks before s
     await page.getByRole('button', { name: 'Discard changes' }).click();
     await expect(editor.getByRole('heading').first()).not.toHaveText(firstTitle);
     await expect(editor.getByText('E2E_REPO_SWITCH')).toHaveCount(0);
+});
+
+test('on a phone every card and description on a settings list ends inside its panel', async ({ page }) => {
+    await signedIn(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    for (const [path, ready] of [
+        ['/settings/skills', 'Built-in'],
+        ['/settings/repos', 'Repositories'],
+        ['/settings/agents', 'Agents'],
+        ['/settings/providers', 'Providers and executors'],
+        ['/settings/workspace', 'Workspace'],
+    ] as const) {
+        await page.goto(path);
+        await expect(page.getByRole('heading', { name: ready, exact: true }).first()).toBeVisible({ timeout: 60_000 });
+        const escaping = await page.locator('main').evaluate((main) => {
+            const edge = (node: Element) => node.getBoundingClientRect().right;
+            return [...main.querySelectorAll('.table-cards tr, .skill-description, .provider-card')]
+                .filter((node) => node.getClientRects().length > 0)
+                .filter((node) => {
+                    const panel = node.closest('section') ?? main;
+                    const bounds = node.classList.contains('provider-card') ? main : panel;
+                    return edge(node) > edge(bounds) + 0.5;
+                })
+                .map((node) => `${node.className || node.tagName}: ${node.textContent?.slice(0, 40)}`);
+        });
+        expect(escaping, path).toEqual([]);
+    }
 });
