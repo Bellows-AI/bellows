@@ -865,6 +865,28 @@ describe.skipIf(!enabled)('what a task that starts tasks may steer — database'
         }
     });
 
+    it('reaches a later run of what it started, and a repeated keyed write returns the first row and adds none', async () => {
+        const { url, user, id } = await coordinator();
+        const child = await task('succeeded', user, id);
+        const twice = async (tool: string, args: Record<string, unknown>): Promise<string> => {
+            const keyed = { ...args, idempotencyKey: `key-${randomUUID()}` };
+            const before = await countJobs();
+            const first = await call(url, TOKEN, tool, keyed);
+            expect(first.isError, `${tool}: ${JSON.stringify(first.data)}`).toBeFalsy();
+            const again = await call(url, TOKEN, tool, keyed);
+            expect(again.isError, `${tool}: ${JSON.stringify(again.data)}`).toBeFalsy();
+            expect(again.data.id, tool).toBe(first.data.id);
+            expect(await countJobs(), tool).toBe(before + 1);
+            return first.data.id as string;
+        };
+        const followUp = await twice('follow_up_task', { jobId: child, command: 'more' });
+        await claimed(followUp);
+        await settle(followUp, 'failed');
+        const retry = await twice('retry_task', { jobId: followUp });
+        const stopped = await call(url, TOKEN, 'stop_task', { jobId: retry, confirm: true });
+        expect(stopped.isError, JSON.stringify(stopped.data)).toBeFalsy();
+    });
+
     it('is refused every other task of the organization with one answer, whatever its state, and changes nothing', async () => {
         const { url, user, parent, id } = await coordinator();
         const outside: [string, string][] = [
