@@ -114,11 +114,8 @@ export function SettingsRepositoriesPage() {
                 title="Repositories"
                 description="Tracked repositories and their environment."
                 meta={
-                    session || repos.data?.installation ? (
-                        <RepositoryHeaderMeta
-                            organization={session?.organization.name ?? null}
-                            installation={repos.data?.installation ?? null}
-                        />
+                    repos.data?.installation ? (
+                        <RepositoryHeaderMeta installation={repos.data.installation} />
                     ) : undefined
                 }
             />

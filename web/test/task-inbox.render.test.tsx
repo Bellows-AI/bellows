@@ -519,12 +519,31 @@ describe('TaskInboxPage page states', () => {
         expect(html).not.toContain('No tasks match');
     });
 
+    it.each([
+        ['attention', 'Nothing needs your attention'],
+        ['running', 'Nothing is running'],
+        ['past', 'No past tasks'],
+        ['archived', 'No archived tasks'],
+    ])('names the empty %s tab, with no Clear filters, when nothing narrows it', (state, note) => {
+        const html = renderInbox({
+            navigation: navigation({ review: 3 }),
+            items: [],
+            nextCursor: null,
+            initial: false,
+            filters: { state, q: null, repo: null, author: null, sort: 'newest' } as UseTasks['filters'],
+        });
+        expect(html).toContain(`<p class="state-note">${note}</p>`);
+        expect(html).not.toContain('No tasks match');
+        expect(html).not.toContain('Clear filters</a>');
+    });
+
     it('answers a filtered empty set with Clear filters, never the first-task CTA', () => {
         const html = renderInbox({
             navigation: navigation({ review: 3 }),
             items: [],
             nextCursor: null,
             initial: false,
+            filters: { state: 'attention', q: 'nothing', repo: null, author: null, sort: 'newest' },
         });
         expect(html).toContain('No tasks match these filters');
         expect(html).toContain('href="/tasks"');
@@ -547,6 +566,10 @@ describe('TaskInboxPage page states', () => {
         expect(html).toContain('Retry');
         // Nothing was ever shown, so there is no "last successful update" to fall back on.
         expect(html).not.toContain('showing the last successful update');
+        // A failed read is not an empty tab: no tab's "nothing here" line, and no filter wording.
+        for (const note of ['Nothing needs your attention', 'Nothing is running', 'No past tasks', 'No archived tasks'])
+            expect(html).not.toContain(note);
+        expect(html).not.toContain('No tasks match');
     });
 
     it('keeps the rows beside the refresh error', () => {
@@ -594,6 +617,7 @@ describe('TaskInboxPage states and tabs', () => {
             items: [],
             nextCursor: null,
             initial: false,
+            filters: { state: 'attention', q: 'nothing', repo: null, author: null, sort: 'newest' },
         });
         expect(none).toContain('<p class="state-note">No tasks match these filters</p>');
         const failed = renderInbox({

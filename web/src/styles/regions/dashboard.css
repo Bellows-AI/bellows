@@ -322,6 +322,7 @@
         display: inline-flex;
         justify-content: center;
         padding: 0;
+        box-shadow: none;
     }
 
     .info-tip-button:hover,
@@ -437,6 +438,32 @@
         overflow: hidden;
         text-overflow: ellipsis;
         width: 100%;
+    }
+
+    /* On a phone a row stacks: the title on its own line, then status, author and time on the next, so the last
+       column is never cut by the panel's edge. The header row steps aside, as on every card list. */
+    @media (max-width: 640px) {
+        .recent-tasks .data thead {
+            display: none;
+        }
+
+        .recent-tasks .data tbody tr {
+            align-items: baseline;
+            column-gap: var(--space-3);
+            display: flex;
+            flex-wrap: wrap;
+            padding: var(--space-2) 0;
+        }
+
+        .recent-tasks .data td {
+            border-bottom: 0;
+            padding: 0;
+        }
+
+        .recent-tasks .data td:first-child {
+            flex: 0 0 100%;
+            max-width: none;
+        }
     }
 
     .chart-wrap {
@@ -666,6 +693,7 @@
         font-size: var(--text-sm);
         margin-inline-start: var(--space-2);
         padding: 0;
+        box-shadow: none;
     }
 
     .usage-by-model {

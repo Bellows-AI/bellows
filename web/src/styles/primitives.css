@@ -423,6 +423,7 @@
         min-height: 40px;
         overflow-wrap: anywhere;
         padding: var(--space-2) var(--space-3);
+        box-shadow: none;
     }
 
     .select-trigger:hover,
@@ -635,6 +636,7 @@
         padding: 5px var(--space-2);
         cursor: pointer;
         user-select: none;
+        box-shadow: none;
     }
 
     table.data th.align-end,
@@ -812,6 +814,11 @@
 
     .kv dt {
         color: var(--ink-muted);
+    }
+
+    /* A row whose value is a control (the consent page's organization select) centers its label on it. */
+    .kv dt:has(+ dd > select) {
+        align-self: center;
     }
 
     /* A value may be one unbroken run (a worktree path, a login): it breaks anywhere rather than
@@ -1205,12 +1212,25 @@
         }
     }
 
+    /* A section header: the title (or its one sentence) and the button beside it. The button's label never
+       wraps; when the two do not fit one line the button drops under the title instead. */
     .panel-head {
         align-items: center;
         display: flex;
-        gap: var(--space-4);
+        flex-wrap: wrap;
+        gap: var(--space-2) var(--space-4);
         justify-content: space-between;
         margin-bottom: var(--space-2);
+    }
+
+    .panel-head > :is(h2, p) {
+        flex: 1 1 16rem;
+        min-width: 0;
+    }
+
+    .panel-head > button {
+        flex: none;
+        white-space: nowrap;
     }
 
     /* A status or type chip: the text is the whole message, the tone only reinforces it. An
@@ -1363,6 +1383,7 @@
         display: inline-flex;
         min-height: 0;
         padding: 0;
+        box-shadow: none;
     }
 
     /* A page-level notice: a lamp's wash and edge (the accent's for info), ink text, and the
@@ -1540,6 +1561,7 @@
         text-align: left;
         text-decoration: none;
         width: 100%;
+        box-shadow: none;
     }
 
     .popover-option:hover,

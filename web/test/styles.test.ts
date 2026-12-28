@@ -112,6 +112,8 @@ const rules = (css: string): Array<[string, string]> => {
  * box-shadow that offsets along x only. A 1px `--line` divider and an all-sides `border` are fine. */
 const LEFT_EDGE_RE = /(?:border-left|border-inline-start)(?:-width)?\s*:\s*([^;}]+)/g;
 const INSET_LEFT_RE = /inset\s+(-?[\d.]+)px\s+0(?:px)?(?=\s|;|,|$)/g;
+/** The trailing-`inset` spelling: `3px 0 0 <color> inset`. */
+const TRAILING_INSET_LEFT_RE = /(?<![\w.-])(-?[\d.]+)px\s+0(?:px)?\s+0(?:px)?\s+[^;,}]*\binset\b/g;
 const leftStripesIn = (css: string): string[] => {
     const found: string[] = [];
     for (const [prelude, body] of rules(stripComments(css))) {
@@ -120,6 +122,9 @@ const leftStripesIn = (css: string): string[] => {
             if (widths.some((w) => w > 1)) found.push(`${prelude} { ${match[0].trim()} }`);
         }
         for (const match of body.matchAll(INSET_LEFT_RE)) {
+            if (Number(match[1]) !== 0) found.push(`${prelude} { ${match[0].trim()} }`);
+        }
+        for (const match of body.matchAll(TRAILING_INSET_LEFT_RE)) {
             if (Number(match[1]) !== 0) found.push(`${prelude} { ${match[0].trim()} }`);
         }
     }
@@ -265,6 +270,8 @@ describe('the stylesheet', () => {
         expect(leftStripesIn('.a { border-left: 3px solid red; }')).toHaveLength(1);
         expect(leftStripesIn('.a { border-inline-start-width: 2px; }')).toHaveLength(1);
         expect(leftStripesIn('.a { box-shadow: inset 3px 0 0 red; }')).toHaveLength(1);
+        expect(leftStripesIn('.a { box-shadow: 3px 0 0 red inset; }')).toHaveLength(1);
+        expect(leftStripesIn('.a { box-shadow: 0 1px 0 red inset; }')).toEqual([]);
         expect(leftStripesIn('.a { border-left: 1px solid var(--line); }')).toEqual([]);
         expect(leftStripesIn('.a { border-inline-start: 0; }')).toEqual([]);
         expect(leftStripesIn('.a { border: 2px solid red; }')).toEqual([]);
@@ -423,7 +430,7 @@ describe('the stylesheet — sizing and motion (#189)', () => {
     describe('type, space and touch tokens', () => {
         const SPACE_SCALE = [4, 8, 12, 16, 24, 32, 48];
         /** The off-scale px values a spacing declaration (padding, margin, gap) still spells. */
-        const OFF_SCALE_CEILING = 112;
+        const OFF_SCALE_CEILING = 103;
         const outsideTokens = () => stripComments(shippedCss());
         const spacingValues = (css: string) =>
             [...css.matchAll(/(?:^|[\s;{])(?:padding|margin|gap|row-gap|column-gap)(?:-[a-z]+)*:([^;}]+)/gm)].map(
@@ -714,6 +721,18 @@ describe('the stylesheet — sizing and motion (#189)', () => {
             if (/tertiary|icon-button|\.tabs/.test(prelude))
                 expect(text, prelude).not.toMatch(/outline\s*:\s*(none|0)/);
         }
+    });
+
+    it('a borderless button variant draws no hairline shadow', () => {
+        // The base button's light-theme `--shadow-hairline` paints a faint box around any variant that drops its
+        // frame; a bare class skin on a button that sets border 0/none/transparent restates `box-shadow: none`.
+        const BUTTON_SKIN = /button|trigger|picker|toggle|step|option|chip|add|close|dismiss|action|retry/;
+        const FRAME_OFF = /border(?:-color)?:\s*[^;]*transparent|background:\s*transparent|border:\s*(?:0|none)\b/;
+        const missing = rules(stripComments(shippedCss()))
+            .filter(([prelude, body]) => BUTTON_SKIN.test(prelude) && !prelude.includes(':') && FRAME_OFF.test(body))
+            .filter(([, body]) => !/box-shadow/.test(body))
+            .map(([prelude]) => prelude.trim().replace(/\s+/g, ' '));
+        expect(missing).toEqual([]);
     });
 
     it('a tab draws no box', () => {
@@ -1220,5 +1239,29 @@ describe('the inline variables editor', () => {
 
     it('no longer carries the modal rules', () => {
         expect(css).not.toMatch(/\.env-dialog/);
+    });
+});
+
+describe('removed ideas have no caller', () => {
+    // Ideas the UI cleanup deleted: a page kicker, the settings row list, the defaults strip and the
+    // integrations catalog address. Tests that assert their absence are the one place a name may stay.
+    const REMOVED = ['eyebrow', 'settings-row', 'defaults-strip', 'integrations/available'];
+    const root = fileURLToPath(new URL('../..', import.meta.url));
+    const scanned = (dir: string, extension: RegExp, skip: (path: string) => boolean = () => false) =>
+        walkFiles(join(root, dir)).filter((path) => extension.test(path) && !skip(path));
+
+    it('names none of them in the app, the specs, the user docs or the lane docs', () => {
+        const files = [
+            ...scanned('web/src', /\.(css|ts|tsx)$/),
+            ...scanned('e2e', /\.(ts|tsx|mjs)$/, (path) => path.includes('/fixtures/')),
+            ...scanned('site', /\.(md|mdx)$/, (path) => path.includes('node_modules')),
+            ...scanned('docs', /\.md$/),
+        ];
+        expect(files.length).toBeGreaterThan(0);
+        const found = files.flatMap((path) => {
+            const text = readFileSync(path, 'utf8');
+            return REMOVED.filter((word) => text.includes(word)).map((word) => `${path.slice(root.length)}: ${word}`);
+        });
+        expect(found).toEqual([]);
     });
 });

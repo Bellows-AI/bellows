@@ -434,6 +434,50 @@ test.describe('the task inbox (issue 279)', () => {
         await expect(search).toHaveValue('');
     });
 
+    test('an empty tab names itself and offers no Clear filters; a narrowed one keeps the filter wording', async ({
+        page,
+    }) => {
+        // The organization has tasks (so this is not the first-task state), but the page holds none.
+        await page.route(/\/api\/tasks(\?|$)/, (route) =>
+            route.fulfill({
+                json: {
+                    navigation: { counts: { running: 0, review: 0, past: 2, archived: 2 }, running: [], review: [] },
+                    page: { items: [], nextCursor: null },
+                },
+            })
+        );
+        for (const [url, note] of [
+            ['/tasks', 'Nothing needs your attention'],
+            ['/tasks?state=running', 'Nothing is running'],
+            ['/tasks?state=past', 'No past tasks'],
+            ['/tasks?state=archived', 'No archived tasks'],
+        ] as const) {
+            await page.goto(url);
+            await expect(page.locator('.inbox-empty')).toHaveText(note);
+            await expect(page.getByRole('link', { name: 'Clear filters' })).toHaveCount(0);
+        }
+        await page.goto('/tasks?state=past&q=nothing');
+        await expect(page.locator('.inbox-empty')).toContainText('No tasks match these filters');
+        await expect(page.locator('.inbox-empty').getByRole('link', { name: 'Clear filters' })).toBeVisible();
+    });
+
+    test('on a phone a row with no status text leaves no gap between its title and repository', async ({ page }) => {
+        await page.setViewportSize({ width: 390, height: 900 });
+        await page.goto('/tasks');
+        await settle(page, '/tasks');
+        const quiet = page.locator('.inbox-row:has(.inbox-state .visually-hidden)').first();
+        await expect(quiet).toBeVisible();
+        const gap = await quiet.evaluate((row) => {
+            const title = row.querySelector('.inbox-title')!.getBoundingClientRect();
+            const repo = row.querySelector('.inbox-repo')!.getBoundingClientRect();
+            return repo.top - title.bottom;
+        });
+        // One row gap (space-2 = 8px) and nothing else.
+        expect(gap, 'space between title and repository').toBeLessThanOrEqual(9);
+        // The status stays in the accessibility tree for a screen reader.
+        await expect(quiet.locator('.inbox-state .visually-hidden')).not.toBeEmpty();
+    });
+
     test('inbox screenshots, filtered and stale, in both themes at 1440 and 390', async ({ page }) => {
         test.setTimeout(150_000);
         for (const width of [1440, 390] as const) {

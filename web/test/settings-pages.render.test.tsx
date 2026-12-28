@@ -436,9 +436,9 @@ describe('Settings repositories page', () => {
         expect(html).not.toContain('Choose a repository…');
     });
 
-    it('states the scope context in the header: the organization the repositories belong to', () => {
+    it('does not repeat the organization the app header already names', () => {
         const html = render('/settings/repos');
-        expect(html).toMatch(/class="page-header-meta"[\s\S]*Organization: Bellows AI/);
+        expect(html).not.toContain('Organization: Bellows AI');
     });
 
     it('keeps the repositories table full width — no master/detail split', () => {
@@ -460,7 +460,8 @@ describe('settings scope context (issue 182 invariants)', () => {
     it('renders the org editor under its scope title, counting the stored rows on the tabs', () => {
         const html = render('/settings/organization/variables', { env: { loading: false, data: envData } });
         expect(html).toContain('>Organization variables</h2>');
-        expect(html).toMatch(/>Variables<span class="env-tab-count">0<\/span>/);
+        expect(html).toMatch(/>Variables<\/button>/);
+        expect(html).not.toContain('<span class="env-tab-count">0</span>');
         expect(html).toMatch(/>Secrets<span class="env-tab-count">1<\/span>/);
         expect(html).not.toContain('Discard unsaved changes?');
     });

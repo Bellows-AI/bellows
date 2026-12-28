@@ -405,6 +405,16 @@
         .inbox-when {
             text-align: left;
         }
+
+        /* A row whose status text is only for screen readers leaves the grid flow, or its empty cell still
+           costs a row and a gap between the title and the repository. */
+        .inbox-state:has(> .task-status > .visually-hidden) {
+            clip-path: inset(50%);
+            height: 1px;
+            overflow: hidden;
+            position: absolute;
+            width: 1px;
+        }
     }
 
     .inbox-empty {

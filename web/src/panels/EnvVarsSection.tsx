@@ -84,7 +84,7 @@ function EnvTabs({
                     onKeyDown={onKeyDown}
                 >
                     {TAB_LABEL[value]}
-                    <span className="env-tab-count">{counts[value]}</span>
+                    {counts[value] > 0 ? <span className="env-tab-count">{counts[value]}</span> : null}
                     {dirty[value] ? (
                         <span className="env-mark env-mark-changed" role="img" aria-label="Unsaved changes" />
                     ) : null}

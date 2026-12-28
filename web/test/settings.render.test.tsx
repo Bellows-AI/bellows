@@ -42,7 +42,7 @@ describe('IdentityPanel', () => {
         expect(html).toContain('href="https://github.com/octocat"');
         expect(html).toContain('The Octocat');
         expect(html).toContain('4242');
-        expect(html).toContain('admin');
+        expect(html).toContain('Administrator of this organization');
         expect(html).toContain('2026-01-16 10:00');
         // The session carries no checkout path: the board has no filesystem workspace to name.
         expect(html).not.toContain('<dt>Workspace</dt>');
@@ -56,7 +56,8 @@ describe('IdentityPanel', () => {
         expect(head).toContain('The Octocat');
         expect(head).toContain('href="https://github.com/octocat"');
         expect(html.match(/<dl /g)?.length).toBe(1);
-        for (const label of ['Role', 'Member since']) expect(html).toContain(`<dt>${label}</dt>`);
+        expect(html).toContain('<dt>Member since</dt>');
+        expect(html).not.toContain('<dt>Role</dt>');
         for (const gone of ['GitHub id', 'First seen', 'Account created', 'Last sign-in']) {
             expect(html).not.toContain(gone);
         }

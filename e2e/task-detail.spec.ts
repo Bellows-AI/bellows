@@ -629,6 +629,30 @@ test.describe('the task detail page', () => {
         }
     });
 
+    test('a check with a very long name keeps its exit code on one line, at both widths', async ({ page }) => {
+        const me = await sessionAuthor(page);
+        const longName = `lint ${'every-package-in-the-monorepo '.repeat(6)}`.trim();
+        const renamed = authoredBy(failedGateThread, me).map((job) => ({
+            ...job,
+            gates: job.gates?.map((gate) => (gate.name === 'lint' ? { ...gate, name: longName } : gate)) ?? null,
+        }));
+        await routeThread(page, renamed);
+        for (const width of [1440, 390]) {
+            await page.setViewportSize({ width, height: 900 });
+            await page.goto(`/tasks/${failedGateThread[0]!.id}`);
+            const exit = page.locator('.chat-gate-list .chat-exit', { hasText: 'exit 1' });
+            await expect(exit).toBeVisible();
+            const lines = await exit.evaluate((el) => {
+                const range = document.createRange();
+                range.selectNodeContents(el);
+                return new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size;
+            });
+            expect(lines, `${width}px: "exit 1" lines`).toBe(1);
+            const wide = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+            expect(wide, `${width}px: page overflow`).toBeLessThanOrEqual(0);
+        }
+    });
+
     test('a failed gate opens only its own output, counts only what happened, and the follow-up is sent', async ({
         page,
     }) => {

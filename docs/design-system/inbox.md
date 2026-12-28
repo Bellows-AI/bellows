@@ -21,7 +21,8 @@ contracts: [../design-system.md](../design-system.md).
 - `review` stays a URL state without a tab (the sidenav's "more need review" link opens it); it
   shows as a removable "State: Needs review" chip.
 - Filters live in the URL: search applies on Enter, the repository, author and sort triggers on
-  pick, and chip removal and "Clear filters" are links, so Back undoes them.
+  pick, and chip removal and "Clear filters" are links, so Back undoes them. An empty tab no search, repository
+  or author narrows names itself ("Nothing is running") with no link; a narrowed one says "No tasks match these filters".
 - The toolbar wears the composer's quiet `select-trigger`; heading, tabs, search icon and list
   share one left edge.
 - The title is the row's one link (`row-link-target`, the shared `row-link` primitive in `primitives.css`); it stretches over the row so the whole row clicks.

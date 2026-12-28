@@ -106,6 +106,23 @@ async function stubBoard(page: Page): Promise<AgentView[]> {
     return held;
 }
 
+test('with no skills to pick, the form says so in one muted line and draws no empty list', async ({ page }) => {
+    await stubBoard(page);
+    // Registered after the board's own, so it answers first: the read succeeds and finds nothing.
+    await page.route('**/api/repos/acme/web/skills*', (route) =>
+        route.fulfill({ json: { skills: [], repoError: null, unreadable: [] } })
+    );
+    await page.goto('/settings/agents/new');
+    await expect(page.getByRole('heading', { name: 'New agent' })).toBeVisible();
+    await choose(page, /^Add repository: /, 'acme/web');
+    await choose(page, /^Default repository: /, 'acme/web');
+    await choose(page, /^Executor: /, EXECUTOR);
+    const skills = page.locator('fieldset', { has: page.locator('legend', { hasText: /^Skills$/ }) });
+    await expect(skills.getByText('No skills yet.')).toBeVisible();
+    await expect(skills.locator('.agent-checklist')).toHaveCount(0);
+    await page.screenshot({ path: `${SHOTS}/agents-form-no-skills.png`, fullPage: true });
+});
+
 test('an admin creates, edits, disables and deletes an agent', async ({ page }) => {
     const problems = watchConsole(page);
     const held = await stubBoard(page);

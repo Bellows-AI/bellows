@@ -483,6 +483,17 @@
         padding: 6px 10px;
     }
 
+    /* A check with a very long name wraps its name; the duration, verdict and exit code keep one line. */
+    .chat-gate-list summary > :first-child {
+        min-width: 0;
+        overflow-wrap: anywhere;
+    }
+
+    .chat-gate-list summary > :not(:first-child) {
+        flex: none;
+        white-space: nowrap;
+    }
+
     /* The live turn's "Running checks" line: the gates walk in the Verification tile. */
     .run-checking {
         align-items: center;
@@ -631,6 +642,7 @@
         padding: var(--space-3);
         text-align: left;
         width: 100%;
+        box-shadow: none;
     }
 
     .task-stats-trigger:hover {
@@ -818,6 +830,7 @@
         margin-left: var(--space-2);
         padding: 0;
         text-decoration: underline;
+        box-shadow: none;
     }
 
     .task-stats-detail > td {

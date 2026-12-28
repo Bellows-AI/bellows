@@ -65,6 +65,15 @@ const CHIPS: readonly { key: 'q' | 'repo' | 'author'; label: string }[] = [
     { key: 'author', label: 'Author' },
 ];
 
+/** What an empty tab says when no search, repository or person narrows it: the tab itself, with no link. The
+ * `review` view is not a tab, so it has no line and keeps the filter wording. */
+const EMPTY_TAB_NOTES: Partial<Record<InboxFilters['state'], string>> = {
+    attention: 'Nothing needs your attention',
+    running: 'Nothing is running',
+    past: 'No past tasks',
+    archived: 'No archived tasks',
+};
+
 /** A tab's organization-wide count. Needs attention is every unclosed task — running plus
  * review, the server's own `attention` predicate — so it adds the two counts the poll carries. */
 const tabCount = (state: InboxFilters['state'], counts: TaskNavigation['counts']): number =>
@@ -477,10 +486,12 @@ function Row({ task }: { task: TaskSummary }) {
  */
 function InboxTaskListBody({
     tasks,
+    filters,
     noTasksAtAll,
     appendNote,
 }: {
     tasks: UseTasks;
+    filters: InboxFilters;
     noTasksAtAll: boolean;
     appendNote: string | null;
 }) {
@@ -495,6 +506,15 @@ function InboxTaskListBody({
     }
     if (tasks.items === null) return null;
     if (tasks.items.length === 0) {
+        const narrowed = filters.q !== null || filters.repo !== null || filters.author !== null;
+        const tabNote = narrowed ? undefined : EMPTY_TAB_NOTES[filters.state];
+        if (tabNote !== undefined) {
+            return (
+                <div className="inbox-empty">
+                    <StateNote state="empty">{tabNote}</StateNote>
+                </div>
+            );
+        }
         return (
             <div className="inbox-empty">
                 <StateNote state="empty">No tasks match these filters</StateNote>
@@ -550,10 +570,12 @@ function InboxTaskListBody({
  */
 function InboxTaskList({
     tasks,
+    filters,
     noTasksAtAll,
     appendNote,
 }: {
     tasks: UseTasks;
+    filters: InboxFilters;
     noTasksAtAll: boolean;
     appendNote: string | null;
 }) {
@@ -575,7 +597,7 @@ function InboxTaskList({
                     <p className="banner-title">Couldn't refresh tasks; showing the last successful update.</p>
                 </div>
             ) : null}
-            <InboxTaskListBody tasks={tasks} noTasksAtAll={noTasksAtAll} appendNote={appendNote} />
+            <InboxTaskListBody tasks={tasks} filters={filters} noTasksAtAll={noTasksAtAll} appendNote={appendNote} />
         </>
     );
 }
@@ -630,7 +652,7 @@ export function TaskInboxPage() {
 
     return (
         <section className="inbox">
-            {/* The page's one heading lives in the shared PageHeader (issue 159): no eyebrow and no
+            {/* The page's one heading lives in the shared PageHeader (issue 159): no kicker line and no
                 description, New task as the page's one action. The org-wide counts ride the tabs. */}
             <PageHeader
                 title="Tasks"
@@ -653,7 +675,7 @@ export function TaskInboxPage() {
 
             <InboxChips filters={filters} />
 
-            <InboxTaskList tasks={tasks} noTasksAtAll={noTasksAtAll} appendNote={appendNote} />
+            <InboxTaskList tasks={tasks} filters={filters} noTasksAtAll={noTasksAtAll} appendNote={appendNote} />
         </section>
     );
 }
