@@ -77,10 +77,10 @@ const viewOf = (n) => ({
 function allowedMoves(contract, input) {
     const own = contract.actions.filter((action) => action.by === 'reaper').map((action) => action.id);
     const rules = contract.guarantees.filter((rule) => holds(rule.when, input));
-    const demanded = rules.flatMap((rule) => listOf(rule.must)).filter((id) => own.includes(id));
+    const musts = rules.map((rule) => listOf(rule.must).filter((id) => own.includes(id))).filter((ids) => ids.length > 0);
     const banned = rules.flatMap((rule) => listOf(rule.must_not));
     return own
-        .filter((id) => !banned.includes(id) && (demanded.length === 0 || demanded.includes(id)))
+        .filter((id) => !banned.includes(id) && musts.every((ids) => ids.includes(id)))
         .sort((a, b) => Number(b === 'request_delete') - Number(a === 'request_delete'));
 }
 
@@ -247,8 +247,17 @@ function mismatch(contract) {
     return undefined;
 }
 
-export const freeGame = (contract) => buildGame((input) => allowedMoves(contract, input));
-export const tableGame = (contract) => buildGame((input) => tableMoves(contract, 'reaper', input));
+/** A reaper without a move is a hole in the contract, not a win for the environment. */
+function some(moves, why, input) {
+    if (moves.length > 0) return moves;
+    const at = Object.entries(input).map(([id, value]) => `${id}=${value}`);
+    throw new Error(`${why}: ${at.join(', ')}`);
+}
+
+export const freeGame = (contract) =>
+    buildGame((input) => some(allowedMoves(contract, input), 'the guarantees leave the reaper no move', input));
+export const tableGame = (contract) =>
+    buildGame((input) => some(tableMoves(contract, 'reaper', input), 'no row of the reaper covers', input));
 
 export function realize(contract) {
     const why = mismatch(contract);

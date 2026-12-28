@@ -198,6 +198,25 @@ describe('scripts/spec-realize.mjs', () => {
         }
     });
 
+    it('names the input that leaves the reaper no move, by a missing row or by guarantees that disagree', () => {
+        const row = `  - id: D4
+    by: reaper
+    when: { reaper.listed: present, board.read: unconfirmed }
+    then: keep
+    because: R2
+`;
+        expect(() => realize(contractWith(row))).toThrow(/no row of the reaper covers: .*board\.read=unconfirmed/);
+        const rule = (id: string, must: string) => `  - id: ${id}
+    statement: The reaper SHALL do this.
+    sources: S3
+    when: { board.read: confirmed, thread.export: proved }
+    must: ${must}
+`;
+        const next = '\nscenarios:\n';
+        const both = `${rule('R98', 'keep')}${rule('R99', 'request_delete')}${next}`;
+        expect(() => realize(contractWith(next, both))).toThrow(/leave the reaper no move: .*thread\.export=proved/);
+    });
+
     it('exits 0 for the shipped contract', () => {
         const { code, text } = run(SHIPPED);
         expect(text).toContain('the decision table, with the same: deleted, whatever else happens');
