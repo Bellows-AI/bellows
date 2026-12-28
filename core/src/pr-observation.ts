@@ -18,11 +18,7 @@ export const CHECKS_PENDING = 'pending';
 export const CHECKS_FAILING = 'failing';
 export const CHECKS_PASSING = 'passing';
 export const CHECKS_UNKNOWN = 'unknown';
-export type ChecksState =
-    | typeof CHECKS_PENDING
-    | typeof CHECKS_FAILING
-    | typeof CHECKS_PASSING
-    | typeof CHECKS_UNKNOWN;
+export type ChecksState = typeof CHECKS_PENDING | typeof CHECKS_FAILING | typeof CHECKS_PASSING | typeof CHECKS_UNKNOWN;
 
 /** Why a read produced no facts. */
 export const READ_NOT_FOUND = 'not_found';

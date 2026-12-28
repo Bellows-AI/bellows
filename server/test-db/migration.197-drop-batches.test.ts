@@ -363,71 +363,75 @@ describe.runIf(enabled)('197: batches are dropped', () => {
     });
 });
 
-describe.runIf(enabled)('197: a merged PR of a batch thread closes the thread, as the ordinary merge close does', () => {
-    const rootsOf = (...keys: MergeCase[]) => keys.map((key) => MERGE_CASES[key].root);
-    const jobsOf = (key: MergeCase) =>
-        pool<{ id: string; status: string; done_at: Date | null; done_by: string | null; finished_at: Date | null }[]>`
+describe.runIf(enabled)(
+    '197: a merged PR of a batch thread closes the thread, as the ordinary merge close does',
+    () => {
+        const rootsOf = (...keys: MergeCase[]) => keys.map((key) => MERGE_CASES[key].root);
+        const jobsOf = (key: MergeCase) =>
+            pool<
+                { id: string; status: string; done_at: Date | null; done_by: string | null; finished_at: Date | null }[]
+            >`
             select id, status, done_at, done_by, finished_at from job
             where org_id = ${org} and root_job_id = ${MERGE_CASES[key].root} order by id
         `;
-    const marker = async (key: MergeCase) =>
-        (
-            await pool`select 1 from job_merge_close where org_id = ${org} and root_job_id = ${MERGE_CASES[key].root}`
-        ).length;
-    const reclaim = async (key: MergeCase) =>
-        pool<{ repo: string | null; workspace_path: string | null }[]>`
+        const marker = async (key: MergeCase) =>
+            (await pool`select 1 from job_merge_close where org_id = ${org} and root_job_id = ${MERGE_CASES[key].root}`)
+                .length;
+        const reclaim = async (key: MergeCase) =>
+            pool<{ repo: string | null; workspace_path: string | null }[]>`
             select repo, workspace_path from task_reclaim where org_id = ${org} and root_job_id = ${MERGE_CASES[key].root}
         `;
 
-    it('merged with every member terminal: marked, every member done, the tree queued for reclaim', async () => {
-        expect(await marker('allTerminal')).toBe(1);
-        const jobs = await jobsOf('allTerminal');
-        expect(jobs.map((job) => job.status)).toEqual(['succeeded', 'succeeded']);
-        expect(jobs.every((job) => job.done_at !== null)).toBe(true);
-        expect(jobs.every((job) => job.done_by === null)).toBe(true);
-        expect(await reclaim('allTerminal')).toEqual([{ repo: null, workspace_path: `${org}/${userId}` }]);
-    });
+        it('merged with every member terminal: marked, every member done, the tree queued for reclaim', async () => {
+            expect(await marker('allTerminal')).toBe(1);
+            const jobs = await jobsOf('allTerminal');
+            expect(jobs.map((job) => job.status)).toEqual(['succeeded', 'succeeded']);
+            expect(jobs.every((job) => job.done_at !== null)).toBe(true);
+            expect(jobs.every((job) => job.done_by === null)).toBe(true);
+            expect(await reclaim('allTerminal')).toEqual([{ repo: null, workspace_path: `${org}/${userId}` }]);
+        });
 
-    it('merged with a queued member: the queued job is stopped, never run, and the thread is done', async () => {
-        expect(await marker('withQueued')).toBe(1);
-        const jobs = await jobsOf('withQueued');
-        expect(jobs.map((job) => job.status).sort()).toEqual(['stopped', 'succeeded']);
-        const stopped = jobs.find((job) => job.status === 'stopped')!;
-        expect(stopped.finished_at).not.toBeNull();
-        expect(jobs.every((job) => job.done_at !== null)).toBe(true);
-        expect(await reclaim('withQueued')).toHaveLength(1);
-    });
+        it('merged with a queued member: the queued job is stopped, never run, and the thread is done', async () => {
+            expect(await marker('withQueued')).toBe(1);
+            const jobs = await jobsOf('withQueued');
+            expect(jobs.map((job) => job.status).sort()).toEqual(['stopped', 'succeeded']);
+            const stopped = jobs.find((job) => job.status === 'stopped')!;
+            expect(stopped.finished_at).not.toBeNull();
+            expect(jobs.every((job) => job.done_at !== null)).toBe(true);
+            expect(await reclaim('withQueued')).toHaveLength(1);
+        });
 
-    it('merged with a running member: the run is untouched, the finished work is done, no reclaim yet', async () => {
-        expect(await marker('withRunning')).toBe(1);
-        const byStatus = Object.fromEntries((await jobsOf('withRunning')).map((job) => [job.status, job]));
-        expect(byStatus.running!.done_at).toBeNull();
-        expect(byStatus.succeeded!.done_at).not.toBeNull();
-        expect(await reclaim('withRunning')).toEqual([]);
-    });
+        it('merged with a running member: the run is untouched, the finished work is done, no reclaim yet', async () => {
+            expect(await marker('withRunning')).toBe(1);
+            const byStatus = Object.fromEntries((await jobsOf('withRunning')).map((job) => [job.status, job]));
+            expect(byStatus.running!.done_at).toBeNull();
+            expect(byStatus.succeeded!.done_at).not.toBeNull();
+            expect(await reclaim('withRunning')).toEqual([]);
+        });
 
-    it('not merged: the thread stays open and nothing is marked, stopped or queued for reclaim', async () => {
-        expect(await marker('notMerged')).toBe(0);
-        const jobs = await jobsOf('notMerged');
-        expect(jobs.map((job) => job.status).sort()).toEqual(['queued', 'succeeded']);
-        expect(jobs.every((job) => job.done_at === null)).toBe(true);
-        expect(await reclaim('notMerged')).toEqual([]);
-    });
+        it('not merged: the thread stays open and nothing is marked, stopped or queued for reclaim', async () => {
+            expect(await marker('notMerged')).toBe(0);
+            const jobs = await jobsOf('notMerged');
+            expect(jobs.map((job) => job.status).sort()).toEqual(['queued', 'succeeded']);
+            expect(jobs.every((job) => job.done_at === null)).toBe(true);
+            expect(await reclaim('notMerged')).toEqual([]);
+        });
 
-    it('already done by a person: the earlier instant and actor are kept', async () => {
-        expect(await marker('doneByPerson')).toBe(1);
-        const jobs = await jobsOf('doneByPerson');
-        for (const job of jobs.filter((row) => row.status === 'succeeded')) {
-            expect(job.done_at?.toISOString()).toBe(PERSON_DONE_AT.toISOString());
-            expect(job.done_by).toBe(userId);
-        }
-    });
+        it('already done by a person: the earlier instant and actor are kept', async () => {
+            expect(await marker('doneByPerson')).toBe(1);
+            const jobs = await jobsOf('doneByPerson');
+            for (const job of jobs.filter((row) => row.status === 'succeeded')) {
+                expect(job.done_at?.toISOString()).toBe(PERSON_DONE_AT.toISOString());
+                expect(job.done_by).toBe(userId);
+            }
+        });
 
-    it('sends nobody a message: the migration emitted no notification event for any thread it closed', async () => {
-        const events = await pool`
+        it('sends nobody a message: the migration emitted no notification event for any thread it closed', async () => {
+            const events = await pool`
             select 1 from notification_event
             where org_id = ${org} and root_job_id in ${pool(rootsOf(...MERGE_KEYS))}
         `;
-        expect(events).toEqual([]);
-    });
-});
+            expect(events).toEqual([]);
+        });
+    }
+);
