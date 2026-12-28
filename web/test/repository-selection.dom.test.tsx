@@ -17,7 +17,7 @@ const renderPageAt = (path: string) =>
 const REPO = 'Bellows-AI/bellows.ai';
 
 describe('the repositories page', () => {
-    it('lists the tracked repositories and opens an environment editor behind Configure', async () => {
+    it('lists the tracked repositories and opens an environment editor from the repository name', async () => {
         stubFetch(boardHandler(settingsBoard({ installationRepos: [installationRepo('Bellows-AI', 'bellows.ai')] })));
         const user = userEvent.setup();
         renderPageAt('/settings/repos');
@@ -28,7 +28,7 @@ describe('the repositories page', () => {
         expect(screen.queryByRole('button', { name: 'Save selection' })).toBeNull();
         expect(document.querySelector('.banner-warn')).toBeNull();
 
-        await user.click(screen.getByRole('button', { name: 'Configure' }));
+        await user.click(screen.getByRole('button', { name: REPO }));
         const heading = await screen.findByRole('heading', { name: `Selected repository: ${REPO}` });
         await waitFor(() => expect(document.activeElement).toBe(heading));
         const detail = document.querySelector('.repo-detail') as HTMLElement;
@@ -41,7 +41,7 @@ describe('the repositories page', () => {
         expect(screen.queryByText('Discard unsaved changes?')).toBeNull();
     });
 
-    it('asks before Configure on another repository drops the open editor’s unsaved edits', async () => {
+    it('asks before opening another repository drops the open editor’s unsaved edits', async () => {
         stubFetch(
             boardHandler(
                 settingsBoard({
@@ -56,17 +56,17 @@ describe('the repositories page', () => {
         renderPageAt('/settings/repos');
         await screen.findByText(REPO);
 
-        await user.click(screen.getAllByRole('button', { name: 'Configure' })[0]!);
+        await user.click(screen.getByRole('button', { name: 'Bellows-AI/bellows.ai' }));
         const editor = within(await screen.findByRole('region', { name: /^(Bellows-AI\/bellows\.ai|octo\/hooks)$/ }));
         await user.click(editor.getByRole('button', { name: 'New variable' }));
         await user.type(editor.getByLabelText('Variable name'), 'E2E_UNSAVED{Enter}');
 
-        await user.click(screen.getAllByRole('button', { name: 'Configure' })[1]!);
+        await user.click(screen.getByRole('button', { name: 'octo/hooks' }));
         // The edits live in the draft the settings area guards: switching must not lose them silently.
         expect(await screen.findByText('Discard unsaved changes?')).toBeTruthy();
     });
 
-    it('lists the tracked repositories with their branch and a Configure action, and nothing to select', async () => {
+    it('lists the tracked repositories with their branch and the name as the one button, and nothing to select', async () => {
         stubFetch(
             boardHandler(
                 settingsBoard({
@@ -82,7 +82,8 @@ describe('the repositories page', () => {
         const html = document.body.innerHTML;
         expect(html).toContain('acme/web');
         expect(html).toContain('>main<');
-        expect(html.match(/<button[^>]*>Configure<svg/g)?.length).toBe(2);
+        expect(html).not.toContain('Configure');
+        expect(html.match(/<button[^>]*row-link-target/g)?.length).toBe(2);
         for (const gone of [
             'type="checkbox"',
             'Save selection',

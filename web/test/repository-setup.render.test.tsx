@@ -8,7 +8,6 @@ import {
     RepositoryListNotices,
     RepositorySetupList,
 } from '../src/components/RepositorySetup.js';
-import { NOT_AVAILABLE } from '../src/components/repository-setup.js';
 import { expectNoPlaceholder } from './fixtures.js';
 
 /**
@@ -98,7 +97,8 @@ describe('RepositorySetupList', () => {
         expect(html).toContain('aria-label="Tracked repositories"');
         expect(html).toContain('acme/web');
         expect(html).toContain('>main<');
-        expect(html).toMatch(/<button[^>]*>Configure<svg/);
+        expect(html).toMatch(/<button[^>]*>.*acme\/web<\/button>/);
+        expect(html).not.toContain('Configure');
         for (const label of ['Repository', 'Branch']) expect(html).toContain(`<th scope="col">${label}</th>`);
     });
 
@@ -107,21 +107,21 @@ describe('RepositorySetupList', () => {
             repos: [repo(), repo({ name: 'api', private: true })],
             shown: [repo(), repo({ name: 'api', private: true })],
         });
-        expect(html).toMatch(/<span class="muted">Public<\/span>/);
+        expect(html).not.toContain('Public');
         expect(html).toMatch(/<span class="muted">Private<\/span>/);
         expect(html).not.toContain('>private<');
         expect(html.match(/<td data-label="Repository">.*?<\/td>/)?.[0]).toContain('class="icon"');
         expect(html.match(/<td data-label="Branch">.*?<\/td>/)?.[0]).toContain('class="icon"');
     });
 
-    it('search is an icon field, and Configure keeps one button per row with no nested interactive element', () => {
+    it('search is an icon field, and the name is the one button per row with no nested interactive element', () => {
         const html = list();
         expect(html).toContain('class="search-field"');
         expect(html).toContain('for="repo-setup-search"');
         const row = html.match(/<tbody>.*<\/tbody>/)?.[0] ?? '';
         expect(row.match(/<button/g)).toHaveLength(1);
         expect(row).not.toMatch(/<a[ >]/);
-        expect(row).toMatch(/<button[^>]*>Configure<svg/);
+        expect(row).toMatch(/<button[^>]*aria-current="false"[^>]*>/);
         expect(html).toContain('data-compact');
     });
 
@@ -152,9 +152,9 @@ describe('RepositorySetupList', () => {
         expect(html).toContain('aria-current="true"');
     });
 
-    it('never fakes a branch: an unreported default says Not available', () => {
+    it('hides an unreported default branch: no placeholder, no Not available', () => {
         const html = list({ repos: [repo({ defaultBranch: null })], shown: [repo({ defaultBranch: null })] });
-        expect(html).toContain(NOT_AVAILABLE);
+        expect(html).not.toContain('Not available');
         expect(html).not.toContain('—');
         expectNoPlaceholder(html);
     });
@@ -210,7 +210,7 @@ describe('RepositoryConfigDetail', () => {
 
     it('carries no checkout facts — nothing is checked out on the board', () => {
         const html = render(<RepositoryConfigDetail repo={{ owner: 'acme', name: 'web' }} />);
-        for (const gone of ['<h3>Checkout</h3>', 'Checkout status', 'Package cache', 'Last commit', NOT_AVAILABLE]) {
+        for (const gone of ['<h3>Checkout</h3>', 'Checkout status', 'Package cache', 'Last commit', 'Not available']) {
             expect(html, gone).not.toContain(gone);
         }
     });

@@ -446,15 +446,8 @@
         gap: var(--space-1);
     }
 
-    /* An unmeasured fact, in words: quieter than a measurement, never a zero. */
-    .repo-na {
-        color: var(--ink-muted);
-        font-family: var(--font-sans);
-        font-size: var(--text-sm);
-    }
-
-    /* The repository table (issue 223): fixed, sized columns so Repository, Branch and Configure
-       all fit at common desktop widths instead of the shared `.data` nowrap pushing Configure past
+    /* The repository table (issue 223): fixed, sized columns so Repository and Branch
+       fit at common desktop widths instead of the shared `.data` nowrap pushing the row past
        the panel edge. Column order mirrors the <thead> in RepositorySetup.tsx. */
     table.repo-table {
         min-width: 480px;
@@ -476,31 +469,13 @@
         width: 160px;
     }
 
-    /* Configure stays reachable without hunting for it: pinned to the wrap's trailing edge, with
-       the canvas fill the table sits on, opaque so scrolled content never shows through and invisible
-       until something scrolls under it. */
-    table.repo-table th:last-child,
-    table.repo-table td:last-child {
-        background: var(--surface);
-        position: sticky;
-        right: 0;
-        width: 120px;
-    }
-
-    /* The configured row (concept 06's selected row): the accent wash, layered over the canvas
-       fill on the sticky cell so scrolled content never shows through a translucent wash. */
+    /* The configured row (concept 06's selected row): the accent wash. */
     table.repo-table tr.repo-row-configured td {
         background: var(--accent-wash);
     }
 
-    table.repo-table tr.repo-row-configured td:last-child {
-        background: linear-gradient(var(--accent-wash), var(--accent-wash)), var(--surface);
-    }
-
     /* Narrow widths stack rows as cards, mirroring the environment editor's pattern (issue 222):
-       the header row steps aside and each cell names itself via data-label. The sticky Configure
-       column has nothing to stick to once cells are block-level, so it resets to a plain
-       trailing action. */
+       the header row steps aside and each cell names itself via data-label. */
     @media (max-width: 640px) {
         table.repo-table {
             min-width: 0;
@@ -539,12 +514,9 @@
             width: auto;
         }
 
-        table.repo-table td:last-child {
-            background: none;
-            box-shadow: none;
-            padding-top: var(--space-2);
-            position: static;
-            width: auto;
+        /* An unknown branch leaves its cell empty; its label goes with it. */
+        table.repo-table td:empty {
+            display: none;
         }
 
         table.repo-table td[data-label]::before {
@@ -602,11 +574,6 @@
         font-size: var(--text-sm);
         line-height: 18px;
         margin-right: auto;
-    }
-
-    /* A table cell's action word never wraps; action rows get this from .action-row. */
-    .repo-table button {
-        white-space: nowrap;
     }
 
     /* A labelled checkbox row, the one boolean-control primitive this design system has — no

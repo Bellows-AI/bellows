@@ -399,7 +399,7 @@ describe('the workspace and repository editors keep the last saved list', () => 
         const { hold, calls } = scopedBoard('/api/env/repo');
         const user = userEvent.setup();
         renderPageAt('/settings/repos');
-        await user.click(await screen.findByRole('button', { name: 'Configure' }));
+        await user.click(await screen.findByRole('button', { name: 'Bellows-AI/bellows.ai' }));
         const heading = await screen.findByRole('heading', { name: 'Bellows-AI/bellows.ai' });
         expect(heading.className).toContain('mono');
         const editor = within(await screen.findByRole('region', { name: 'Bellows-AI/bellows.ai' }));

@@ -65,7 +65,7 @@ async function orgEditor() {
 async function repoEditor() {
     const user = userEvent.setup();
     renderPageAt('/settings/repos');
-    await user.click(await screen.findByRole('button', { name: 'Configure' }));
+    await user.click(await screen.findByRole('button', { name: REPO }));
     const editor = within(await screen.findByRole('region', { name: REPO }));
     await editor.findByText('REPO_FLAG');
     return editor;
