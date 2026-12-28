@@ -1,0 +1,168 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+
+const load = async (script: string) =>
+    await import(/* @vite-ignore */ new URL(`../../scripts/${script}`, import.meta.url).href);
+
+type Node = { id: string; at: string; sent?: boolean; next: { to: string; say: string }[] };
+type Clause = {
+    again?: (node: Node) => boolean;
+    quiet?: (node: Node) => boolean;
+    starts?: (node: Node) => boolean;
+};
+type Game = { nodes: Map<string, Node>; starts: string[] };
+type Verdict = { wins: string; play?: { steps: { node: Node; say: string }[]; loop: number } };
+type Result = {
+    named: string[];
+    lucky: { say: string }[] | null;
+    alone: Verdict;
+    any: Verdict;
+    table: Verdict;
+    apart: Verdict;
+    without: (Verdict & { name: string })[];
+};
+type Contract = object;
+
+const { checkContract, readRepoFile } = (await load('spec-requirements.mjs')) as {
+    checkContract: (text: string, read: (path: string) => string | null) => { contract: Contract | null };
+    readRepoFile: (path: string) => string | null;
+};
+const { APART, CLAUSES, main, realize, solve, tableGame } = (await load('spec-realize.mjs')) as {
+    APART: Clause;
+    CLAUSES: Record<string, Clause>;
+    main: (files: string[], print: (line: string) => void) => number;
+    realize: (contract: Contract) => Result;
+    solve: (game: Game, clauses: Clause[]) => Verdict;
+    tableGame: (contract: Contract) => Game;
+};
+
+const pathOf = (path: string) => fileURLToPath(new URL(path, import.meta.url));
+const SHIPPED = pathOf('../../specs/task-volume/requirements.yaml');
+
+function contractWith(from = '', to = ''): Contract {
+    const text = readFileSync(SHIPPED, 'utf8');
+    expect(text).toContain(from);
+    const { contract } = checkContract(text.replace(from, to), readRepoFile);
+    if (!contract) throw new Error('not a valid contract');
+    return contract;
+}
+function run(file: string) {
+    const out: string[] = [];
+    return { code: main([file], (line) => out.push(line)), text: out.join('\n') };
+}
+
+/** The table leaves the reaper no choice, so its game is a plain graph: the environment wins on a cycle that has it all. */
+function cycleExists({ nodes, starts }: Game, clauses: Clause[]): boolean {
+    const reach = (from: string, skip: (node: Node) => boolean) => {
+        const seen = new Set<string>();
+        const queue = [from];
+        for (const id of queue)
+            for (const { to } of nodes.get(id)?.next ?? []) {
+                const node = nodes.get(to);
+                if (!node || seen.has(to) || skip(node)) continue;
+                seen.add(to);
+                queue.push(to);
+            }
+        return seen;
+    };
+    const quiet = (node: Node) => clauses.some((clause) => clause.quiet?.(node));
+    const loops = new Map([...nodes].filter(([, node]) => !quiet(node)).map(([id]) => [id, reach(id, quiet)]));
+    const good = [...loops].filter(([id, after]) => {
+        const cycle = [...after].filter((other) => loops.get(other)?.has(id)).map((other) => nodes.get(other) as Node);
+        return cycle.length > 0 && clauses.every((clause) => !clause.again || cycle.some(clause.again));
+    });
+    return starts
+        .filter((id) => clauses.every((clause) => !clause.starts || clause.starts(nodes.get(id) as Node)))
+        .some((id) => {
+            const after = reach(id, () => false).add(id);
+            return good.some(([other]) => after.has(other));
+        });
+}
+
+/** The play never deletes, starts where it may, and its loop honours every clause. */
+function expectHonest({ wins, play }: Verdict, clauses: Clause[]) {
+    expect(wins).toBe('environment');
+    if (!play) throw new Error('no play');
+    const loop = play.steps.slice(play.loop).map((step) => step.node);
+    expect(play.steps.map((step) => step.say)).not.toContain('delete accepted');
+    for (const { again, quiet, starts } of clauses) {
+        if (again) expect(loop.some(again)).toBe(true);
+        if (quiet) expect(loop.some(quiet)).toBe(false);
+        if (starts) expect(starts(play.steps[0]?.node as Node)).toBe(true);
+    }
+}
+
+describe('scripts/spec-realize.mjs', () => {
+    const shipped = realize(contractWith());
+
+    it('tells one lucky play from a promise: without assumptions the environment keeps the volume', () => {
+        expect(shipped.lucky?.at(-1)?.say).toBe('delete accepted');
+        expectHonest(shipped.alone, []);
+    });
+
+    it('proves the deletion for the decision table under the assumptions the guarantee names', () => {
+        expect(shipped.named).toEqual(Object.keys(CLAUSES));
+        expect(shipped.any.wins).toBe('reaper');
+        expect(shipped.table.wins).toBe('reaper');
+    });
+
+    it('needs every one of them, and shows an honest play without each', () => {
+        expect(shipped.without.map((verdict) => verdict.name)).toEqual(shipped.named);
+        for (const verdict of shipped.without) {
+            const kept = shipped.named.filter((name) => name !== verdict.name);
+            expectHonest(
+                verdict,
+                kept.map((name) => CLAUSES[name] as Clause)
+            );
+        }
+    });
+
+    it('shows a server whose every sent delete fails, against a reaper that keeps sending', () => {
+        const { play } = shipped.without.find((verdict) => verdict.name === 'A3 server') as Verdict;
+        expect(play?.steps.slice(play.loop).map((step) => step.say)).toContain('delete fails');
+    });
+
+    it('is not enough that the board and the API server each recover, if never when a delete is sent', () => {
+        const others = shipped.named.filter((name) => name !== 'A3 server').map((name) => CLAUSES[name] as Clause);
+        expectHonest(shipped.apart, [...others, APART]);
+    });
+
+    it('agrees with a search for cycles, for every set of assumptions', () => {
+        const game = tableGame(contractWith());
+        const all = [...Object.values(CLAUSES), APART];
+        const verdicts = new Set<string>();
+        for (let set = 0; set < 2 ** all.length; set++) {
+            const clauses = all.filter((_, i) => set & (2 ** i));
+            const { wins } = solve(game, clauses);
+            expect(wins, `set ${set}`).toBe(cycleExists(game, clauses) ? 'environment' : 'reaper');
+            verdicts.add(wins);
+        }
+        expect(verdicts.size).toBe(2);
+    });
+
+    it('blames the table, not the promise, when a row keeps a volume it could delete', () => {
+        const row = 'thread.export: [proved, exhausted] }\n    then: request_delete';
+        const { any, table } = realize(contractWith(row, row.replace('request_delete', 'keep')));
+        expect([any.wins, table.wins]).toEqual(['reaper', 'environment']);
+    });
+
+    it('finds the promise out of reach once the guarantee drops an assumption', () => {
+        const { any } = realize(contractWith('assumes: [A2, A3, A4, A7]', 'assumes: [A2, A3, A7]'));
+        expect(any.wins).toBe('environment');
+    });
+
+    it('refuses a contract whose words it was not written for', () => {
+        expect(() => realize(contractWith('A reaper keeps running its rounds.', 'A reaper runs once.'))).toThrow(
+            'does not model A2'
+        );
+        expect(run(pathOf('./fixtures/spec-solve/complete.yaml')).code).toBe(2);
+        expect(run(pathOf('./fixtures/missing.yaml')).code).toBe(2);
+    });
+
+    it('exits 0 for the shipped contract', () => {
+        const { code, text } = run(SHIPPED);
+        expect(text).toContain('the decision table, with the same: deleted, whatever else happens');
+        expect(code).toBe(0);
+    });
+});

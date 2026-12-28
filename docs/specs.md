@@ -11,6 +11,7 @@ TLA+ models of the board/driver protocols, checked in-process by the `tla` packa
 | Takeover of a running group: one agent per checkout, no run swept unread, questions reach the new holder | `specs/takeover/Takeover.tla` models `driver/src/scripts/supervisor.cjs`, `driver/src/supervisor/supervisor-plan.ts`, `driver/src/loop/loop-adopt.ts`, `loop-conclusion.ts`, `driver/src/k8s/k8s-adopt.ts`, `k8s-reaper.ts`, `driver/src/reaper.ts` | `core/test/tla-specs.test.ts` |
 | Requirements contract for task volume ownership: sources, inputs, events, actions, assumptions, guarantees, the decision table and the open questions | `specs/task-volume/requirements.yaml`, checked by `scripts/spec-requirements.mjs` | `core/test/spec-requirements.test.ts` |
 | The decision table of every contract, asked of Z3: no input without a row, no two rows that disagree, no row out of reach, no row against a guarantee or a scenario | `scripts/spec-solve.mjs` | `core/test/spec-solve.test.ts` |
+| The contract's one `eventually` as a game against the environment: which assumptions the deletion needs, and a play that avoids it without each | `scripts/spec-realize.mjs` | `core/test/spec-realize.test.ts` |
 | Spec registry: every `specs/<name>/` directory, its mutants and the code it models | `core/test/tla-specs.test.ts` (`SPECS`) | `core/test/tla-specs.test.ts` |
 
 ## Invariants
@@ -32,6 +33,12 @@ TLA+ models of the board/driver protocols, checked in-process by the `tla` packa
 - The solver exits 0 only when every question is answered: 1 is a finding with its input and rule ids, 2 an invalid
   contract, 3 a solver that gave up. A row with several actions is a choice left open on purpose; a combination that
   cannot occur is an assumption with `excludes`, never a missing row — `core/test/spec-solve.test.ts`.
+- `node scripts/spec-realize.mjs specs/task-volume/requirements.yaml` exits 0 only when the decision table reaches the
+  deletion under the assumptions R7 names. It is written for that contract: a reworded assumption or another
+  `eventually` exits 2 until the game is read again — `core/test/spec-realize.test.ts`.
+- No script checks a scenario's `after`, the order of listing, stamp and delete (A1, A5, A6; the TLA+ model has it), or
+  how long anything takes. One `eventually` needs no dedicated realizability checker; a second one, or one that spans
+  the reaper and a claim, reopens that — `scripts/spec-realize.mjs`.
 - `z3-solver` is pinned to one exact version, and its work is capped in solver steps, not seconds —
   `core/test/spec-solve.test.ts`.
 - `tla` pulls `@typescript/typescript6`, whose `@typescript/old` alias would take `node_modules/.bin/tsc`; the
