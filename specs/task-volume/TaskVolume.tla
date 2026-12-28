@@ -20,12 +20,15 @@
 (*                     checkpoint, even one older than the work it holds.  *)
 (*   TtlIgnoresWhole - a thread that is not whole goes at the short ttl.   *)
 (*   AnyCheckpoint   - an older attempt's checkpoint counts as whole.      *)
-(* THE CODE RUNS LateDelete AND StaleRestore TODAY. Safe.cfg is the        *)
-(* protocol as it must be, not as it is; see docs/specs.md.                *)
+(* The code runs none of them. LateDelete is what it did before BEL-932:   *)
+(* the delete named the uid alone, which an adoption does not change.      *)
+(* `touch` stands for the resourceVersion, which it does.                  *)
 (*                                                                         *)
 (* Left out: truncated checkpoints (they refuse the restore loudly), the   *)
 (* transcript export, a volume lost by the storage itself, removed tasks   *)
-(* and a second reaper. Safety only.                                       *)
+(* and a second reaper. A claim lists and stamps its volume in one step,   *)
+(* so a delete that lands between the two (BEL-970) is not here either.    *)
+(* README.md beside this file: what is checked, and how to replay it.      *)
 (***************************************************************************)
 EXTENDS Naturals
 
@@ -221,12 +224,25 @@ Delete ==
     /\ reap' = NoReap
     /\ UNCHANGED <<head, seq, ck, run, age>>
 
+\* The round ends without its delete: the board or the API server did not answer, or the driver restarted.
+RoundFails ==
+    /\ reap.pc /= "idle"
+    /\ reap' = NoReap
+    /\ UNCHANGED <<head, seq, ver, vol, ck, run, age>>
+
 Next ==
     \/ FollowUp \/ Claim \/ PodUp \/ Unschedulable \/ Ready \/ Work \/ Lost
     \/ \E kept \in BOOLEAN : Finish(kept)
-    \/ Age \/ Scan \/ Reread \/ Delete
+    \/ Age \/ Scan \/ Reread \/ Delete \/ RoundFails
 
 Spec == Init /\ [][Next]_vars
+
+\* Time passes and rounds keep starting (A2 of requirements.yaml).
+RoundsRun == WF_vars(Age) /\ WF_vars(Scan)
+\* A step tried again and again succeeds at last (A3). Weak fairness would not do: each failed round disables the step.
+FairSpec == Spec /\ RoundsRun /\ SF_vars(Reread) /\ SF_vars(Delete)
+\* The same without the promise about the delete: it may fail every time.
+OutageSpec == Spec /\ RoundsRun /\ SF_vars(Reread) /\ WF_vars(Delete)
 
 ---------------------------------------------------------------------------
 \* The thread's newest work is on a volume that stays, or in the checkpoint.
@@ -240,4 +256,13 @@ StartsOnNewest == run.st = "ready" => vol[run.g].v = ver
 
 \* No agent works on a volume that is going away.
 NoDoomedRun == run.st = "ready" => vol[run.g].st = "live"
+
+\* The volume a claim adopted stays for as long as its attempt does, from before its pod exists.
+AdoptedKept == run /= NoRun => vol[run.g].st = "live"
+
+\* Must be violated: the reaper does get to delete something. Otherwise a reaper that never deletes would pass.
+NothingDeletable == ~(reap.pc = "confirmed" /\ \E g \in Gens : Deletable(g))
+
+\* A thread nobody uses again ends up without a volume.
+UnusedIsCleaned == (<>[](head = "terminal")) => <>[](Listed = {})
 =============================================================================

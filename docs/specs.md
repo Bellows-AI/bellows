@@ -19,6 +19,8 @@ TLA+ models of the board/driver protocols, checked in-process by the `tla` packa
 
 - Each spec has a `Safe.cfg` that must pass and mutant configs that each switch one known-bad code path on and
   must break a named invariant; a mutant that passes means the spec lost its teeth — `core/test/tla-specs.test.ts`.
+- `specs/task-volume/README.md` has the race the model replays, its state counts, limits and gaps to the code; the
+  cleanup of an unused thread is a temporal property under stated fairness — `core/test/tla-specs.test.ts`.
 - A spec names the code it models by path in `SPECS`, so `npm run test:changed` selects the suite when that code
   changes — `scripts/test-changed.mjs` (tests that read a changed file by path).
 - The rule a safe config checks is the rule the code runs (the lease renews from a beat's send time) —

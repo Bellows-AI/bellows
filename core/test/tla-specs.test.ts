@@ -38,6 +38,7 @@ const SPECS: Spec[] = [
         module: 'TaskVolume.tla',
         mutants: {
             'LateDelete.cfg': 'WorkKept',
+            'LateDeleteAdopted.cfg': 'AdoptedKept',
             'StaleRestore.cfg': 'StartsOnNewest',
             'TtlIgnoresWhole.cfg': 'WorkKept',
             'AnyCheckpoint.cfg': 'WorkKept',
@@ -106,10 +107,10 @@ const SPECS: Spec[] = [
 /** A full search of a safe config; the mutants stop at their first violation. */
 const CHECK_TIMEOUT_MS = 60_000;
 
-const run = (spec: Spec, cfg: string) =>
+const run = (spec: Spec, cfg: string, edit = (config: string) => config) =>
     check({
         source: read(`${spec.dir}/${spec.module}`),
-        config: read(`${spec.dir}/${cfg}`),
+        config: edit(read(`${spec.dir}/${cfg}`)),
         workers: 1,
         onPrint: () => {},
     });
@@ -150,6 +151,48 @@ describe('TLA+ specs', () => {
             );
         }
     }
+});
+
+describe('specs/task-volume: the reaper against a claim that adopts', () => {
+    const spec = SPECS.find(({ dir }) => dir === 'specs/task-volume') as Spec;
+    /** The delete as it was before it named the resourceVersion, under the same bounds. */
+    const original = (config: string) => config.replace('LateDelete = FALSE', 'LateDelete = TRUE');
+    const actions = (trace: { action: string | undefined }[] = []) => trace.map((step) => step.action);
+
+    it('replays the race: adopted after the last read, deleted under the uid that was listed', async () => {
+        const { violation } = await run(spec, 'LateDeleteAdopted.cfg');
+        expect(actions(violation?.trace).slice(-5)).toEqual(['Scan', 'Reread', 'FollowUp', 'Claim', 'Delete']);
+    });
+
+    it('still reaches a delete under the rule that refuses an adopted volume', async () => {
+        const { status, violation } = await run(spec, 'DeleteReachable.cfg');
+        expect([status, violation?.name]).toEqual(['invariant-violation', 'NothingDeletable']);
+        expect(actions(violation?.trace).at(-1)).toBe('Reread');
+    });
+
+    for (const [protocol, edit] of Object.entries({ fixed: undefined, original }))
+        it(
+            `cleans an unused thread under the ${protocol} protocol when steps succeed at last`,
+            async () => {
+                const { status, distinctStates } = await run(spec, 'Cleanup.cfg', edit);
+                expect(status).toBe('success');
+                expect(read(`${spec.dir}/README.md`)).toContain(`| ${distinctStates.toLocaleString('en-US')} |`);
+            },
+            CHECK_TIMEOUT_MS
+        );
+
+    it(
+        'never cleans it when every delete may fail',
+        async () => {
+            const { status, violation } = await run(spec, 'DeleteOutage.cfg');
+            expect([status, violation?.name]).toEqual(['liveness-violation', 'UnusedIsCleaned']);
+            const loop = [...actions(violation?.trace).slice(violation?.loopStart), violation?.loopLabel].join();
+            expect(loop).toContain('Reread');
+            expect(loop).toContain('RoundFails');
+            expect(loop).not.toContain('Delete');
+        },
+        CHECK_TIMEOUT_MS
+    );
 });
 
 describe('specs/lease matches loop-lease.ts', () => {
