@@ -61,7 +61,6 @@ function RequestDetails({
             </p>
             <KeyValues
                 pairs={[
-                    ['App', identity.label],
                     ['Where this comes from', identity.basis],
                     ...(identity.claimedName
                         ? ([['Name it gives', `It calls itself "${identity.claimedName}" (its own claim)`]] as [
@@ -92,8 +91,7 @@ function RequestDetails({
                 ]}
             />
             <p className="muted">
-                Only continue if you started this from the app named above. You can disconnect it at any time from your
-                account page.
+                Only continue if you started this.
             </p>
         </>
     );
@@ -101,7 +99,7 @@ function RequestDetails({
 
 /**
  * The consent screen an MCP client's authorize request ends on (docs/auth.md). The transaction id and its
- * CSRF value arrive in the fragment. Allow and Deny are the same size and weight: declining is as easy as agreeing.
+ * CSRF value arrive in the fragment. Allow is the view's one primary; Deny is the same size and beside it.
  * Each is a `fetch` that answers the redirect to follow, because the CSP keeps `form-action 'none'`.
  */
 export function OAuthConsentPage({ navigate = followRedirect }: { navigate?: (url: string) => void }) {
@@ -163,7 +161,7 @@ export function OAuthConsentPage({ navigate = followRedirect }: { navigate?: (ur
             <RequestDetails request={state.request} orgId={orgId} onOrg={setChosenOrg} disabled={busy} />
             {failure ? <StateNote state="error">{failure}</StateNote> : null}
             <div className="onboarding-actions">
-                <button type="button" disabled={busy} onClick={() => void answer(true)}>
+                <button type="button" className="primary" disabled={busy} onClick={() => void answer(true)}>
                     Allow
                 </button>
                 <button type="button" disabled={busy} onClick={() => void answer(false)}>

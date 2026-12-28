@@ -39,15 +39,16 @@ describe('the consent screen', () => {
     it('names the app, what it asks for and where the browser returns, with Allow and Deny side by side', async () => {
         setup(request());
         expect(await screen.findByRole('heading', { level: 1, name: 'Connect an app to Bellows' })).toBeTruthy();
-        expect(screen.getAllByText('Totally Official Bank').length).toBeGreaterThan(0);
+        // The app is named once, in the sentence that says what it wants.
+        expect(screen.getAllByText('Totally Official Bank')).toHaveLength(1);
         expect(screen.getByText(/unverified/i)).toBeTruthy();
         expect(screen.getByText(/Read tasks/)).toBeTruthy();
         expect(screen.getByText('app.example.test')).toBeTruthy();
         const allow = screen.getByRole('button', { name: 'Allow' });
         const deny = screen.getByRole('button', { name: 'Deny' });
-        // Declining is as prominent as agreeing: the same class, neither the accent action.
-        expect(deny.className).toBe(allow.className);
-        expect(allow.className).not.toContain('primary');
+        // Allow is the view's one primary; Deny is the same size and beside it.
+        expect(allow.className).toContain('primary');
+        expect(deny.className).not.toContain('primary');
     });
 
     it('identifies a metadata-document client by its URL host, not by the name it claims', async () => {

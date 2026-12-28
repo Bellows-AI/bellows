@@ -80,7 +80,7 @@ function SessionGate({ children }: { children: ReactNode }) {
                     {error ? (
                         <LoginProblem message={error} />
                     ) : (
-                        <p>Sign in with GitHub. The organizations you can see are the App installations.</p>
+                        <p>Sign in with GitHub to continue.</p>
                     )}
                     {reason ? <LoginProblem message={REASONS[reason] ?? 'Sign-in failed.'} /> : null}
                     {/*
