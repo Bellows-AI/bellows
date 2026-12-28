@@ -5,6 +5,7 @@ How a task that started other tasks is linked to them, capped, and woken when th
 | Concern | Code | Test |
 | --- | --- | --- |
 | The parent link and the depth and fan-out caps | `server/migrations/188_job_orchestrator.sql`, `server/src/db/jobs/job-store-orchestration.ts` | `server/test-db/job-store.base-branch.test.ts` |
+| What a task started, at any depth: the relation of one task to a caller, and the roots a listing filters by | `server/src/db/jobs/job-store-orchestration.ts` (`subtreeRelation`, `subtreeRoots`) | `server/test-db/job-store.base-branch.test.ts` |
 | The wake emitted when a child run settles | `server/migrations/189_orchestration_wake.sql` | `server/test-db/agent-reply-delivery.test.ts` |
 | The follow-up a parent is woken with | `server/src/orchestration/wake-command.ts` | `server/test/follow-up-recap.test.ts` |
 | Delivery and the loop on every replica | `server/src/orchestration/wake-store.ts`, `server/src/orchestration/wake-loop.ts` | `server/test-db/agent-reply-delivery.test.ts` |
