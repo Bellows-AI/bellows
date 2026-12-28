@@ -18,7 +18,9 @@ describe('TaskOutcome', () => {
         expect(html).toContain('<h2>Outcome</h2>');
         // The conversation names itself too: heading-by-heading navigation has to reach the
         // page's dominant panel, not just the summary beside it.
-        expect(html).toMatch(/task-conversation[^>]*"[^>]*>[\s\S]{0,80}?<h2>Conversation<\/h2>/);
+        expect(html).toMatch(
+            /task-conversation[^>]*"[^>]*>[\s\S]{0,80}?<h2 class="visually-hidden">Conversation<\/h2>/
+        );
     });
 
     it('shows the current status, the closure attribution and the newest terminal exit', () => {
@@ -80,9 +82,7 @@ describe('TaskOutcome', () => {
         const rail = railOf(html);
         expect(rail).not.toContain('Waiting for review');
         expect(rail).not.toContain('no executor is occupied');
-        expect(rail).toMatch(
-            /<span aria-live="polite"><span class="task-status">.*<span class="visually-hidden">Done<\/span>/
-        );
+        expect(rail).toMatch(/<span aria-live="polite"><span class="task-status">.*<span>Done<\/span>/);
         expect(html).toContain('done by kim');
         // No follow-up is offered on the closed task.
         expect(html).not.toContain('<textarea');

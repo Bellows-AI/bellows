@@ -444,7 +444,7 @@ export function TaskDetail({
                     {/* The one scroll region: the composer below is its sibling, never inside it. */}
                     <section className="task-conversation" aria-label="Conversation" ref={conversation.ref}>
                         <div className="panel-head">
-                            <h2>Conversation</h2>
+                            <h2 className="visually-hidden">Conversation</h2>
                         </div>
                         {jobs.map((task, index) => (
                             <TaskRun

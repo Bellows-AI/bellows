@@ -438,7 +438,6 @@ function Specimen() {
     return (
         <main className="page">
             <PageHeader
-                eyebrow="Design system"
                 title="Component states"
                 description="Every shared primitive in every state, from the app's own stylesheet."
             />

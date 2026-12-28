@@ -116,7 +116,7 @@ test.describe('date range selector', () => {
         // All-time spans the seeded half-year: the weekly fallback, named as such — beside the
         // legend, and by the calculation popover once it is opened.
         await selectPreset(page, 'All time', 'all');
-        await expect(chart.locator('.chart-granularity')).toHaveText('By ISO week');
+        await expect(chart.locator('.chart-granularity')).toHaveText('Weekly');
         await chart.getByRole('button', { name: 'How this is calculated' }).click();
         await expect(chart.getByText('longer windows render ISO weeks')).toBeVisible();
 
@@ -149,10 +149,10 @@ test.describe('the analytics dashboard layout (issue 283)', () => {
         await expect(toolbar.locator('.toolbar-coverage')).toHaveText(/\d+ (tracked )?repositor(y|ies)/);
         await expect(toolbar.locator('.toolbar-coverage-dot')).toHaveCount(1);
         await expect(toolbar.locator('.toolbar-coverage button')).toHaveCount(0);
-        // Open mode has no personal scope — the "unavailable identity" case: a read-only value,
-        // never a dead control.
+        // Open mode has no personal scope — the "unavailable identity" case: one option is not a
+        // choice, so there is no Scope at all, neither a control nor a read-only value.
         await expect(page.getByRole('tablist', { name: 'Scope' })).toHaveCount(0);
-        await expect(toolbar.locator('.toolbar-value')).toHaveText('Organization');
+        await expect(toolbar.getByText('Scope', { exact: true })).toHaveCount(0);
         // Every item shares one row: the legends sit inline beside their controls.
         const range = (await toolbar.locator('#range-select').boundingBox())!;
         const stamp = (await toolbar.locator('.updated-at').boundingBox())!;
@@ -191,6 +191,37 @@ test.describe('the analytics dashboard layout (issue 283)', () => {
 
         await page.setViewportSize({ width: 390, height: 900 });
         await stampInside(390);
+    });
+
+    test('a 300-character title is cut in Recent tasks and keeps Status and Finished inside the panel', async ({
+        page,
+    }) => {
+        await page.setViewportSize({ width: 1440, height: 900 });
+        const title = `${'a very long title '.repeat(20)}`.slice(0, 300);
+        await page.route('**/api/jobs?status=terminal*', async (route) => {
+            const response = await route.fetch();
+            const body = (await response.json()) as { jobs: Record<string, unknown>[] };
+            const [first, ...rest] = body.jobs;
+            if (first === undefined) return route.fulfill({ response });
+            return route.fulfill({
+                response,
+                json: { ...body, jobs: [{ ...first, title, titleOrigin: 'user' }, ...rest] },
+            });
+        });
+        await open(page);
+
+        const panel = page.locator('section.recent-tasks');
+        await expect(panel.getByRole('link', { name: /a very long title/ }).first()).toBeVisible();
+        const panelBox = (await panel.boundingBox())!;
+        for (const name of ['Status', 'Author', 'Finished']) {
+            const header = (await panel.getByRole('columnheader', { name }).boundingBox())!;
+            expect(header.x + header.width, `${name} header inside the panel`).toBeLessThanOrEqual(
+                panelBox.x + panelBox.width
+            );
+        }
+        const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+        expect(overflow, 'the dashboard overflows the page').toBeLessThanOrEqual(0);
+        await panel.screenshot({ path: `${SHOTS}/dashboard-recent-long-title.png` });
     });
 
     test('the main chart is a 110px band on the desktop', async ({ page }) => {

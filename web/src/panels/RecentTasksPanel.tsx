@@ -5,6 +5,7 @@ import { RelativeTime } from '../components/RelativeTime.js';
 import type { Job } from '../api/useJobs.js';
 import { TaskStatus } from '../components/TaskStatus.js';
 import { isPlainSuccess, taskStatusLabel, taskTone } from '../task-tree.js';
+import { taskTime } from '../format.js';
 import { taskTitleText } from '../task-title.js';
 import { Skeleton } from '../components/Skeleton.js';
 import { StateNote } from '../components/StateNote.js';
@@ -13,13 +14,18 @@ import { StateNote } from '../components/StateNote.js';
  * agent's closing summary is outcome text, not task identity. Truncation is visual (a two-line clamp). */
 const title = taskTitleText;
 
+/** The link's tooltip: the title, then the exact finish time the relative stamp cannot show. */
+const linkTitle = (job: Job): string =>
+    job.finishedAt === null ? title(job) : `${title(job)} · ${taskTime(job.finishedAt)}`;
+
 /** The columns take the panel's injected `now` so the relative stamps stay pure in tests. */
 const columns = (now: Date | undefined): DataTableColumn<Job>[] => [
     {
         key: 'command',
         label: 'Task',
         cell: (job) => (
-            <Link className="task-title row-link-target" to={`/tasks/${job.id}`}>
+            // The stretched link covers the row's tooltips, so its own title carries the exact finish time.
+            <Link className="task-title row-link-target" to={`/tasks/${job.id}`} title={linkTitle(job)}>
                 {title(job)}
             </Link>
         ),
@@ -34,24 +40,19 @@ const columns = (now: Date | undefined): DataTableColumn<Job>[] => [
     {
         key: 'author',
         label: 'Author',
-        // Avatar only: the name stays as the image's alt and the cell's title, for hover and screen readers.
+        // The login as text beside a decorative avatar: the stretched row link covers tooltips.
         cell: (job) =>
             job.author ? (
-                <span className="by-user-user" title={job.author.name ?? job.author.login}>
+                <span className="by-user-user">
                     {job.author.avatarUrl !== null ? (
-                        <img
-                            className="task-avatar"
-                            src={job.author.avatarUrl}
-                            alt={job.author.name ?? job.author.login}
-                        />
-                    ) : (
-                        (job.author.name ?? job.author.login)
-                    )}
+                        <img className="task-avatar" src={job.author.avatarUrl} alt="" />
+                    ) : null}
+                    {job.author.login}
                 </span>
             ) : (
                 'unknown'
             ),
-        sortValue: (job) => job.author?.name ?? job.author?.login ?? '',
+        sortValue: (job) => job.author?.login ?? 'unknown',
     },
     {
         key: 'finishedAt',
@@ -63,7 +64,7 @@ const columns = (now: Date | undefined): DataTableColumn<Job>[] => [
 ];
 
 /**
- * The board's recently completed tasks, newest first — the dashboard's Recent tasks, marked Task board.
+ * The board's recently completed tasks, newest first — the dashboard's Recent tasks.
  * This is the board's own audit rows, not the telemetry above: it counts only runs the board
  * ran, it is never filtered by the analytics range or scope, and it says so. The list is
  * bounded at the source — the hook asks the server for eight grouped task rows — and a failed
@@ -75,14 +76,6 @@ export function RecentTasksPanel({ jobs, error, now }: { jobs: Job[] | null; err
         <section className="panel recent-tasks">
             <div className="recent-tasks-head">
                 <h2 id="task-board-heading">Recent tasks</h2>
-                <span
-                    className="pill pill-done"
-                    role="note"
-                    title="Not affected by range or scope"
-                    aria-label="Task board — not affected by range or scope"
-                >
-                    Task board
-                </span>
                 {jobs !== null && jobs.length > 0 ? (
                     <Link className="recent-tasks-all" to="/tasks">
                         View all tasks

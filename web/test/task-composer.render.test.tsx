@@ -66,11 +66,11 @@ describe('the tasks pages', () => {
         expect(html).not.toContain('Loading your workspace');
     });
 
-    it('the composer page names itself "New task" under the Tasks eyebrow, once', () => {
+    it('the composer page names itself "New task", once', () => {
         const html = renderPage('/tasks');
         expect(html.match(/<h1/g)?.length).toBe(1);
         expect(html).toContain('<h1>New task</h1>');
-        expect(html).toContain('page-header-eyebrow');
+        expect(html).not.toContain('eyebrow');
         expect(html).not.toContain('<h2>Tasks</h2>');
         // No routine description repeating what the composer itself shows.
         expect(html).not.toContain('page-header-description');

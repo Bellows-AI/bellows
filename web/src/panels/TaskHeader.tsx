@@ -13,12 +13,13 @@ import { taskTitleText } from '../task-title.js';
 import {
     type FollowUpEligibility,
     type FollowUpViewer,
+    failedGateNames,
     followUpEligibility,
     gateCounts,
     isWaitingForReview,
     threadOwnerOf,
 } from '../task-outcome.js';
-import { isPlainSuccess, taskStatusLabel, taskSummary, taskTone, threadNeedsAnswer } from '../task-tree.js';
+import { type TaskTone, taskStatusLabel, taskSummary, taskTone, threadNeedsAnswer } from '../task-tree.js';
 
 /** The composer's field — Ask for another pass lands the caret there instead of sending anything. */
 export const FOLLOW_UP_INPUT_ID = 'follow-up-command';
@@ -47,11 +48,33 @@ export const notAuthorMessage = (latest: Job): string =>
  */
 export function ThreadStatus({ jobs, live = false }: { jobs: Job[]; live?: boolean }) {
     const job = { ...jobs[jobs.length - 1]!, needsAnswer: threadNeedsAnswer(jobs) };
+    // Always the word: the page has no list around it to explain a bare dot, and "· 30m" would follow nothing.
+    const { label, tone } = withFailedChecks(
+        { label: taskStatusLabel(job), tone: taskTone(job) },
+        failedGateNames(job.gates)
+    );
     return (
         <span aria-live={live ? 'polite' : undefined}>
-            <TaskStatus label={taskStatusLabel(job)} tone={taskTone(job)} quiet={isPlainSuccess(job)} />
+            <TaskStatus label={label} tone={tone} />
         </span>
     );
+}
+
+/**
+ * Failed checks folded into the one status, never a second mark beside it. A run that finished
+ * without failing is a failure of its checks ("Failed: lint"); a failed run says which check;
+ * any other state — still running, queued, waiting — keeps its own word and notes the checks after
+ * it, so a task that never finished never wears the failed wording.
+ */
+function withFailedChecks(
+    status: { label: string; tone: TaskTone },
+    names: string[]
+): { label: string; tone: TaskTone } {
+    if (names.length === 0) return status;
+    const list = names.join(', ');
+    if (status.tone === 'review') return { label: `Failed: ${list}`, tone: 'failed' };
+    if (status.label === 'Failed') return { ...status, label: `Failed: ${list}` };
+    return { ...status, label: `${status.label} · ${list} failed` };
 }
 
 /** The one primary action the matrix (plan §3.2) gives the newest run. */
@@ -230,15 +253,13 @@ export function TaskHeader({
     /** The task's whole chain, oldest first — null until the thread poll lands. */ jobs: Job[] | null;
 }) {
     if (jobs === null || jobs.length === 0) {
-        // No task yet, so there is nothing to name — the detail poll has not landed. No eyebrow:
-        // "Tasks" over "Tasks" says the same thing twice.
+        // No task yet, so there is nothing to name — the detail poll has not landed.
         return <PageHeader title="Tasks" />;
     }
     const rootTask = jobs[0]!;
     const displayName = taskTitleText(rootTask);
     return (
         <PageHeader
-            eyebrow="Tasks"
             title={displayName}
             titleClassName="task-heading"
             titleTooltip={displayName}
@@ -340,30 +361,23 @@ export function TaskControls({
     const archived = rootTask.archivedAt !== null;
     // The task's live summary — the newest run's activity line, while there is one.
     const summary = taskSummary(latestTask.id, jobs);
-    const verificationFailed = gateCounts(latestTask.gates).failed > 0;
     const waiting = isWaitingForReview(latestTask);
+    const duration = wallClock(latestTask.taskWallClockMs, latestTask.status === 'running' ? latestTask : null);
     // The board checks the same: the task's author or an org admin renames (the viewer's role comes from the session).
     const canRename = !viewer.loading && (viewer.admin || (viewer.id !== null && rootTask.author?.id === viewer.id));
     const marking = doneId === latestTask.id;
     return (
         <section className="panel task-controls" aria-label="Task controls">
-            {/* The overall wall clock: everything the board has banked for the task, plus the head
-            run's live segment while it is going — the 2s poll is the ticker. A task that has
+            {/* One line: the status (the page's one live region), then the overall wall clock —
+            everything the board has banked for the task, plus the head run's live segment while it
+            is going; the 2s poll is the ticker, so it stays outside the live region. A task that has
             never run says so with a dash, not a zero. */}
-            <p className="task-clock">
-                Wall clock{' '}
-                <span className="task-clock-value">
-                    {wallClock(latestTask.taskWallClockMs, latestTask.status === 'running' ? latestTask : null)}
-                </span>
-            </p>
             <p className="task-controls-state">
                 <ThreadStatus jobs={jobs} live />
-                {verificationFailed ? (
-                    <span className="pill pill-bad">
-                        <Icon name="alert-circle" size={14} />
-                        Verification failed
-                    </span>
-                ) : null}
+                <span aria-hidden="true"> · </span>
+                <span className="task-clock" title="Wall clock">
+                    {duration}
+                </span>
             </p>
             {summary !== null ? <p className="task-summary">{summary}</p> : null}
             {latestTask.providerHold != null ? <ProviderHoldNote hold={latestTask.providerHold} /> : null}

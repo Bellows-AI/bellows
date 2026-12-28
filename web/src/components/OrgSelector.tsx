@@ -40,7 +40,6 @@ export function OrgSelector({
         // The title sits on the wrapper, not on the button: a disabled control receives no
         // mouse events in Chrome or Firefox, so a title on the element itself never shows.
         <div className="org-selector" title={reason}>
-            <span className="muted">org</span>
             <Listbox value={organization.current.id} onChange={(id) => onSwitch?.(id)} disabled={locked}>
                 <ListboxButton
                     ref={setReference}

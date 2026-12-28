@@ -317,7 +317,7 @@ export function SettingsIntegrationsPage() {
 
     return (
         <>
-            <PageHeader eyebrow="Settings" title="Integrations" description="The services your tasks can use." />
+            <PageHeader title="Integrations" description="The services your tasks can use." />
             {notice ? <IntegrationNoticeBanner notice={notice} /> : null}
             {connections.state === 'error' ? (
                 <p className="status error" role="alert">

@@ -83,6 +83,32 @@ describe('TaskRun', () => {
         expect(html).not.toContain('View raw output');
     });
 
+    it('does not say it waits for the executor while it waits for a person', () => {
+        const asking = job({ status: 'running', output: null, questions: [question()] });
+        expect(renderDetail({ jobs: [asking] })).not.toContain('Waiting for the executor…');
+        const connecting = job({
+            status: 'running',
+            output: null,
+            integrationRequirements: [
+                {
+                    provider: 'jira',
+                    label: 'Jira',
+                    reason: 'missing',
+                    source: 'runtime',
+                    connectionId: null,
+                    target: null,
+                    createdAt: '2026-09-01T12:05:00.000Z',
+                },
+            ],
+        });
+        expect(renderDetail({ jobs: [connecting] })).not.toContain('Waiting for the executor…');
+        // Answered: nobody is being waited for any more, so the executor line returns.
+        const answered = question({ status: 'answered', answerable: false, answers: { 'Which database?': 'SQLite' } });
+        expect(renderDetail({ jobs: [job({ status: 'running', output: null, questions: [answered] })] })).toContain(
+            'Waiting for the executor…'
+        );
+    });
+
     it('keeps the failure note after the response and its output, and leaves status and exit to the rail', () => {
         const html = articleOf(
             renderDetail({

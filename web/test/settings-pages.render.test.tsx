@@ -339,7 +339,7 @@ describe('Settings workflows page', () => {
         const html = render('/settings/workflows');
         expect(html.match(/<h1/g)?.length).toBe(1);
         expect(html).toContain('<h1>Workflows</h1>');
-        expect(html).toContain('page-header-eyebrow');
+        expect(html).not.toContain('page-header-eyebrow');
         expect(html).toContain('page-header-description');
         expect(html).not.toContain('Default workflow');
         expect(html).not.toContain('Iterate on PR review comments');
@@ -495,20 +495,20 @@ describe('settings scope context (issue 182 invariants)', () => {
 });
 
 describe('settings page headers', () => {
-    // Every page answers "where am I" with exactly one h1 — the page header's — and the
-    // Settings eyebrow names the tree the page sits in.
+    // Every page answers "where am I" with exactly one h1 — the page header's; the sidenav's
+    // Settings tree names the tree the page sits in, so there is no eyebrow.
     it.each([
         ['/settings/organization', 'Organization'],
         ['/settings/workspace', 'Workspace'],
         ['/settings/repos', 'Repositories'],
         ['/settings/providers', 'Providers and executors'],
         ['/settings/workflows', 'Workflows'],
-    ])('%s carries one h1 naming the section, under the Settings eyebrow', (path, title) => {
+    ])('%s carries one h1 naming the section, and no eyebrow', (path, title) => {
         const html = render(path);
         expect(html.match(/<h1/g)?.length).toBe(1);
         expect(html).toContain(`<h1>${title}</h1>`);
-        expect(html).toContain('page-header-eyebrow');
-        expect(html).toContain('>Settings</p>');
+        expect(html).not.toContain('page-header-eyebrow');
+        expect(html).not.toContain('>Settings</p>');
     });
 
     it('leaves no inner heading restating the page title', () => {

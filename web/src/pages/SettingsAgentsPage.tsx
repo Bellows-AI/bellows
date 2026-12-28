@@ -23,7 +23,6 @@ export function SettingsAgentsPage() {
     return (
         <>
             <PageHeader
-                eyebrow="Settings"
                 title="Agents"
                 description="Saved, reusable agent configurations: a prompt template, the repositories it may use and the runtime that runs it."
                 actions={

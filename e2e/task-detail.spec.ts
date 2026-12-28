@@ -396,6 +396,27 @@ test.describe('the task detail page', () => {
         expect(text).not.toMatch(/NaN|undefined/);
         await page.screenshot({ path: `${SHOTS}/task-stats-dialog.png`, fullPage: true });
 
+        // The chart and the totals stay inside the panel; the runs table scrolls in its own region.
+        const fits = async (width: number) => {
+            await page.setViewportSize({ width, height: 900 });
+            const sizes = await dialog.evaluate((panel) => ({
+                panel: [panel.scrollWidth, panel.clientWidth],
+                pulse: [...panel.querySelectorAll('.pulse, .task-stats-totals')].map((el) => [
+                    el.scrollWidth,
+                    el.clientWidth,
+                ]),
+                runs: panel.querySelector('.task-stats-runs')!.getBoundingClientRect().right,
+                panelRight: panel.getBoundingClientRect().right,
+            }));
+            expect(sizes.panel[0], `${width}px: the panel scrolls sideways`).toBeLessThanOrEqual(sizes.panel[1]!);
+            for (const [scroll, client] of sizes.pulse) {
+                expect(scroll, `${width}px: chart or totals cut`).toBeLessThanOrEqual(client!);
+            }
+            expect(sizes.runs, `${width}px: the runs region leaves the panel`).toBeLessThanOrEqual(sizes.panelRight);
+        };
+        await fits(1440);
+        await fits(390);
+
         await page.setViewportSize({ width: 390, height: 900 });
         const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
         expect(overflow, 'the statistics modal overflows the page at 390px').toBeLessThanOrEqual(0);
@@ -623,8 +644,9 @@ test.describe('the task detail page', () => {
         });
         await page.goto(`/tasks/${failedGateThread[0]!.id}`);
 
-        await expect(page.locator('.task-controls')).toContainText('Failed');
-        await expect(page.locator('.task-controls')).toContainText('Verification failed');
+        // One status line names the failed check; no second "Verification failed" pill.
+        await expect(page.locator('.task-controls-state')).toContainText('Failed: lint');
+        await expect(page.locator('.task-controls')).not.toContainText('Verification failed');
 
         // A failed gate opens the Verification tile; its head still counts what happened.
         const verification = page.locator('.task-verification');

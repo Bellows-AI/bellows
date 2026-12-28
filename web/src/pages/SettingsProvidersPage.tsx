@@ -74,7 +74,6 @@ export function SettingsProvidersPage() {
     return (
         <>
             <PageHeader
-                eyebrow="Settings"
                 title="Providers and executors"
                 description={PROVIDERS_PAGE_PURPOSE}
                 actions={
