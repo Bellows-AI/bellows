@@ -1,4 +1,6 @@
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
@@ -182,6 +184,18 @@ describe('scripts/spec-realize.mjs', () => {
         );
         expect(run(pathOf('./fixtures/spec-solve/complete.yaml')).code).toBe(2);
         expect(run(pathOf('./fixtures/missing.yaml')).code).toBe(2);
+    });
+
+    it('exits 1 when the promise is out of reach', () => {
+        const dir = mkdtempSync(join(tmpdir(), 'spec-realize-'));
+        try {
+            const file = join(dir, 'requirements.yaml');
+            const text = readFileSync(SHIPPED, 'utf8');
+            writeFileSync(file, text.replace('assumes: [A2, A3, A4, A7]', 'assumes: [A2, A3, A7]'));
+            expect(run(file).code).toBe(1);
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
     });
 
     it('exits 0 for the shipped contract', () => {
