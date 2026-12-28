@@ -264,8 +264,9 @@ test.describe('the responsive shell', () => {
             await trigger.click();
             await expect(panel).toBeVisible();
             expect(await panel.locator('.sidenav-task').count()).toBe(0);
-            await expect(panel.getByText(/\d+ running tasks?/)).toBeVisible();
-            await expect(panel.getByText(/\d+ tasks? need/)).toBeVisible();
+            // Counts are sentences, and a zero count is not drawn at all.
+            await expect(panel.locator('.mobile-nav-count').first()).toBeVisible();
+            await expect(panel.locator('.mobile-nav-count', { hasText: /^0 / })).toHaveCount(0);
             await expect(panel.locator('.sidenav-newtask')).toBeVisible();
             await expect(panel.locator('.org-select')).toBeVisible();
 

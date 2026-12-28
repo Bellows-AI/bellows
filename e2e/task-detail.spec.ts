@@ -644,8 +644,9 @@ test.describe('the task detail page', () => {
         });
         await page.goto(`/tasks/${failedGateThread[0]!.id}`);
 
-        await expect(page.locator('.task-controls')).toContainText('Failed');
-        await expect(page.locator('.task-controls')).toContainText('Verification failed');
+        // One status line names the failed check; no second "Verification failed" pill.
+        await expect(page.locator('.task-controls-state')).toContainText('Failed: lint');
+        await expect(page.locator('.task-controls')).not.toContainText('Verification failed');
 
         // A failed gate opens the Verification tile; its head still counts what happened.
         const verification = page.locator('.task-verification');
