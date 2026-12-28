@@ -28,6 +28,11 @@ or malformed answer is inconclusive: the caller leaves the run alone instead of 
 or reporting it gone. `lint/no-silent-empty-read.grit`, `driver/test/k8s-read-faults.test.ts`,
 `driver/test/docker-read-faults.test.ts`.
 
+**A task reaches a credentialed service only through the credential gateway.** A new integration or
+agent tool is a gateway route authenticated by the attempt's gateway token: never a board route the
+runner calls with its lease token, never a credential handed to the runner. Environment secrets are the
+one exception. [docs/gateway.md](docs/gateway.md), `server/src/gateway/gateway-route.ts`.
+
 **Prototype, debug and fix against integration tests; the real lanes are the final touch.** Reproduce
 a bug, and iterate on a fix, in a seconds-long test that runs the real modules together with only the
 outermost boundary faked and its timers compressed — the real supervisor against a fake driver
