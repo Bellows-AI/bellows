@@ -18,7 +18,9 @@ describe('TaskOutcome', () => {
         expect(html).toContain('<h2>Outcome</h2>');
         // The conversation names itself too: heading-by-heading navigation has to reach the
         // page's dominant panel, not just the summary beside it.
-        expect(html).toMatch(/task-conversation[^>]*"[^>]*>[\s\S]{0,80}?<h2>Conversation<\/h2>/);
+        expect(html).toMatch(
+            /task-conversation[^>]*"[^>]*>[\s\S]{0,80}?<h2 class="visually-hidden">Conversation<\/h2>/
+        );
     });
 
     it('shows the current status, the closure attribution and the newest terminal exit', () => {

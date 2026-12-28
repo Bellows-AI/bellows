@@ -72,18 +72,6 @@
         width: 8px;
     }
 
-    .toolbar-value {
-        align-items: center;
-        background: var(--surface-sunken);
-        border: 1px solid var(--line);
-        border-radius: var(--radius-lg);
-        color: var(--ink);
-        display: inline-flex;
-        font: inherit;
-        min-height: 30px;
-        padding: 5px 10px;
-    }
-
     /* Custom opens this dialog (issue 246) rather than an inline expansion: the Range trigger
        stays a single control, and the draft form floats over the dimmed page in the shared
        `dialog` panel, at the task-remove and unsaved-changes confirmations' width. */

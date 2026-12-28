@@ -112,7 +112,7 @@ describe('the recent tasks section', () => {
         expect(screen.getByText('bob')).toBeTruthy();
     });
 
-    it('puts the exact finish time in the title link\'s own tooltip, after the title', () => {
+    it("puts the exact finish time in the title link's own tooltip, after the title", () => {
         render([job({ finishedAt: '2026-08-21T13:40:00.000Z' })], null);
         const link = screen.getByRole('link', { name: 'fix the failing gates' });
         expect(link.getAttribute('title')).toBe('fix the failing gates · 2026-08-21 13:40');
