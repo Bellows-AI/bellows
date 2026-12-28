@@ -2,7 +2,14 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { SettingsRepositoriesPage } from '../src/pages/SettingsRepositoriesPage.js';
-import { inSettings, inShell, renderPage, stubFetch, stubIntersectionObserver } from './dom.js';
+import {
+    expectQuietSettingsCopy,
+    inSettings,
+    inShell,
+    renderPage,
+    stubFetch,
+    stubIntersectionObserver,
+} from './dom.js';
 import { boardHandler, installationRepo, settingsBoard } from './settings-board.js';
 
 const renderPageAt = (path: string) =>
@@ -27,6 +34,7 @@ describe('the repositories page', () => {
         expect(screen.queryByRole('checkbox')).toBeNull();
         expect(screen.queryByRole('button', { name: 'Save selection' })).toBeNull();
         expect(document.querySelector('.banner-warn')).toBeNull();
+        expectQuietSettingsCopy();
 
         await user.click(screen.getByRole('button', { name: REPO }));
         const heading = await screen.findByRole('heading', { name: `Selected repository: ${REPO}` });

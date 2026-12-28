@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import { SettingsAgentPage } from '../src/pages/SettingsAgentPage.js';
 import { SettingsAgentsPage } from '../src/pages/SettingsAgentsPage.js';
-import { inSettings, inShell, renderPage, stubFetch, type FetchHandler } from './dom.js';
+import { expectQuietSettingsCopy, inSettings, inShell, renderPage, stubFetch, type FetchHandler } from './dom.js';
 import {
     boardHandler,
     installationRepo,
@@ -152,6 +152,7 @@ describe('the agents list', () => {
             ],
         });
         const table = await screen.findByRole('table', { name: 'Agents' });
+        expectQuietSettingsCopy();
         const headers = within(table)
             .getAllByRole('columnheader')
             .map((th) => th.textContent);

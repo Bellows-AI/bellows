@@ -2,7 +2,7 @@ import { ADMIN_ROLE, MEMBER_ROLE } from '@factory-ai/core/contract';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
-import { stubFetch } from './dom.js';
+import { expectQuietSettingsCopy, stubFetch } from './dom.js';
 import { renderProviderPage } from './provider-pages.js';
 import { boardHandler, orgExecutor, personalExecutor, providerConnection, settingsBoard } from './settings-board.js';
 
@@ -138,6 +138,7 @@ describe('the default, on the executor', () => {
         expect(screen.queryByRole('button', { name: 'Add executor' })).toBeNull();
         expect(screen.getAllByRole('button', { name: 'Add provider' })).toHaveLength(1);
         expect(screen.queryByText(/A provider holds a key/)).toBeNull();
+        expectQuietSettingsCopy();
         expect(screen.queryByRole('alert')).toBeNull();
     });
 

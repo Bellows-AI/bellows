@@ -4,7 +4,15 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { SkillDoor, StoredSkill } from '../src/api/skills.js';
 import { SettingsSkillsPage } from '../src/pages/SettingsSkillsPage.js';
-import { inSettings, inShell, renderPage, stubFetch, type FetchCall, type FetchHandler } from './dom.js';
+import {
+    expectQuietSettingsCopy,
+    inSettings,
+    inShell,
+    renderPage,
+    stubFetch,
+    type FetchCall,
+    type FetchHandler,
+} from './dom.js';
 import { boardHandler, settingsBoard } from './settings-board.js';
 
 const renderPageAt = (path: string) =>
@@ -149,7 +157,7 @@ describe('the Skills page', () => {
         expect(screen.queryByText('About skills')).toBeNull();
         expect(screen.queryByLabelText('Which skill wins when two have the same name')).toBeNull();
         expect(screen.queryByText(/Ships with Bellows/)).toBeNull();
-        expect(document.querySelector('.panel-head + p.muted:not([role])')).toBeNull();
+        expectQuietSettingsCopy();
         await panelOf(/^Organization$/);
         expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual([
             'Yours',

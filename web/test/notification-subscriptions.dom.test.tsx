@@ -16,7 +16,7 @@ import {
 } from '../src/panels/NotificationSubscriptionsPanel.js';
 import { organizationRoute } from './organization-route.js';
 import { SettingsWorkspacePage } from '../src/pages/SettingsWorkspacePage.js';
-import { inSettings, inShell, renderPage, stubFetch, type FetchCall } from './dom.js';
+import { expectQuietSettingsCopy, inSettings, inShell, renderPage, stubFetch, type FetchCall } from './dom.js';
 import { boardHandler, settingsBoard, subscription } from './settings-board.js';
 
 const renderPageAt = (path: string) =>
@@ -377,6 +377,7 @@ describe('my notifications on the workspace page', () => {
         const table = await personalTable();
         expect(screen.queryByText(MEMBER_NOTE)).toBeNull();
         expect(screen.queryByText(/updates for tasks you start and actions you take/i)).toBeNull();
+        expectQuietSettingsCopy();
         expect(within(table).getByRole('row', { name: /Task blocked/ })).toBeTruthy();
 
         await user.click(screen.getByRole('button', { name: ADD_SUBSCRIPTION_LABEL }));
