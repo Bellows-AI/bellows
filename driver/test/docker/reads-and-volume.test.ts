@@ -1,3 +1,4 @@
+import { awaitVolumeFree } from '../../src/docker/docker-thread-fence.js';
 import { withTaskVolume } from '../fixtures/task-volume-daemon.js';
 import { attemptLabelArgs } from '../../src/labels.js';
 import { LeftoverTerminating } from '../../src/runner.js';
@@ -22,6 +23,8 @@ import {
     fakeSteps,
     spawnChild,
     dockerRunner,
+    endsSoon,
+    hangsUntilAborted,
     idOf,
     labelDaemon,
     syncSteps,
@@ -652,6 +655,24 @@ describe('the next run of a thread while another container still holds the task 
         const { done, started } = sync(followUp, daemon);
         await expect(done).rejects.toThrow(/could not confirm its thread has no other runner/);
         expect(started()).toBe(false);
+    });
+
+    // `docker ps` that never answers: the wait's own bound and the attempt's kill end the call itself.
+    it('holds each listing to the wait, and ends one in flight when the attempt is killed', async () => {
+        const seen: { signal?: AbortSignal; timeout?: number }[] = [];
+        const kill = new AbortController();
+        const exec = (_args: string[], options: { signal?: AbortSignal; timeout?: number } = {}) => {
+            seen.push(options);
+            return hangsUntilAborted(options);
+        };
+        const waiting = awaitVolumeFree({ execDocker: exec as never, sleep: async () => {} }, followUp, kill.signal);
+        kill.abort();
+
+        expect(await endsSoon(waiting.catch(() => undefined))).toBe(true);
+        await expect(waiting).rejects.toThrow();
+        expect(seen).toHaveLength(1);
+        expect(seen[0]!.timeout).toBeGreaterThan(0);
+        expect(seen[0]!.timeout).toBeLessThanOrEqual(300_000);
     });
 
     it('removes its own group, never started, when another one appeared after its first look', async () => {
