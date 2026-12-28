@@ -33,6 +33,10 @@ export interface TaskStatus {
 const withWaitReason = (status: TaskStatus, label: string): string =>
     status.waitTerminalReason !== null ? `${label} · ${status.waitTerminalReason}` : label;
 
+/** A success whose review wait ended names that outcome — "Review timed out" — instead of the bare verdict. */
+const reviewLabel = (status: TaskStatus): string =>
+    status.waitTerminalReason !== null ? `Review ${status.waitTerminalReason}` : 'Succeeded';
+
 /** A task's state as one word — the precedence the label and the dot share. */
 export type TaskTone =
     | 'answer'
@@ -80,10 +84,10 @@ export function taskTone(status: TaskStatus): TaskTone {
 /**
  * The visible status label: workflow state and execution result as TEXT, never color alone —
  * the dot is supplementary. A lookup on `taskTone`, so the label and the dot never disagree:
- * Running / Stopping / Done / Waiting for review / Queued, then the terminal verdicts with
- * `· Needs review` marking a result the user has not closed yet. `dead` (the board's verdict for
- * a worker that vanished) reads as the failure it is. A terminal wait's reason rides beside the
- * ordinary needs-review copy.
+ * Running / Stopping / Done / Waiting for review / Queued, then the terminal verdicts in one short
+ * word. `dead` (the board's verdict for a worker that vanished) reads as the failure it is. A
+ * terminal wait's reason is kept: it rides beside a failure or stop and replaces a success's word
+ * ("Review timed out").
  */
 export function taskStatusLabel(status: TaskStatus): string {
     switch (taskTone(status)) {
@@ -102,12 +106,22 @@ export function taskStatusLabel(status: TaskStatus): string {
         case 'queued':
             return 'Queued';
         case 'review':
-            return withWaitReason(status, 'Succeeded · Needs review');
+            return reviewLabel(status);
         case 'failed':
-            return withWaitReason(status, 'Failed · Needs review');
+            return withWaitReason(status, 'Failed');
         case 'stopped':
-            return withWaitReason(status, 'Stopped · Needs review');
+            return withWaitReason(status, 'Stopped');
     }
+}
+
+/**
+ * Whether the status is a plain success whose label may leave the eye: a task marked done, or a
+ * success with no terminal wait reason. Anything else — a failure, a question, a wait that ended
+ * badly, a state we cannot name — keeps its label visible.
+ */
+export function isPlainSuccess(status: TaskStatus): boolean {
+    const tone = taskTone(status);
+    return tone === 'done' || (tone === 'review' && status.waitTerminalReason === null);
 }
 
 /**
@@ -144,7 +158,7 @@ export function taskSummary(id: string, jobs: readonly Job[] | null): string | n
 export const threadNeedsAnswer = (jobs: readonly Job[]): boolean =>
     jobs.some((job) => job.questions.some((question) => question.answerable));
 
-/** Each tone's dot class; `''` is the plain dot. */
+/** Each tone's dot class; `''` is the plain dot. The one source for the sidebar, the inbox and `TaskStatus`. */
 const DOT_CLASS: Record<TaskTone, string> = {
     none: '',
     answer: 'sidenav-dot-review',
@@ -165,8 +179,10 @@ const DOT_CLASS: Record<TaskTone, string> = {
  * open. A stopped task stays on the plain dot — the user ended that turn themselves, and neither
  * a failure's red nor a done task's green would say that.
  */
+export const toneDotClass = (tone: TaskTone): string => DOT_CLASS[tone];
+
 export function taskDotClass(status: TaskStatus): string {
-    return DOT_CLASS[taskTone(status)];
+    return toneDotClass(taskTone(status));
 }
 
 /** The sidenav's preview: the rows chosen, plus how many review tasks did not fit. */

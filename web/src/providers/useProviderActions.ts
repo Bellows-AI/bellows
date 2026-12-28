@@ -67,6 +67,7 @@ export function useProviderActions(input: {
                 () => setOrgDefaultExecutor(row.id).then(refreshed),
                 `${row.name} is now the organization default.`
             ),
+        onClearMine: () => void run(() => workspace.clearDefaultExecutor(), 'You now run on the organization default.'),
         onClearOrgDefault: () =>
             void run(() => clearOrgDefaultExecutor().then(refreshed), 'The organization has no default executor now.'),
         onSuspend: (row, suspended) =>

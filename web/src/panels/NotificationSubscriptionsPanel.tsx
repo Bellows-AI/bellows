@@ -1,13 +1,15 @@
 import { channelLabel, EVENT_KIND_LABELS, type SubscriptionView } from '../api/notificationSubscriptions.js';
-import { Icon, type IconName } from '../components/Icon.js';
+import { Icon } from '../components/Icon.js';
 import { ProviderMark } from '../components/ProviderMark.js';
 import { RowActions } from '../components/RowActions.js';
 import { StateNote } from '../components/StateNote.js';
 
+const ALL_REPOS = 'All repositories';
 export const ADD_SUBSCRIPTION_LABEL = 'Add notification';
 export const SEND_TEST_LABEL = 'Send test notification';
 export const MEMBER_NOTE = "Organization notifications are managed by your organization's admins.";
 export const NO_SUBSCRIPTIONS_NOTE = 'No notification channels yet.';
+export const ORG_NO_SUBSCRIPTIONS_NOTE = 'No notifications yet.';
 export const EMPTY_WRITER_NOTE = 'Add one to send task events to a chat channel.';
 
 /** A row's last test verdict: the sentence and the banner it is shown in (`info` delivered, `warn` retryable, `bad` refused or failed). */
@@ -19,18 +21,9 @@ export interface TestOutcome {
 const OUTCOME_ICON = { info: 'info', warn: 'alert-triangle', bad: 'alert-circle' } as const;
 
 const eventsOf = (row: SubscriptionView) => row.eventKinds.map((kind) => EVENT_KIND_LABELS[kind]).join(', ');
+/** The repositories a subscription covers, as plain text: none named means all of them. */
+const repoNames = (row: SubscriptionView) => (row.repos.length === 0 ? [ALL_REPOS] : row.repos);
 const rowName = (row: SubscriptionView) => `${channelLabel(row.connectorKind)} for ${eventsOf(row)}`;
-
-/** An event's tag: its icon and tone. Purple is the Question tag's alone; an admin action stays neutral. */
-const EVENT_TAGS: Record<SubscriptionView['eventKinds'][number], { icon: IconName; tone: string }> = {
-    'task.ready': { icon: 'check-circle', tone: 'pill pill-ok' },
-    'task.blocked': { icon: 'alert-triangle', tone: 'pill pill-warn' },
-    'task.question': { icon: 'info', tone: 'pill pill-question' },
-    'task.admin_action': { icon: 'users', tone: 'pill' },
-    'task.failed': { icon: 'x', tone: 'pill pill-bad' },
-    'task.canceled': { icon: 'x', tone: 'pill' },
-    'replay.finished': { icon: 'check-circle', tone: 'pill' },
-};
 
 /**
  * One scope's notification subscriptions: a row per channel with its events, repo filter, the
@@ -41,7 +34,7 @@ const EVENT_TAGS: Record<SubscriptionView['eventKinds'][number], { icon: IconNam
 export function NotificationSubscriptionsPanel({
     heading,
     tableLabel,
-    intro,
+    emptyNote,
     subscriptions,
     canWrite,
     busy,
@@ -55,7 +48,9 @@ export function NotificationSubscriptionsPanel({
 }: {
     heading: string;
     tableLabel: string;
-    intro: string;
+    /** The line under the heading; absent says nothing there. */
+    /** The empty list's whole sentence; absent says the channel note, with the writer's hint. */
+    emptyNote?: string;
     /** The scope's rows, as the last confirmed read gave them. */
     subscriptions: readonly SubscriptionView[];
     canWrite: boolean;
@@ -77,7 +72,7 @@ export function NotificationSubscriptionsPanel({
             <div className="panel-head">
                 <h2>
                     {heading}
-                    <span className="count">{subscriptions.length}</span>
+                    {subscriptions.length > 0 ? <span className="count">{subscriptions.length}</span> : null}
                 </h2>
                 {canWrite ? (
                     <button type="button" className="notification-subscription-add" disabled={busy} onClick={onAdd}>
@@ -86,12 +81,11 @@ export function NotificationSubscriptionsPanel({
                     </button>
                 ) : null}
             </div>
-            <p className="muted">{intro}</p>
             {canWrite ? null : <p className="muted">{MEMBER_NOTE}</p>}
             {error ? <StateNote state="error">{error}</StateNote> : null}
             {subscriptions.length === 0 ? (
                 <StateNote state="empty">
-                    {canWrite ? `${NO_SUBSCRIPTIONS_NOTE} ${EMPTY_WRITER_NOTE}` : NO_SUBSCRIPTIONS_NOTE}
+                    {emptyNote ?? (canWrite ? `${NO_SUBSCRIPTIONS_NOTE} ${EMPTY_WRITER_NOTE}` : NO_SUBSCRIPTIONS_NOTE)}
                 </StateNote>
             ) : (
                 <section className="table-wrap">
@@ -116,30 +110,14 @@ export function NotificationSubscriptionsPanel({
                                         <ProviderMark provider={row.connectorKind} decorative />
                                         {channelLabel(row.connectorKind)}
                                     </td>
-                                    <td data-label="Events">
-                                        <div className="pill-list">
-                                            {row.eventKinds.map((kind) => (
-                                                <span key={kind} className={EVENT_TAGS[kind].tone}>
-                                                    <Icon name={EVENT_TAGS[kind].icon} size={14} />
-                                                    {EVENT_KIND_LABELS[kind]}
-                                                </span>
-                                            ))}
-                                        </div>
-                                    </td>
+                                    <td data-label="Events">{eventsOf(row)}</td>
                                     <td data-label="Repos">
                                         <div className="pill-list">
-                                            {row.repos.length === 0 ? (
-                                                <span className="pill">
-                                                    <Icon name="git-branch" size={14} />
-                                                    All repositories
+                                            {repoNames(row).map((repo, index, all) => (
+                                                <span key={repo} className="pill-list-item" title={repo}>
+                                                    {index < all.length - 1 ? `${repo},` : repo}
                                                 </span>
-                                            ) : (
-                                                row.repos.map((repo) => (
-                                                    <span key={repo} className="pill" title={repo}>
-                                                        {repo}
-                                                    </span>
-                                                ))
-                                            )}
+                                            ))}
                                         </div>
                                     </td>
                                     <td data-label="Enabled">

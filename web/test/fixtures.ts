@@ -35,7 +35,6 @@ export function memberSession(
         organizations: [BELLOWS],
         mode: 'github',
         mcp: false,
-        batches: false,
         deploymentMode: 'self-hosted',
         subscriptionToken: true,
         githubCredential: 'app',

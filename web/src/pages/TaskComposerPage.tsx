@@ -4,7 +4,8 @@ import type { QueueTaskInput } from '../api/taskWrites.js';
 import { trackedRepos } from '../api/useRepos.js';
 import { useComposerDraftStore } from '../composer-draft.js';
 import { PageHeader } from '../components/PageHeader.js';
-import { TaskComposer, TaskComposerSkeleton } from '../panels/TaskComposer.js';
+import { Skeleton } from '../components/Skeleton.js';
+import { TaskComposer } from '../panels/TaskComposer.js';
 import { composerExecutorOptions } from '../workspace/executors.js';
 import { useTasksPage } from './TasksLayout.js';
 import { StateNote } from '../components/StateNote.js';
@@ -12,7 +13,7 @@ import { StateNote } from '../components/StateNote.js';
 /**
  * `/tasks/new`: the big guided composer, open by default, where a task is written and started.
  *
- * The page header names the page ("New task", under the Tasks eyebrow); the composer below is the
+ * The page header names the page ("New task"); the composer below is the
  * page's one control surface — the prompt, its context chips and the Start action beside them
  * (issue 571) — and no action lives outside it. The task list it belongs to is in the sidenav
  * (fed by the shell's poll), and the board answering `201 { id }` is what makes navigation one
@@ -52,10 +53,12 @@ export function TaskComposerPage() {
 
     return (
         <>
-            <PageHeader eyebrow="Tasks" title="New task" />
+            <div className="composer-page-head">
+                <PageHeader title="What should we work on?" />
+            </div>
             {tasks.error ? <StateNote state="error">{tasks.error}</StateNote> : null}
             {sessionLoading ? (
-                <TaskComposerSkeleton />
+                <Skeleton shape="card" size="page" label="Loading your draft…" />
             ) : (
                 <TaskComposer
                     repos={tracked.repos}

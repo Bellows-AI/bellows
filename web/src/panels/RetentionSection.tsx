@@ -1,11 +1,12 @@
 import { useEffect, useId, useState } from 'react';
 import { type Retention, readRetention } from '../api/retention.js';
+import { Skeleton } from '../components/Skeleton.js';
 import { StateNote } from '../components/StateNote.js';
 import { commitDate } from '../format.js';
 
 /**
- * The organization's retention window on the Organization settings page (docs/retention.md): how long a finished task
- * is kept, and a shorter window with the day it applies while its 30-day notice runs. Every member reads it.
+ * The organization's retention window under the Audit log tab (docs/retention.md): how long a finished task
+ * is kept, and a shorter window with the day it applies while its 30-day notice runs.
  */
 export function RetentionSection() {
     const ids = useId();
@@ -28,7 +29,7 @@ export function RetentionSection() {
             {retention ? (
                 <RetentionText retention={retention} />
             ) : error ? null : (
-                <StateNote state="loading">Loading…</StateNote>
+                <Skeleton shape="rows" rows={1} label="Loading…" />
             )}
         </section>
     );

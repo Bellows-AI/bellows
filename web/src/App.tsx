@@ -1,11 +1,7 @@
 import { createRoutesFromElements, Navigate, Outlet, Route } from 'react-router-dom';
 import type { RouteObject } from 'react-router-dom';
 import { AppShell } from './components/AppShell.js';
-import { BatchesGate } from './components/BatchesGate.js';
 import { AccountPage } from './pages/AccountPage.js';
-import { BatchDetailPage } from './pages/BatchDetailPage.js';
-import { BatchesPage } from './pages/BatchesPage.js';
-import { BatchNewPage } from './pages/BatchNewPage.js';
 import { DashboardPage } from './pages/DashboardPage.js';
 import { UPLOAD_PAGE_ROUTE } from './upload-route.js';
 import { AttachmentUploadPage } from './pages/AttachmentUploadPage.js';
@@ -19,12 +15,10 @@ import { SettingsAgentPage } from './pages/SettingsAgentPage.js';
 import { SettingsAgentsPage } from './pages/SettingsAgentsPage.js';
 import { SettingsAgentTabPage } from './pages/SettingsAgentTabPage.js';
 import { SettingsSkillsPage } from './pages/SettingsSkillsPage.js';
-import { SettingsIntegrationsCatalogPage } from './pages/SettingsIntegrationsCatalogPage.js';
 import { SettingsIntegrationDetailPage } from './pages/SettingsIntegrationDetailPage.js';
 import { SettingsIntegrationsPage } from './pages/SettingsIntegrationsPage.js';
 import { SettingsLayout } from './pages/SettingsLayout.js';
-import { SettingsOrganizationPage } from './pages/SettingsOrganizationPage.js';
-import { SettingsOverviewPage } from './pages/SettingsOverviewPage.js';
+import { organizationRoutes } from './pages/SettingsOrganizationPage.js';
 import { SettingsProvidersPage } from './pages/SettingsProvidersPage.js';
 import { SettingsRepositoriesPage } from './pages/SettingsRepositoriesPage.js';
 import { SettingsWorkspacePage } from './pages/SettingsWorkspacePage.js';
@@ -43,7 +37,7 @@ import { TasksLayout } from './pages/TasksLayout.js';
  * Two areas nest the same way, each layout owning the polls its pages share: `TasksLayout` owns
  * the workspace poll for `/tasks` and its children — the inbox, the composer, a task's detail —
  * and `SettingsLayout` owns the workspace and environment polls for `/settings/*`. Each index
- * route is its area's default pane: the inbox for tasks, the configuration overview for settings.
+ * route is its area's default pane: the inbox for tasks, Organization for settings.
  *
  * Deep links work with no server change — `server/src/app.ts` already serves index.html for any
  * non-`/api/` 404, and `requirementFor()` treats every path outside `/api/` as open, so
@@ -81,16 +75,15 @@ export const appRoutes: RouteObject[] = createRoutesFromElements(
             }
         >
             <Route index element={<DashboardPage />} />
-            {/* The organization's settings tree (issues 150 and 180): one sidenav item — an
-                overview index, then four sections. */}
+            {/* The organization's settings tree (issues 150 and 180): one sidenav item and its
+                sections; the bare address opens Organization. */}
             <Route path="settings" element={<SettingsLayout />}>
-                <Route index element={<SettingsOverviewPage />} />
-                <Route path="organization" element={<SettingsOrganizationPage />} />
+                <Route index element={<Navigate to="/settings/organization" replace />} />
+                {organizationRoutes}
                 <Route path="workspace" element={<SettingsWorkspacePage />} />
                 <Route path="providers" element={<SettingsProvidersPage />} />
                 <Route path="integrations">
                     <Route index element={<SettingsIntegrationsPage />} />
-                    <Route path="available" element={<SettingsIntegrationsCatalogPage />} />
                     <Route path=":provider/:connectionId" element={<SettingsIntegrationDetailPage />} />
                 </Route>
                 <Route path="repos" element={<SettingsRepositoriesPage />} />
@@ -109,14 +102,6 @@ export const appRoutes: RouteObject[] = createRoutesFromElements(
                 <Route index element={<TaskInboxPage />} />
                 <Route path="new" element={<TaskComposerPage />} />
                 <Route path=":id" element={<TaskDetailPage />} />
-            </Route>
-            {/* Batches (docs/batches.md): the list, a blank draft, and one batch — a draft opens its
-                editor, a started batch its monitor. `new` precedes `:id` for the reason tasks' does. Behind
-                the deployment flag: off, `BatchesGate` redirects to the dashboard. */}
-            <Route path="batches" element={<BatchesGate />}>
-                <Route index element={<BatchesPage />} />
-                <Route path="new" element={<BatchNewPage />} />
-                <Route path=":id" element={<BatchDetailPage />} />
             </Route>
             {/* The member's own account. Reached from the app bar's user menu, not the sidenav:
                 it is personal, not a section of the dashboard — `/settings/*` is the

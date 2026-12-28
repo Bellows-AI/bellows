@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import { SettingsAgentPage } from '../src/pages/SettingsAgentPage.js';
 import { SettingsAgentsPage } from '../src/pages/SettingsAgentsPage.js';
-import { inSettings, inShell, renderPage, stubFetch, type FetchHandler } from './dom.js';
+import { expectQuietSettingsCopy, inSettings, inShell, renderPage, stubFetch, type FetchHandler } from './dom.js';
 import {
     boardHandler,
     installationRepo,
@@ -63,6 +63,8 @@ interface AgentStore {
     workflowsDown?: boolean;
     /** The repository skills read answers 503. */
     skillsDown?: boolean;
+    /** What the skills read answers when it succeeds; the default is one built-in and nothing left out. */
+    skillsBody?: { skills: unknown[]; repoError: string | null; unreadable: string[] };
 }
 
 const SKILLS_PATH = /^\/api\/repos\/[^/]+\/[^/]+\/skills/;
@@ -90,11 +92,11 @@ const agentsRoutes =
         if (method === 'GET' && SKILLS_PATH.test(url)) {
             return store.skillsDown
                 ? { status: 503, body: { error: 'Skills are unavailable' } }
-                : {
+                : (store.skillsBody ?? {
                       skills: [{ name: 'factory-fix', description: 'Fix an issue', source: 'builtin' }],
                       repoError: null,
                       unreadable: [],
-                  };
+                  });
         }
         if (method === 'POST' && url === '/api/agents') {
             if (store.refuse) return store.refuse;
@@ -152,24 +154,34 @@ describe('the agents list', () => {
             ],
         });
         const table = await screen.findByRole('table', { name: 'Agents' });
+        expectQuietSettingsCopy();
         const headers = within(table)
             .getAllByRole('columnheader')
             .map((th) => th.textContent);
         expect(headers).toEqual(['Name', 'Repositories', 'Runtime and model', 'Enabled', 'Actions']);
         const [, first, second] = within(table).getAllByRole('row');
         expect(first?.textContent).toContain('Claude Code');
+        expect(first?.textContent).not.toContain('triage');
+        expect(second?.textContent).not.toContain('review');
         expect(first?.textContent).toContain('claude-sonnet-5-5');
         expect(second?.textContent).toContain('acme/web +1');
         expect(second?.textContent).toContain('Executor default');
         expect(screen.getByRole('button', { name: 'New agent' })).toBeTruthy();
-        expect(within(table).getAllByRole('button', { name: 'Edit' })).toHaveLength(2);
+        expect(within(table).queryByRole('button', { name: 'Edit' })).toBeNull();
+        for (const row of [first, second]) {
+            expect(row?.classList.contains('row-link')).toBe(true);
+            expect(within(row!).getAllByRole('link')).toHaveLength(1);
+        }
+        expect(within(first!).getByRole('link').getAttribute('href')).toMatch(/^\/settings\/agents\/.+/);
+        expect(within(first!).getByRole('link').classList.contains('row-link-target')).toBe(true);
     });
 
     it('shows a member the list read-only', async () => {
         mount(MEMBER_ROLE, { agents: [agent()] });
         const table = await screen.findByRole('table', { name: 'Agents' });
         expect(screen.queryByRole('button', { name: 'New agent' })).toBeNull();
-        expect(within(table).getByRole('button', { name: 'View' })).toBeTruthy();
+        expect(within(table).queryByRole('button', { name: 'View' })).toBeNull();
+        expect(within(table).getAllByRole('link')).toHaveLength(1);
         expect((screen.getByRole('switch', { name: 'Enable Triage' }) as HTMLInputElement).disabled).toBe(true);
         expect(screen.queryByRole('button', { name: /^Actions for/ })).toBeNull();
     });
@@ -422,6 +434,31 @@ describe('the agent form', () => {
         ).toBe(true);
     });
 
+    it('keeps Max length and Untrusted text under Advanced, open when one is set or the form is invalid', async () => {
+        const user = userEvent.setup();
+        mountForm(ADMIN_ROLE, '/settings/agents/new', { agents: [] });
+        await user.click(await screen.findByRole('button', { name: 'Add parameter' }));
+        const advanced = screen.getByText('Advanced').closest('details') as HTMLDetailsElement;
+        expect(advanced.open).toBe(false);
+        expect(within(advanced).getByLabelText('Max length')).toBeTruthy();
+        expect(within(advanced).getByRole('checkbox', { name: 'Untrusted text' })).toBeTruthy();
+        // A person reaches it: open the summary, then the field takes input.
+        await user.click(within(advanced).getByText('Advanced'));
+        expect(advanced.open).toBe(true);
+        await user.type(within(advanced).getByLabelText('Max length'), '200');
+        expect((within(advanced).getByLabelText('Max length') as HTMLInputElement).value).toBe('200');
+    });
+
+    it('opens Advanced on submit when the form is invalid, so a hidden field can take focus', async () => {
+        const user = userEvent.setup();
+        mountForm(ADMIN_ROLE, '/settings/agents/new', { agents: [] });
+        await user.click(await screen.findByRole('button', { name: 'Add parameter' }));
+        const advanced = screen.getByText('Advanced').closest('details') as HTMLDetailsElement;
+        expect(advanced.open).toBe(false);
+        await user.click(screen.getByRole('button', { name: 'Save agent' }));
+        await waitFor(() => expect(advanced.open).toBe(true));
+    });
+
     it('offers only organization workflows and sends the parameter map', async () => {
         const user = userEvent.setup();
         const stored = agent();
@@ -484,6 +521,30 @@ describe('the agent form', () => {
         expect(await screen.findByRole('button', { name: 'Remove acme/old' })).toBeTruthy();
         expect(await screen.findByText('Skills are unavailable')).toBeTruthy();
         expect((screen.getByRole('checkbox', { name: 'legacy' }) as HTMLInputElement).checked).toBe(true);
+    });
+
+    describe('the Skills field when nothing can be picked', () => {
+        const open = (skillsBody: NonNullable<AgentStore['skillsBody']>) => {
+            const stored = agent();
+            mountForm(ADMIN_ROLE, `/settings/agents/${stored.id}`, { agents: [stored], skillsBody });
+        };
+
+        it('says "No skills yet." only for a confirmed empty list', async () => {
+            open({ skills: [], repoError: null, unreadable: [] });
+            expect(await screen.findByText('No skills yet.')).toBeTruthy();
+        });
+
+        it('says the skills could not be read, never "none", when the repository read failed', async () => {
+            open({ skills: [], repoError: 'The repository could not be cloned', unreadable: [] });
+            expect(await screen.findByText(/could not be read: The repository could not be cloned/)).toBeTruthy();
+            expect(screen.queryByText('No skills yet.')).toBeNull();
+        });
+
+        it('names the skills that could not be read, never "none"', async () => {
+            open({ skills: [], repoError: null, unreadable: ['broken-skill'] });
+            expect(await screen.findByText(/Could not read these skills: broken-skill/)).toBeTruthy();
+            expect(screen.queryByText('No skills yet.')).toBeNull();
+        });
     });
 
     it('asks before discarding a changed form', async () => {

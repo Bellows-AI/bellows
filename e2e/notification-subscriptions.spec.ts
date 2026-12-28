@@ -31,7 +31,7 @@ interface Scope {
 
 const ORG: Scope = {
     name: 'organization',
-    page: '/settings/organization',
+    page: '/settings/organization/notifications',
     api: '/api/org/notification-subscriptions',
     heading: 'Organization notifications',
     tableLabel: 'Organization notification subscriptions',
@@ -89,17 +89,16 @@ async function lifecycle(page: Page, scope: Scope) {
     await expect(row.getByRole('switch', { name: /^Enabled/ })).toBeChecked();
     await expect(page.getByText(WEBHOOK)).toHaveCount(0);
 
-    // One compact row at desktop width: the event tags share a line, and no cell falls back to the table's mono face.
+    // One compact row at desktop width: the events are plain text, no pill or icon, and no cell falls back to the table's mono face.
     await page.setViewportSize({ width: 1280, height: 900 });
-    const tags = row.locator('[data-label="Events"] .pill');
-    const tops = await tags.evaluateAll((nodes) => nodes.map((node) => Math.round(node.getBoundingClientRect().y)));
-    expect(new Set(tops).size).toBe(1);
+    const events = row.locator('[data-label="Events"]');
+    await expect(events.locator('.pill, svg')).toHaveCount(0);
     expect((await row.boundingBox())!.height).toBeLessThanOrEqual(72);
     const mono = await page.evaluate(() =>
         getComputedStyle(document.documentElement).getPropertyValue('--font-mono').split(',')[0]!.trim()
     );
     for (const target of [
-        tags.first(),
+        events,
         row.getByRole('button', { name: 'Send test notification' }),
         row.locator('[data-label="Channel"]'),
     ]) {
@@ -107,7 +106,7 @@ async function lifecycle(page: Page, scope: Scope) {
             mono.replace(/['"]/g, '')
         );
     }
-    // Phone width: the tags wrap instead of running under the row's actions.
+    // Phone width: the text wraps instead of running under the row's actions.
     await page.setViewportSize({ width: 390, height: 800 });
     await page.screenshot({ path: `${SHOTS}/${scope.shot}-phone.png`, fullPage: true });
     await page.setViewportSize({ width: 1280, height: 900 });

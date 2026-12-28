@@ -15,10 +15,9 @@ describe('PageHeader', () => {
         expect(html({ title: 'Tasks' })).toContain('<header class="page-header"');
     });
 
-    it('renders the eyebrow above the h1', () => {
-        const markup = html({ eyebrow: 'Tasks', title: 'New task' });
-        expect(markup).toContain('page-header-eyebrow');
-        expect(markup.indexOf('page-header-eyebrow')).toBeLessThan(markup.indexOf('<h1'));
+    it('has no eyebrow slot: the title is the first thing in the header', () => {
+        const markup = html({ title: 'New task' });
+        expect(markup).not.toContain('eyebrow');
         expect(markup.match(/<h1/g)?.length).toBe(1);
     });
 
@@ -30,7 +29,6 @@ describe('PageHeader', () => {
 
     it('omitted slots leave no wrappers behind', () => {
         const markup = html({ title: 'Usage overview' });
-        expect(markup).not.toContain('page-header-eyebrow');
         expect(markup).not.toContain('page-header-description');
         expect(markup).not.toContain('page-header-meta');
         expect(markup).not.toContain('page-header-actions');
@@ -50,7 +48,6 @@ describe('PageHeader', () => {
     it('does not hand a blank slot a wrapper even when siblings render', () => {
         const markup = html({ title: 'Tasks', actions: <button type="button">New task</button> });
         expect(markup).toContain('page-header-actions');
-        expect(markup).not.toContain('page-header-eyebrow');
         expect(markup).not.toContain('page-header-description');
         expect(markup).not.toContain('page-header-meta');
     });

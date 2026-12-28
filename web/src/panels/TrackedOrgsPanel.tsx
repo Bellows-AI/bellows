@@ -24,10 +24,6 @@ export function TrackedOrgsPanel({ session }: { session: Session }) {
                           .map((org) => org.name)
                           .join(', ')}.`}
             </p>
-            <p className="muted">
-                Changing the choice re-runs the GitHub sign-in and asks again — the installation list is GitHub's
-                answer, not something this dashboard can list on its own.
-            </p>
             {/* An anchor, not a button, for the same reason LoginGate is: the flow starts with a
                 redirect to github.com, which a fetch cannot follow and the CSP's form-action
                 forbids posting to. */}

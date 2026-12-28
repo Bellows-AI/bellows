@@ -33,6 +33,8 @@ export interface ShellContext {
     session: Session | null;
     /** True until the session check first answers — a null session then means "not yet known". */
     sessionLoading: boolean;
+    /** Why the session read failed, when it did: a null session with this set is unknown, never "signed out". */
+    sessionError: string | null;
     progress: FetchState | null;
     error: string | null;
     /** The one task-overview poll, shared by the tasks pages the way the stats poll is. */
@@ -87,7 +89,7 @@ export function AppShell() {
     // The session for the app bar's user menu. A second `useSession` instance next to the gate's —
     // the account page already does the same; the module-level listener they
     // register is a Set for exactly this reason.
-    const { session, loading: sessionLoading } = useSession();
+    const { session, loading: sessionLoading, error: sessionError } = useSession();
 
     // The mobile navigation drawer's open state (issue 160). It lives HERE — above both the app
     // bar, whose trigger mirrors it as aria-expanded, and the dialog itself — so neither chrome
@@ -102,6 +104,7 @@ export function AppShell() {
         setScope,
         session,
         sessionLoading,
+        sessionError,
         progress,
         error,
         tasks,
@@ -117,11 +120,7 @@ export function AppShell() {
             <a className="skip-link" href="#main-content">
                 Skip to main content
             </a>
-            <SideNav
-                navigation={onTasks ? tasks.navigation : null}
-                session={session}
-                onNavigate={() => setNavOpen(false)}
-            />
+            <SideNav navigation={onTasks ? tasks.navigation : null} onNavigate={() => setNavOpen(false)} />
             <div className="shell-main">
                 <AppBar
                     meta={data?.meta ?? null}
@@ -149,7 +148,6 @@ export function AppShell() {
                 onNavigate={() => setNavOpen(false)}
                 navigation={onTasks ? tasks.navigation : null}
                 meta={data?.meta ?? null}
-                session={session}
             />
         </div>
     );

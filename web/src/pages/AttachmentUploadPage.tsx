@@ -164,9 +164,7 @@ export function AttachmentUploadPage() {
     }
     return (
         <UploadShell headingRef={heading}>
-            <p className="onboarding-purpose">
-                Your app asked for a file. Choose one to hand it over. This link takes one file, once, and expires soon.
-            </p>
+            <p className="onboarding-purpose">This link works once and expires soon.</p>
             {phase.notice ? <StateNote state="error">{phase.notice}</StateNote> : null}
             <AttachmentDropZone className="upload-zone" accepts={() => true} onFiles={take}>
                 <p>Drag a file here, or</p>

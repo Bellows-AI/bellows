@@ -39,19 +39,20 @@ test.afterEach(async ({ page }) => {
     await page.unrouteAll({ behavior: 'ignoreErrors' });
 });
 
-test('an admin adds the organization Jira connection and sees it apart from personal ones', async ({ page }) => {
+test('an admin adds the organization Jira connection and sees it as its own row', async ({ page }) => {
     const { posted } = await serveConnections(page, []);
     await page.goto('/settings/integrations');
-    await page.getByRole('button', { name: 'Add organization Jira connection' }).click();
+    await page.getByRole('button', { name: 'Actions for Jira', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Connect for the whole organization' }).click();
     const dialog = page.getByRole('dialog', { name: 'Add organization Jira connection' });
     await dialog.getByLabel('Jira site').fill(SITE);
     await dialog.getByLabel('Service account email').fill('svc-bot@example.com');
     await dialog.getByLabel('API token').fill('stub-token-1');
     await dialog.getByRole('button', { name: 'Save connection' }).click();
     await expect(dialog).toHaveCount(0);
-    const section = page.getByRole('region', { name: 'Organization connections' });
+    const section = page.getByRole('listitem', { name: new RegExp(`Jira ${SITE}`) });
     await expect(section).toContainText(SITE);
-    await expect(section).toContainText('Added by Admin A on 2026-12-01');
+    await expect(section).toContainText('Connected for the organization');
     expect(posted).toEqual([{ provider: 'jira', site: SITE, email: 'svc-bot@example.com', token: 'stub-token-1' }]);
     await expect(page.locator('body')).not.toContainText('stub-token-1');
     await section.screenshot({ path: `${SHOTS}/org-jira-connection.png` });
@@ -60,7 +61,7 @@ test('an admin adds the organization Jira connection and sees it apart from pers
 test('an organization connection whose token Jira rejected says Needs attention', async ({ page }) => {
     await serveConnections(page, [orgRow(true)]);
     await page.goto('/settings/integrations');
-    const section = page.getByRole('region', { name: 'Organization connections' });
+    const section = page.getByRole('listitem', { name: new RegExp(`Jira ${SITE}`) });
     await expect(section).toContainText('Needs attention');
     await expect(section).toContainText('Jira rejected the token. Replace it to resume tasks.');
     await section.screenshot({ path: `${SHOTS}/org-jira-connection-needs-attention.png` });

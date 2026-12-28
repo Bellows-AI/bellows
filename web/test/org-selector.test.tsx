@@ -38,6 +38,12 @@ describe('OrgSelector', () => {
         expect(html).not.toContain('<option');
     });
 
+    it('does not print the word "org" before the name; the button keeps its accessible name', () => {
+        const html = render(CONFIG);
+        expect(html).not.toContain('>org<');
+        expect(html).toContain('aria-label="Organization: Bellows AI"');
+    });
+
     it('says why it is inactive, not only that it is', () => {
         // A disabled control with no explanation reads as a bug or as a permissions problem.
         const html = render(CONFIG);

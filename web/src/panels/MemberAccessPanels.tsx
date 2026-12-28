@@ -106,37 +106,41 @@ export function RemovedMembersPanel({
     );
 }
 
-/** Copies the link, and says so on the button that was pressed; a refused clipboard leaves the link on screen. */
+/** Copies the link, and says so on the button that was pressed; a refused clipboard sets `refused`, and the panel prints the link. */
 function useCopy(link: string) {
     const [copied, setCopied] = useState<string | null>(null);
+    const [refused, setRefused] = useState(false);
     const copy = async (key: string) => {
         try {
             await navigator.clipboard.writeText(link);
             setCopied(key);
+            setRefused(false);
         } catch {
             setCopied(null);
+            setRefused(true);
         }
     };
-    return { copied, copy };
+    return { copied, refused, copy };
 }
 
-/** The sign-in link and GitHub's members who have not used it; the list's absence is said, never guessed. */
+/** The one invite row (the sign-in link's copy) and GitHub's members who have not used it; the list's absence is said, never guessed. */
 export function InvitationsPanel({ invitations }: { invitations: Invitations }) {
     const { signInUrl, github } = invitations;
-    const { copied, copy } = useCopy(signInUrl ?? '');
+    const { copied, refused, copy } = useCopy(signInUrl ?? '');
     if (signInUrl === null) return null;
     return (
         <section className="panel">
-            <h2>Invite members</h2>
-            <p className="muted">
-                Membership follows GitHub: anyone in the GitHub organization joins by signing in. Share this link.
-            </p>
-            <p>
-                <span className="mono">{signInUrl}</span>{' '}
-                <button type="button" aria-label="Copy sign-in link" onClick={() => void copy('')}>
-                    {copied === '' ? 'Copied' : 'Copy link'}
+            <div className="panel-head">
+                <p>Anyone in your GitHub organization can join by signing in.</p>
+                <button type="button" onClick={() => void copy('')}>
+                    {copied === '' ? 'Copied' : 'Copy invite link'}
                 </button>
-            </p>
+            </div>
+            {refused ? (
+                <p className="invite-link-fallback">
+                    Copy this link: <span className="mono">{signInUrl}</span>
+                </p>
+            ) : null}
             {github.state === 'unavailable' ? (
                 <p className="muted">GitHub's member list is unavailable: {github.reason}.</p>
             ) : github.people.length === 0 ? (

@@ -108,6 +108,29 @@ const rules = (css: string): Array<[string, string]> => {
     return parsed;
 };
 
+/** Left-edge stripes: a `border-left` / `border-inline-start` (or its `-width`) above 1px, or an inset
+ * box-shadow that offsets along x only. A 1px `--line` divider and an all-sides `border` are fine. */
+const LEFT_EDGE_RE = /(?:border-left|border-inline-start)(?:-width)?\s*:\s*([^;}]+)/g;
+const INSET_LEFT_RE = /inset\s+(-?[\d.]+)px\s+0(?:px)?(?=\s|;|,|$)/g;
+/** The trailing-`inset` spelling: `3px 0 0 <color> inset`. */
+const TRAILING_INSET_LEFT_RE = /(?<![\w.-])(-?[\d.]+)px\s+0(?:px)?\s+0(?:px)?\s+[^;,}]*\binset\b/g;
+const leftStripesIn = (css: string): string[] => {
+    const found: string[] = [];
+    for (const [prelude, body] of rules(stripComments(css))) {
+        for (const match of body.matchAll(LEFT_EDGE_RE)) {
+            const widths = [...match[1]!.matchAll(/(-?[\d.]+)px/g)].map((m) => Number(m[1]));
+            if (widths.some((w) => w > 1)) found.push(`${prelude} { ${match[0].trim()} }`);
+        }
+        for (const match of body.matchAll(INSET_LEFT_RE)) {
+            if (Number(match[1]) !== 0) found.push(`${prelude} { ${match[0].trim()} }`);
+        }
+        for (const match of body.matchAll(TRAILING_INSET_LEFT_RE)) {
+            if (Number(match[1]) !== 0) found.push(`${prelude} { ${match[0].trim()} }`);
+        }
+    }
+    return found;
+};
+
 /** One file's color-literal violations: every match of either color syntax that falls outside
  * the token spans (`styles/tokens.css` only has any; every other file has none, so its spans are
  * empty and every match is a violation). Split out of the `it` below so its own nested loops do
@@ -236,16 +259,24 @@ const LANE_TOUCH_TARGETS: Record<string, string[]> = {
         '.chart-disclosure summary',
     ],
     'styles/regions/entry.css': ['.login-button', '.onboarding-actions button', '.onboarding-org-summary'],
-    'styles/regions/batches.css': [
-        '.batch-new',
-        '.batch-actions button',
-        '.batch-field input',
-        '.batch-field select',
-        '.batch-field textarea',
-    ],
 };
 
 describe('the stylesheet', () => {
+    it('no rule draws a left stripe', () => {
+        expect(leftStripesIn(shippedCss())).toEqual([]);
+    });
+
+    it('recognizes a left stripe and only a left stripe', () => {
+        expect(leftStripesIn('.a { border-left: 3px solid red; }')).toHaveLength(1);
+        expect(leftStripesIn('.a { border-inline-start-width: 2px; }')).toHaveLength(1);
+        expect(leftStripesIn('.a { box-shadow: inset 3px 0 0 red; }')).toHaveLength(1);
+        expect(leftStripesIn('.a { box-shadow: 3px 0 0 red inset; }')).toHaveLength(1);
+        expect(leftStripesIn('.a { box-shadow: 0 1px 0 red inset; }')).toEqual([]);
+        expect(leftStripesIn('.a { border-left: 1px solid var(--line); }')).toEqual([]);
+        expect(leftStripesIn('.a { border-inline-start: 0; }')).toEqual([]);
+        expect(leftStripesIn('.a { border: 2px solid red; }')).toEqual([]);
+    });
+
     it('keeps every color literal inside the token blocks', () => {
         // Comments are scanned too: prose in the stylesheets never quotes a raw color value —
         // a value a comment needs belongs in docs/design-system.md, which is not scanned.
@@ -388,7 +419,6 @@ describe('the stylesheet — sizing and motion (#189)', () => {
         expect(body('.page')).toMatch(/max-width:\s*var\(--page-dense\)/);
         expect(body('.settings-content')).toMatch(/max-width:\s*var\(--page-standard\)/);
         expect(body('.chat-input')).toMatch(/max-width:\s*var\(--page-form\)/);
-        expect(body('.composer-heading')).toMatch(/max-width:\s*var\(--page-form\)/);
         const literal = [...stripComments(shippedCss()).matchAll(/^\s*max-width:\s*(\d+)px/gm)].filter(
             (m) => Number(m[1]) >= 600
         );
@@ -400,7 +430,7 @@ describe('the stylesheet — sizing and motion (#189)', () => {
     describe('type, space and touch tokens', () => {
         const SPACE_SCALE = [4, 8, 12, 16, 24, 32, 48];
         /** The off-scale px values a spacing declaration (padding, margin, gap) still spells. */
-        const OFF_SCALE_CEILING = 115;
+        const OFF_SCALE_CEILING = 103;
         const outsideTokens = () => stripComments(shippedCss());
         const spacingValues = (css: string) =>
             [...css.matchAll(/(?:^|[\s;{])(?:padding|margin|gap|row-gap|column-gap)(?:-[a-z]+)*:([^;}]+)/gm)].map(
@@ -682,7 +712,7 @@ describe('the stylesheet — sizing and motion (#189)', () => {
             const hover = all.find(([prelude]) => prelude.includes(`${variant}:hover:not(:disabled)`));
             expect(hover?.[1], `${variant} hover fill`).toContain('var(--surface-hover)');
         }
-        for (const verdict of ['.chat-done', '.chat-stop', '.chat-remove']) {
+        for (const verdict of ['.chat-stop', '.chat-remove']) {
             expect(body(verdict), `${verdict} rests transparent`).toMatch(/background\s*:\s*transparent/);
         }
         const ring = all.find(([prelude]) => /:where\([^)]*\bbutton\b[^)]*\):focus-visible/.test(prelude));
@@ -693,41 +723,46 @@ describe('the stylesheet — sizing and motion (#189)', () => {
         }
     });
 
-    it('rests the settings overview rows flat on dividers, with no raised box around them', () => {
-        const css = stripComments(readFileSync(join(webSrc, 'styles/regions/settings.css'), 'utf8'));
-        const all = rules(css);
-        const body = (selector: string) => all.find(([prelude]) => prelude.trim() === selector)?.[1] ?? '';
-        expect(body('.settings-rows')).not.toMatch(/background|border\s*:|border-radius/);
-        expect(body('.settings-row-item + .settings-row-item')).toMatch(/border-top\s*:\s*1px solid var\(--line\)/);
+    it('a borderless button variant draws no hairline shadow', () => {
+        // The base button's light-theme `--shadow-hairline` paints a faint box around any variant that drops its
+        // frame; a bare class skin on a button that sets border 0/none/transparent restates `box-shadow: none`.
+        const BUTTON_SKIN = /button|trigger|picker|toggle|step|option|chip|add|close|dismiss|action|retry/;
+        const FRAME_OFF = /border(?:-color)?:\s*[^;]*transparent|background:\s*transparent|border:\s*(?:0|none)\b/;
+        const missing = rules(stripComments(shippedCss()))
+            .filter(([prelude, body]) => BUTTON_SKIN.test(prelude) && !prelude.includes(':') && FRAME_OFF.test(body))
+            .filter(([, body]) => !/box-shadow/.test(body))
+            .map(([prelude]) => prelude.trim().replace(/\s+/g, ' '));
+        expect(missing).toEqual([]);
     });
 
-    it('rests the integration cards on the soft tier with a quiet 32px provider mark', () => {
+    it('a tab draws no box', () => {
+        const all = rules(stripComments(shippedCss()));
+        const rule = all.find(([prelude]) => prelude.includes(".tabs [role='tab']") && !prelude.includes(':'));
+        const text = rule?.[1] ?? '';
+        expect(rule?.[0]).toContain(".tabs [role='radio']");
+        expect(text).toMatch(/border\s*:\s*0\s*;/);
+        expect(text.indexOf('border: 0')).toBeLessThan(text.indexOf('border-bottom: 2px solid transparent'));
+        expect(text).toMatch(/box-shadow\s*:\s*none/);
+    });
+
+    it('sets the integration rows on dividers inside one panel, with a quiet 32px provider mark', () => {
         const css = stripComments(readFileSync(join(webSrc, 'styles/regions/settings.css'), 'utf8'));
         const all = rules(css);
         const body = (selector: string) => all.find(([prelude]) => prelude.trim() === selector)?.[1] ?? '';
-        expect(body('.integration-card')).toMatch(/background\s*:\s*var\(--surface-soft\)/);
-        expect(body('.integration-card')).not.toMatch(/border\s*:\s*1px|surface-raised/);
-        expect(body('.integration-card:hover')).toContain('var(--surface-hover)');
+        expect(body('.integration-card')).toMatch(/border-top\s*:\s*1px solid var\(--line\)/);
+        expect(body('.integration-card')).not.toMatch(/background|surface-raised/);
         expect(body('.provider-mark')).toMatch(/height\s*:\s*32px/);
         expect(body('.provider-mark')).toMatch(/width\s*:\s*32px/);
         expect(body('.provider-mark')).not.toMatch(/border\s*:/);
     });
 
-    it('paints the repos table sticky column on the canvas it sits on, not a raised tier', () => {
+    it('keeps the repos table free of a sticky column: the name is the row’s only control', () => {
         const css = stripComments(readFileSync(join(webSrc, 'styles/regions/settings.css'), 'utf8'));
         // The env editor's save bar floats over the list on purpose: raised, with its shadow.
         const sticky = rules(css).filter(
             ([prelude, text]) => /position\s*:\s*sticky/.test(text) && prelude.trim() !== '.env-savebar'
         );
-        expect(sticky.length).toBeGreaterThan(0);
-        for (const [prelude, text] of sticky) {
-            expect(text, prelude).toMatch(/background\s*:\s*var\(--surface\)/);
-            expect(text, prelude).not.toMatch(/surface-raised|box-shadow/);
-        }
-        const configured = rules(css).find(
-            ([p]) => p.trim() === 'table.repo-table tr.repo-row-configured td:last-child'
-        );
-        expect(configured?.[1]).not.toContain('surface-raised');
+        expect(sticky.map(([prelude]) => prelude)).toEqual([]);
     });
 
     it('draws the chat input as one rounded card the field sits bare inside, its chips on the shared quiet trigger', () => {
@@ -911,7 +946,6 @@ describe('the style system file ownership (#321)', () => {
         './styles/regions/settings.css',
         './styles/regions/dashboard.css',
         './styles/regions/entry.css',
-        './styles/regions/batches.css',
         './styles/touch-targets.css',
         './styles/platform.css',
     ];
@@ -1142,13 +1176,14 @@ describe('the design-system inventory', () => {
             expect(preludes).not.toContain('.env-savebar-actions button');
             expect(preludes).not.toContain('.settings-actions button, .repo-table button');
         }
+        // A long repository name wraps inside its button instead of pushing the row wide.
         const settings = rules(stripComments(readFileSync(join(webSrc, 'styles/regions/settings.css'), 'utf8')));
         expect(
             settings.some(
                 ([prelude, text]) =>
                     prelude.replace(/\s+/g, ' ').trim() === '.repo-table button' && /white-space:\s*nowrap/.test(text)
             )
-        ).toBe(true);
+        ).toBe(false);
     });
 
     it('puts every action row on the shared .action-row primitive', () => {
@@ -1204,5 +1239,29 @@ describe('the inline variables editor', () => {
 
     it('no longer carries the modal rules', () => {
         expect(css).not.toMatch(/\.env-dialog/);
+    });
+});
+
+describe('removed ideas have no caller', () => {
+    // Ideas the UI cleanup deleted: a page kicker, the settings row list, the defaults strip and the
+    // integrations catalog address. Tests that assert their absence are the one place a name may stay.
+    const REMOVED = ['eyebrow', 'settings-row', 'defaults-strip', 'integrations/available'];
+    const root = fileURLToPath(new URL('../..', import.meta.url));
+    const scanned = (dir: string, extension: RegExp, skip: (path: string) => boolean = () => false) =>
+        walkFiles(join(root, dir)).filter((path) => extension.test(path) && !skip(path));
+
+    it('names none of them in the app, the specs, the user docs or the lane docs', () => {
+        const files = [
+            ...scanned('web/src', /\.(css|ts|tsx)$/),
+            ...scanned('e2e', /\.(ts|tsx|mjs)$/, (path) => path.includes('/fixtures/')),
+            ...scanned('site', /\.(md|mdx)$/, (path) => path.includes('node_modules')),
+            ...scanned('docs', /\.md$/),
+        ];
+        expect(files.length).toBeGreaterThan(0);
+        const found = files.flatMap((path) => {
+            const text = readFileSync(path, 'utf8');
+            return REMOVED.filter((word) => text.includes(word)).map((word) => `${path.slice(root.length)}: ${word}`);
+        });
+        expect(found).toEqual([]);
     });
 });

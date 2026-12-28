@@ -110,27 +110,12 @@ export function ProviderConnectionPart({ draft, orgName }: { draft: ProviderConn
                     className="field"
                     type="text"
                     value={draft.name}
-                    aria-describedby={`${ids}-name-help`}
                     onChange={(event) => draft.setName(event.target.value)}
                 />
-                <p className="picker-help" id={`${ids}-name-help`}>
-                    A name already in use is refused, never overwritten.
-                </p>
             </div>
-            <p className="picker-help">
-                {draft.scope === 'org'
-                    ? 'Saved as an organization connection. '
-                    : 'Saved as your personal connection. '}
-                Nobody — admins included — can read the key back; you can only replace it.
-            </p>
+            <p className="picker-help">Nobody — admins included — can read the key back; you can only replace it.</p>
             {!needsBase && provider !== 'subscription' ? (
-                <AdvancedBase
-                    ids={ids}
-                    name="the connection"
-                    value={draft.baseUrl}
-                    hidden={false}
-                    onChange={draft.setBaseUrl}
-                />
+                <AdvancedBase ids={ids} value={draft.baseUrl} hidden={false} onChange={draft.setBaseUrl} />
             ) : null}
         </>
     );

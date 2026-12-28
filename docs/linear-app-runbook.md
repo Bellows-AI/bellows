@@ -45,7 +45,7 @@ on a real deployment.
 
 ## 4. Check it
 
-1. Sign in, Settings, Integrations, Browse integrations, the Linear card's Connect, Continue to Linear.
+1. Sign in, Settings, Integrations, the Linear row's Connect, Continue to Linear.
 2. Pick the workspace and approve the consent. The page returns to Integrations with "Linear connected." and one card
    for that workspace, labelled with its `urlKey`.
 3. "Allow adding comments" on a connection's page asks Linear again with `write` added; the row then shows `write`.

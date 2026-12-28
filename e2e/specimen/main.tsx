@@ -328,10 +328,6 @@ const CELLS: Record<Row, Partial<Record<Column, ReactNode>>> = {
                     <Icon name="check-circle" size={14} />
                     Done
                 </span>
-                <span className="pill pill-question">
-                    <Icon name="info" size={14} />
-                    Question
-                </span>
             </>
         ),
         'Long content': <span className="pill pill-accent">{LONG_LABEL}</span>,
@@ -438,7 +434,6 @@ function Specimen() {
     return (
         <main className="page">
             <PageHeader
-                eyebrow="Design system"
                 title="Component states"
                 description="Every shared primitive in every state, from the app's own stylesheet."
             />

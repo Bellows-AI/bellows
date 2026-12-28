@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { getSkill, type SkillDoor, type SkillFile, type StoredSkill } from '../api/skills.js';
+import { Skeleton } from '../components/Skeleton.js';
 import { StateNote } from '../components/StateNote.js';
 import { commitDate } from '../format.js';
 import { shortSha } from '../settings/skill-rows.js';
@@ -100,7 +101,7 @@ export function StoredSkillView({
         };
     }, [door, id]);
 
-    if (loaded.status === 'loading') return <StateNote state="loading">Loading {name}…</StateNote>;
+    if (loaded.status === 'loading') return <Skeleton shape="card" size="form" label={`Loading ${name}…`} />;
     if (loaded.status === 'error') {
         return (
             <>

@@ -26,13 +26,13 @@ function Freshness({ data, now }: { data: StatsPayload | null; now: Date }) {
 }
 
 /**
- * The analytics toolbar: one panel carrying Range, Scope, the repository coverage and the
- * freshness stamp — and, below it, the rendered-data summary sentence.
+ * The analytics toolbar: one panel carrying Range, Scope (only where a second option exists), the
+ * repository coverage — said once, here — and the freshness stamp. Below it sits the polite live
+ * region, empty unless a selection change is pending.
  *
  * The toolbar owns no fetching and no stats request state: it renders the selection it is handed
  * and reports changes upward. Repository coverage is informational text (what the figures
- * combine), not a filter — there is no picker, no query parameter, no local selection here. The
- * exact repository names stay in the page header, which is the place that interprets them.
+ * combine), not a filter — there is no picker, no query parameter, no local selection here.
  */
 export function AnalyticsToolbar({
     range,
@@ -42,7 +42,7 @@ export function AnalyticsToolbar({
     hasPersonalScope,
     data,
     now,
-    summary,
+    pendingChange,
 }: {
     range: RangeSelection;
     onRangeChange: (next: RangeSelection) => void;
@@ -55,23 +55,16 @@ export function AnalyticsToolbar({
     data: StatsPayload | null;
     /** The page's one clock tick, for the relative freshness copy. */
     now: Date;
-    /** The rendered-data sentence from payload meta, or null before the first successful read. */
-    summary: string | null;
+    /** "Updating to …" while the requested selection is ahead of the rendered one, else null. */
+    pendingChange: string | null;
 }) {
     return (
         <>
             <div className="analytics-toolbar">
                 <RangeSelector range={range} onChange={onRangeChange} />
-                {hasPersonalScope ? (
-                    <ScopeToggle scope={scope} onChange={onScopeChange} />
-                ) : (
-                    // AUTH_MODE=none has no personal scope, so a Me option could never work. The
-                    // selected scope still shows, as the read-only value it is.
-                    <div className="toolbar-group">
-                        <span className="toolbar-label">Scope</span>
-                        <span className="toolbar-value">Organization</span>
-                    </div>
-                )}
+                {/* AUTH_MODE=none has no personal scope, so a Me option could never work and a
+                    Scope with one option is not a choice. */}
+                {hasPersonalScope ? <ScopeToggle scope={scope} onChange={onScopeChange} /> : null}
                 {/* Coverage is a fact about the figures, so the dot only lights once it is known. */}
                 <p className="toolbar-coverage">
                     {data ? (
@@ -85,11 +78,11 @@ export function AnalyticsToolbar({
                 </p>
                 <Freshness data={data} now={now} />
             </div>
-            {/* Mounted from the start, empty before the first payload: some screen readers
+            {/* Mounted from the start and empty until a change is pending: some screen readers
                 ignore content inserted into a live region that did not already exist, and the
-                first "Updating to …" transition is exactly what must be announced. */}
+                "Updating to …" transition is exactly what must be announced. */}
             <p className="analytics-summary" aria-live="polite">
-                {summary ?? ''}
+                {pendingChange ?? ''}
             </p>
         </>
     );

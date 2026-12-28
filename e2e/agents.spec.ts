@@ -106,6 +106,23 @@ async function stubBoard(page: Page): Promise<AgentView[]> {
     return held;
 }
 
+test('with no skills to pick, the form says so in one muted line and draws no empty list', async ({ page }) => {
+    await stubBoard(page);
+    // Registered after the board's own, so it answers first: the read succeeds and finds nothing.
+    await page.route('**/api/repos/acme/web/skills*', (route) =>
+        route.fulfill({ json: { skills: [], repoError: null, unreadable: [] } })
+    );
+    await page.goto('/settings/agents/new');
+    await expect(page.getByRole('heading', { name: 'New agent' })).toBeVisible();
+    await choose(page, /^Add repository: /, 'acme/web');
+    await choose(page, /^Default repository: /, 'acme/web');
+    await choose(page, /^Executor: /, EXECUTOR);
+    const skills = page.locator('fieldset', { has: page.locator('legend', { hasText: /^Skills$/ }) });
+    await expect(skills.getByText('No skills yet.')).toBeVisible();
+    await expect(skills.locator('.agent-checklist')).toHaveCount(0);
+    await page.screenshot({ path: `${SHOTS}/agents-form-no-skills.png`, fullPage: true });
+});
+
 test('an admin creates, edits, disables and deletes an agent', async ({ page }) => {
     const problems = watchConsole(page);
     const held = await stubBoard(page);
@@ -120,6 +137,7 @@ test('an admin creates, edits, disables and deletes an agent', async ({ page }) 
     await expect(page.getByLabel('Slug')).toHaveValue('triage-issues');
     await page.getByRole('button', { name: 'Add parameter' }).click();
     await page.getByLabel('Parameter name').fill('issue');
+    await page.locator('details.picker-advanced', { hasText: 'Untrusted text' }).locator('summary').click();
     await page.getByRole('checkbox', { name: 'Untrusted text' }).check();
     await page.getByLabel('Prompt template').fill('Triage {{param.issue}} and report.');
     await expect(page.getByLabel('Rendered prompt, sample values')).toContainText(
@@ -141,7 +159,18 @@ test('an admin creates, edits, disables and deletes an agent', async ({ page }) 
     await expect(toggle).not.toBeChecked();
     await expect.poll(() => held[0]?.enabled).toBe(false);
 
-    await page.getByRole('row').filter({ hasText: 'Triage issues' }).getByRole('button', { name: 'Edit' }).click();
+    // The whole row opens the agent; the switch and the menu keep their own clicks.
+    await expect(toggle).not.toBeChecked();
+    await toggle.click();
+    await expect(toggle).toBeChecked();
+    await expect(page).toHaveURL(/\/settings\/agents$/);
+    await page.getByRole('button', { name: 'Actions for Triage issues' }).click();
+    await expect(page.getByRole('menuitem', { name: 'Delete' })).toBeVisible();
+    await expect(page).toHaveURL(/\/settings\/agents$/);
+    await page.keyboard.press('Escape');
+    await page.getByRole('row').filter({ hasText: 'Triage issues' }).getByRole('cell').nth(1).click({ force: true });
+    // `force`: the stretched link covers the cell, so Playwright's own hit test would refuse; the mouse still lands on it.
+    await expect(page).toHaveURL(/\/settings\/agents\/[^/]+$/);
     await page.getByLabel('Name', { exact: true }).fill('Triage and label');
     await page.getByRole('button', { name: 'Save agent' }).click();
     await expect(page.getByRole('row').filter({ hasText: 'Triage and label' })).toBeVisible();

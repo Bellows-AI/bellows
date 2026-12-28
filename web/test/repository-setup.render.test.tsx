@@ -8,7 +8,6 @@ import {
     RepositoryListNotices,
     RepositorySetupList,
 } from '../src/components/RepositorySetup.js';
-import { NOT_AVAILABLE } from '../src/components/repository-setup.js';
 import { expectNoPlaceholder } from './fixtures.js';
 
 /**
@@ -40,6 +39,7 @@ const list = (overrides: Record<string, unknown> = {}) =>
             configured={null}
             onConfigure={() => {}}
             loaded={true}
+            firstRead={false}
             countText={null}
             more={{ hasMore: false, loadingMore: false, error: null, onEnd: () => {}, onRetry: () => {} }}
             {...overrides}
@@ -49,16 +49,13 @@ const list = (overrides: Record<string, unknown> = {}) =>
 describe('RepositoryListNotices', () => {
     it('organization and installation access render as inline header meta, not a key-value card', () => {
         const html = render(
-            <RepositoryHeaderMeta
-                organization="Acme"
-                installation={{ account: 'acme', repositorySelection: 'selected' }}
-            />
+            <RepositoryHeaderMeta installation={{ account: 'acme', repositorySelection: 'selected' }} />
         );
-        expect(html).toContain('Organization: Acme');
+        expect(html).not.toContain('Organization:');
         expect(html).toContain('Installation: acme — access to selected repositories.');
         expect(html).not.toContain('<dl');
         expect(html).not.toContain('repo-scope');
-        expect(render(<RepositoryHeaderMeta organization={null} installation={null} />)).toBe('');
+        expect(render(<RepositoryHeaderMeta installation={null} />)).toBe('');
     });
 
     it('says the list is cached, and why, when the last refresh failed', () => {
@@ -67,10 +64,7 @@ describe('RepositoryListNotices', () => {
         expect(html).toContain('GitHub is unreachable');
     });
 
-    it('carries the list posture (loading, or a hard failure) when there is one', () => {
-        expect(notices({ listNotice: { state: 'loading', text: 'Loading repositories…' } })).toMatch(
-            /role="status">Loading repositories…/
-        );
+    it('carries a hard failure when there is one, and never a loading line above the search', () => {
         expect(notices({ listNotice: { state: 'error', text: 'Could not reach GitHub' } })).toMatch(
             /role="alert">Could not reach GitHub/
         );
@@ -86,12 +80,22 @@ describe('RepositoryListNotices', () => {
 });
 
 describe('RepositorySetupList', () => {
+    it('holds the first read as a skeleton below the search field, and a later search keeps its place quiet', () => {
+        const first = list({ shown: [], loaded: false, firstRead: true });
+        expect(first.indexOf('Search repositories')).toBeLessThan(first.indexOf('skeleton-row'));
+        expect(first).toContain('Loading repositories…');
+        const later = list({ shown: [], loaded: false, firstRead: false });
+        expect(later).not.toContain('skeleton');
+        expect(later).not.toContain('Loading repositories…');
+    });
+
     it('names the list and gives every row its repository, branch and Configure', () => {
         const html = list({ repos: [repo(), repo({ name: 'api', defaultBranch: 'trunk' })] });
         expect(html).toContain('aria-label="Tracked repositories"');
         expect(html).toContain('acme/web');
         expect(html).toContain('>main<');
-        expect(html).toMatch(/<button[^>]*>Configure<svg/);
+        expect(html).toMatch(/<button[^>]*>.*acme\/web<\/button>/);
+        expect(html).not.toContain('Configure');
         for (const label of ['Repository', 'Branch']) expect(html).toContain(`<th scope="col">${label}</th>`);
     });
 
@@ -100,21 +104,21 @@ describe('RepositorySetupList', () => {
             repos: [repo(), repo({ name: 'api', private: true })],
             shown: [repo(), repo({ name: 'api', private: true })],
         });
-        expect(html).toMatch(/<span class="pill">Public<\/span>/);
-        expect(html).toMatch(/<span class="pill">Private<\/span>/);
+        expect(html).not.toContain('Public');
+        expect(html).toMatch(/<span class="muted">Private<\/span>/);
         expect(html).not.toContain('>private<');
         expect(html.match(/<td data-label="Repository">.*?<\/td>/)?.[0]).toContain('class="icon"');
         expect(html.match(/<td data-label="Branch">.*?<\/td>/)?.[0]).toContain('class="icon"');
     });
 
-    it('search is an icon field, and Configure keeps one button per row with no nested interactive element', () => {
+    it('search is an icon field, and the name is the one button per row with no nested interactive element', () => {
         const html = list();
         expect(html).toContain('class="search-field"');
         expect(html).toContain('for="repo-setup-search"');
         const row = html.match(/<tbody>.*<\/tbody>/)?.[0] ?? '';
         expect(row.match(/<button/g)).toHaveLength(1);
         expect(row).not.toMatch(/<a[ >]/);
-        expect(row).toMatch(/<button[^>]*>Configure<svg/);
+        expect(row).toMatch(/<button[^>]*aria-current="false"[^>]*>/);
         expect(html).toContain('data-compact');
     });
 
@@ -141,13 +145,13 @@ describe('RepositorySetupList', () => {
             shown: [repo({ private: true })],
             configured: 'acme/web',
         });
-        expect(html).toContain('class="pill">Private<');
+        expect(html).toContain('class="muted">Private<');
         expect(html).toContain('aria-current="true"');
     });
 
-    it('never fakes a branch: an unreported default says Not available', () => {
+    it('hides an unreported default branch: no placeholder, no Not available', () => {
         const html = list({ repos: [repo({ defaultBranch: null })], shown: [repo({ defaultBranch: null })] });
-        expect(html).toContain(NOT_AVAILABLE);
+        expect(html).not.toContain('Not available');
         expect(html).not.toContain('—');
         expectNoPlaceholder(html);
     });
@@ -203,7 +207,7 @@ describe('RepositoryConfigDetail', () => {
 
     it('carries no checkout facts — nothing is checked out on the board', () => {
         const html = render(<RepositoryConfigDetail repo={{ owner: 'acme', name: 'web' }} />);
-        for (const gone of ['<h3>Checkout</h3>', 'Checkout status', 'Package cache', 'Last commit', NOT_AVAILABLE]) {
+        for (const gone of ['<h3>Checkout</h3>', 'Checkout status', 'Package cache', 'Last commit', 'Not available']) {
             expect(html, gone).not.toContain(gone);
         }
     });

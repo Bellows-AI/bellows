@@ -25,13 +25,11 @@ const PAGES: ReadonlyArray<[string, string]> = [
     ['/', 'page-dashboard'],
     ['/tasks', 'page-inbox'],
     ['/tasks/new', 'page-composer'],
-    ['/settings', 'page-settings-overview'],
     ['/settings/workspace', 'page-settings-workspace'],
     ['/settings/repos', 'page-settings-repos'],
     ['/settings/providers', 'page-settings-providers'],
     ['/settings/organization', 'page-settings-organization'],
     ['/settings/integrations', 'page-settings-integrations'],
-    ['/settings/integrations/available', 'page-settings-integrations-available'],
     ['/account', 'page-account'],
 ];
 
@@ -61,18 +59,11 @@ async function routeAnchor(page: Page, path: string): Promise<void> {
         return;
     }
     await page.locator('main#main-content').waitFor();
-    if (path === '/settings/integrations/available') {
-        // The catalog is a card list, not a panel: its list is the settled layout.
-        await page.locator('.integration-list').first().waitFor();
-        return;
-    }
     // Every other routed page mounts its sections below the shell; a panel is the difference
-    // between a skeleton and the layout the route settles into. The settings overview and the
-    // repositories page have no panel: the compact rows and the tracked list are their settled layout.
+    // between a skeleton and the layout the route settles into. The repositories page has no
+    // panel: the tracked list is its settled layout.
     await page
-        .locator(
-            'main .composer, main section.panel, main .settings-rows, main section[aria-label="Tracked repositories"]'
-        )
+        .locator('main .composer, main section.panel, main section[aria-label="Tracked repositories"]')
         .first()
         .waitFor();
 }
@@ -125,6 +116,16 @@ test.describe('appearance', () => {
     });
 });
 
+test.describe('an old batch link', () => {
+    test('an old batch link opens the dashboard', async ({ page }) => {
+        for (const path of ['/batches', '/batches/new', `/batches/${crypto.randomUUID()}`]) {
+            await page.goto(path);
+            await expect(page).toHaveURL(/\/$/);
+            await expect(page.getByRole('heading', { name: 'Usage overview' })).toBeVisible();
+        }
+    });
+});
+
 test.describe('the desktop shell', () => {
     test('the persistent nav holds 224px and the 48px app bar sticks without an h1', async ({ page }) => {
         await page.goto('/');
@@ -161,14 +162,14 @@ test.describe('the desktop shell', () => {
                 if (width > 900) await expect(page.locator('.sidenav-count')).toBeVisible();
                 await page.screenshot({ path: `${SHOTS}/shell-${theme}-${width}.png` });
                 if (width > 900) continue;
-                // At 390 the drawer is the navigation: open it on /settings, where the Overview
+                // At 390 the drawer is the navigation: open it on /settings/workspace, where the Workspace
                 // item is the current page, and capture the restyled panel.
-                await page.goto('/settings');
+                await page.goto('/settings/workspace');
                 await page.locator('.appbar-trigger').click();
                 const panel = page.locator('.mobile-nav');
                 await expect(panel).toBeVisible();
-                await expect(panel.locator('.sidenav-link .icon')).toHaveCount(4);
-                await expect(panel.locator('[aria-current="page"]')).toHaveText('Overview');
+                await expect(panel.locator('.sidenav-link .icon')).toHaveCount(3);
+                await expect(panel.locator('[aria-current="page"]')).toHaveText('Workspace');
                 await expect(panel.locator('.sidenav-count')).toHaveCount(0);
                 await page.screenshot({ path: `${SHOTS}/drawer-settings-${theme}-${width}.png` });
                 await page.keyboard.press('Escape');
@@ -263,8 +264,9 @@ test.describe('the responsive shell', () => {
             await trigger.click();
             await expect(panel).toBeVisible();
             expect(await panel.locator('.sidenav-task').count()).toBe(0);
-            await expect(panel.getByText(/\d+ running tasks?/)).toBeVisible();
-            await expect(panel.getByText(/\d+ tasks? need/)).toBeVisible();
+            // Counts are sentences, and a zero count is not drawn at all.
+            await expect(panel.locator('.mobile-nav-count').first()).toBeVisible();
+            await expect(panel.locator('.mobile-nav-count', { hasText: /^0 / })).toHaveCount(0);
             await expect(panel.locator('.sidenav-newtask')).toBeVisible();
             await expect(panel.locator('.org-select')).toBeVisible();
 
@@ -430,6 +432,50 @@ test.describe('the task inbox (issue 279)', () => {
         await expect(page).toHaveURL('/tasks');
         await expect(chips).toHaveCount(0);
         await expect(search).toHaveValue('');
+    });
+
+    test('an empty tab names itself and offers no Clear filters; a narrowed one keeps the filter wording', async ({
+        page,
+    }) => {
+        // The organization has tasks (so this is not the first-task state), but the page holds none.
+        await page.route(/\/api\/tasks(\?|$)/, (route) =>
+            route.fulfill({
+                json: {
+                    navigation: { counts: { running: 0, review: 0, past: 2, archived: 2 }, running: [], review: [] },
+                    page: { items: [], nextCursor: null },
+                },
+            })
+        );
+        for (const [url, note] of [
+            ['/tasks', 'Nothing needs your attention'],
+            ['/tasks?state=running', 'Nothing is running'],
+            ['/tasks?state=past', 'No past tasks'],
+            ['/tasks?state=archived', 'No archived tasks'],
+        ] as const) {
+            await page.goto(url);
+            await expect(page.locator('.inbox-empty')).toHaveText(note);
+            await expect(page.getByRole('link', { name: 'Clear filters' })).toHaveCount(0);
+        }
+        await page.goto('/tasks?state=past&q=nothing');
+        await expect(page.locator('.inbox-empty')).toContainText('No tasks match these filters');
+        await expect(page.locator('.inbox-empty').getByRole('link', { name: 'Clear filters' })).toBeVisible();
+    });
+
+    test('on a phone a row with no status text leaves no gap between its title and repository', async ({ page }) => {
+        await page.setViewportSize({ width: 390, height: 900 });
+        await page.goto('/tasks');
+        await settle(page, '/tasks');
+        const quiet = page.locator('.inbox-row:has(.inbox-state .visually-hidden)').first();
+        await expect(quiet).toBeVisible();
+        const gap = await quiet.evaluate((row) => {
+            const title = row.querySelector('.inbox-title')!.getBoundingClientRect();
+            const repo = row.querySelector('.inbox-repo')!.getBoundingClientRect();
+            return repo.top - title.bottom;
+        });
+        // One row gap (space-2 = 8px) and nothing else.
+        expect(gap, 'space between title and repository').toBeLessThanOrEqual(9);
+        // The status stays in the accessibility tree for a screen reader.
+        await expect(quiet.locator('.inbox-state .visually-hidden')).not.toBeEmpty();
     });
 
     test('inbox screenshots, filtered and stale, in both themes at 1440 and 390', async ({ page }) => {

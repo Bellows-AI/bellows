@@ -6,12 +6,12 @@ import { AUTH_DATABASE_URL, E2E_LOGIN, IDP_PORT } from '../playwright.config.js'
 import { throughSignIn } from './signin.js';
 
 /**
- * Jira under Settings → Integrations (Browse to connect, the overview, the connection's own page) and the
+ * Jira under Settings → Integrations (connect from the one Integrations page, the connection's own page) and the
  * Workspace and Organization pages that no longer have a Jira panel, through the real board's OAuth flow against the Atlassian stand-in in
  * `e2e/stub-idp.mjs` (`POST /atlassian/_control` picks the account that "consents", or denies).
  *
  * On the `auth` project: the start and callback routes need a signed-in caller. The dialogs'
- * refusals and the write confirmation are web/test/integration-detail.dom.test.tsx's and the catalog's.
+ * refusals and the write confirmation are web/test/integration-detail.dom.test.tsx's and integrations-page.dom.test.tsx's.
  */
 
 const SHOTS = 'artifacts/ui';
@@ -42,9 +42,9 @@ async function disconnectAll(page: Page) {
     for (const row of connections) await page.request.delete(`/api/connections/${row.id}`);
 }
 
-const CATALOG = '/settings/integrations/available';
+const PAGE = '/settings/integrations';
 
-/** The connection's own page, reached from the overview's card. */
+/** The connection's own page, reached from its row on the Integrations page. */
 const openDetail = async (page: Page) => {
     await page.getByRole('link', { name: new RegExp(SITE) }).click();
     await expect(page.getByRole('region', { name: 'Jira connection' })).toBeVisible();
@@ -57,13 +57,28 @@ async function pickFromMenu(page: Page, name: string) {
     await page.getByRole('menuitem', { name }).click();
 }
 
-/** Connect from the catalog's Jira card; the consent returns to the Integrations overview. */
+/** Connect from the Jira row (Connect another, in the row menu, once one exists); the consent returns to the Integrations page. */
 async function connect(page: Page, options: { comments?: boolean } = {}) {
-    await page.goto(CATALOG);
-    await page
-        .getByRole('listitem', { name: 'Jira' })
-        .getByRole('button', { name: /^Connect( another)?$/ })
-        .click();
+    await page.goto(PAGE);
+    await expect(page.getByRole('list', { name: 'Integrations' })).toBeVisible();
+    const unconnected = page.getByRole('listitem', { name: 'Jira', exact: true });
+    // Settled: the unconnected row offers Connect, or a connection's row links to its page. Counting before that
+    // would take the connected branch while the rows still load.
+    await expect(
+        unconnected
+            .getByRole('button', { name: 'Connect', exact: true })
+            .or(page.getByRole('link', { name: /^Jira / }))
+            .first()
+    ).toBeVisible();
+    if ((await unconnected.count()) > 0) {
+        await unconnected.getByRole('button', { name: 'Connect', exact: true }).click();
+    } else {
+        await page
+            .getByRole('button', { name: /^Actions for Jira / })
+            .first()
+            .click();
+        await page.getByRole('menuitem', { name: 'Connect another' }).click();
+    }
     const dialog = page.getByRole('dialog', { name: 'Connect Jira' });
     if (options.comments) await dialog.getByRole('checkbox', { name: 'Allow adding comments' }).check();
     await dialog.getByRole('button', { name: 'Continue to Atlassian' }).click();
@@ -101,7 +116,7 @@ test('connecting through the stub shows the site, the account and read access', 
     await expect(page.getByRole('menuitem', { name: 'Reconnect' })).toBeVisible();
     await expect(page.getByRole('menuitem', { name: 'Disconnect' })).toBeVisible();
     await page.keyboard.press('Escape');
-    // Disconnect (the destructive entry) asks first, then lands on the overview with a one-time notice.
+    // Disconnect (the destructive entry) asks first, then lands on the Integrations page with a one-time notice.
     await pickFromMenu(page, 'Disconnect');
     await page
         .getByRole('dialog', { name: new RegExp(`Disconnect ${SITE}`) })
@@ -109,7 +124,9 @@ test('connecting through the stub shows the site, the account and read access', 
         .click();
     await expect(page).toHaveURL(/\/settings\/integrations$/);
     await expect(page.getByText(`Disconnected ${SITE}.`)).toBeVisible();
-    await expect(page.getByText('No integrations connected yet.')).toBeVisible();
+    await expect(
+        page.getByRole('listitem', { name: 'Jira', exact: true }).getByRole('button', { name: 'Connect', exact: true })
+    ).toBeVisible();
 });
 
 test('reconnecting as another account is refused and the row keeps the first account', async ({ page }) => {
@@ -148,7 +165,9 @@ test('a denied consent says so and leaves no connection', async ({ page }) => {
 
     await expect(page.getByText(/consent was denied/)).toBeVisible();
     await expect(page.getByRole('link', { name: new RegExp(SITE) })).toHaveCount(0);
-    await expect(page.getByText('No integrations connected yet.')).toBeVisible();
+    await expect(
+        page.getByRole('listitem', { name: 'Jira', exact: true }).getByRole('button', { name: 'Connect', exact: true })
+    ).toBeVisible();
 });
 
 test('allowing adding comments reconnects and the connection shows write', async ({ page }) => {
@@ -216,7 +235,7 @@ const WIDTHS: ReadonlyArray<[string, number, number]> = [
     ['mobile', 390, 844],
 ];
 
-test('the overview, the catalog and the Jira page hold at mobile and desktop in both themes', async ({ page }) => {
+test('the Integrations page and the Jira page hold at mobile and desktop in both themes', async ({ page }) => {
     await connect(page);
     await expect(page.getByText('Jira connected.')).toBeVisible();
     const overview = page.url();
@@ -226,8 +245,7 @@ test('the overview, the catalog and the Jira page hold at mobile and desktop in 
         for (const [size, width, height] of WIDTHS) {
             await page.setViewportSize({ width, height });
             for (const [name, url, title] of [
-                ['overview', overview, 'Integrations'],
-                ['catalog', `${new URL(overview).origin}${CATALOG}`, 'Browse integrations'],
+                ['integrations', overview, 'Integrations'],
                 ['jira-detail', detail, 'Jira'],
             ] as const) {
                 await page.goto(url);
@@ -239,7 +257,7 @@ test('the overview, the catalog and the Jira page hold at mobile and desktop in 
                 expect(overflow, `${name} overflows at ${size} ${theme}`).toBeLessThanOrEqual(0);
                 // No card squeezes its text beside its actions (a column a few characters wide breaks mid-word).
                 const narrow = await page.evaluate(() =>
-                    [...document.querySelectorAll('.integration-card-site')]
+                    [...document.querySelectorAll('.integration-card-line')]
                         .filter((el) => el.getBoundingClientRect().width < 160)
                         .map((el) => el.textContent)
                 );
@@ -255,8 +273,8 @@ test('the overview, the catalog and the Jira page hold at mobile and desktop in 
 
 test('a member sees no Jira panel on the Organization or Workspace pages', async ({ page }) => {
     await setRole(MEMBER_ROLE);
-    await page.goto('/settings/organization');
-    await expect(page.getByRole('heading', { name: 'Organization variables' })).toBeVisible();
+    await page.goto('/settings/organization/variables');
+    await expect(page.getByRole('region', { name: 'Organization variables' })).toBeVisible();
     await expect(page.getByRole('region', { name: /Jira/ })).toHaveCount(0);
     await expect(page.getByText(/Jira connection/)).toHaveCount(0);
     await page.screenshot({ path: `${SHOTS}/settings-organization-no-jira.png`, fullPage: true });

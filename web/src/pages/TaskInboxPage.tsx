@@ -17,15 +17,17 @@ import type { IconName } from '../components/Icon.js';
 import { PageHeader } from '../components/PageHeader.js';
 import { RelativeTime } from '../components/RelativeTime.js';
 import { RepoCombobox } from '../components/RepoCombobox.js';
+import { Skeleton } from '../components/Skeleton.js';
 import { StateNote } from '../components/StateNote.js';
+import { TaskStatus } from '../components/TaskStatus.js';
 import { useTasksPage } from './TasksLayout.js';
 import { trackedRepos } from '../api/useRepos.js';
 import { inboxQueryString, QUERY_MAX } from '../api/useTasks.js';
 import type { InboxFilters, TaskNavigation, TaskSummary, UseTasks } from '../api/useTasks.js';
 import { groupByDay } from '../inbox-groups.js';
 import { taskTitleText } from '../task-title.js';
-import { taskDotClass, taskStatusLabel, taskTone } from '../task-tree.js';
-import type { TaskStatus, TaskTone } from '../task-tree.js';
+import { isPlainSuccess, taskDotClass, taskStatusLabel, taskTone } from '../task-tree.js';
+import type { TaskStatus as TaskState, TaskTone } from '../task-tree.js';
 
 /**
  * `/tasks` — the task inbox. Everything it renders comes from the ONE task poll the shell owns
@@ -63,6 +65,15 @@ const CHIPS: readonly { key: 'q' | 'repo' | 'author'; label: string }[] = [
     { key: 'author', label: 'Author' },
 ];
 
+/** What an empty tab says when no search, repository or person narrows it: the tab itself, with no link. The
+ * `review` view is not a tab, so it has no line and keeps the filter wording. */
+const EMPTY_TAB_NOTES: Partial<Record<InboxFilters['state'], string>> = {
+    attention: 'Nothing needs your attention',
+    running: 'Nothing is running',
+    past: 'No past tasks',
+    archived: 'No archived tasks',
+};
+
 /** A tab's organization-wide count. Needs attention is every unclosed task — running plus
  * review, the server's own `attention` predicate — so it adds the two counts the poll carries. */
 const tabCount = (state: InboxFilters['state'], counts: TaskNavigation['counts']): number =>
@@ -73,32 +84,6 @@ const tabCount = (state: InboxFilters['state'], counts: TaskNavigation['counts']
           : state === 'past'
             ? counts.past
             : counts.archived;
-
-/**
- * Each tone's pill, per the status table in `docs/design-system.md`: the pill class, then the
- * leading glyph — an icon, or the live lamp embedded for a run that is still moving. Waiting and
- * Done carry a region modifier: the waiting edge, the done check's green.
- */
-const STATE_PILL: Record<TaskTone, { className: string; mark: IconName | 'lamp' | null }> = {
-    none: { className: 'pill', mark: null },
-    answer: { className: 'pill pill-accent', mark: 'circle-dot' },
-    queued: { className: 'pill pill-done', mark: 'clock' },
-    running: { className: 'pill pill-ok', mark: 'lamp' },
-    stopping: { className: 'pill pill-done', mark: 'lamp' },
-    waiting: { className: 'pill pill-done inbox-state-waiting', mark: 'clock' },
-    review: { className: 'pill pill-accent', mark: 'circle-dot' },
-    failed: { className: 'pill pill-bad', mark: 'alert-circle' },
-    stopped: { className: 'pill pill-done', mark: 'minus-circle' },
-    done: { className: 'pill pill-done inbox-state-done', mark: 'check-circle' },
-};
-
-/** The rows whose turn it is: a question or a result waiting on a person wears the accent edge, a
- * failure the stop lamp's. Every other row has no edge. */
-const ROW_EDGE: Partial<Record<TaskTone, string>> = {
-    answer: ' inbox-row-turn',
-    review: ' inbox-row-turn',
-    failed: ' inbox-row-failed',
-};
 
 /** The URL for a filter set: `inboxQueryString` decides what a filter set serializes to — one
  * home, so a new filter key cannot be added to the poll and forgotten in the shareable link. */
@@ -122,7 +107,9 @@ function InboxTabs({ filters, counts }: { filters: InboxFilters; counts: TaskNav
         <nav className="tabs inbox-tabs" aria-label="Task state">
             {STATES.map((state) => {
                 const active = filters.state === state.value;
-                const count = counts === null ? null : tabCount(state.value, counts);
+                const total = counts === null ? null : tabCount(state.value, counts);
+                // A zero says nothing a missing count does not: only a positive count is drawn or named.
+                const count = total === null || total === 0 ? null : total;
                 return (
                     <Link
                         key={state.value}
@@ -412,20 +399,6 @@ function InboxChips({ filters }: { filters: InboxFilters }) {
     );
 }
 
-function StatePill({ status }: { status: TaskStatus }) {
-    const pill = STATE_PILL[taskTone(status)];
-    return (
-        <span className={pill.className}>
-            {pill.mark === 'lamp' ? (
-                <span className={`sidenav-dot ${taskDotClass(status)}`} aria-hidden="true" />
-            ) : pill.mark !== null ? (
-                <Icon name={pill.mark} size={14} />
-            ) : null}
-            {taskStatusLabel(status)}
-        </span>
-    );
-}
-
 function Author({ author }: { author: TaskSummary['author'] }) {
     if (author === null) {
         return (
@@ -461,7 +434,7 @@ function RowMark({ tone, dot }: { tone: TaskTone; dot: string }) {
 }
 
 function Row({ task }: { task: TaskSummary }) {
-    const status: TaskStatus = {
+    const status: TaskState = {
         status: task.status,
         cancelRequestedAt: task.cancelRequestedAt,
         doneAt: task.doneAt,
@@ -474,12 +447,12 @@ function Row({ task }: { task: TaskSummary }) {
     const name = taskTitleText(task);
     const live = task.status === 'running' && summary !== null;
     return (
-        <li className={`inbox-row${ROW_EDGE[tone] ?? ''}`}>
+        <li className="inbox-row row-link">
             <span className="inbox-mark" aria-hidden="true">
                 <RowMark tone={tone} dot={taskDotClass(status)} />
             </span>
             <span className="inbox-title">
-                <Link to={`/tasks/${task.id}`} title={name}>
+                <Link className="row-link-target" to={`/tasks/${task.id}`} title={name}>
                     {name}
                 </Link>
                 {summary !== null ? (
@@ -489,14 +462,12 @@ function Row({ task }: { task: TaskSummary }) {
                 ) : null}
             </span>
             <span className="inbox-state">
-                <StatePill status={status} />
+                <TaskStatus label={taskStatusLabel(status)} tone={tone} quiet={isPlainSuccess(status)} dot={false} />
             </span>
             <span className="inbox-repo">
                 <span className="inbox-repo-name">
-                    <Icon name="repo" size={14} />
                     <span className="inbox-cell-text">{task.repo ?? '—'}</span>
                 </span>
-                {task.executor !== null ? <span className="inbox-executor">{task.executor}</span> : null}
             </span>
             <Author author={task.author} />
             {/* The shared stamp component: relative label, precise UTC stamp as its title. */}
@@ -515,14 +486,16 @@ function Row({ task }: { task: TaskSummary }) {
  */
 function InboxTaskListBody({
     tasks,
+    filters,
     noTasksAtAll,
     appendNote,
 }: {
     tasks: UseTasks;
+    filters: InboxFilters;
     noTasksAtAll: boolean;
     appendNote: string | null;
 }) {
-    if (tasks.initial) return <StateNote state="loading">Loading tasks…</StateNote>;
+    if (tasks.initial) return <Skeleton shape="rows" size="list" rows={5} label="Loading tasks…" />;
     if (noTasksAtAll) {
         return (
             <div className="inbox-empty">
@@ -533,6 +506,15 @@ function InboxTaskListBody({
     }
     if (tasks.items === null) return null;
     if (tasks.items.length === 0) {
+        const narrowed = filters.q !== null || filters.repo !== null || filters.author !== null;
+        const tabNote = narrowed ? undefined : EMPTY_TAB_NOTES[filters.state];
+        if (tabNote !== undefined) {
+            return (
+                <div className="inbox-empty">
+                    <StateNote state="empty">{tabNote}</StateNote>
+                </div>
+            );
+        }
         return (
             <div className="inbox-empty">
                 <StateNote state="empty">No tasks match these filters</StateNote>
@@ -548,10 +530,7 @@ function InboxTaskListBody({
                 {groups.map((group) => (
                     // A day can recur in the list, so its first row's id keeps the key unique.
                     <section key={`${group.day}-${group.items[0]?.id}`} className="inbox-group" aria-label={group.day}>
-                        <h2 className="inbox-group-head">
-                            {group.day}
-                            <span className="inbox-group-count">{group.items.length}</span>
-                        </h2>
+                        <h2 className="inbox-group-head">{group.day}</h2>
                         <ul className="inbox-rows">
                             {group.items.map((task) => (
                                 <Row key={task.id} task={task} />
@@ -591,10 +570,12 @@ function InboxTaskListBody({
  */
 function InboxTaskList({
     tasks,
+    filters,
     noTasksAtAll,
     appendNote,
 }: {
     tasks: UseTasks;
+    filters: InboxFilters;
     noTasksAtAll: boolean;
     appendNote: string | null;
 }) {
@@ -616,7 +597,7 @@ function InboxTaskList({
                     <p className="banner-title">Couldn't refresh tasks; showing the last successful update.</p>
                 </div>
             ) : null}
-            <InboxTaskListBody tasks={tasks} noTasksAtAll={noTasksAtAll} appendNote={appendNote} />
+            <InboxTaskListBody tasks={tasks} filters={filters} noTasksAtAll={noTasksAtAll} appendNote={appendNote} />
         </>
     );
 }
@@ -671,7 +652,7 @@ export function TaskInboxPage() {
 
     return (
         <section className="inbox">
-            {/* The page's one heading lives in the shared PageHeader (issue 159): no eyebrow and no
+            {/* The page's one heading lives in the shared PageHeader (issue 159): no kicker line and no
                 description, New task as the page's one action. The org-wide counts ride the tabs. */}
             <PageHeader
                 title="Tasks"
@@ -694,7 +675,7 @@ export function TaskInboxPage() {
 
             <InboxChips filters={filters} />
 
-            <InboxTaskList tasks={tasks} noTasksAtAll={noTasksAtAll} appendNote={appendNote} />
+            <InboxTaskList tasks={tasks} filters={filters} noTasksAtAll={noTasksAtAll} appendNote={appendNote} />
         </section>
     );
 }

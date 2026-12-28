@@ -3,16 +3,23 @@ import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { SkillDoor, StoredSkill } from '../src/api/skills.js';
-import { RUNTIME_PRECEDENCE_NOTE } from '../src/pages/SettingsSkillsPage.js';
 import { SettingsSkillsPage } from '../src/pages/SettingsSkillsPage.js';
-import { inSettings, inShell, renderPage, stubFetch, type FetchCall, type FetchHandler } from './dom.js';
+import {
+    expectQuietSettingsCopy,
+    inSettings,
+    inShell,
+    renderPage,
+    stubFetch,
+    type FetchCall,
+    type FetchHandler,
+} from './dom.js';
 import { boardHandler, settingsBoard } from './settings-board.js';
 
 const renderPageAt = (path: string) =>
     renderPage(path, [inShell(inSettings({ path: 'skills', element: <SettingsSkillsPage /> }))]);
 
 /**
- * The Skills settings page mounted on its real route over a stubbed board: the My workspace and
+ * The Skills settings page mounted on its real route over a stubbed board: the Yours and
  * Organization sections. The routes' answers are server/test-db's; the browser half is the later
  * e2e spec. A skill is the wire row, so a malformed one is the API client's concern, not this file's.
  */
@@ -131,7 +138,7 @@ async function pick(user: User, panel: ReturnType<typeof within>, rowName: strin
 describe('the Skills page', () => {
     afterEach(cleanup);
 
-    it('lives at /settings/skills with one h1, the settings eyebrow and a nav entry after Providers and executors', async () => {
+    it('lives at /settings/skills with one h1 and a nav entry after Providers and executors', async () => {
         mount(ADMIN_ROLE, store());
         renderPageAt('/settings/skills');
 
@@ -142,48 +149,51 @@ describe('the Skills page', () => {
         expect(links.indexOf('/settings/skills')).toBeGreaterThan(links.indexOf('/settings/providers'));
     });
 
-    it('About skills states the runtime limit verbatim, and the strip says which skill wins', async () => {
-        mount(ADMIN_ROLE, store());
+    it('says one sentence, with no About, precedence strip, section descriptions or counts', async () => {
+        mount(ADMIN_ROLE, store({ org: [skill('org', 'db-migrations')], workspace: [skill('workspace', 'my-style')] }));
         renderPageAt('/settings/skills');
 
-        const about = (await screen.findByText('About skills')).closest('details')!;
-        expect(about.textContent).toContain(RUNTIME_PRECEDENCE_NOTE);
-        expect(RUNTIME_PRECEDENCE_NOTE).toMatch(/repository skill/);
-        expect(RUNTIME_PRECEDENCE_NOTE).toMatch(/claude-code/);
-        expect(RUNTIME_PRECEDENCE_NOTE).toMatch(/opencode/);
-        const strip = screen.getByLabelText('Which skill wins when two have the same name');
-        expect(strip.textContent).toBe(
-            'When two skills share a name, the one further right wins: Built-in›Organization›Repository›My workspace'
-        );
+        expect(await screen.findByText('Instructions your agents can use in a task.')).toBeTruthy();
+        expect(screen.queryByText('About skills')).toBeNull();
+        expect(screen.queryByLabelText('Which skill wins when two have the same name')).toBeNull();
+        expect(screen.queryByText(/Ships with Bellows/)).toBeNull();
+        expectQuietSettingsCopy();
+        await panelOf(/^Organization$/);
+        expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual([
+            'Yours',
+            'Organization',
+            'Built-in',
+        ]);
     });
 
-    it('lists My workspace then Organization, each with a count, exactly the mock columns (no Needs)', async () => {
+    it('lists Yours then Organization with the columns Name, Description, Updated, Enabled, Actions', async () => {
         mount(ADMIN_ROLE, store({ org: [skill('org', 'db-migrations')], workspace: [skill('workspace', 'my-style')] }));
         renderPageAt('/settings/skills');
 
         const headings = (await screen.findAllByRole('heading', { level: 2 })).map((h) => h.textContent);
-        expect(headings.indexOf('My workspace1')).toBeLessThan(headings.indexOf('Organization1'));
-        for (const name of [/^My workspace/, /^Organization/]) {
+        expect(headings.indexOf('Yours')).toBeLessThan(headings.indexOf('Organization'));
+        for (const name of [/^Yours/, /^Organization/]) {
             const panel = await panelOf(name);
             expect(panel.getAllByRole('columnheader').map((h) => h.textContent)).toEqual([
                 'Name',
                 'Description',
-                'Version',
+                'Updated',
                 'Enabled',
                 'Actions',
             ]);
         }
     });
 
-    it('the version cell is sha · date with no author; View shows "by <login>"', async () => {
+    it('the Updated cell is the date only; View shows the sha and "by <login>"', async () => {
         const user = userEvent.setup();
         mount(ADMIN_ROLE, store({ org: [skill('org', 'db-migrations')] }));
         renderPageAt('/settings/skills');
 
         const org = await panelOf(/^Organization/);
         const row = await org.findByRole('row', { name: /db-migrations/ });
-        expect(within(row).getByText('9f3c2a1 · 2026-11-06')).toBeTruthy();
+        expect(within(row).getByText('2026-11-06')).toBeTruthy();
         expect(row.textContent).not.toContain('maria');
+        expect(row.textContent).not.toContain('9f3c2a1');
 
         await pick(user, org, 'db-migrations', 'View SKILL.md and files');
         expect(await org.findByText(/Updated 2026-11-06 by maria/)).toBeTruthy();
@@ -201,15 +211,18 @@ describe('the Skills page', () => {
         expect((within(row).getByRole('switch', { name: 'Enable db-migrations' }) as HTMLInputElement).disabled).toBe(
             true
         );
-        expect(within(row).getByRole('button', { name: 'View' })).toBeTruthy();
+        expect(within(row).queryByRole('button', { name: 'View' })).toBeNull();
         expect(within(row).queryByRole('button', { name: 'Edit' })).toBeNull();
+        await userEvent.setup().click(within(row).getByRole('button', { name: 'db-migrations', expanded: false }));
+        expect(await org.findByText('2 files')).toBeTruthy();
         expect(org.queryByRole('button', { name: /New skill/ })).toBeNull();
         expect(org.queryByRole('button', { name: /Upload \.zip/ })).toBeNull();
 
         // The member's own workspace is theirs to write.
-        const mine = await panelOf(/^My workspace/);
+        const mine = await panelOf(/^Yours/);
         expect(mine.getByRole('button', { name: /New skill/ })).toBeTruthy();
-        expect(mine.getByRole('button', { name: 'Edit' })).toBeTruthy();
+        expect(mine.queryByRole('button', { name: 'Edit' })).toBeNull();
+        expect(mine.getByRole('button', { name: 'mine', expanded: false })).toBeTruthy();
     });
 
     it('an unknown session counts as a member: the Organization writer actions never render', async () => {
@@ -234,7 +247,7 @@ describe('the Skills page', () => {
         const org = await panelOf(/^Organization/);
         expect(await org.findByRole('button', { name: /Upload \.zip/ })).toBeTruthy();
         expect(org.getByRole('button', { name: /New skill/ })).toBeTruthy();
-        expect(org.getByRole('button', { name: 'Edit' })).toBeTruthy();
+        expect(org.queryByRole('button', { name: 'Edit' })).toBeNull();
         await user.click(org.getByRole('button', { name: 'Actions for db-migrations' }));
         const orgMenu = within(await screen.findByRole('menu'));
         expect(orgMenu.getAllByRole('menuitem').map((i) => i.textContent)).toEqual([
@@ -245,7 +258,7 @@ describe('the Skills page', () => {
         ]);
         await user.keyboard('{Escape}');
 
-        const mine = await panelOf(/^My workspace/);
+        const mine = await panelOf(/^Yours/);
         await user.click(await mine.findByRole('button', { name: 'Actions for mine' }));
         expect(
             within(await screen.findByRole('menu'))
@@ -265,7 +278,7 @@ describe('the Skills page', () => {
         mount(MEMBER_ROLE, store({ workspace: [skill('workspace', 'mine')] }));
         renderPageAt('/settings/skills');
 
-        const mine = await panelOf(/^My workspace/);
+        const mine = await panelOf(/^Yours/);
         await user.click(await mine.findByRole('button', { name: 'Actions for mine' }));
         const items = within(await screen.findByRole('menu'))
             .getAllByRole('menuitem')
@@ -277,7 +290,7 @@ describe('the Skills page', () => {
         mount(ADMIN_ROLE, store({ failing: ['workspace'], org: [skill('org', 'db-migrations')] }));
         renderPageAt('/settings/skills');
 
-        const mine = await panelOf(/^My workspace/);
+        const mine = await panelOf(/^Yours/);
         const alert = await mine.findByRole('alert');
         expect(alert.textContent).toContain('the store is down');
         expect(mine.queryByText(/No skills yet/)).toBeNull();
@@ -293,7 +306,7 @@ describe('the Skills page', () => {
         expect(await org.findByText('No skills yet.')).toBeTruthy();
     });
 
-    it('a shadowed org row shows the pill and the note; the personal row never does', async () => {
+    it('a shadowed org row says your own skill replaces it; the personal row never does', async () => {
         mount(
             ADMIN_ROLE,
             store({
@@ -305,13 +318,12 @@ describe('the Skills page', () => {
 
         const org = await panelOf(/^Organization/);
         const shadowed = await org.findByRole('row', { name: /release-notes/ });
-        expect(within(shadowed).getByText('Shadowed for you')).toBeTruthy();
-        expect(within(shadowed).getByText('Not used in your tasks: your own “release-notes” wins.')).toBeTruthy();
+        expect(within(shadowed).getByText('Your own skill replaces it')).toBeTruthy();
         expect(
-            within(await org.findByRole('row', { name: /db-migrations/ })).queryByText('Shadowed for you')
+            within(await org.findByRole('row', { name: /db-migrations/ })).queryByText('Your own skill replaces it')
         ).toBeNull();
-        const mine = await panelOf(/^My workspace/);
-        expect(mine.queryByText('Shadowed for you')).toBeNull();
+        const mine = await panelOf(/^Yours/);
+        expect(mine.queryByText('Your own skill replaces it')).toBeNull();
     });
 
     it('a switched-off personal skill that would shadow does not shadow, and a switched-off row says so', async () => {
@@ -326,8 +338,22 @@ describe('the Skills page', () => {
 
         const org = await panelOf(/^Organization/);
         const row = await org.findByRole('row', { name: /release-notes/ });
-        expect(within(row).queryByText('Shadowed for you')).toBeNull();
+        expect(within(row).queryByText('Your own skill replaces it')).toBeNull();
         expect(within(row).getByText('Hidden from tasks · Switched off')).toBeTruthy();
+    });
+
+    it('the name toggles the editor under the row for a writer and the view for a reader', async () => {
+        const user = userEvent.setup();
+        mount(ADMIN_ROLE, store({ org: [skill('org', 'db-migrations')] }));
+        renderPageAt('/settings/skills');
+
+        const org = await panelOf(/^Organization$/);
+        const name = await org.findByRole('button', { name: 'db-migrations' });
+        expect(name.getAttribute('aria-expanded')).toBe('false');
+        await user.click(name);
+        expect(name.getAttribute('aria-expanded')).toBe('true');
+        await user.click(name);
+        expect(name.getAttribute('aria-expanded')).toBe('false');
     });
 
     it('Delete asks before any DELETE is sent, and a confirmed one re-reads the list', async () => {
@@ -359,7 +385,7 @@ describe('the Skills page', () => {
         const calls = mount(ADMIN_ROLE, store({ workspace: [skill('workspace', 'mine')] }));
         renderPageAt('/settings/skills');
 
-        const mine = await panelOf(/^My workspace/);
+        const mine = await panelOf(/^Yours/);
         await mine.findByRole('row', { name: /mine/ });
         await pick(user, mine, 'mine', 'Promote to organization');
         const dialog = await screen.findByRole('dialog', { name: 'Promote “mine” to the organization?' });
@@ -381,7 +407,7 @@ describe('the Skills page', () => {
         );
         renderPageAt('/settings/skills');
 
-        const mine = await panelOf(/^My workspace/);
+        const mine = await panelOf(/^Yours/);
         await mine.findByRole('row', { name: /release-notes/ });
         await pick(user, mine, 'release-notes', 'Promote to organization');
         const dialog = await screen.findByRole('dialog');
@@ -400,7 +426,7 @@ describe('the Skills page', () => {
         mount(ADMIN_ROLE, data);
         renderPageAt('/settings/skills');
 
-        const mine = await panelOf(/^My workspace/);
+        const mine = await panelOf(/^Yours/);
         await mine.findByRole('row', { name: /mine/ });
         await pick(user, mine, 'mine', 'Promote to organization');
         await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Promote' }));

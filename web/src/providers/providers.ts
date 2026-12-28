@@ -26,8 +26,6 @@ export interface ProviderMeta {
     placeholder: string;
     /** Where to get a key: the link text, and its address when it has one. */
     keyLink: { text: string; href: string | null };
-    /** Why the preselected agent is the one preselected. */
-    agentHelp: string;
     /** What the check line says while it runs. */
     checking: string;
 }
@@ -40,7 +38,6 @@ export const PROVIDER_META: Readonly<Record<ModelProvider, ProviderMeta>> = {
         keyLabel: 'API key',
         placeholder: 'sk-ant-api03-…',
         keyLink: { text: 'console.anthropic.com → API keys', href: 'https://console.anthropic.com/settings/keys' },
-        agentHelp: 'Recommended for Anthropic keys.',
         checking: 'Checking with Anthropic…',
     },
     openrouter: {
@@ -50,7 +47,6 @@ export const PROVIDER_META: Readonly<Record<ModelProvider, ProviderMeta>> = {
         keyLabel: 'API key',
         placeholder: 'sk-or-v1-…',
         keyLink: { text: 'openrouter.ai → Keys', href: 'https://openrouter.ai/settings/keys' },
-        agentHelp: 'Recommended for OpenRouter: any model, native provider.',
         checking: 'Checking with OpenRouter…',
     },
     openai: {
@@ -60,7 +56,6 @@ export const PROVIDER_META: Readonly<Record<ModelProvider, ProviderMeta>> = {
         keyLabel: 'API key',
         placeholder: 'sk-proj-…',
         keyLink: { text: 'platform.openai.com → API keys', href: 'https://platform.openai.com/api-keys' },
-        agentHelp: 'OpenAI keys run on OpenCode.',
         checking: 'Checking with OpenAI…',
     },
     litellm: {
@@ -71,7 +66,6 @@ export const PROVIDER_META: Readonly<Record<ModelProvider, ProviderMeta>> = {
         keyLabel: 'Virtual key',
         placeholder: 'sk-… (virtual key)',
         keyLink: { text: 'your LiteLLM admin UI → Virtual keys', href: null },
-        agentHelp: 'Claude Code runs every model the proxy serves, through its Anthropic route.',
         checking: 'Checking with your proxy…',
     },
     'openai-compatible': {
@@ -82,7 +76,6 @@ export const PROVIDER_META: Readonly<Record<ModelProvider, ProviderMeta>> = {
         keyLabel: 'API key',
         placeholder: 'sk-… (the endpoint’s key)',
         keyLink: { text: 'your endpoint’s admin console → API keys', href: null },
-        agentHelp: 'Custom endpoints run on OpenCode.',
         checking: 'Checking with your endpoint…',
     },
     subscription: {
@@ -92,7 +85,6 @@ export const PROVIDER_META: Readonly<Record<ModelProvider, ProviderMeta>> = {
         keyLabel: 'Setup token',
         placeholder: 'sk-ant-oat01-…',
         keyLink: { text: 'run claude setup-token on your machine', href: null },
-        agentHelp: 'Subscription tokens run Claude Code only.',
         checking: 'Checking with Anthropic…',
     },
 };

@@ -18,7 +18,10 @@ const longConfig = JSON.stringify(
 async function openEditor(page: Page) {
     await mockExecutors(page, []);
     await page.goto('/settings/providers');
-    await page.getByRole('button', { name: 'Add executor', exact: true }).click();
+    await page
+        .getByRole('button', { name: /^Add executor on / })
+        .first()
+        .click();
     const dialog = page.getByRole('dialog', { name: 'Add executor' });
     await dialog.getByLabel('Executor name').fill('caret-test');
     await dialog.getByText(ADVANCED_LABEL, { exact: true }).click();

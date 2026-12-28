@@ -142,11 +142,11 @@ test.describe('answering an agent question', () => {
 test.describe('the wall clock while a question waits', () => {
     test('2m running, 10m waiting for the answer, 3m running reads 5m', async ({ page }) => {
         await open(page, await seedQuestion({ startedMinutesAgo: 15, askedMinutesAgo: 13, answeredMinutesAgo: 3 }));
-        await expect(page.locator('.task-clock')).toHaveText('Wall clock 5m');
+        await expect(page.locator('.task-clock')).toHaveText('5m');
     });
 
     test('a pending question stops the clock where it was asked', async ({ page }) => {
         await open(page, await seedQuestion({ startedMinutesAgo: 12, askedMinutesAgo: 10, answeredMinutesAgo: null }));
-        await expect(page.locator('.task-clock')).toHaveText('Wall clock 2m');
+        await expect(page.locator('.task-clock')).toHaveText('2m');
     });
 });

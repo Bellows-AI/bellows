@@ -542,7 +542,7 @@ describe('list_available_integrations', () => {
         const by = (id: string) => data.providers.find((p: { provider: string }) => p.provider === id);
         expect(by('jira')).toMatchObject({
             state: 'connectable',
-            connect: { path: '/settings/integrations/available' },
+            connect: { path: '/settings/integrations' },
         });
         expect(by('linear')).toMatchObject({ name: 'Linear', state: 'unavailable', reason: 'not_configured' });
         const both = await call(await boot({ configured: ['jira', 'linear'] }), 'alice', 'list_available_integrations');
@@ -550,7 +550,7 @@ describe('list_available_integrations', () => {
             name: 'Linear',
             category: 'Issue tracking',
             state: 'connectable',
-            connect: { path: '/settings/integrations/available' },
+            connect: { path: '/settings/integrations' },
             capabilities: { read: ['read'], write: ['write'] },
         });
         expect(by('slack')).toMatchObject({ state: 'planned' });

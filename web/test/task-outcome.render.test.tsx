@@ -18,7 +18,9 @@ describe('TaskOutcome', () => {
         expect(html).toContain('<h2>Outcome</h2>');
         // The conversation names itself too: heading-by-heading navigation has to reach the
         // page's dominant panel, not just the summary beside it.
-        expect(html).toMatch(/task-conversation[^>]*"[^>]*>[\s\S]{0,80}?<h2>Conversation<\/h2>/);
+        expect(html).toMatch(
+            /task-conversation[^>]*"[^>]*>[\s\S]{0,80}?<h2 class="visually-hidden">Conversation<\/h2>/
+        );
     });
 
     it('shows the current status, the closure attribution and the newest terminal exit', () => {
@@ -57,9 +59,7 @@ describe('TaskOutcome', () => {
         });
         expect(html).toContain('Waiting for review');
         // The controls tile's pill: the shared label in its tone.
-        expect(railOf(html)).toMatch(
-            /<span class="pill pill-done task-pill-wait" aria-live="polite">.*Waiting for review/
-        );
+        expect(railOf(html)).toMatch(/<span aria-live="polite"><span class="task-status">.*Waiting for review/);
         // That pill is the page's one live region; a second would announce every change twice.
         expect(html.match(/aria-live="polite"/g)).toHaveLength(1);
         expect(html).toMatch(/no executor|not occupied/i);
@@ -82,7 +82,7 @@ describe('TaskOutcome', () => {
         const rail = railOf(html);
         expect(rail).not.toContain('Waiting for review');
         expect(rail).not.toContain('no executor is occupied');
-        expect(rail).toMatch(/<span class="pill pill-done task-pill-done" aria-live="polite">.*Done<\/span>/);
+        expect(rail).toMatch(/<span aria-live="polite"><span class="task-status">.*<span>Done<\/span>/);
         expect(html).toContain('done by kim');
         // No follow-up is offered on the closed task.
         expect(html).not.toContain('<textarea');
@@ -100,7 +100,7 @@ describe('TaskOutcome', () => {
         });
         expect(html).toContain('exhausted');
         // A terminal wait does not relabel the pill as waiting — its reason rides the label.
-        expect(railOf(html)).toContain('Succeeded · Needs review · exhausted');
+        expect(railOf(html)).toContain('Review exhausted');
     });
 
     it('renders no waiting copy at all for a thread that never entered a wait', () => {

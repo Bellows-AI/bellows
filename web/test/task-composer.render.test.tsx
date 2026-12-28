@@ -59,18 +59,18 @@ describe('the tasks pages', () => {
 
     it('holds the composer behind a skeleton until the session is known, so nothing restores early', () => {
         const html = renderPage('/tasks', true);
-        expect(html).toContain('<h1>New task</h1>');
-        expect(html).toContain('composer-skeleton');
-        expect(html).toContain('aria-busy="true"');
+        expect(html).toContain('<h1>What should we work on?</h1>');
+        expect(html).toContain('skeleton-card');
+        expect(html).toContain('Loading your draft…');
         expect(html).not.toContain('<textarea');
         expect(html).not.toContain('Loading your workspace');
     });
 
-    it('the composer page names itself "New task" under the Tasks eyebrow, once', () => {
+    it('the composer page names itself "What should we work on?", once', () => {
         const html = renderPage('/tasks');
         expect(html.match(/<h1/g)?.length).toBe(1);
-        expect(html).toContain('<h1>New task</h1>');
-        expect(html).toContain('page-header-eyebrow');
+        expect(html).toContain('<h1>What should we work on?</h1>');
+        expect(html).not.toContain('eyebrow');
         expect(html).not.toContain('<h2>Tasks</h2>');
         // No routine description repeating what the composer itself shows.
         expect(html).not.toContain('page-header-description');
@@ -206,7 +206,7 @@ describe('TaskComposer — the prompt and the launch', () => {
     it('asks what the agent should do, and shows the example without prefilling it', () => {
         const html = renderComposer({});
         expect(html).toContain('What should the agent do?');
-        expect(html).toContain('What should we work on?');
+        expect(html).not.toContain('What should we work on?');
         expect(html).not.toContain('Include the outcome, relevant files or issue, and checks to run.');
         expect(html).not.toContain('composer-helper');
         expect(html).toContain('placeholder="/factory-fix TICKET-XXX"');
@@ -406,9 +406,9 @@ describe('the redesigned composer (#280)', () => {
 
     it('makes the prompt the one surface: no numbered steps, no secondary cards (#571)', () => {
         const html = renderComposer({ workflows: [{ id: 'w1', name: 'fix-issue', scope: 'org' }] });
-        // The one h2 is the greeting above the surface, not a step or a card title.
-        expect(html.match(/<h2/g) ?? []).toHaveLength(1);
-        expect(html).toContain('>What should we work on?</h2>');
+        // The page's h1 carries the question; the composer adds no heading of its own.
+        expect(html).not.toContain('<h2');
+        expect(html).not.toContain('What should we work on?');
         for (const title of ['Workflow details', 'Readiness']) {
             expect(html).not.toContain(title);
         }

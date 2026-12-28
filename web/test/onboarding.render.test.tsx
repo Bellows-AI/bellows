@@ -8,7 +8,6 @@ import {
     needsListing,
     reconciled,
     standingRepos,
-    summaryRows,
     withChosen,
     withFailedListing,
     withListing,
@@ -95,9 +94,7 @@ describe('OnboardingPage', () => {
     it('marks the requested organization and renders the reselect context line', () => {
         const html = renderPage({ payload: { ...pending, selected: ['999999'], reselect: true, org: '999999' } });
         expect(html).toContain('Requested for this sign-in');
-        expect(html).toContain(
-            'This replaces which organizations you enter Bellows with. Repository modes change only where shown above.'
-        );
+        expect(html).toContain('It replaces which organizations you enter Bellows with.');
         // Only the stored choice arrives checked.
         expect(checkedBoxes(html)).toBe(1);
     });
@@ -112,8 +109,8 @@ describe('OnboardingPage', () => {
         // No payload and no fetch under react-dom/server: the loading shell is all there is.
         const html = renderPage({});
         expect(html).toContain('Choose organizations and repositories');
-        expect(html).toContain('onboarding-loading');
-        expect(html).toMatch(/<p class="state-note" role="status">Loading setup/);
+        expect(html).toContain('skeleton-card-form');
+        expect(html).toMatch(/role="status"><span class="visually-hidden">Loading setup/);
         // A placeholder enables no action and invents no rows.
         expect(html).not.toContain('Continue');
         expectNoPlaceholder(html);
@@ -170,19 +167,15 @@ describe('OnboardingPage explicit repository mode (issue 187)', () => {
         expect(html).not.toContain('<form');
     });
 
-    it('renders the access note and the selection summary between the orgs and the action', () => {
+    it('says once that the choice leaves GitHub permissions alone, with no recap of the selection', () => {
         const html = renderPage({ payload: pending });
-        // DOM order: access note before summary before the action region.
-        const note = html.indexOf('GitHub sign-in provides your identity and organization membership.');
-        const summary = html.indexOf('Your selection');
-        const action = html.indexOf('onboarding-actions');
+        const note = html.indexOf('This choice does not change your GitHub permissions.');
         expect(note).toBeGreaterThan(-1);
-        expect(summary).toBeGreaterThan(note);
-        expect(action).toBeGreaterThan(summary);
-        expect(html).toContain('This choice changes what Bellows tracks, not your GitHub permissions.');
-        // Every org is accounted for, by name and mode, and the requested org is the active one.
-        expect(html).toContain('2 organizations selected');
-        expect(html).toContain('All current and future repositories');
+        expect(html.indexOf('onboarding-actions')).toBeGreaterThan(note);
+        expect(html).not.toContain('Your selection');
+        expect(html).not.toContain('organizations selected');
+        expect(html).not.toContain('GitHub sign-in provides your identity');
+        expect(html).not.toContain('It replaces which organizations');
     });
 
     it('the zero-organizations state disables Continue with its visible reason', () => {
@@ -206,9 +199,9 @@ describe('OnboardingPage explicit repository mode (issue 187)', () => {
         expect(reasonFor(html)).toBe('Choose at least one organization to continue.');
     });
 
-    it('the requested organization is marked with an accent pill (issue 284)', () => {
+    it('the requested organization is marked with an plain label (issue 284)', () => {
         const html = renderPage({ payload: { ...pending, org: '999999' } });
-        expect(html).toMatch(/<span class="pill pill-accent">Requested for this sign-in<\/span>/);
+        expect(html).toMatch(/<span class="muted">Requested for this sign-in<\/span>/);
     });
 });
 
@@ -558,36 +551,6 @@ describe('explicit repository mode (issue 187) — completion payload and summar
         const idleEmpty = one({ id: '999999', account: 'acme', tracked: [] });
         expect(idleEmpty.chosen.size).toBe(0);
         expect(firstInvalidOrg(INSTALLATIONS, new Set(['999999']), new Map([['999999', idleEmpty]]))).toBeNull();
-    });
-
-    it('summary rows name each selected org, its mode, and the active organization', () => {
-        const drafts = new Map([
-            ['888888', one(INSTALLATIONS[0]!)],
-            ['999999', one(INSTALLATIONS[1]!, LISTING)],
-        ]);
-        // The requested org is selected: it is the one the person enters Factory through.
-        expect(summaryRows(INSTALLATIONS, new Set(['888888', '999999']), drafts, '888888')).toEqual([
-            { id: '888888', account: 'other-org', label: 'All current and future repositories', active: true },
-            { id: '999999', account: 'acme', label: '1 specific repository', active: false },
-        ]);
-        // The requested org is NOT among the selected: the first selected row stands in.
-        expect(summaryRows(INSTALLATIONS, new Set(['999999']), drafts, '888888')).toEqual([
-            { id: '999999', account: 'acme', label: '1 specific repository', active: true },
-        ]);
-        // Singular/plural and the not-reviewable label.
-        const two = withChosen(one(INSTALLATIONS[1]!, LISTING), 'acme/other');
-        expect(summaryRows(INSTALLATIONS, new Set(['999999']), new Map([['999999', two]]), null)[0]!.label).toBe(
-            '2 specific repositories'
-        );
-        const unavailable = one(
-            { id: '888888', account: 'other-org', tracked: ['a/b'] },
-            { repos: [], source: 'none' }
-        );
-        expect(
-            summaryRows([INSTALLATIONS[0]!], new Set(['888888']), new Map([['888888', unavailable]]), null)[0]!.label
-        ).toBe('Specific repositories (not reviewable right now)');
-        // Nothing selected: no rows at all.
-        expect(summaryRows(INSTALLATIONS, new Set(), drafts, null)).toEqual([]);
     });
 
     it('the identity view names the person without any internal identifier', () => {

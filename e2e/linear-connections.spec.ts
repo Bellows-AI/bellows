@@ -4,18 +4,18 @@ import { IDP_PORT } from '../playwright.config.js';
 import { throughSignIn } from './signin.js';
 
 /**
- * Linear under Settings → Integrations: Browse to connect, the overview, the connection's own page, through the real
+ * Linear under Settings → Integrations: connect from the one Integrations page, the connection's own page, through the real
  * board's OAuth flow against the Linear stand-in in `e2e/stub-idp.mjs` (`POST /linear/_control` picks the account
  * that "consents", or denies; `GET` answers what authorize and revoke recorded).
  *
  * On the `auth` project: the start and callback routes need a signed-in caller. The dialogs' refusals are
- * web/test/integrations-catalog.dom.test.tsx's and web/test/integration-detail.dom.test.tsx's.
+ * web/test/integrations-page.dom.test.tsx's and web/test/integration-detail.dom.test.tsx's.
  */
 
 const SHOTS = 'artifacts/ui';
 const WORKSPACE = 'e2e-workspace';
 const ACCOUNT_A = 'stub-linear-a@example.com';
-const CATALOG = '/settings/integrations/available';
+const PAGE = '/settings/integrations';
 const CONTROL = `http://127.0.0.1:${IDP_PORT}/linear/_control`;
 
 interface StubState {
@@ -36,12 +36,29 @@ async function disconnectAll(page: Page) {
     for (const row of connections) await page.request.delete(`/api/connections/${row.id}`);
 }
 
-/** Connect from the catalog's Linear card; the consent returns to the Integrations overview. */
+/** Connect from the Linear row (Connect another, in the row menu, once one exists); the consent returns to the Integrations page. */
 async function connect(page: Page, options: { comments?: boolean; shot?: string } = {}) {
-    await page.goto(CATALOG);
-    const card = page.getByRole('listitem', { name: 'Linear' });
-    await expect(card).toContainText('Let tasks look up and comment on your Linear issues.');
-    await card.getByRole('button', { name: /^Connect( another)?$/ }).click();
+    await page.goto(PAGE);
+    await expect(page.getByRole('list', { name: 'Integrations' })).toBeVisible();
+    const unconnected = page.getByRole('listitem', { name: 'Linear', exact: true });
+    // Settled: the unconnected row offers Connect, or a connection's row links to its page. Counting before that
+    // would take the connected branch while the rows still load.
+    await expect(
+        unconnected
+            .getByRole('button', { name: 'Connect', exact: true })
+            .or(page.getByRole('link', { name: /^Linear / }))
+            .first()
+    ).toBeVisible();
+    if ((await unconnected.count()) > 0) {
+        await expect(unconnected).toContainText('Look up and comment on issues');
+        await unconnected.getByRole('button', { name: 'Connect', exact: true }).click();
+    } else {
+        await page
+            .getByRole('button', { name: /^Actions for Linear / })
+            .first()
+            .click();
+        await page.getByRole('menuitem', { name: 'Connect another' }).click();
+    }
     const dialog = page.getByRole('dialog', { name: 'Connect Linear' });
     await expect(dialog.getByRole('textbox')).toHaveCount(0);
     if (options.comments) await dialog.getByRole('checkbox', { name: 'Allow adding comments' }).check();
@@ -49,7 +66,7 @@ async function connect(page: Page, options: { comments?: boolean; shot?: string 
     await dialog.getByRole('button', { name: 'Continue to Linear' }).click();
 }
 
-/** The connection's own page, reached from the overview's card. */
+/** The connection's own page, reached from its row on the Integrations page. */
 async function openDetail(page: Page) {
     await page.getByRole('link', { name: new RegExp(`Linear.*${WORKSPACE}`) }).click();
     const detail = page.getByRole('region', { name: 'Linear connection' });
@@ -73,9 +90,9 @@ test.afterEach(async ({ page }) => {
     await consentAs(page, 'a');
 });
 
-test('connecting Linear for reading shows Connected on its card and opens its page', async ({ page }) => {
-    await page.goto(CATALOG);
-    await page.screenshot({ path: `${SHOTS}/settings-linear-catalog.png`, fullPage: true });
+test('connecting Linear for reading shows its row and opens its page', async ({ page }) => {
+    await page.goto(PAGE);
+    await page.screenshot({ path: `${SHOTS}/settings-linear-integrations.png`, fullPage: true });
     await connect(page, { shot: 'settings-linear-connect-dialog.png' });
 
     await expect(page.getByText('Linear connected.')).toBeVisible();
@@ -83,9 +100,8 @@ test('connecting Linear for reading shows Connected on its card and opens its pa
     await page.screenshot({ path: `${SHOTS}/settings-linear-connected.png`, fullPage: true });
     expect((await stubState(page)).authorized.at(-1)?.scope).toBe('read');
 
-    await page.goto(CATALOG);
-    await expect(page.getByRole('listitem', { name: 'Linear' })).toContainText('Connected');
-    await page.goto('/settings/integrations');
+    await page.goto(PAGE);
+    await expect(page.getByRole('link', { name: new RegExp(`Linear.*${WORKSPACE}`) })).toBeVisible();
     const detail = await openDetail(page);
     await expect(detail).toContainText(WORKSPACE);
     await expect(detail).toContainText(ACCOUNT_A);
@@ -148,10 +164,14 @@ test('a denied consent says so and leaves no connection', async ({ page }) => {
 
     await expect(page.getByText('Linear consent was denied; nothing was connected.')).toBeVisible();
     await expect(page.getByRole('link', { name: new RegExp(WORKSPACE) })).toHaveCount(0);
-    await expect(page.getByText('No integrations connected yet.')).toBeVisible();
+    await expect(
+        page
+            .getByRole('listitem', { name: 'Linear', exact: true })
+            .getByRole('button', { name: 'Connect', exact: true })
+    ).toBeVisible();
 });
 
-test('disconnecting asks first, returns to the overview and revokes the token at Linear', async ({ page }) => {
+test('disconnecting asks first, returns to the Integrations page and revokes the token at Linear', async ({ page }) => {
     await connect(page);
     await expect(page.getByText('Linear connected.')).toBeVisible();
     await openDetail(page);
@@ -164,6 +184,10 @@ test('disconnecting asks first, returns to the overview and revokes the token at
         .click();
     await expect(page).toHaveURL(/\/settings\/integrations$/);
     await expect(page.getByText(`Disconnected ${WORKSPACE}.`)).toBeVisible();
-    await expect(page.getByText('No integrations connected yet.')).toBeVisible();
+    await expect(
+        page
+            .getByRole('listitem', { name: 'Linear', exact: true })
+            .getByRole('button', { name: 'Connect', exact: true })
+    ).toBeVisible();
     await expect.poll(async () => (await stubState(page)).revoked.length).toBeGreaterThan(revokedBefore);
 });

@@ -2,6 +2,7 @@ import { ADMIN_ROLE } from '@factory-ai/core/contract';
 import { useNavigate } from 'react-router-dom';
 import { useAgents } from '../api/useAgents.js';
 import { PageHeader } from '../components/PageHeader.js';
+import { Skeleton } from '../components/Skeleton.js';
 import { StateNote } from '../components/StateNote.js';
 import { AgentsSection } from '../panels/AgentsSection.js';
 import { executorTypeLabel } from '../workspace/executors.js';
@@ -22,9 +23,8 @@ export function SettingsAgentsPage() {
     return (
         <>
             <PageHeader
-                eyebrow="Settings"
                 title="Agents"
-                description="Saved, reusable agent configurations: a prompt template, the repositories it may use and the runtime that runs it."
+                description="Saved agents: a prompt, the repositories it may use and the runtime that runs it."
                 actions={
                     isAdmin ? (
                         <button type="button" className="primary" onClick={() => navigate('/settings/agents/new')}>
@@ -33,7 +33,7 @@ export function SettingsAgentsPage() {
                     ) : undefined
                 }
             />
-            {list.status === 'loading' ? <StateNote state="loading">Loading agents…</StateNote> : null}
+            {list.status === 'loading' ? <Skeleton shape="rows" label="Loading agents…" /> : null}
             {list.status === 'error' ? <StateNote state="error">{list.error}</StateNote> : null}
             {list.status === 'ok' && list.agents.length === 0 ? (
                 <StateNote state="empty">

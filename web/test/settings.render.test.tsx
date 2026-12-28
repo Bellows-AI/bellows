@@ -34,7 +34,6 @@ const local: Session = {
     account: { createdAt: null, lastLoginAt: null },
     mode: 'none',
     mcp: false,
-    batches: false,
 };
 
 describe('IdentityPanel', () => {
@@ -43,7 +42,7 @@ describe('IdentityPanel', () => {
         expect(html).toContain('href="https://github.com/octocat"');
         expect(html).toContain('The Octocat');
         expect(html).toContain('4242');
-        expect(html).toContain('admin');
+        expect(html).toContain('Administrator of this organization');
         expect(html).toContain('2026-01-16 10:00');
         // The session carries no checkout path: the board has no filesystem workspace to name.
         expect(html).not.toContain('<dt>Workspace</dt>');
@@ -57,19 +56,18 @@ describe('IdentityPanel', () => {
         expect(head).toContain('The Octocat');
         expect(head).toContain('href="https://github.com/octocat"');
         expect(html.match(/<dl /g)?.length).toBe(1);
-        for (const label of ['GitHub id', 'Role', 'First seen', 'Member since', 'Account created', 'Last sign-in']) {
-            expect(html).toContain(`<dt>${label}</dt>`);
+        expect(html).toContain('<dt>Member since</dt>');
+        expect(html).not.toContain('<dt>Role</dt>');
+        for (const gone of ['GitHub id', 'First seen', 'Account created', 'Last sign-in']) {
+            expect(html).not.toContain(gone);
         }
-        // Dates and roles are prose, not identifiers: only the numeric id takes the mono class.
-        expect(html).not.toMatch(/class="mono"[^>]*>2026-/);
-        expect(html).not.toMatch(/class="mono"[^>]*>admin/);
-        expect(html).toMatch(/class="mono"[^>]*>4242/);
+        // Dates and roles are prose, not identifiers, and the numeric id is not shown at all.
+        expect(html).not.toContain('class="mono"');
     });
 
     it('never emits a placeholder value for an absent field', () => {
         const html = renderToStaticMarkup(<IdentityPanel session={local} />);
         expectNoPlaceholder(html);
-        expect(html).toContain('—');
     });
 
     it('renders the stand-in account as a local stand-in, not as a GitHub identity', () => {
@@ -149,7 +147,7 @@ describe('AccessTokensPanel', () => {
         expect(html).not.toContain('Revoke old laptop');
     });
 
-    it('offers New token in the head and the empty state, with no inline form and no printed-once block', () => {
+    it('offers one New token button, in the head, over the empty state, with no inline form and no printed-once block', () => {
         const html = renderToStaticMarkup(
             <AccessTokensPanel
                 scope="org"
@@ -165,7 +163,7 @@ describe('AccessTokensPanel', () => {
             />
         );
         expect(html).toContain('No organization tokens yet.');
-        expect(html.match(/New token/g)?.length).toBe(2);
+        expect(html.match(/New token/g)?.length).toBe(1);
         expect(html).not.toContain('Token label');
         expect(html).not.toContain('Create token');
         expect(html).toContain('Acts for the organization.');
@@ -178,6 +176,7 @@ describe('TrackedOrgsPanel', () => {
         const html = renderToStaticMarkup(<TrackedOrgsPanel session={session} />);
         expect(html).toContain('Tracked organizations');
         expect(html).toContain('Tracking 2 organizations: Bellows AI, other-org.');
+        expect(html).not.toContain('the installation list is GitHub');
         // The change surface restarts the OAuth round trip with the reselect flag, returning to
         // the account page — there is no in-place editor to link to. SSR escapes the ampersand.
         expect(html).toContain('href="/api/auth/github?returnTo=%2Faccount&amp;reselect=1"');
