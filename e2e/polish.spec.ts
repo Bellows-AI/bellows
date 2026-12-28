@@ -295,46 +295,48 @@ test.describe('polish (issue 189)', () => {
             await figure.waitFor({ state: 'attached' });
             await setTheme(page, theme);
             await figure.evaluate((el) => el.setAttribute('aria-current', 'true'));
-            const ratio = await page.locator(".usage-figure[aria-current='true'] .usage-figure-label").evaluate((label) => {
-                const canvas = document.createElement('canvas');
-                canvas.width = 1;
-                canvas.height = 1;
-                const context = canvas.getContext('2d', { willReadFrequently: true })!;
-                const bytes = (css: string) => {
-                    context.clearRect(0, 0, 1, 1);
-                    context.fillStyle = css;
-                    context.fillRect(0, 0, 1, 1);
-                    const d = context.getImageData(0, 0, 1, 1).data;
-                    return { rgb: [d[0]!, d[1]!, d[2]!], alpha: d[3]! / 255 };
-                };
-                // The first ancestor that paints an opaque fill; a translucent one is composited on top of it.
-                const washes: Array<{ rgb: number[]; alpha: number }> = [];
-                let node: Element | null = label;
-                let base = [0, 0, 0];
-                while (node) {
-                    const fill = bytes(getComputedStyle(node).backgroundColor);
-                    if (fill.alpha === 1) {
-                        base = fill.rgb;
-                        break;
+            const ratio = await page
+                .locator(".usage-figure[aria-current='true'] .usage-figure-label")
+                .evaluate((label) => {
+                    const canvas = document.createElement('canvas');
+                    canvas.width = 1;
+                    canvas.height = 1;
+                    const context = canvas.getContext('2d', { willReadFrequently: true })!;
+                    const bytes = (css: string) => {
+                        context.clearRect(0, 0, 1, 1);
+                        context.fillStyle = css;
+                        context.fillRect(0, 0, 1, 1);
+                        const d = context.getImageData(0, 0, 1, 1).data;
+                        return { rgb: [d[0]!, d[1]!, d[2]!], alpha: d[3]! / 255 };
+                    };
+                    // The first ancestor that paints an opaque fill; a translucent one is composited on top of it.
+                    const washes: Array<{ rgb: number[]; alpha: number }> = [];
+                    let node: Element | null = label;
+                    let base = [0, 0, 0];
+                    while (node) {
+                        const fill = bytes(getComputedStyle(node).backgroundColor);
+                        if (fill.alpha === 1) {
+                            base = fill.rgb;
+                            break;
+                        }
+                        if (fill.alpha > 0) washes.push(fill);
+                        node = node.parentElement;
                     }
-                    if (fill.alpha > 0) washes.push(fill);
-                    node = node.parentElement;
-                }
-                let background = base;
-                for (const wash of washes.reverse())
-                    background = wash.rgb.map((c, i) => wash.alpha * c + (1 - wash.alpha) * background[i]!);
-                const luminance = (rgb: number[]) => {
-                    const [r, g, b] = rgb.map((c) => {
-                        const v = c / 255;
-                        return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
-                    });
-                    return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
-                };
-                const fg = luminance(bytes(getComputedStyle(label).color).rgb);
-                const bg = luminance(background);
-                const [hi, lo] = fg > bg ? [fg, bg] : [bg, fg];
-                return (hi + 0.05) / (lo + 0.05);
-            });
+                    let background = base;
+                    for (const wash of washes.reverse())
+                        background = wash.rgb.map((c, i) => wash.alpha * c + (1 - wash.alpha) * background[i]!);
+                    const luminance = (rgb: number[]) => {
+                        const [r, g, b] = rgb.map((c) => {
+                            const v = c / 255;
+                            return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+                        });
+                        return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+                    };
+                    const fg = luminance(bytes(getComputedStyle(label).color).rgb);
+                    const bg = luminance(background);
+                    const [hi, lo] = fg > bg ? [fg, bg] : [bg, fg];
+                    return (hi + 0.05) / (lo + 0.05);
+                });
             expect(ratio, `selected figure label in ${theme}`).toBeGreaterThanOrEqual(TEXT_THRESHOLD);
         });
     }
@@ -396,8 +398,7 @@ const watchDialogs = (page: Page) =>
             if (open > Number(sessionStorage.getItem(key) ?? 0)) sessionStorage.setItem(key, String(open));
         }).observe(document, { childList: true, subtree: true });
     }, MAX_DIALOGS_KEY);
-const maxDialogs = (page: Page) =>
-    page.evaluate((key) => Number(sessionStorage.getItem(key) ?? 0), MAX_DIALOGS_KEY);
+const maxDialogs = (page: Page) => page.evaluate((key) => Number(sessionStorage.getItem(key) ?? 0), MAX_DIALOGS_KEY);
 
 test.describe('dialogs (BEL-988)', () => {
     const PREFIX = 'E2E POLISH';
