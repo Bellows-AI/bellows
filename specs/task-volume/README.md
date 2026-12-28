@@ -35,7 +35,8 @@ Both protocols run under the same bounds: 5 claims, 3 versions of the work, 3 ge
 
 ## Limits
 
-- The result covers these bounds only. "Unused" means that no follow-up arrives any more.
+- The result covers these bounds only. "Unused" means that from some moment on the thread has no queued or running
+  job.
 - One thread and one reaper. Transcript exports (A4), removed tasks and docker are left out.
 - A failed listing is a round that ends early, not a step of its own; `scripts/spec-realize.mjs` has each step.
 

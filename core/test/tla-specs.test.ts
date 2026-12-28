@@ -176,7 +176,10 @@ describe('specs/task-volume: the reaper against a claim that adopts', () => {
             async () => {
                 const { status, distinctStates } = await run(spec, 'Cleanup.cfg', edit);
                 expect(status).toBe('success');
-                expect(read(`${spec.dir}/README.md`)).toContain(`| ${distinctStates.toLocaleString('en-US')} |`);
+                const row = read(`${spec.dir}/README.md`)
+                    .split('\n')
+                    .find((line) => line.toLowerCase().startsWith(`| ${protocol}: `));
+                expect(row).toContain(`| ${distinctStates.toLocaleString('en-US')} |`);
             },
             CHECK_TIMEOUT_MS
         );
