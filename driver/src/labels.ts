@@ -7,6 +7,12 @@ export const JOB_LABEL = 'factory.job';
 export const LEASE_LABEL = 'factory.lease';
 export const SERVICE_LABEL = 'factory.service';
 /**
+ * The thread an attempt's object belongs to, by its root job id: what a run finds the other jobs' runners
+ * of its task volume by (`thread-fence.ts`). Not `factory.task-root`, which names task volumes alone.
+ */
+export const THREAD_LABEL = 'factory.thread';
+export const threadOf = (job: { id: string; rootJobId?: string | null }): string => job.rootJobId ?? job.id;
+/**
  * Kubernetes only: the runner class a pod was specced from (`runner-classes.ts`), on every pod
  * template the driver creates. The admission policy checks the pod's RuntimeClass against it.
  */
@@ -27,11 +33,18 @@ export const boardLabelArgs = (board: string): string[] => ['--label', `${BOARD_
  */
 export const CLAIM_SEQ_MARK = 'factory.claim-seq';
 /** Docker only: the labels naming the attempt an object belongs to, on every container and volume of it. */
-export const attemptLabelArgs = (job: { id: string; leaseToken: string; claimSeq: number }): string[] => [
+export const attemptLabelArgs = (job: {
+    id: string;
+    rootJobId?: string | null;
+    leaseToken: string;
+    claimSeq: number;
+}): string[] => [
     '--label',
     `${JOB_LABEL}=${job.id}`,
     '--label',
     `${LEASE_LABEL}=${job.leaseToken}`,
+    '--label',
+    `${THREAD_LABEL}=${threadOf(job)}`,
     '--label',
     `${CLAIM_SEQ_MARK}=${job.claimSeq}`,
 ];

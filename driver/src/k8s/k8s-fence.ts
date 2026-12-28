@@ -25,6 +25,7 @@ import {
     type RunnerJobSpec,
 } from './k8s-podspec.js';
 import { asIdentified } from './k8s-pod-shapes.js';
+import { awaitVolumeFree } from './k8s-thread-fence.js';
 import { jobOutcome, readTyped, readTypedList } from './k8s-poll.js';
 import { isLease, nonEmpty, optionalTimestamp, stringsOnly, validRunnerSpec } from './k8s-shapes.js';
 import { noteTerminating, stuckAmong, type Terminating, wellFormedDeleting } from './k8s-terminating.js';
@@ -601,15 +602,6 @@ export async function sweepClaimedFleets(deps: K8sDeps, job: BoardJob, signal: A
 }
 
 /**
- * A post-create stand-down ends this attempt's own Job the acknowledged way: Secrets
- * first, then the Job, confirmed gone. One that cannot be confirmed is held against this attempt's
- * token, which keeps the checkout claim until a later teardown confirms it.
- */
-async function standDownOwnJob(deps: K8sDeps, identity: TeardownIdentity): Promise<void> {
-    await endRunnerJob(deps, identity);
-}
-
-/**
  * The runner's arrival: `prepare` takes the checkout claim, sweeps the leftovers of the job's
  * OTHER attempts and runs the pre-create claim
  * verify; `launch` creates the Job suspended, then its env Secret, runs the post-create verify and
@@ -622,6 +614,8 @@ export async function prepare(deps: K8sDeps, job: BoardJob, signal: AbortSignal)
 
     // Step two: the sweep. See sweepClaimedFleets for the invariants it upholds.
     await sweepClaimedFleets(deps, job, signal);
+    // The volume is the thread's: its other jobs' runners must be over too.
+    await awaitVolumeFree(deps, job, signal);
 
     // Step three: the claim must STILL be ours immediately before the Job POST — the first half
     // of the bracket that fences the POST from both sides.
@@ -717,7 +711,10 @@ export async function launch(
     // The runner's name hashes this claim's own lease token, which no other claim is ever handed:
     // no other invocation can create it again, so its teardown may fall back to the name.
     const identity: TeardownIdentity = { pair: job, jobName: runnerName(job) };
-    const standDown = () => standDownOwnJob(deps, identity);
+    // A post-create stand-down ends this attempt's own Job the acknowledged way: Secrets first, then the
+    // Job, confirmed gone. One that cannot be confirmed is held against this attempt's token, which keeps
+    // the checkout claim until a later teardown confirms it.
+    const standDown = () => endRunnerJob(deps, identity);
     // Creating and resuming end on the stand-down; its teardown (`standDown`) stays on `deps`, uncancelled.
     const live = withSignal(deps, signal);
     await createSuspendedWithSecret(
@@ -730,6 +727,10 @@ export async function launch(
         },
         { identity, standDown }
     );
+
+    // The thread again, now that this Job is listed: a driver that stalled since `prepare` sees the newer
+    // job's runner here, and a newer job sees this one.
+    await awaitVolumeFree(deps, job, signal, standDown);
 
     // Step five: the claim must STILL be ours once the Job exists — the second half of the
     // bracket the pre-create verify opened. See docs/kubernetes.md for the full race analysis.

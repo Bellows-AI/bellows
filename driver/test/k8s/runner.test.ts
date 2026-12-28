@@ -36,12 +36,20 @@ const taskVolumeCalls = (): string[] => [
 ];
 
 /**
- * The methods of a runner attempt after its sweep: the claim verify, the task volume (read, created),
- * the Job POST (suspended), the Secret POST, the claim verify, the Job's resume, the status poll, the pod list and the log.
+ * The methods of a runner attempt after its sweep: the thread's other Jobs and pods, the claim verify, the task volume
+ * (read, created), the Job POST (suspended), the Secret POST, the thread's other Jobs and pods again, the claim verify, the Job's resume, the status poll, the pod list and the log.
  * The close-time claude-code turn read is a supervised step: no call of its own. The group's Secret is not reaped here, nor is the checkout claim released: the group's
  * end (`finish`) does both, once confirmed. The fence tests spell out everything before it.
  */
-const RUN_FROM_SECRET = ['GET', 'GET', 'POST', 'POST', 'POST', 'GET', 'PATCH', 'GET', 'GET', 'GET'];
+const RUN_FROM_SECRET = [
+    ...['GET', 'GET'],
+    ...['GET', 'GET', 'POST', 'POST', 'POST'],
+    ...['GET', 'GET'],
+    ...['GET', 'PATCH', 'GET', 'GET', 'GET'],
+];
+
+/** The thread's other jobs' Jobs and pods, listed before the Job is created and again before it is resumed. */
+const THREAD_LISTS = [`GET ${jobsPath(namespace)}`, `GET /api/v1/namespaces/${namespace}/pods`];
 
 /** The answer a hand-written fake gave a call it did not script. */
 const noAnswer = (method: K8sMethod, path: string): Promise<K8sResponse> =>
@@ -100,6 +108,8 @@ describe('the kubernetes runner', () => {
             // pods — before this attempt creates anything.
             `GET ${jobsPath(namespace)}`,
             `GET /api/v1/namespaces/factory/pods`,
+            // The same two kinds of the thread's other jobs.
+            ...THREAD_LISTS,
             // The claim verify, then the Job created suspended and only then its per-attempt
             // Secret (the runner's attempt pair), so a Secret never exists without a Job to derive
             // it from; the post-create verify, then the resume that starts the pod.
@@ -107,6 +117,7 @@ describe('the kubernetes runner', () => {
             ...taskVolumeCalls(),
             `POST ${jobsPath(namespace)}`,
             `POST /api/v1/namespaces/factory/secrets`,
+            ...THREAD_LISTS,
             `GET ${claimPathFor(job.id)}`,
             `PATCH ${jobPath(namespace, runnerJobName(job))}`,
             `GET ${jobPath(namespace, runnerJobName(job))}`,
@@ -756,12 +767,14 @@ describe('the kubernetes runner', () => {
             `POST ${configmapsPath}`,
             `GET ${jobsPath(namespace)}`,
             `GET /api/v1/namespaces/factory/pods`,
+            ...THREAD_LISTS,
             // The Job created suspended, then the per-attempt Secret, kept with the group: `finish`
             // reaps it, not the run. The resume starts the pod after the post-create verify.
             `GET ${claimPath}`,
             ...taskVolumeCalls(),
             `POST ${jobsPath(namespace)}`,
             `POST /api/v1/namespaces/factory/secrets`,
+            ...THREAD_LISTS,
             `GET ${claimPath}`,
             `PATCH ${jobPath(namespace, runnerJobName(newerJob))}`,
             `GET ${jobPath(namespace, runnerJobName(newerJob))}`,
@@ -798,6 +811,10 @@ describe('the kubernetes runner', () => {
 
         // One fake for both attempts: they share its claim server, as they share the apiserver.
         const { request: shared, calls } = routed((method, path, body) => {
+            // Both attempts are one job's: the thread's OTHER jobs' list answers none of them.
+            if (decodeURIComponent(path).includes(`factory.job!=${job.id}`)) {
+                return { status: 200, body: '{"items":[]}' };
+            }
             if (method === 'GET' && path.startsWith(`${jobsPath(namespace)}?`)) {
                 return {
                     status: 200,

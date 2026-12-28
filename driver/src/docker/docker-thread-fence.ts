@@ -1,0 +1,31 @@
+import type { BoardJob } from '../board/board.js';
+import { JOB_LABEL, THREAD_LABEL, threadOf } from '../labels.js';
+import type { Sleep } from '../poll.js';
+import { awaitThreadClear } from '../thread-fence.js';
+import { CONTAINER_ID, type ExecDocker, readDocker, tabRows } from './docker-runner-support.js';
+
+/** The states of a container that is over; one only `created` may still be started. */
+const OVER: readonly string[] = ['exited', 'dead'];
+const FORMAT = `{{.ID}}\t{{.State}}\t{{.Label "${JOB_LABEL}"}}`;
+const FIELDS = 3;
+
+const rowsOf = (stdout: string): string[][] | null => {
+    const rows = tabRows(FIELDS, CONTAINER_ID)(stdout);
+    return rows?.every(([, state, job]) => state && job) ? rows : null;
+};
+
+/** `awaitThreadClear` over the daemon's containers: the thread's other jobs' that are not over. */
+export function awaitVolumeFree(
+    deps: { execDocker: ExecDocker; sleep: Sleep },
+    job: BoardJob,
+    signal: AbortSignal
+): Promise<void> {
+    const args = ['ps', '-a', '--filter', `label=${THREAD_LABEL}=${threadOf(job)}`, '--format', FORMAT];
+    return awaitThreadClear(job, { sleep: deps.sleep, signal }, async () => {
+        const read = await readDocker(deps.execDocker, args, "listing the thread's containers", { parse: rowsOf });
+        if (read.kind !== 'value') return null;
+        return read.value
+            .filter(([, state = '', owner]) => owner !== job.id && !OVER.includes(state))
+            .map(([id]) => `container ${id}`);
+    });
+}

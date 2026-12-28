@@ -16,7 +16,7 @@ import {
 import { isLease, validRunnerSpec } from './k8s-shapes.js';
 import { ledgerOf } from './k8s-kill.js';
 import { deleteSecretAcked } from './k8s-teardown.js';
-import { asNamed, asPod } from './k8s-pod-shapes.js';
+import { asNamed, asPod, FINISHED_PHASES } from './k8s-pod-shapes.js';
 import {
     ABSENT,
     asJob,
@@ -105,9 +105,6 @@ function earlierRunnerOf(job: BoardJob, item: ListedRunner): EarlierRunner | nul
         uid: item.metadata?.uid,
     };
 }
-
-/** A runner pod that ran to its end — `Succeeded` or `Failed` — writes nothing any more. */
-export const FINISHED_PHASES: readonly string[] = ['Succeeded', 'Failed'];
 
 /**
  * Where a runner's group stands by its listed pods: `over` once every pod ran to its end or its

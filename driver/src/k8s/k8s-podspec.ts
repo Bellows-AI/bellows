@@ -3,6 +3,8 @@ import {
     COMMAND_MARK,
     JOB_LABEL,
     LEASE_LABEL,
+    THREAD_LABEL,
+    threadOf,
     RUNNER_CLASS_LABEL,
     SESSION_MARK,
     VOLUME_EXPORT_LABEL,
@@ -704,6 +706,7 @@ export function runnerJobSpec(config: DriverConfig, job: BoardJob, session: RunS
             labels: {
                 [JOB_LABEL]: job.id,
                 [LEASE_LABEL]: job.leaseToken,
+                [THREAD_LABEL]: threadOf(job),
                 ...releaseLabel(config),
             },
             // What the claim that supersedes a dead driver adopts this run by.
@@ -731,6 +734,7 @@ export function runnerJobSpec(config: DriverConfig, job: BoardJob, session: RunS
                     labels: {
                         [JOB_LABEL]: job.id,
                         [LEASE_LABEL]: job.leaseToken,
+                        [THREAD_LABEL]: threadOf(job),
                         ...releaseLabel(config),
                         [RUNNER_CLASS_LABEL]: runnerClass.name,
                     },
@@ -791,7 +795,12 @@ export function readerJobSpec(
     readout: { argv: string[]; env: Record<string, string>; timeoutMs: number }
 ) {
     const runnerClass = jobClassOf(config, job);
-    const labels = { [JOB_LABEL]: job.id, [LEASE_LABEL]: job.leaseToken, ...releaseLabel(config) };
+    const labels = {
+        [JOB_LABEL]: job.id,
+        [LEASE_LABEL]: job.leaseToken,
+        [THREAD_LABEL]: threadOf(job),
+        ...releaseLabel(config),
+    };
     return {
         apiVersion: 'batch/v1',
         kind: 'Job',

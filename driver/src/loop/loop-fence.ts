@@ -49,13 +49,13 @@ function startupHalt(cause: StartupCause, detail: string, nodeLoss?: true): Setu
 }
 
 /**
- * A sweep that ran out its bound with every leftover already deleting: handed back, before
+ * A fence that ran out its bound on a runner only time can end: handed back, before
  * anything of this claim launched, as an interruption outside the board's budget. The board defers
  * the next claim; nothing here is a failure of the attempt.
  */
 export const blockedHalt = (e: LeftoverTerminating): Extract<SetupHalt, { halt: 'interrupt' }> => ({
     halt: 'interrupt',
-    reason: `the claim waits for a leftover still terminating: ${e.message}`,
+    reason: `the claim waits for an earlier runner to end: ${e.message}`,
     refused: true,
     blocked: true,
 });

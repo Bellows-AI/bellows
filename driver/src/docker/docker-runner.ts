@@ -63,6 +63,7 @@ import {
     type RunSession,
 } from '../runner.js';
 import { dockerReclaimFence } from './docker-fence.js';
+import { awaitVolumeFree } from './docker-thread-fence.js';
 import { applyCloseTimeReadout, dockerAdopt } from './docker-close-read.js';
 import { armRunTimers } from './docker-run-timers.js';
 import { createRunner } from './docker-create-runner.js';
@@ -219,6 +220,7 @@ async function ensureGroup(
     // group's, and a step that awaited (a credential) must not revive the attempt it lost.
     assertJobNotKilled(deps.ledger, job);
     await dockerReclaimFence(deps, job, deps.ledger.signal(job));
+    await awaitVolumeFree(deps, job, deps.ledger.signal(job));
     await ensureTaskVolume(deps, job, signal);
     // A fresh supervisor answers the token from here: not one a kill already took away.
     attachSteps(stepHostOf(deps), job);
@@ -226,6 +228,8 @@ async function ensureGroup(
     const execDocker = attemptExecOf(deps, job);
     try {
         await createGroup({ ...deps, execDocker, teardown: deps.execDocker }, job, session);
+        // Again, now that this group is listed: of two jobs racing, one sees the other.
+        await awaitVolumeFree(deps, job, deps.ledger.signal(job));
         await startGroup(execDocker, job, session);
     } catch (e) {
         await removeGroup(deps.execDocker, job);

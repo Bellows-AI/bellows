@@ -114,6 +114,8 @@ describe('the service container arguments', () => {
             '--label',
             `factory.lease=${job.leaseToken}`,
             '--label',
+            `factory.thread=${job.rootJobId ?? job.id}`,
+            '--label',
             `factory.claim-seq=${job.claimSeq}`,
             '--label',
             'factory.service=cache',

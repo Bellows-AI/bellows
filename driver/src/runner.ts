@@ -294,7 +294,8 @@ export class AdoptionBlocked extends Error {}
 
 /**
  * A takeover sweep that ran out its bound while every leftover it listed was already deleting
- * (a `deletionTimestamp` on each) — a pod whose node is gone never finishes. Nothing is wrong with
+ * (a `deletionTimestamp` on each) — a pod whose node is gone never finishes — or a wait for the thread's
+ * other jobs' runners that ran out its own (`thread-fence.ts`). Nothing is wrong with
  * this attempt: it ran nothing and is handed back as a blocked interruption, outside the board's
  * interruption budget, instead of being left to the lease.
  */
