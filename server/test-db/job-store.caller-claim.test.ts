@@ -212,7 +212,7 @@ describe.skipIf(!enabled)('a task caller’s write holds its own claim — datab
                 tx`select id from job where org_id = ${ORG} and id = ${id} for no key update`;
             const disconnect = await holding(db.sql, lock(first));
             const following = WRITES['follow-up'].run(f, f.claim);
-            await untilBlocked(db.sql);
+            await new Promise((resolve) => setTimeout(resolve, 50));
             await disconnect.release(lock(second));
             expect(await following).toMatchObject({ id: expect.any(String) });
         }
@@ -257,6 +257,20 @@ describe.skipIf(!enabled)('a task caller’s write holds its own claim — datab
         expect(await stopping).toMatchObject({ result: 'requested' });
     });
 
+    // What rules out every cycle, however many transactions are in it.
+    it.each(each)('%s holds no other row while it waits for its own', async (_, write) => {
+        const f = await write.family();
+        const settle = await holding(
+            db.sql,
+            (tx) => tx`select id from job where org_id = ${ORG} and id = ${f.parent} for no key update`
+        );
+        const writing = write.run(f, f.claim);
+        await untilBlocked(db.sql);
+        await db.sql`select id from job where org_id = ${ORG} and id = ${f.child} for update nowait`;
+        await settle.release();
+        await writing;
+    });
+
     // The caller is a follow-up itself: its own settle takes its row, then its root.
     it.each(['stop', 'follow-up'] as const)(
         'never deadlocks with its own settle on a %s of its own thread',
@@ -291,13 +305,7 @@ describe.skipIf(!enabled)('a task caller’s write holds its own claim — datab
     );
 
     it('answers a stop whose target stays locked as retryable', async () => {
-        // Only while it holds its own row, the child's id above: below, it waits for the child holding nothing.
-        let f = await family();
-        while (f.child < f.parent) {
-            await store.complete(f.child, f.childRun.leaseToken, OK);
-            await store.complete(f.parent, f.run.leaseToken, OK);
-            f = await family();
-        }
+        const f = await family();
         const settle = await holding(
             db.sql,
             (tx) => tx`select id from job where org_id = ${ORG} and id = ${f.child} for no key update`

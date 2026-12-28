@@ -1,5 +1,5 @@
 import { setTimeout } from 'node:timers/promises';
-import type { TransactionSql } from 'postgres';
+import type { Sql, TransactionSql } from 'postgres';
 
 /** The claim a task caller's token was minted for. A person's call has none. */
 export interface TaskClaim {
@@ -30,35 +30,17 @@ export class CallerClaimError extends Error {
  *
  * `for share` on the caller's row makes a stop, a settle and a takeover wait for this commit, or makes this see them.
  * It lets two calls of one task run together, and a settling child insert its wake (an FK's KEY SHARE on the parent).
- *
- * Lock order (`connection-bindings.ts` `lockRootRowsInTx`): a disconnect locks many roots by ascending id, so a write
- * on another thread takes the caller's row and that thread's root in the same order.
- * On its own thread the caller's row comes first, as in its own settle, which then takes the root.
  */
-export async function holdCallerClaim(
-    tx: TransactionSql,
-    orgId: string,
-    claim: TaskClaim | undefined,
-    targetId?: string
-): Promise<void> {
+export async function holdCallerClaim(tx: TransactionSql, orgId: string, claim: TaskClaim | undefined): Promise<void> {
     if (claim === undefined) return;
-    const row = await readHeld(tx, orgId, claim, targetId).catch((e: unknown) => {
+    const row = await readHeld(tx, orgId, claim).catch((e: unknown) => {
         throw new CallerClaimError(true, e);
     });
     if (!row?.current) throw new CallerClaimError(false);
     if (!row.live) throw new CallerClaimError(true);
 }
 
-async function readHeld(tx: TransactionSql, orgId: string, claim: TaskClaim, targetId: string | undefined) {
-    if (targetId !== undefined) {
-        await tx`
-            select id from job
-            where org_id = ${orgId} and id < ${claim.jobId}
-              and id = (select root_job_id from job where org_id = ${orgId} and id = ${targetId})
-              and id <> (select root_job_id from job where org_id = ${orgId} and id = ${claim.jobId})
-            for no key update
-        `;
-    }
+async function readHeld(tx: TransactionSql, orgId: string, claim: TaskClaim) {
     const held = await tx`select id from job where org_id = ${orgId} and id = ${claim.jobId} for share`;
     if (held.length === 0) return;
     // A statement of its own: the one that waited for the lock may answer what it computed before the wait. Not
@@ -77,18 +59,30 @@ const TARGET_TRIES = 5;
 const TARGET_RETRY_MS = 50;
 
 /**
- * Runs a task caller's write on a RUNNING row. A settle holds that row and then waits for its root, which this
- * transaction may hold with the caller's: so `write` takes the row `nowait` when `held` is true, and a row in use
- * rolls everything back and is tried again. A person's write holds nothing else and waits.
+ * A task caller's write on an existing task, in one transaction: its own claim, then the target's root and row, then
+ * `write`. It waits for its own row alone, holding nothing; the target is taken `nowait`, and one in use rolls
+ * everything back and is tried again. So no order of these locks can deadlock with a settle (its row, then its root)
+ * or a disconnect (many roots, ascending). A person's write goes straight to `write`.
  */
-export async function onRunningTarget<T>(
-    claim: TaskClaim | undefined,
-    write: (held: boolean) => Promise<T>
+export async function onTarget<T>(
+    sql: Sql,
+    target: { orgId: string; id: string; claim: TaskClaim | undefined },
+    write: (tx: TransactionSql) => Promise<T>
 ): Promise<T> {
-    if (claim === undefined) return write(false);
+    const { orgId, id, claim } = target;
+    if (claim === undefined) return sql.begin(write) as Promise<T>;
     for (let tries = 1; ; tries += 1) {
         try {
-            return await write(true);
+            return (await sql.begin(async (tx) => {
+                await holdCallerClaim(tx, orgId, claim);
+                await tx`
+                    select id from job
+                    where org_id = ${orgId} and id = (select root_job_id from job where org_id = ${orgId} and id = ${id})
+                    for no key update nowait
+                `;
+                await tx`select id from job where org_id = ${orgId} and id = ${id} for update nowait`;
+                return write(tx);
+            })) as T;
         } catch (e) {
             if ((e as { code?: unknown }).code !== LOCK_NOT_AVAILABLE) throw e;
             if (tries === TARGET_TRIES) throw new CallerClaimError(true, e);

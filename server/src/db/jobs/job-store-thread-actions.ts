@@ -3,7 +3,7 @@
  * and reopen — and the reclaim a thread queues once its last member is done.
  */
 
-import { holdCallerClaim, type TaskClaim } from './caller-claim.js';
+import { onTarget, type TaskClaim } from './caller-claim.js';
 import type { JobActionStore } from './job-store-action-types.js';
 import { waitAdvisoryXactLock } from '../pool.js';
 import { refuseOrchestrationOf, type OrchestrationLimits } from './job-store-orchestration.js';
@@ -248,7 +248,8 @@ const adminActs = (createdBy: string | null, admin: boolean | undefined): boolea
 export type FollowUpRowResult = CreatedRef | 'missing' | 'task_done' | 'task_archived' | 'not_finished' | 'forbidden';
 
 export async function createFollowUpRow(sql: Sql, input: FollowUpRowInput): Promise<FollowUpRowResult> {
-    return sql.begin((tx) => followUpInTx(tx, input));
+    const { orgId, parentId, callerClaim: claim } = input;
+    return onTarget(sql, { orgId, id: parentId, claim }, (tx) => followUpInTx(tx, input));
 }
 
 /**
@@ -363,7 +364,6 @@ async function defaultOfExecutorlessJob(
 export async function followUpInTx(tx: TransactionSql, input: FollowUpRowInput): Promise<FollowUpRowResult> {
     const { orgId, parentId, command, createdBy, idempotency: idem, connectionIds = [], attachmentIds = [] } = input;
     const admin = adminActs(createdBy, input.admin);
-    await holdCallerClaim(tx, orgId, input.callerClaim, parentId);
     const admitted = await admitThreadInsert(tx, { orgId, parentId, createdBy, admin, idem });
     if ('answer' in admitted) return admitted.answer;
     const { rootJobId } = admitted;
@@ -473,7 +473,8 @@ async function replayedFor(
  * thread's own worktree because the worktree is keyed by `root_job_id`.
  */
 export async function createRetryRow(sql: Sql, input: RetryRowInput): Promise<RetryRowResult> {
-    return sql.begin((tx) => retryInTx(tx, input));
+    const { orgId, id, callerClaim: claim } = input;
+    return onTarget(sql, { orgId, id, claim }, (tx) => retryInTx(tx, input));
 }
 
 export interface RetryRowInput {
@@ -492,7 +493,6 @@ export type RetryRowResult = CreatedRef | 'missing' | 'not_finished' | 'task_don
 async function retryInTx(tx: TransactionSql, input: RetryRowInput): Promise<RetryRowResult> {
     const { orgId, id, createdBy, idempotency: idem } = input;
     const admin = adminActs(createdBy, input.admin);
-    await holdCallerClaim(tx, orgId, input.callerClaim, id);
     const admitted = await admitThreadInsert(tx, { orgId, parentId: id, createdBy, admin, idem });
     if ('answer' in admitted) return admitted.answer;
     const fallback = await defaultOfExecutorlessJob(tx, orgId, { rootJobId: admitted.rootJobId }, createdBy);

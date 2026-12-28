@@ -2,7 +2,7 @@
  * What stops or parks a run: stop, suspend and the interruption a lost or blocked lease records.
  */
 
-import { holdCallerClaim, onRunningTarget, type TaskClaim } from './caller-claim.js';
+import { onTarget, type TaskClaim } from './caller-claim.js';
 import type { JobActionStore } from './job-store-action-types.js';
 import type { Fragment, TransactionSql } from 'postgres';
 import { stopReviewsOf, stopRows } from './job-store-rows.js';
@@ -46,14 +46,11 @@ export async function stopJob(
     // conclusion is committed first, its Stop stamped with it: the verdict stands, and
     // the row the statement then finds terminal answers the conflict below with the committed status.
     const tally = createTally();
-    const rows = await onRunningTarget(callerClaim, (held) =>
-        sql.begin(async (tx) => {
-            await holdCallerClaim(tx, orgId, callerClaim, id);
-            await tx`select id from job where org_id = ${orgId} and id = ${id} for update ${held ? tx`nowait` : tx``}`;
-            await commitStagedForStop(ctx, tx, { id, stoppedBy }, tally);
-            return stopRows(tx, { orgId, wallTick, stoppedBy, where: tx`id = ${id}` });
-        })
-    );
+    const rows = await onTarget(sql, { orgId, id, claim: callerClaim }, async (tx) => {
+        await tx`select id from job where org_id = ${orgId} and id = ${id} for update`;
+        await commitStagedForStop(ctx, tx, { id, stoppedBy }, tally);
+        return stopRows(tx, { orgId, wallTick, stoppedBy, where: tx`id = ${id}` });
+    });
     tally.report(ctx.metrics);
     const row = rows[0];
     if (!row) {
