@@ -12,7 +12,7 @@ TLA+ models of the board/driver protocols, checked in-process by the `tla` packa
 | Requirements contract for task volume ownership: sources, inputs, events, actions, assumptions, guarantees, the decision table and the open questions | `specs/task-volume/requirements.yaml`, checked by `scripts/spec-requirements.mjs` | `core/test/spec-requirements.test.ts` |
 | Requirements contract for task delegation: which running task the board admits, what a coordinator or a task may start, steer and read, what a subtask may not, and what a stop, an archive or a removal takes with it | `specs/task-delegation/requirements.yaml`, checked by `scripts/spec-requirements.mjs` | `core/test/spec-requirements.test.ts` |
 | The decision table of every contract, asked of Z3: no input without a row, no two rows that disagree, no row out of reach, no row against a guarantee or a scenario | `scripts/spec-solve.mjs` | `core/test/spec-solve.test.ts` |
-| The contract's one `eventually` as a game against the environment: which assumptions the deletion needs, and a play that avoids it without each | `scripts/spec-realize.mjs` | `core/test/spec-realize.test.ts` |
+| The task volume contract's `eventually` (R7) as a game against the environment: which assumptions the deletion needs, and a play that avoids it without each | `scripts/spec-realize.mjs` | `core/test/spec-realize.test.ts` |
 | Spec registry: every `specs/<name>/` directory, its mutants and the code it models | `core/test/tla-specs.test.ts` (`SPECS`) | `core/test/tla-specs.test.ts` |
 
 ## Invariants
@@ -41,8 +41,8 @@ TLA+ models of the board/driver protocols, checked in-process by the `tla` packa
   promises nothing until that job ends — `scripts/spec-realize.mjs`.
 - No script checks a scenario's `after`, the order of listing, stamp and delete (A1, A5, A6; the TLA+ model has it), or
   how long anything takes. While the game stays this small and its solver is checked independently, the pilot needs no
-  dedicated realizability checker; a second `eventually`, or one that spans the reaper and a claim, calls for a new
-  look at one — `scripts/spec-realize.mjs`, `core/test/spec-realize.test.ts`.
+  dedicated realizability checker; playing another contract's `eventually`, or one that spans the reaper and a claim,
+  calls for a new look at one — `scripts/spec-realize.mjs`, `core/test/spec-realize.test.ts`.
 - `z3-solver` is pinned to one exact version, and its work is capped in solver steps, not seconds —
   `core/test/spec-solve.test.ts`.
 - `tla` pulls `@typescript/typescript6`, whose `@typescript/old` alias would take `node_modules/.bin/tsc`; the
