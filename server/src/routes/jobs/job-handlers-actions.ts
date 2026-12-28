@@ -90,9 +90,10 @@ export async function handleBindConnection(orgs: OrgRegistry, request: FastifyRe
 // decides every refusal atomically with the insert, exactly as the follow-up's does. No lease
 // token: the task is finished, nobody holds it.
 export async function handleRetry(orgs: OrgRegistry, request: FastifyRequest, reply: FastifyReply) {
-    const route = await resolveJobRoute<keyof JobActionStore>(orgs, request, reply);
+    const route = await resolveJobRoute<keyof JobActionStore | 'relationToTask'>(orgs, request, reply);
     if (!route) return reply;
     const { store, id } = route;
+    if (await refuseOutsideSubtree(store, request, reply, { id, to: 'steer' })) return reply;
 
     // Read off the authenticated request, never off the body — the create route's rule about
     // impersonation applies word for word here.
@@ -188,9 +189,10 @@ export async function handleDone(orgs: OrgRegistry, request: FastifyRequest, rep
 // sees next. 202 for the moving case, because the request RIDES to the worker and the settle
 // lands moments later.
 export async function handleStop(orgs: OrgRegistry, request: FastifyRequest, reply: FastifyReply) {
-    const route = await resolveJobRoute<keyof JobActionStore>(orgs, request, reply);
+    const route = await resolveJobRoute<keyof JobActionStore | 'relationToTask'>(orgs, request, reply);
     if (!route) return reply;
     const { store, id } = route;
+    if (await refuseOutsideSubtree(store, request, reply, { id, to: 'steer' })) return reply;
 
     const result = await guard(
         reply,
@@ -447,7 +449,7 @@ export async function handleGetJob(orgs: OrgRegistry, request: FastifyRequest, r
     if (!route) return reply;
     const { store, id } = route;
     // Before the hold and the read: a task caller reaches only its thread and its subtree.
-    if (await refuseOutsideSubtree(store, request, reply, id)) return reply;
+    if (await refuseOutsideSubtree(store, request, reply, { id })) return reply;
 
     // The settle long-poll: `?waitFor=terminal&timeout=<s>` holds the request —
     // store-side, one indexed re-read every 250ms — until the thread's chain head reaches a
@@ -554,7 +556,7 @@ export async function handleThread(orgs: OrgRegistry, request: FastifyRequest, r
     const route = await resolveJobRoute<keyof JobReadStore>(orgs, request, reply);
     if (!route) return reply;
     const { store, id } = route;
-    if (await refuseOutsideSubtree(store, request, reply, id)) return reply;
+    if (await refuseOutsideSubtree(store, request, reply, { id })) return reply;
 
     const jobs = await guard(
         reply,

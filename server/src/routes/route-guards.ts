@@ -24,6 +24,7 @@ import { guard } from '../error-handler.js';
 const HTTP_UNAUTHORIZED = 401;
 const HTTP_FORBIDDEN = 403;
 export const TASK_SCOPE_MESSAGE = 'A task may read only itself and the tasks it started.';
+const TASK_STEER_MESSAGE = 'A task may follow up, stop and retry only the tasks it started.';
 
 /**
  * The preamble every `/api/jobs/:id` route opens with: the caller's board, and the id its URL
@@ -120,8 +121,9 @@ export async function resolveLeasedRoute<K extends keyof JobStore = keyof JobSto
 }
 
 /**
- * The one judgment of a task caller's read of task `id`, made before anything of it is read: true once the refusal is
- * sent. A person (no `task` on the caller) is never judged and costs no query. A task of another organization or none
+ * The one judgment of what a task caller asks of task `id`, made before anything of it is read: true once the refusal is
+ * sent. `read` reaches its own thread and its subtree; `steer` (follow-up, stop, retry) its subtree alone, and answers
+ * the same for every other task, so a refusal tells nothing of the task's state. A person (no `task` on the caller) is never judged and costs no query. A task of another organization or none
  * is a 404, one outside the caller's thread and subtree a 403, and a lookup that fails is the `guard`'s retryable 503 —
  * never a refusal, never a 404.
  */
@@ -129,7 +131,7 @@ export async function refuseOutsideSubtree(
     store: Pick<JobStore, 'relationToTask'>,
     request: FastifyRequest,
     reply: FastifyReply,
-    id: string
+    { id, to = 'read' }: { id: string; to?: 'read' | 'steer' }
 ): Promise<boolean> {
     const task = callerOf(request)?.task;
     if (!task) return false;
@@ -143,8 +145,9 @@ export async function refuseOutsideSubtree(
         await notFoundJob(reply);
         return true;
     }
-    if (relation.value === 'other') {
-        await bad(reply, ERROR_CODES.FORBIDDEN, TASK_SCOPE_MESSAGE, HTTP_FORBIDDEN);
+    if (relation.value === 'other' || (to === 'steer' && relation.value === 'own')) {
+        const message = to === 'steer' ? TASK_STEER_MESSAGE : TASK_SCOPE_MESSAGE;
+        await bad(reply, ERROR_CODES.FORBIDDEN, message, HTTP_FORBIDDEN);
         return true;
     }
     return false;

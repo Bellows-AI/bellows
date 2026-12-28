@@ -572,10 +572,14 @@ describe.skipIf(!enabled)('a task caller whose claim changed after its request a
         const finished = await child();
         await claimed(finished);
         await settle(finished, 'succeeded');
+        const failed = await child();
+        await claimed(failed);
+        await settle(failed, 'failed');
         const queued = await child();
         const writes: [string, Record<string, unknown>][] = [
             ['create_task', { command: 'late', repo: REPO }],
             ['follow_up_task', { jobId: finished, command: 'late' }],
+            ['retry_task', { jobId: failed }],
             ['stop_task', { jobId: queued, confirm: true }],
         ];
         return { url, id, writes };
@@ -797,5 +801,152 @@ describe.skipIf(!enabled)('what a task that starts tasks reads — database', ()
         }
         const listed = await call(url, gwt('coordinator'), 'list_tasks', {});
         expect(listed.data).toMatchObject({ outcome: 'inconclusive', reason: expect.stringMatching(/503/) });
+    });
+});
+
+describe.skipIf(!enabled)('what a task that starts tasks may steer — database', () => {
+    const TOKEN = 'gwt_STEER';
+    const STATES = ['succeeded', 'failed', 'running', 'queued'] as const;
+    type State = (typeof STATES)[number];
+    const TOOLS: [string, (jobId: string) => Record<string, unknown>][] = [
+        ['follow_up_task', (jobId) => ({ jobId, command: 'more' })],
+        ['retry_task', (jobId) => ({ jobId })],
+        ['stop_task', (jobId) => ({ jobId, confirm: true })],
+    ];
+    const deep = () => createJobStore({ sql, orgId: ORG, orchestration: { maxDepth: 5, maxChildren: 50 } });
+
+    /** A task in `state`, started by the thread `parent`. */
+    async function task(state: State, user: string, parent?: string, store = deep()): Promise<string> {
+        const { id } = await store.create(`task ${randomUUID()}`, user, {
+            repo: null,
+            executor: null,
+            ...(parent && { orchestratorRootJobId: parent }),
+        });
+        if (state !== 'queued') await claimed(id);
+        if (state === 'succeeded' || state === 'failed') await settle(id, state);
+        return id;
+    }
+
+    /** A running coordinator that some other task started, holding `TOKEN`. */
+    async function coordinator(boardJobs?: JobStore) {
+        const callers = new Map<string, Caller>();
+        let alice!: Caller;
+        const { url, userOf } = await boot((people) => {
+            alice = people.alice;
+            return callers;
+        }, boardJobs);
+        const user = userOf('alice');
+        const parent = await task('running', user);
+        const { id } = await deep().create('coordinate', user, {
+            repo: null,
+            executor: null,
+            orchestratorRootJobId: parent,
+        });
+        const { claimSeq } = await claimed(id);
+        callers.set(TOKEN, {
+            ...alice,
+            scopes: ['factory:read', 'factory:write'],
+            task: { jobId: id, rootJobId: id, claimSeq },
+        });
+        return { url, user, userOf, parent, id };
+    }
+    const rows = () => sql`select id, status, cancel_requested_at from job where org_id = ${ORG} order by id`;
+
+    it('follows up, retries and stops what it started, and what that started', async () => {
+        const { url, user, id } = await coordinator();
+        const child = await task('succeeded', user, id);
+        for (const under of [id, child]) {
+            const targets = { follow_up_task: 'succeeded', retry_task: 'failed', stop_task: 'queued' } as const;
+            for (const [tool, args] of TOOLS) {
+                const target = await task(targets[tool as keyof typeof targets], user, under);
+                const answer = await call(url, TOKEN, tool, args(target));
+                expect(answer.isError, `${tool}: ${JSON.stringify(answer.data)}`).toBeFalsy();
+            }
+        }
+    });
+
+    it('reaches a later run of what it started, and a repeated keyed write returns the first row and adds none', async () => {
+        const { url, user, id } = await coordinator();
+        const child = await task('succeeded', user, id);
+        const twice = async (tool: string, args: Record<string, unknown>): Promise<string> => {
+            const keyed = { ...args, idempotencyKey: `key-${randomUUID()}` };
+            const before = await countJobs();
+            const first = await call(url, TOKEN, tool, keyed);
+            expect(first.isError, `${tool}: ${JSON.stringify(first.data)}`).toBeFalsy();
+            const again = await call(url, TOKEN, tool, keyed);
+            expect(again.isError, `${tool}: ${JSON.stringify(again.data)}`).toBeFalsy();
+            expect(again.data.id, tool).toBe(first.data.id);
+            expect(await countJobs(), tool).toBe(before + 1);
+            return first.data.id as string;
+        };
+        const followUp = await twice('follow_up_task', { jobId: child, command: 'more' });
+        await claimed(followUp);
+        await settle(followUp, 'failed');
+        const retry = await twice('retry_task', { jobId: followUp });
+        const stopped = await call(url, TOKEN, 'stop_task', { jobId: retry, confirm: true });
+        expect(stopped.isError, JSON.stringify(stopped.data)).toBeFalsy();
+    });
+
+    it('is refused every other task of the organization with one answer, whatever its state, and changes nothing', async () => {
+        const { url, user, parent, id } = await coordinator();
+        const outside: [string, string][] = [
+            ['its own thread', id],
+            ['the task that started it', parent],
+        ];
+        for (const state of STATES) {
+            outside.push([`a sibling, ${state}`, await task(state, user, parent)]);
+            outside.push([`a stranger, ${state}`, await task(state, user)]);
+        }
+        const before = await rows();
+        const answers = new Set<string>();
+        for (const [tool, args] of TOOLS) {
+            for (const [whose, target] of outside) {
+                const refused = await call(url, TOKEN, tool, args(target));
+                expect(refused.data, `${tool} on ${whose}`).toMatchObject({
+                    outcome: 'refused',
+                    code: 'FORBIDDEN',
+                    status: 403,
+                });
+                answers.add(JSON.stringify(refused.data));
+            }
+        }
+        expect([...answers]).toHaveLength(1);
+        expect(await rows()).toEqual(before);
+    });
+
+    it('finds no task of another organization, nor one that does not exist', async () => {
+        const { url, userOf } = await coordinator();
+        const foreign = await otherJobs.create('theirs', userOf('bob'), { repo: null, executor: null });
+        for (const [tool, args] of TOOLS) {
+            for (const target of [foreign.id, randomUUID()]) {
+                expect((await call(url, TOKEN, tool, args(target))).data, tool).toMatchObject({
+                    outcome: 'refused',
+                    status: 404,
+                });
+            }
+        }
+    });
+
+    it('is never refused for good when the target could not be looked up, and changes nothing', async () => {
+        const failing: JobStore = {
+            ...jobs,
+            relationToTask: () => Promise.reject(Object.assign(new Error('gone'), { code: 'ECONNRESET' })),
+        };
+        const { url, user, id } = await coordinator(failing);
+        const child = await task('failed', user, id);
+        const before = await rows();
+        for (const [tool, args] of TOOLS) {
+            expect((await call(url, TOKEN, tool, args(child))).data, tool).toMatchObject({ outcome: 'inconclusive' });
+        }
+        expect(await rows()).toEqual(before);
+    });
+
+    it('leaves a person’s follow-up, retry and stop as they were', async () => {
+        const { url, user } = await coordinator();
+        const targets = { follow_up_task: 'succeeded', retry_task: 'failed', stop_task: 'queued' } as const;
+        for (const [tool, args] of TOOLS) {
+            const target = await task(targets[tool as keyof typeof targets], user);
+            expect((await call(url, 'alice', tool, args(target))).isError, tool).toBeFalsy();
+        }
     });
 });
