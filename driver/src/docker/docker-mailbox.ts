@@ -31,6 +31,14 @@ export const groupNetworkArgs = (job: BoardJob): string[] => ['--network', `cont
 /** The marker volume one reason the driver ended the attempt for is recorded on (`termination.ts`), attempt-scoped by name. */
 export const killMarkName = (job: BoardJob, reason: string): string => `factory-kill-${reason}-${idsOf(job)}`;
 
+/**
+ * The marker volume an attempt records its claim on before its re-claim fence lists anything. A group it takes
+ * over live keeps the labels of the claim that made it, so this is what shows an older attempt's fence that a
+ * newer claim holds the job. Named by the attempt's own lease, never a taken-over group's (`ownGroup`).
+ */
+export const claimMarkName = (job: BoardJob): string =>
+    `factory-claim-${idsOf({ ...job, leaseToken: job.claimHolder ?? job.leaseToken })}`;
+
 /** The supervisor-only binding volume, attempt-scoped by name like the mailboxes. */
 export const bindingVolumeName = (job: BoardJob): string => `factory-${SUPERVISOR_BINDING.volume}-${idsOf(job)}`;
 

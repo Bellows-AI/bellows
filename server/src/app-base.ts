@@ -5,6 +5,7 @@ import { registerAuth } from './auth/plugin.js';
 import { registerRequestRateLimit, trustProxyOf } from './auth/request-limits.js';
 import { UNMATCHED_ROUTE } from './log.js';
 import { registerRouteSpanHook } from './otel-scrub.js';
+import { registerPostHogFunnel } from './posthog-funnel.js';
 import { errorHandler } from './error-handler.js';
 
 const MS_PER_SECOND = 1000;
@@ -114,6 +115,8 @@ export async function createBaseApp({
             );
         });
     }
+
+    if (config.posthog) registerPostHogFunnel(app, config.posthog);
 
     // Before every route, so nothing can be registered ahead of the wall by accident. Without a
     // store the property is still decorated, so `request.auth` reads the same everywhere rather than

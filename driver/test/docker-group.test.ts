@@ -49,7 +49,7 @@ import {
     orphanBoundMs,
     takeoverBoundMs,
 } from '../src/supervisor/supervisor-plan.js';
-import { REBIND_DEADLINE_MS } from '../src/runner.js';
+import { ownGroup, REBIND_DEADLINE_MS } from '../src/runner.js';
 import { oneClass } from './fixtures/runner-classes.js';
 
 /*
@@ -771,6 +771,8 @@ describe('the holder binding (#829)', () => {
                 `factory.job=${job.id}`,
                 '--label',
                 `factory.lease=${job.leaseToken}`,
+                '--label',
+                `factory.claim-seq=${job.claimSeq}`,
                 bindingVolumeName(job),
             ],
         ]);
@@ -793,6 +795,16 @@ describe('the holder binding (#829)', () => {
         const { calls, execDocker } = exec(async () => ({ stdout: '' }));
         await removeGroup(execDocker, job);
         expect(calls.map((call) => call.argv)).toContainEqual(['volume', 'rm', '-f', bindingVolumeName(job)]);
+    });
+
+    it('removeGroup removes the claim markers of the attempt that took the group over and of the one that made it', async () => {
+        const { calls, execDocker } = exec(async () => ({ stdout: '' }));
+        const holder = { ...job, leaseToken: '99999999-9999-4999-8999-999999999999', groupLease: job.leaseToken };
+        await removeGroup(execDocker, ownGroup(holder));
+        const removed = calls.map((call) => call.argv.at(-1));
+        expect(removed).toContain(`factory-claim-${job.id}-${holder.leaseToken}`);
+        expect(removed).toContain(`factory-claim-${job.id}-${job.leaseToken}`);
+        expect(removed).toContain(supervisorName(job));
     });
 
     it('writes the body over stdin of an exec into the supervisor: never argv', async () => {

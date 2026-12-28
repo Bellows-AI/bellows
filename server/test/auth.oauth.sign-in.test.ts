@@ -22,12 +22,13 @@ describe('github sign-in', () => {
         expect(response.headers.location).toContain(`state=${encodeURIComponent(state)}`);
     });
 
-    it('requests read:org, because listing installations is the membership decision', async () => {
+    it('asks GitHub for no scope', async () => {
         // The real client, not the harness stub: the stub's authorize URL is a fixed string.
         const url = createGitHubIdentityClient(
-            githubAuth() as Extract<ReturnType<typeof githubAuth>, { mode: 'github' }>
+            githubAuth() as Extract<ReturnType<typeof githubAuth>, { mode: 'github' }>,
+            async () => []
         ).authorizeUrl('s');
-        expect(new URL(url).searchParams.get('scope')).toBe('read:org');
+        expect(new URL(url).searchParams.has('scope')).toBe(false);
     });
 
     it('materializes the installation as an organization, a membership and a session', async () => {

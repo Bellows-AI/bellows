@@ -39,6 +39,12 @@ import { HTTP_CONFLICT, HTTP_CREATED, HTTP_NOT_FOUND, HTTP_OK } from '../jobs/jo
 export const BATCH_WAIT_TIMEOUT = 'timeout';
 /** How often a held wait reconciles and re-reads. */
 export const BATCH_WAIT_POLL_MS = 1000;
+/** The wait's answer when a task needs a person while others still move: the standing's own word. */
+const BATCH_WAIT_ATTENTION = 'needs_attention';
+/** How often a held wait reads the standing: it loads the whole report, so at the pace `bellows batch wait` polls. */
+const BATCH_WAIT_STANDING_MS = 5000;
+
+type HoldResult = BatchWaitResult | typeof BATCH_WAIT_ATTENTION | typeof BATCH_WAIT_TIMEOUT;
 
 export async function handleCreate(orgs: OrgRegistry, request: FastifyRequest, reply: FastifyReply) {
     const ctx = await contextOf(orgs, request, reply);
@@ -85,7 +91,8 @@ export async function handleGet(orgs: OrgRegistry, request: FastifyRequest, repl
     if (!record) return reply;
     // The settle long-poll, shaped like the job's (`?waitFor=terminal&timeout=<s>`): the answer is
     // `{ result, batch }` — `terminal` (finished, or cancelled with nothing moving), `parked`
-    // (nothing moves without an operator: a failed task, a gate not yet passed) or `timeout`.
+    // (nothing moves without an operator: a failed task, a gate not yet passed), `needs_attention`
+    // (the standing asks for a person while other tasks still move) or `timeout`.
     const wait = validateWaitQuery(request.query as { waitFor?: unknown; timeout?: unknown });
     if (!wait.ok) return bad(reply, wait.code, wait.message);
     if (!wait.value) return reply.code(HTTP_OK).send(await withStanding(ctx, request, record));
@@ -96,6 +103,8 @@ export async function handleGet(orgs: OrgRegistry, request: FastifyRequest, repl
         (e) => request.log.error({ err: e }, 'batch wait failed'),
         () =>
             holdUntilSettled(ctx.store, record.id, wait.value!.timeoutMs, {
+                needsPerson: async () =>
+                    (await withStanding(ctx, request, record)).standing.verdict === BATCH_WAIT_ATTENTION,
                 gone: () => reply.raw.destroyed,
                 closing: request.closing,
             })
@@ -128,13 +137,18 @@ async function holdUntilSettled(
     store: BatchStore,
     id: string,
     timeoutMs: number,
-    { gone, closing }: { gone: () => boolean; closing: AbortSignal }
-): Promise<BatchWaitResult | typeof BATCH_WAIT_TIMEOUT> {
+    { needsPerson, gone, closing }: { needsPerson: () => Promise<boolean>; gone: () => boolean; closing: AbortSignal }
+): Promise<HoldResult> {
     const deadline = Date.now() + timeoutMs;
+    let standingDue = 0;
     for (;;) {
         const progress = await store.reconcile(id);
         const result = progress && batchWaitResult(progress);
         if (result) return result;
+        if (Date.now() >= standingDue) {
+            if (await needsPerson()) return BATCH_WAIT_ATTENTION;
+            standingDue = Date.now() + BATCH_WAIT_STANDING_MS;
+        }
         const remaining = deadline - Date.now();
         if (remaining <= 0 || gone() || closing.aborted) return BATCH_WAIT_TIMEOUT;
         await abortableSleep(Math.min(BATCH_WAIT_POLL_MS, remaining), closing);

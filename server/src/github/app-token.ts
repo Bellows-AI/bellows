@@ -68,7 +68,7 @@ const base64url = (value: string | Buffer): string => Buffer.from(value).toStrin
  * `iss` is the App id as a string. GitHub now issues client ids of the form `Iv23li…` alongside the
  * numeric form and accepts either here, so this must not coerce to a number.
  */
-function appJwt(appId: string, key: KeyObject, nowMs: number): string {
+export function appJwt(appId: string, key: KeyObject, nowMs: number): string {
     const issued = Math.floor(nowMs / MS_PER_SECOND) - JWT_CLOCK_SKEW_SECONDS;
     const header = base64url(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));
     const payload = base64url(JSON.stringify({ iat: issued, exp: issued + JWT_TTL_SECONDS, iss: appId }));
@@ -95,7 +95,16 @@ export class GitHubAppError extends Error {}
 const ERROR_DETAIL_LIMIT = 200;
 const HTTP_UNPROCESSABLE = 422;
 
-async function json(response: Response, what: string, unprocessableHint?: string): Promise<unknown> {
+/** The App's private key, parsed once per provider: an unusable one fails at boot, naming its variable. */
+export function signingKey(pem: string): KeyObject {
+    try {
+        return createPrivateKey(pem);
+    } catch (error) {
+        throw new GitHubAppError(`GITHUB_APP_PRIVATE_KEY is not a usable private key: ${(error as Error).message}`);
+    }
+}
+
+export async function json(response: Response, what: string, unprocessableHint?: string): Promise<unknown> {
     if (!response.ok) {
         // The body carries GitHub's own reason ("integration not found", "expired") and is the
         // difference between a fixable error and a mystery. Bounded, because it is a remote body.
@@ -230,12 +239,7 @@ export function installationTokenProvider(options: AppTokenOptions): Installatio
 
     // Parsed once, at construction. A well-shaped but invalid PEM then fails at boot, where
     // loadConfig's shape check left off, rather than at the first fetch minutes later.
-    let key: KeyObject;
-    try {
-        key = createPrivateKey(github.privateKeyPem);
-    } catch (error) {
-        throw new GitHubAppError(`GITHUB_APP_PRIVATE_KEY is not a usable private key: ${(error as Error).message}`);
-    }
+    const key = signingKey(github.privateKeyPem);
 
     const installation = options.installationId;
     let cached: { token: string; expiresAt: number } | null = null;
@@ -357,12 +361,7 @@ export function createAppSlugProvider(options: AppSlugOptions): AppSlugProvider 
     const { github, fetchFn = fetch, now = Date.now } = options;
     const slugTimeoutMs = options.slugTimeoutMs ?? MINT_TIMEOUT_MS;
 
-    let key: KeyObject;
-    try {
-        key = createPrivateKey(github.privateKeyPem);
-    } catch (error) {
-        throw new GitHubAppError(`GITHUB_APP_PRIVATE_KEY is not a usable private key: ${(error as Error).message}`);
-    }
+    const key = signingKey(github.privateKeyPem);
 
     let cached: string | null = null;
 

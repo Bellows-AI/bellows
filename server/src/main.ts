@@ -14,7 +14,13 @@ import {
     runnerCredentialDeps,
 } from './areas/stores/runner-credentials.js';
 import { telemetryStore } from './areas/stores/stats.js';
-import { callbackPath, createGitHubIdentityClient } from './auth/github.js';
+import {
+    callbackPath,
+    createGitHubIdentityClient,
+    GitHubAuthError,
+    type GitHubIdentityClient,
+    type ReachableInstallations,
+} from './auth/github.js';
 import { startOAuthSweep } from './auth/oauth-sweep.js';
 import { membershipGuardFor } from './auth/membership-guard.js';
 import { bootstrappedDriverCredentials } from './auth/driver-credentials.js';
@@ -252,9 +258,13 @@ function startRecovery({
 
 interface StartOptions {
     github?: GitHubConfig;
+    /** The offline entry's answer to who may sign in where: it has no App to ask GitHub with. */
+    installations?: (auth: GitHubAuthConfig) => ReachableInstallations;
 }
 
 const artifactsLog = logger('artifacts');
+type GitHubAuthConfig = Extract<AppConfig['auth'], { mode: 'github' }>;
+
 const authLog = logger('auth');
 const fetchLog = logger('fetch');
 const migrateLog = logger('migrate');
@@ -279,6 +289,19 @@ function appIdentity(config: AppConfig): Partial<Pick<AppDeps, 'appSlug' | 'gitI
     if (config.github.mode !== 'app') return {};
     const slug = createAppSlugProvider({ github: config.github }).slug;
     return { appSlug: slug, gitIdentity: createGitIdentityProvider({ slug, apiUrl: config.github.apiUrl }) };
+}
+
+/** The sign-in client, its membership decision made by the App, or by the offline entry's stand-in. */
+function identityClient(
+    auth: AppConfig['auth'],
+    byApp: ReachableInstallations | undefined,
+    offline: StartOptions['installations']
+): GitHubIdentityClient | undefined {
+    if (auth.mode !== 'github') return undefined;
+    const unavailable: ReachableInstallations = async () => {
+        throw new GitHubAuthError('no GitHub App to list installations with');
+    };
+    return createGitHubIdentityClient(auth, byApp ?? offline?.(auth) ?? unavailable);
 }
 
 /** One boot line naming the GitHub credential, and a loud one when the API host is not api.github.com. */
@@ -389,7 +412,7 @@ export async function start(options: StartOptions = {}): Promise<{ close(): Prom
     // GitHub's membership answer in front of the store: sign-in verdicts, the token-path re-check and its pass.
     const mcp = mcpStores(crossOrg);
     const membership = membershipGuardFor(config, { ...crossOrg, store: authStore, oauth: mcp.oauth });
-    const identity = config.auth.mode === 'github' ? createGitHubIdentityClient(config.auth) : undefined;
+    const identity = identityClient(config.auth, membership.installations, options.installations);
 
     if (config.auth.mode === 'github') {
         authLog.info(`GitHub sign-in, callback ${config.auth.publicUrl}${callbackPath}`);

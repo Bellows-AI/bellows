@@ -205,11 +205,10 @@ export function createMembershipReader({
     return {
         async read(target, signal) {
             const { org, user } = target;
-            // A user account's installation has one owner, the account itself; nobody else is asked about.
+            // A user account's installation has one member, the account itself. The recorded ids decide it, so
+            // anybody else is a confirmed non-member and GitHub is not asked.
             if (org.accountType === 'User' && org.accountId !== null) {
-                return org.accountId === user.githubUserId
-                    ? { kind: 'active', owner: true }
-                    : unknown('not the installation account');
+                return org.accountId === user.githubUserId ? { kind: 'active', owner: true } : { kind: 'not-member' };
             }
             if (org.accountType !== 'Organization' || org.accountId === null) {
                 return unknown('installation account not recorded');

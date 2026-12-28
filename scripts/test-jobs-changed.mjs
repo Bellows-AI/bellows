@@ -73,7 +73,7 @@ export const RULES = [
     [/^driver\/src\/scripts\/(supervisor\.cjs|node-eval-bootstrap\.cjs|task-init\.sh|task-checkout\.cjs|git-probe\.cjs|git-harden\.cjs)$/, FULL, 'runs inside every task'],
     [/^docker\/executor-common\/(ctl-agent\.cjs|factory-launch\.sh|factory-tool\.cjs|tool-bash\.sh)$/, FULL, 'copied into the stub runner image'],
     [/^docker\/init-databases\.sh$/, FULL, 'postgres bootstrap'],
-    [/^driver\/src\/(claim|config|index|strip-secret-store-env|runner|runner-plan\/runner-plan|executors|docker\/docker|docker\/docker-runner|docker\/docker-runner-support|docker\/docker-create-runner|loop\/loop|loop\/loop-run|loop\/loop-types|loop\/loop-helpers|supervisor\/helpers|http|container-scripts|exec-codes|labels|json-parse|timestamps|runner-classes|quantities|git-identity)\.ts$/, FULL, 'driver core every phase runs through'],
+    [/^driver\/src\/(claim|config|index|strip-secret-store-env|runner|runner-plan\/runner-plan|executors|docker\/docker|docker\/docker-runner|docker\/docker-fence|docker\/docker-runner-support|docker\/docker-create-runner|loop\/loop|loop\/loop-run|loop\/loop-types|loop\/loop-helpers|supervisor\/helpers|http|container-scripts|exec-codes|labels|json-parse|timestamps|runner-classes|quantities|git-identity)\.ts$/, FULL, 'driver core every phase runs through'],
     [/^server\/src\/(route-class|bridge-binding)\.ts$/, FULL, 'authentication every request passes: the route class and the bridged-caller binding'],
     [/^server\/src\/auth\/(caller-methods|task-caller)\.ts$/, ['mcp'], 'the MCP endpoint\'s task principal'],
     [/^server\/src\/(mcp\/|auth\/oauth|routes\/oauth)/, ['mcp'], 'MCP server and its OAuth authorization server'],
@@ -83,7 +83,7 @@ export const RULES = [
     [/^server\/src\/routes\/agent-invoke\.ts$/, FULL, 'registers the agent-token routes at boot'],
     [/^server\/src\/agents\/comment-trigger\.ts$/, FULL, 'starts the agent-trigger-retry loop at boot'],
     [/^server\/src\/auth\/(plugin|request-limits|session|store|worker-auth|driver-credentials|access-token|agent-token-routes|agent-token-auth|agent-token-store|membership-guard|membership-store|membership|admin-promotion|member-removal|org-key|setup-store)\.ts$/, FULL, 'authentication every request passes'],
-    [/^server\/src\/auth\/github\.ts$/, ['auth', 'capacity', 'mcp', 'pinned-skills'], 'GitHub sign-in, built only by the AUTH_MODE=github boards'],
+    [/^server\/src\/auth\/(github|offline-installations|reachable-installations)\.ts$/, ['auth', 'capacity', 'mcp', 'pinned-skills'], 'GitHub sign-in, built only by the AUTH_MODE=github boards'],
     [/^server\/src\/auth\/driver-credential-(cli|command)\.ts$/, NONE, 'the driver credential command line, not called by any jobs phase'],
 
     // --- the board (server/src, core/src, server/migrations) ----------------------------------------
@@ -93,7 +93,7 @@ export const RULES = [
     // to an area marked NONE or to one phase moves its rule here in the same change. Unproven stays full.
     [/^server\/migrations\//, FULL, 'the schema every board migrates at boot'],
     [/^core\/src\//, FULL, 'shared with the board through the core index re-export; a path cannot show which board module uses it'],
-    [/^server\/src\/(main|app|app-base|index|offline|orgs|shutdown|cache|interval-loop|abortable-sleep|identifiers|guards|error-handler|repo-label|metrics|log|otel|otel-register|otel-scrub|otel-idle|board-span|pg-trace|timing|version|tar|config(-[a-z-]+)?)\.ts$/, FULL, 'board boot, configuration and wiring'],
+    [/^server\/src\/(main|app|app-base|web-root|config-posthog|posthog-funnel|index|offline|orgs|shutdown|cache|interval-loop|abortable-sleep|identifiers|guards|error-handler|repo-label|metrics|log|otel|otel-register|otel-scrub|otel-idle|board-span|pg-trace|timing|version|tar|config(-[a-z-]+)?)\.ts$/, FULL, 'board boot, configuration and wiring'],
     [/^server\/src\/areas\//, FULL, 'the app composition: each area registers its routes for buildApp'],
     [/^server\/src\/connection-ids\.ts$/, FULL, 'the connection ids a task create and its preflight parse, on every phase'],
     // The replay surface runs only in the replay phase: its routes and store, the diff script and the CLI commands the phase drives.
@@ -194,7 +194,7 @@ export const RULES = [
     [/^scripts\/lane-capacity-samples\.mjs$/, ['capacity'], 'capacity verdict'],
     [/^scripts\/acceptance-[a-z-]+\.(mjs|sh)$/, ['acceptance'], 'failure-matrix acceptance helpers'],
     [/^scripts\/k8s-stub\.sh$/, ['acceptance'], 'the stub agent the docker acceptance phase builds and runs'],
-    [/^scripts\/(test-k8s\.sh|kind-cluster[a-z-]*\.(sh|yaml)|k8s-[a-z-]+\.(mjs|sh)|bench-summary\.mjs|release\.sh|lint-changed\.sh|test-changed\.mjs|spawn-inputs\.mjs|import-(edges|graph)\.mjs|import-graph-budget\.json|gate-jq\.sh|pin-digests\.sh|spec-requirements\.mjs|plugin-dist\.sh)$/, NONE, 'not part of the docker lane'],
+    [/^scripts\/(test-k8s\.sh|kind-cluster[a-z-]*\.(sh|yaml)|k8s-[a-z-]+\.(mjs|sh)|bench-summary\.mjs|release\.sh|lint-changed\.sh|test-changed\.mjs|spawn-inputs\.mjs|import-(edges|graph)\.mjs|import-graph-budget\.json|gate-jq\.sh|pin-digests\.sh|spec-(requirements|solve)\.mjs|plugin-dist\.sh)$/, NONE, 'not part of the docker lane'],
 
     [/^(docker-compose\.yml|package\.json|package-lock\.json|tsconfig(\.base)?\.json|VERSION|Makefile|\.dockerignore)$/, FULL, 'what the lane builds and boots'],
 

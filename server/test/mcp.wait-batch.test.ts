@@ -255,6 +255,22 @@ describe('wait_batch', () => {
         expect(holdsAt).toHaveLength(1);
     });
 
+    it.each(['needs_attention', 'timeout'])(
+        'ends in needs_attention on a %s hold whose batch waits on a person while another task runs',
+        async (poll) => {
+            const attention = [{ key: 'b', stage: 'one', waitReason: 'the agent asked a question', pr: null }];
+            const waiting = batch('needs_attention', {}, { attention });
+            const { call, holdsAt, at } = rig({
+                holds: [{ spend: 3, outcome: settle(poll, waiting) }],
+                reread: json(waiting),
+            });
+            const out = await call();
+            expect(out.structuredContent).toMatchObject({ result: 'needs_attention', attention });
+            expect(holdsAt).toHaveLength(1);
+            expect(at()).toBe(3 * SECOND);
+        }
+    );
+
     it('keeps waiting when the re-read shows the batch moving again, and settles on the next hold', async () => {
         const { call, holdsAt } = rig({
             holds: [

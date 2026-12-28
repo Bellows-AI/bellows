@@ -11,7 +11,8 @@ TLA+ models of the board/driver protocols, checked in-process by the `tla` packa
 | Takeover of a running group: one agent per checkout, no run swept unread, questions reach the new holder | `specs/takeover/Takeover.tla` models `driver/src/scripts/supervisor.cjs`, `driver/src/supervisor/supervisor-plan.ts`, `driver/src/loop/loop-adopt.ts`, `loop-conclusion.ts`, `driver/src/k8s/k8s-adopt.ts`, `k8s-reaper.ts`, `driver/src/reaper.ts` | `core/test/tla-specs.test.ts` |
 | Requirements contract for task volume ownership: sources, inputs, events, actions, assumptions, guarantees, the decision table and the open questions | `specs/task-volume/requirements.yaml`, checked by `scripts/spec-requirements.mjs` | `core/test/spec-requirements.test.ts` |
 | Requirements contract for task delegation: which running task the board admits, what a coordinator or a task may start, steer and read, what a subtask may not, and what a stop, an archive or a removal takes with it | `specs/task-delegation/requirements.yaml`, checked by `scripts/spec-requirements.mjs` | `core/test/spec-requirements.test.ts` |
-| Spec registry: every `specs/<name>/` directory with a model, its mutants and the code it models | `core/test/tla-specs.test.ts` (`SPECS`) | `core/test/tla-specs.test.ts` |
+| The decision table of every contract, asked of Z3: no input without a row, no two rows that disagree, no row out of reach, no row against a guarantee or a scenario | `scripts/spec-solve.mjs` | `core/test/spec-solve.test.ts` |
+| Spec registry: every `specs/<name>/` directory, its mutants and the code it models | `core/test/tla-specs.test.ts` (`SPECS`) | `core/test/tla-specs.test.ts` |
 
 ## Invariants
 
@@ -27,8 +28,13 @@ TLA+ models of the board/driver protocols, checked in-process by the `tla` packa
   read again; a `then` beside `open` is today's behaviour, not a decision; a question with `decided` binds even where
   the code is behind; `review: pending` means the owner has not approved the table —
   `node scripts/spec-requirements.mjs specs/task-volume/requirements.yaml` lists all three.
-- The checker refuses duplicate ids, dangling references and any condition but `input: value`; it does not look for
-  conflicting or missing rules — `core/test/spec-requirements.test.ts`.
+- The checker refuses duplicate ids, dangling references and any condition but `input: value`; conflicting or missing
+  rules are the solver's, `node scripts/spec-solve.mjs specs/task-volume/requirements.yaml` — `core/test/spec-requirements.test.ts`.
+- The solver exits 0 only when every question is answered: 1 is a finding with its input and rule ids, 2 an invalid
+  contract, 3 a solver that gave up. A row with several actions is a choice left open on purpose; a combination that
+  cannot occur is an assumption with `excludes`, never a missing row — `core/test/spec-solve.test.ts`.
+- `z3-solver` is pinned to one exact version, and its work is capped in solver steps, not seconds —
+  `core/test/spec-solve.test.ts`.
 - `tla` pulls `@typescript/typescript6`, whose `@typescript/old` alias would take `node_modules/.bin/tsc`; the
   root `overrides` pins it to the repo's TypeScript — `package.json`.
 - A passing check covers only the bounds in its config (`MaxT`, `MaxClaims`, two drivers): bigger bounds are a

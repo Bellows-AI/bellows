@@ -1,0 +1,65 @@
+# Valid. D2 leaves the choice to the motor on purpose, and A2 rules one combination out.
+format: 1
+id: door-complete
+revision: 1
+review: pending
+origin: a fixture
+scope: One door.
+sources:
+  - id: S1
+    path: AGENTS.md
+    quote: Under initial construction
+inputs:
+  - id: door.state
+    type: enum
+    values: [open, closed, jammed]
+    meaning: Where the door is.
+  - id: door.locked
+    type: bool
+    meaning: Whether the bolt is out.
+events:
+  - id: bolt_jams
+    meaning: The bolt stops moving.
+    changes: door.locked
+actions:
+  - id: turn
+    by: motor
+    meaning: Open the door.
+  - id: wait
+    by: motor
+    meaning: Do nothing.
+assumptions:
+  - id: A1
+    statement: The sensor is right.
+  - id: A2
+    statement: A jammed door is never locked.
+    excludes: { door.state: jammed, door.locked: true }
+guarantees:
+  - id: R1
+    statement: The motor SHALL NOT turn a locked door.
+    sources: S1
+    when: { door.locked: true }
+    must_not: turn
+scenarios:
+  - id: R1.S1
+    name: The bolt jams
+    after: bolt_jams
+    when: { door.locked: true, door.state: closed }
+    then: wait
+decisions:
+  - id: D1
+    by: motor
+    when: { door.locked: true, door.state: [open, closed] }
+    then: wait
+    because: R1
+  - id: D2
+    by: motor
+    when: { door.locked: false }
+    then: [turn, wait]
+    because: R1
+    open: U1
+unknowns:
+  - id: U1
+    question: How long may an unlocked door wait?
+    today: Any time.
+    options: [Any time., One minute.]

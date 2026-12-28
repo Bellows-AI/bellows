@@ -1,6 +1,7 @@
 import type { BoardJob } from '../board/board.js';
 import { readTypedList } from './k8s-poll.js';
-import { expectOk, HTTP_CONFLICT, HTTP_NOT_FOUND, isRecord } from './k8s-transport.js';
+import { optionalTimestamp } from './k8s-shapes.js';
+import { expectOk, HTTP_CONFLICT, HTTP_NOT_FOUND, isRecord, readAnswer } from './k8s-transport.js';
 import type { K8sDeps } from './k8s-transport.js';
 import { type VolumeListing, planTaskVolume } from '../task-restore.js';
 import {
@@ -71,6 +72,8 @@ export async function markTaskVolumeUnschedulable(deps: K8sDeps, job: BoardJob):
  * One merge patch adopting a claim: it stamps the adopting job and sequence, which moves the claim's
  * `resourceVersion` (the reaper's delete is conditional on it), and sets or clears the unschedulable label.
  * A patch the API server refuses throws, so the claim is handed back rather than run on an unmarked volume.
+ * So does one it accepts on a claim already being deleted — the reaper's delete landed after the listing — and
+ * an answer that does not show the claim: the next claim lists it terminating and takes the next generation.
  */
 async function adoptTaskVolume(
     deps: K8sDeps,
@@ -87,6 +90,13 @@ async function adoptTaskVolume(
         },
     });
     expectOk(answer, what);
+    const read = readAnswer(answer, what, (value) => {
+        if (!isRecord(value) || !isRecord(value.metadata) || value.metadata.name !== claim) return null;
+        const { deletionTimestamp } = value.metadata;
+        return optionalTimestamp(deletionTimestamp) ? { terminating: typeof deletionTimestamp === 'string' } : null;
+    });
+    if (read.kind !== 'value') throw new Error(`${what} did not answer the volume`);
+    if (read.value.terminating) throw new Error(`${what}: the volume is being deleted`);
 }
 
 /**

@@ -603,6 +603,12 @@ render | grep -A1 'name: ORCHESTRATION_MAX_DEPTH$' | grep 'value: ""' >/dev/null
     bad 'the orchestration depth cap defaults to the board default' "$(render | grep -A1 ORCHESTRATION_MAX_DEPTH)"
 render --set-string dashboard.orchestration.maxDepth=2 | grep -A1 'name: ORCHESTRATION_MAX_DEPTH' | grep 'value: "2"' >/dev/null && ok 'the orchestration depth cap renders' ||
     bad 'the orchestration depth cap renders' "$(render --set-string dashboard.orchestration.maxDepth=2 | grep -A1 ORCHESTRATION_MAX)"
+render | grep -A1 'name: POSTHOG_PROJECT_TOKEN$' | grep 'value: ""' >/dev/null && ok 'PostHog defaults to off' ||
+    bad 'PostHog defaults to off' "$(render | grep -A1 POSTHOG_PROJECT_TOKEN)"
+render --set-string dashboard.posthog.projectToken=phc_test,dashboard.posthog.host=https://ph.example |
+    grep -A3 'name: POSTHOG_PROJECT_TOKEN$' | tr -d ' \n' |
+    grep 'value:"phc_test"-name:POSTHOG_HOSTvalue:"https://ph.example"' >/dev/null && ok 'the PostHog token and host render' ||
+    bad 'the PostHog token and host render' "$(render --set-string dashboard.posthog.projectToken=phc_test | grep -A3 POSTHOG_PROJECT_TOKEN)"
 # The commerce service is off by default; its token is a secretKeyRef, never a plain env value.
 render | grep -A1 'name: COMMERCE_ENABLED$' | grep 'value: "false"' >/dev/null && ok 'commerce defaults to off' ||
     bad 'commerce defaults to off' "$(render | grep -A1 COMMERCE_ENABLED)"

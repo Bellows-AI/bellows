@@ -52,6 +52,20 @@ never utilities, and every color it renders resolves through a token.
 - A surface renders only fields and actions the API payload carries; a missing value reads as `StateNote` or an em dash, never invented data. `e2e/state-matrix.spec.ts`, `e2e/org-states.spec.ts`.
 - A UI change is checked against the reviewer checklist in `.claude/skills/ui-verify/SKILL.md`.
 
+## Quiet UI
+
+New and changed UI follows these rules:
+
+- No colored left borders or inset left stripes; 1px `--line` dividers are structure, not status — `web/src/styles/primitives.css`, `web/src/styles/regions/`.
+- A `pill` marks an exception: a failure, a warning, a question or a live run. Type, scope, defaults and ordinary outcomes are plain text — `.pill` in `web/src/styles/primitives.css`.
+- A state is said once per row. A label hidden from sight stays for screen readers through `visually-hidden` — `web/src/pages/TaskInboxPage.tsx`.
+- At most one sentence describes a page, and a section has none; explanations live in `site/`. The consequence of an irreversible action or an access change always stays — `web/src/components/PageHeader.tsx`, `web/src/components/ConfirmDialog.tsx`.
+- A problem is said on the row it affects, with the link or action that fixes it — `web/src/panels/BuiltinSkillsSection.tsx`.
+- Plain words only: no internal vocabulary, no hash or id a person cannot act on — `web/src/task-tree.ts`.
+- A row with a detail view opens it from anywhere in the row, through one real link or button stretched over it; its other controls keep their own clicks — `.inbox-title` in `web/src/styles/regions/inbox.css`.
+- Loading holds the shape of what it replaces, so nothing moves when it lands; an error or an empty list is a `StateNote`, never a skeleton — `web/src/components/StateNote.tsx`.
+- A dialog never opens on top of another dialog — `web/src/components/ConfirmDialog.tsx`.
+
 ## Stated limits
 
 - The specimen sheet is test-only: it is served by `e2e/specimen/vite.config.ts` and never built into `web/dist`. `npm run verify:ui:nightly` writes its shots to `artifacts/ui/` (gitignored); none are committed.

@@ -1,6 +1,7 @@
 import { otel } from './otel-register.js';
 import { beforeDeadline, closeOnSignal } from './shutdown.js';
 import { start } from './main.js';
+import { offlineInstallations } from './auth/offline-installations.js';
 
 /*
  * The offline entry: the same server, built with the code-only `none` arm of GitHubConfig — no
@@ -17,7 +18,7 @@ import { start } from './main.js';
  */
 const OTEL_FLUSH_MS = 3000;
 
-const { close } = await start({ github: { mode: 'none' } });
+const { close } = await start({ github: { mode: 'none' }, installations: offlineInstallations });
 closeOnSignal(close, async () => {
     if (otel) await beforeDeadline(otel.shutdown(), Date.now() + OTEL_FLUSH_MS, 'flushing telemetry');
 });
