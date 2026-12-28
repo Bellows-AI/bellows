@@ -19,7 +19,7 @@ import { checkContract, readRepoFile } from './spec-requirements.mjs';
 const PREMISE = { 'volume.state': 'unclaimed', 'thread.status': ['finalized', 'removed'], 'thread.idle': 'bound' };
 const STATEMENTS = {
     A2: 'A reaper keeps running its rounds.',
-    A3: 'The board answers some later read, and the API server accepts some later delete. Until then the volume stays.',
+    A3: 'Of the reads the reaper keeps making, the board confirms one, and of the deletes it keeps sending, the API server accepts one. Until then the volume stays.',
     A4: 'An owed export ends as proved or exhausted.',
     A7: "The board records an attempt's end in the same update that ends it, so a thread with no live job always has a recorded end.",
 };
@@ -39,7 +39,7 @@ export const CLAUSES = {
     A4: { says: 'an owed export ends', again: (n) => n.at !== 'server' && n.export !== 'owed' },
     A7: { says: 'the end is recorded', starts: (n) => n.recorded },
 };
-/** A3 read as two separate promises: the server is up again and again, but perhaps never when a delete is sent. */
+/** Weaker than A3, and not enough: the server is up again and again, but perhaps never when a delete is sent. */
 export const APART = { says: 'the API server is up again and again', again: (n) => n.up === true };
 
 const GONE = 'gone';
@@ -292,7 +292,7 @@ export function main(files, print = console.log) {
     verdict(`any reaper, with ${named.join(', ') || 'none'}`, any);
     verdict('the decision table, with the same', table);
     for (const { name, ...rest } of without) verdict(`without ${name} (${CLAUSES[name].says})`, rest);
-    verdict(`A3 server read as "${APART.says}"`, apart);
+    verdict(`with only "${APART.says}" for A3 server`, apart);
     if (!accepted) print(`${file}: the api_server rows do not accept a delete of an unclaimed volume`);
     return accepted && any.wins === 'reaper' && table.wins === 'reaper' ? 0 : 1;
 }

@@ -9,7 +9,7 @@
 # the two differ the contract is ahead of the code.
 format: 1
 id: task-volume-ownership
-revision: 3
+revision: 4
 review: approved
 origin: The reaper could delete a task volume that a new claim had just adopted.
 scope: >-
@@ -167,7 +167,7 @@ assumptions:
   - id: A2
     statement: A reaper keeps running its rounds.
   - id: A3
-    statement: The board answers some later read, and the API server accepts some later delete. Until then the volume stays.
+    statement: Of the reads the reaper keeps making, the board confirms one, and of the deletes it keeps sending, the API server accepts one. Until then the volume stays.
   - id: A4
     statement: An owed export ends as proved or exhausted.
   - id: A5
