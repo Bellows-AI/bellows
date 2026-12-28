@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
+import { wrappedButtons } from './page-health.js';
 
 /**
  * The application-wide interaction, contrast, and motion check (issue 189): the rendered values
@@ -341,6 +342,40 @@ test.describe('polish (issue 189)', () => {
         });
     }
 
+    // A section header's button never wraps its label at 390px: the header drops it under the title.
+    test('a section header button keeps its label on one line on a phone', async ({ page }) => {
+        await page.setViewportSize({ width: 390, height: 844 });
+        let measured = 0;
+        for (const path of ['/settings/organization/notifications', '/settings/workspace']) {
+            await page.goto(path);
+            await expect(page.locator('.panel-head > button').first()).toBeVisible({ timeout: 30_000 });
+            const result = await wrappedButtons(page, '.panel-head > button');
+            expect(result.wrapped, `${path} buttons that wrap`).toEqual([]);
+            measured += result.measured;
+        }
+        expect(measured, 'header buttons measured').toBeGreaterThan(0);
+    });
+
+    // A count is shown only above zero, as the inbox tabs do.
+    test('no section or tab wears a count of zero', async ({ page }) => {
+        const zeros: string[] = [];
+        for (const path of [
+            '/settings/organization/notifications',
+            '/settings/organization/variables',
+            '/settings/workspace',
+        ]) {
+            await page.goto(path);
+            await expect(page.locator('main h2, main [role="tab"]').first()).toBeVisible({ timeout: 30_000 });
+            await page.waitForLoadState('networkidle');
+            const counts = await page.locator('.count, .env-tab-count').allTextContents();
+            zeros.push(...counts.filter((text) => text.trim() === '0').map((text) => `${path}: ${text}`));
+            // Whatever tab or heading is on screen, its text does not end in a bare 0.
+            const heads = await page.locator('main h2, main [role="tab"]').allTextContents();
+            zeros.push(...heads.filter((text) => /\D0$/.test(text.trim())).map((text) => `${path}: ${text}`));
+        }
+        expect(zeros).toEqual([]);
+    });
+
     // The inbox tabs are links, which matrix.spec.ts's compact-target sweep exempts; every other
     // control here is in that sweep at 390.
     test('the inbox tabs clear 44px at 390px', async ({ page }) => {
@@ -470,11 +505,39 @@ test.describe('dialogs (BEL-988)', () => {
             await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
             await expect(page.getByRole('dialog')).toHaveCount(0);
 
-            // The organization confirmation, raised from a row's menu.
+            // The organization default: made from a row's menu without a dialog; Remove then refuses with one
+            // notice, and once the default is cleared the delete confirmation is the only dialog, through to its end.
+            await menuAction(`executor ${executor}`, 'Make organization default');
+            await expect(page.getByRole('dialog')).toHaveCount(0);
+            await menuAction(`executor ${executor}`, 'Remove');
+            await expect(page.getByRole('dialog')).toHaveCount(1);
+            await page.getByRole('dialog').getByRole('button', { name: 'OK' }).click();
+            await expect(page.getByRole('dialog')).toHaveCount(0);
+            await menuAction(`executor ${executor}`, 'Clear organization default');
+            await expect(page.getByRole('dialog')).toHaveCount(0);
             await menuAction(`executor ${executor}`, 'Remove');
             await expect(page.getByRole('dialog')).toHaveCount(1);
             await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
             await expect(page.getByRole('dialog')).toHaveCount(0);
+            await menuAction(`executor ${executor}`, 'Remove');
+            await expect(page.getByRole('dialog')).toHaveCount(1);
+            await page.getByRole('dialog').getByRole('button', { name: 'Delete profile' }).click();
+            await expect(page.getByRole('dialog')).toHaveCount(0);
+            await expect(page.getByRole('row').filter({ hasText: executor })).toHaveCount(0);
+
+            // Skill upload: the editor opens in the page, never in a dialog, and a refused file says so inline.
+            await page.goto('/settings/skills');
+            await page.getByRole('button', { name: 'Upload .zip' }).first().click();
+            await expect(page.getByRole('dialog')).toHaveCount(0);
+            const chooser = page.getByLabel('Choose a .zip file');
+            await expect(chooser).toBeAttached();
+            await chooser.setInputFiles({
+                name: 'not-a-skill.zip',
+                mimeType: 'application/zip',
+                buffer: Buffer.from('x'),
+            });
+            await expect(page.getByRole('dialog')).toHaveCount(0);
+            await page.getByRole('button', { name: 'Close editor' }).click();
 
             // The unsaved-changes confirmation, raised by leaving a dirty skill editor: one dialog, and the draft
             // survives Continue editing.

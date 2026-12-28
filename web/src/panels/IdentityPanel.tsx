@@ -47,12 +47,7 @@ export function IdentityPanel({ session }: { session: Session }) {
                     )}
                 </div>
             </div>
-            <KeyValues
-                pairs={[
-                    ['Role', role],
-                    ['Member since', taskTime(membership.claimedAt)],
-                ]}
-            />
+            <KeyValues pairs={[['Member since', taskTime(membership.claimedAt)]]} />
         </div>
     );
 }

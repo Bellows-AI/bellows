@@ -630,9 +630,13 @@
     }
 
     /* A name that opens its row sits on its column's left edge, beside its header and its note. Block, so the
-       line box's descender gap never sits between the name and its note, or below the pair. */
-    table.data td > button.row-link-target {
+       line box's descender gap never sits between the name and its note, or below the pair; a repository's name
+       keeps its own inline-flex, which holds its glyph on the name's line. */
+    table.data td > button.row-link-target:not(.repo-name) {
         display: block;
+    }
+
+    table.data td > button.row-link-target {
         min-height: 0;
         padding-inline: 0;
         text-align: left;

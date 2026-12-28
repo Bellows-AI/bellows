@@ -1,5 +1,10 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { ADMIN_ROLE } from '@factory-ai/core/contract';
+import type { AgentView } from '@factory-ai/core/contract';
+import { failedGateThread } from './fixtures/threads.js';
+import { wrappedButtons } from './page-health.js';
+import { setRole } from './roles.js';
 import { throughSignIn } from './signin.js';
 
 /**
@@ -18,6 +23,28 @@ import { throughSignIn } from './signin.js';
  */
 
 const SHOTS = 'artifacts/ui';
+
+const PHONE_AGENT: AgentView = {
+    id: 'phone-agent',
+    slug: 'triage',
+    name: 'Triage',
+    description: 'Looks at a new issue and files the first reply.',
+    promptTemplate: 'Look at {{param.issue}}',
+    params: [{ name: 'issue', type: 'string', required: true, untrusted: false }],
+    workflow: null,
+    paramMap: null,
+    repos: ['acme/web'],
+    repo: 'acme/web',
+    baseBranch: null,
+    executor: 'e2e-org-executor',
+    skills: [],
+    model: null,
+    botUserId: null,
+    enabled: true,
+    createdBy: null,
+    createdAt: '2026-12-01T00:00:00.000Z',
+    updatedAt: '2026-12-01T00:00:00.000Z',
+};
 
 async function signedIn(page: Page) {
     // The shared helper: through the selection screen on the run's first sign-in, straight in
@@ -183,41 +210,147 @@ test('Opening another repository with a dirty variables draft asks before switch
 });
 
 test('on a phone every card and description on a settings list ends inside its panel', async ({ page }) => {
+    test.setTimeout(180_000);
     await signedIn(page);
+    await setRole(ADMIN_ROLE);
     await page.setViewportSize({ width: 390, height: 844 });
-    const CARDS = '.table-cards tr, .skill-description, .provider-card, .repo-table tr';
+    const CARDS = '.table-cards tr, .skill-description, .provider-card, .repo-table tr, .recent-tasks td';
+    const PREFIX = 'E2E PHONE';
+    const created: { subscriptions: string[]; connection: string | null; executor: string | null } = {
+        subscriptions: [],
+        connection: null,
+        executor: null,
+    };
+    // Representative rows for every page below: the lists are filled through the routes (or, for reads the spec
+    // cannot write, stubbed at the browser), so each page is measured with rows on it, never with its empty state.
+    const seed = async () => {
+        for (const path of ['/api/org/notification-subscriptions', '/api/workspace/notification-subscriptions']) {
+            const made = await page.request.post(path, {
+                data: {
+                    connectorKind: 'discord',
+                    connectorConfig: {},
+                    credential: 'https://discord.com/api/webhooks/00000000000000000/e2e-fake-token',
+                    eventKinds: ['task.ready', 'task.blocked', 'task.question'],
+                    repos: [`e2e-org/${'a-long-repository-name-'.repeat(3)}`],
+                    enabled: true,
+                },
+            });
+            expect(made.status(), `create ${path}`).toBe(201);
+            created.subscriptions.push(`${path}/${((await made.json()) as { id: string }).id}`);
+        }
+        const connection = await page.request.post('/api/provider-connections', {
+            data: { scope: 'org', name: `${PREFIX} Provider`, provider: 'anthropic', key: 'sk-e2e-phone' },
+        });
+        expect(connection.status(), 'create provider').toBe(201);
+        created.connection = ((await connection.json()) as { id: string }).id;
+        const executor = await page.request.post('/api/org/executors', {
+            data: {
+                name: `${PREFIX} Executor`,
+                type: 'claude-code',
+                config: { model: 'claude-sonnet-5-5' },
+                gateFixRounds: 3,
+                runnerClass: null,
+                providerConnectionId: created.connection,
+            },
+        });
+        expect(executor.status(), 'create executor').toBe(201);
+        created.executor = ((await executor.json()) as { id: string }).id;
+        await page.route('**/api/agents', (route) =>
+            route.request().method() === 'GET' ? route.fulfill({ json: { agents: [PHONE_AGENT] } }) : route.continue()
+        );
+        await page.route('**/api/jobs?status=terminal*', (route) =>
+            route.fulfill({ json: { jobs: failedGateThread.map((job) => ({ ...job, title: null })) } })
+        );
+    };
+    const cleanUp = async () => {
+        for (const url of created.subscriptions) await page.request.delete(url);
+        if (created.executor) await page.request.delete(`/api/org/executors/${created.executor}`);
+        if (created.connection) await page.request.delete(`/api/provider-connections/${created.connection}`);
+    };
     // `populated` is a row that only exists once the list loaded: the measurement waits for it, so a page still
     // showing its skeleton cannot pass by having nothing to measure.
     let measured = 0;
-    for (const [path, ready, populated] of [
-        ['/settings/skills', 'Built-in', '.skill-description'],
-        ['/settings/repos', 'Repositories', '.repo-table tbody tr'],
-        ['/settings/agents', 'Agents', null],
-        ['/settings/providers', 'Providers and executors', null],
-        ['/settings/workspace', 'Workspace', null],
-        ['/settings/organization/notifications', 'Organization', null],
-        ['/', 'Usage overview', null],
-    ] as const) {
-        await page.goto(path);
-        await expect(page.getByRole('heading', { name: ready, exact: true }).first()).toBeVisible({ timeout: 60_000 });
-        if (populated) await expect(page.locator(populated).first()).toBeVisible({ timeout: 60_000 });
-        const { escaping, count } = await page.locator('main').evaluate((main, selector) => {
-            const edge = (node: Element) => node.getBoundingClientRect().right;
-            const shown = [...main.querySelectorAll(selector)].filter((node) => node.getClientRects().length > 0);
-            return {
-                count: shown.length,
-                escaping: shown
-                    .filter((node) => {
-                        const panel = node.closest('section') ?? main;
-                        const bounds = node.classList.contains('provider-card') ? main : panel;
-                        return edge(node) > edge(bounds) + 0.5;
-                    })
-                    .map((node) => `${node.className || node.tagName}: ${node.textContent?.slice(0, 40)}`),
-            };
-        }, CARDS);
-        expect(escaping, path).toEqual([]);
-        if (populated) expect(count, `${path} rows measured`).toBeGreaterThan(0);
-        measured += count;
+    try {
+        await seed();
+        for (const [path, ready, populated] of [
+            ['/settings/skills', 'Built-in', '.skill-description'],
+            ['/settings/repos', 'Repositories', '.repo-table tbody tr'],
+            ['/settings/agents', 'Agents', '.table-cards tbody tr'],
+            ['/settings/providers', 'Providers and executors', '.provider-card'],
+            ['/settings/workspace', 'Workspace', '.table-cards tbody tr'],
+            ['/settings/organization/notifications', 'Organization', '.table-cards tbody tr'],
+            ['/', 'Usage overview', '.recent-tasks tbody tr'],
+        ] as const) {
+            await page.goto(path);
+            await expect(page.getByRole('heading', { name: ready, exact: true }).first()).toBeVisible({
+                timeout: 60_000,
+            });
+            await expect(page.locator(populated).first()).toBeVisible({ timeout: 60_000 });
+            const { escaping, count } = await page.locator('main').evaluate((main, selector) => {
+                const edge = (node: Element) => node.getBoundingClientRect().right;
+                const shown = [...main.querySelectorAll(selector)].filter((node) => node.getClientRects().length > 0);
+                return {
+                    count: shown.length,
+                    escaping: shown
+                        .filter((node) => {
+                            const panel = node.closest('section') ?? main;
+                            const bounds = node.classList.contains('provider-card') ? main : panel;
+                            // A cell is also cut when its own text overflows it.
+                            return edge(node) > edge(bounds) + 0.5 || node.scrollWidth > node.clientWidth + 1;
+                        })
+                        .map((node) => `${node.className || node.tagName}: ${node.textContent?.slice(0, 40)}`),
+                };
+            }, CARDS);
+            expect(escaping, path).toEqual([]);
+            expect(count, `${path} rows measured`).toBeGreaterThan(0);
+            measured += count;
+        }
+    } finally {
+        await cleanUp();
     }
     expect(measured, 'some cards or rows were measured').toBeGreaterThan(0);
+});
+
+test('the repository icon sits on its name’s line, before the name', async ({ page }) => {
+    await signedIn(page);
+    for (const width of [1440, 390]) {
+        await page.setViewportSize({ width, height: 900 });
+        await page.goto('/settings/repos');
+        const name = page.locator('.repo-table tbody .repo-name').first();
+        await expect(name).toBeVisible({ timeout: 60_000 });
+        const geometry = await name.evaluate((button) => {
+            const icon = button.querySelector('svg')!.getBoundingClientRect();
+            const range = document.createRange();
+            range.selectNodeContents(button);
+            const text = [...range.getClientRects()].filter((rect) => rect.width > icon.width + 1).at(-1)!;
+            return {
+                iconRight: icon.right,
+                textLeft: text.left,
+                iconMiddle: icon.top + icon.height / 2,
+                textMiddle: text.top + text.height / 2,
+            };
+        });
+        expect(geometry.iconRight, `${width}px: icon before the name`).toBeLessThanOrEqual(geometry.textLeft + 1);
+        expect(Math.abs(geometry.iconMiddle - geometry.textMiddle), `${width}px: icon on the name's line`).toBeLessThan(
+            6
+        );
+    }
+});
+
+test('the account page names the role once, and its header buttons keep one line on a phone', async ({ page }) => {
+    await signedIn(page);
+    await setRole(ADMIN_ROLE);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/account');
+    await expect(page.getByRole('heading', { name: 'Account', exact: true }).first()).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByText(/(Administrator|Member) of this organization/)).toBeVisible();
+    await expect(page.locator('dt', { hasText: /^Role$/ })).toHaveCount(0);
+    const tokens = await wrappedButtons(page, '.panel-head > button');
+    expect(tokens.measured, 'account header buttons measured').toBeGreaterThan(0);
+    expect(tokens.wrapped, 'account buttons that wrap').toEqual([]);
+
+    await page.goto('/settings/organization/members');
+    await expect(page.getByRole('button', { name: 'Copy invite link' })).toBeVisible({ timeout: 60_000 });
+    const members = await wrappedButtons(page, '.panel-head > button');
+    expect(members.wrapped, 'members buttons that wrap').toEqual([]);
 });

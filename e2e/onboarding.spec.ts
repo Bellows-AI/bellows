@@ -252,3 +252,42 @@ test("an admin's setup creates an organization executor and default that every r
         providerConnectionScope: 'org',
     });
 });
+
+test('on a phone the setup is one page: no choice hides in an inner scroll area and Continue is centered', async ({
+    page,
+}) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const newcomer = { login: `phone-setup-${randomInt(1e6)}`, id: 620_000_000 + randomInt(1e6) };
+    await page.request.post(`${IDP}/_control/identity`, { data: newcomer });
+    await page.goto('/');
+    await page.getByRole('link', { name: 'Sign in with GitHub' }).click();
+    await title(page, 'Choose organizations and repositories').waitFor({ timeout: 60_000 });
+    // The label sits in the middle of its button, not against its left edge.
+    const continueButton = page.getByRole('button', { name: 'Continue' });
+    const offset = await continueButton.evaluate((button) => {
+        const range = document.createRange();
+        range.selectNodeContents(button);
+        const text = range.getBoundingClientRect();
+        const box = button.getBoundingClientRect();
+        return Math.abs(text.left + text.width / 2 - (box.left + box.width / 2));
+    });
+    expect(offset, 'Continue label off the button center').toBeLessThanOrEqual(2);
+    await page.screenshot({ path: 'artifacts/ui/onboarding-first-phone.png', fullPage: true });
+    await continueButton.click();
+
+    await expect(page).toHaveURL(/\/onboarding\/provider/, { timeout: 60_000 });
+    const choices = page.getByRole('radiogroup', { name: 'Provider' });
+    await expect(choices).toBeVisible();
+    const body = page.locator('.wizard-body');
+    const overflow = await body.evaluate((el) => ({
+        scrolls: el.scrollHeight > el.clientHeight + 1,
+        overflowY: getComputedStyle(el).overflowY,
+    }));
+    expect(overflow.scrolls, 'the provider list scrolls inside itself').toBe(false);
+    expect(['auto', 'scroll']).not.toContain(overflow.overflowY);
+    // Every choice is reachable by scrolling the page: the last one is inside the document, not clipped.
+    const last = choices.getByRole('radio').last();
+    await last.scrollIntoViewIfNeeded();
+    await expect(last).toBeInViewport();
+    await page.screenshot({ path: 'artifacts/ui/onboarding-provider-phone.png', fullPage: true });
+});

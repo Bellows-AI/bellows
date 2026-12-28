@@ -72,7 +72,7 @@ export function NotificationSubscriptionsPanel({
             <div className="panel-head">
                 <h2>
                     {heading}
-                    <span className="count">{subscriptions.length}</span>
+                    {subscriptions.length > 0 ? <span className="count">{subscriptions.length}</span> : null}
                 </h2>
                 {canWrite ? (
                     <button type="button" className="notification-subscription-add" disabled={busy} onClick={onAdd}>

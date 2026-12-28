@@ -651,9 +651,14 @@
     }
 
     .wizard-body {
+        padding-top: var(--space-1);
+    }
+
+    /* Only the dialog fixes the body's height (an opened Advanced scrolls inside it); onboarding's page takes the
+       list's full height and scrolls as a page, so no choice hides in an inner scroll area. */
+    .dialog .wizard-body {
         height: 432px;
         overflow-y: auto;
-        padding-top: var(--space-1);
     }
 
     .wizard-choice {
@@ -873,6 +878,7 @@
         .onboarding-org-summary {
             align-items: center;
             display: inline-flex;
+            justify-content: center;
             min-height: var(--touch);
             min-width: var(--touch);
         }

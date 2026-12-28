@@ -260,6 +260,35 @@ function BasicsSection({
     );
 }
 
+/** The skills to pick: a list, or one muted line once the read answered with none. A loading, failed or unasked read
+ * is never "none". */
+function SkillsField({
+    names,
+    checked,
+    read,
+    problem,
+    onToggle,
+}: {
+    names: readonly string[];
+    checked: readonly string[];
+    read: ReturnType<typeof useRepoSkills>;
+    problem: string | undefined;
+    onToggle: (name: string, on: boolean) => void;
+}) {
+    return (
+        <fieldset className="picker-field">
+            <legend>Skills</legend>
+            {names.length > 0 ? (
+                <Checklist label="Skills" names={names} checked={checked} isLocked={() => false} onToggle={onToggle} />
+            ) : null}
+            {names.length === 0 && read.status === 'ready' ? <p className="picker-help">No skills yet.</p> : null}
+            {read.status === 'loading' ? <StateNote state="loading">Loading skills…</StateNote> : null}
+            {read.error === null ? null : <StateNote state="error">{read.error}</StateNote>}
+            <Problem text={problem} />
+        </fieldset>
+    );
+}
+
 /** Repositories, default repository and branch, executor, runtime, model and skills. */
 function RunsSection({
     draft,
@@ -391,23 +420,15 @@ function RunsSection({
                     onChange={(model) => update({ model: modelChoices.pick(model) })}
                 />
             </div>
-            <fieldset className="picker-field">
-                <legend>Skills</legend>
-                <Checklist
-                    label="Skills"
-                    names={skillNames}
-                    checked={draft.skills}
-                    isLocked={() => false}
-                    onToggle={(name, on) =>
-                        update({
-                            skills: on ? [...draft.skills, name] : draft.skills.filter((s) => s !== name),
-                        })
-                    }
-                />
-                {skillsRead.status === 'loading' ? <StateNote state="loading">Loading skills…</StateNote> : null}
-                {skillsRead.error === null ? null : <StateNote state="error">{skillsRead.error}</StateNote>}
-                <Problem text={problems.skills} />
-            </fieldset>
+            <SkillsField
+                names={skillNames}
+                checked={draft.skills}
+                read={skillsRead}
+                problem={problems.skills}
+                onToggle={(name, on) =>
+                    update({ skills: on ? [...draft.skills, name] : draft.skills.filter((s) => s !== name) })
+                }
+            />
         </section>
     );
 }

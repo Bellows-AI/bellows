@@ -224,6 +224,36 @@ test.describe('the analytics dashboard layout (issue 283)', () => {
         await panel.screenshot({ path: `${SHOTS}/dashboard-recent-long-title.png` });
     });
 
+    test('on a phone a Recent tasks row stacks and every cell reads in full inside the panel', async ({ page }) => {
+        await page.setViewportSize({ width: 390, height: 900 });
+        await open(page);
+
+        const panel = page.locator('section.recent-tasks');
+        await expect(panel.locator('tbody tr').first()).toBeVisible();
+        const cells = await panel.locator('tbody tr').evaluateAll((rows) =>
+            rows.flatMap((row) => {
+                const edge = row.closest('section')!.getBoundingClientRect().right;
+                return [...row.querySelectorAll('td')].map((td) => ({
+                    text: td.textContent,
+                    cut: td.scrollWidth > td.clientWidth + 1,
+                    outside: td.getBoundingClientRect().right > edge + 0.5,
+                }));
+            })
+        );
+        expect(cells.length, 'cells measured').toBeGreaterThan(0);
+        expect(cells.filter((cell) => cell.cut || cell.outside)).toEqual([]);
+        // The title is on its own line above status, author and time.
+        const [title, finished] = await panel
+            .locator('tbody tr')
+            .first()
+            .evaluate((row) => {
+                const tds = [...row.querySelectorAll('td')];
+                return [tds[0]!.getBoundingClientRect().bottom, tds[tds.length - 1]!.getBoundingClientRect().top];
+            });
+        expect(finished, 'time sits under the title').toBeGreaterThanOrEqual(title! - 1);
+        await panel.screenshot({ path: `${SHOTS}/dashboard-recent-phone.png` });
+    });
+
     test('the main chart is a 110px band on the desktop', async ({ page }) => {
         await page.setViewportSize({ width: 1440, height: 900 });
         await open(page);
