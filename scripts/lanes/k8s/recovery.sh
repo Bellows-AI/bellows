@@ -397,7 +397,7 @@ fi
 # switched-off built-in is the control that the column was read at all.
 skills_admin_exec="$(FACTORY_TOKEN="$skills_admin_token" put_member_executors)"
 [ "$skills_admin_exec" = 200 ] && ok 'the connection-less admin stores the task executor' || bad 'the connection-less admin stores the task executor' "status $skills_admin_exec"
-skills_nojira_job="$(FACTORY_TOKEN="$skills_admin_token" queue_job "factory-stub-skills factory-stub-wait-$skills_release pinned skills")"
+skills_nojira_job="$(FACTORY_TOKEN="$skills_admin_token" queue_job "factory-stub-skills pinned skills")"
 skills_nojira_hidden="$(kubectl exec -i -n "$NAMESPACE" "statefulset/$STATE_RELEASE-postgres" -- \
     env PGOPTIONS='-c statement_timeout=5000 -c lock_timeout=5000' psql -qtA -v ON_ERROR_STOP=1 -v "job=$skills_nojira_job" \
     postgres://factory:factory@127.0.0.1:5432/factory_dev -f - 2>&1 <<'SQL'
@@ -406,6 +406,11 @@ SQL
 )"
 expect_contains 'the control: a task with no Jira connection has its stored hidden list read' "$skills_nojira_hidden" 'factory-task-title'
 expect_contains 'a task with no Jira connection hides factory-jira' "$skills_nojira_hidden" 'factory-jira'
+
+# It runs to its end before the skills it pins are deleted, and before the next phase needs the driver's one slot.
+skills_nojira_brief="$(FACTORY_TOKEN="$skills_admin_token" await_brief "$skills_nojira_job" 'succeeded|*' 120)" &&
+    ok 'the connection-less task runs to its end' ||
+    bad 'the connection-less task runs to its end' "$skills_nojira_brief"
 
 skills_switch true >/dev/null
 # The lane board keeps skill content on its pod's /tmp: a later phase's rollout drops it while the rows stay, and
