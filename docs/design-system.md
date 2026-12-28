@@ -59,7 +59,7 @@ New and changed UI follows these rules:
 
 - No colored left borders or inset left stripes; 1px `--line` dividers are structure, not status — `web/test/styles.test.ts` ("no rule draws a left stripe"), `web/src/styles/primitives.css`.
 - A `pill` marks an exception: a failure, a warning, a question or a live run. Type, scope, defaults and ordinary outcomes are plain text — `.pill` in `web/src/styles/primitives.css`.
-- A state is said once per row. A label hidden from sight stays for screen readers through `visually-hidden` — `web/src/pages/TaskInboxPage.tsx`.
+- A state is said once per row. A label hidden from sight stays for screen readers through `visually-hidden` — `web/src/pages/TaskInboxPage.tsx`. Only lists whose context explains a bare dot (inbox, Recent tasks) hide a plain success's label; the task page always writes the status word — `web/src/panels/TaskHeader.tsx`.
 - At most one sentence describes a page, and a section has none; explanations live in `site/`. The consequence of an irreversible action or an access change always stays — `web/src/components/PageHeader.tsx`, `web/src/components/ConfirmDialog.tsx`.
 - A problem is said on the row it affects, with the link or action that fixes it — `web/src/panels/BuiltinSkillsSection.tsx`.
 - Plain words only: no internal vocabulary, no hash or id a person cannot act on — `web/src/task-tree.ts`.

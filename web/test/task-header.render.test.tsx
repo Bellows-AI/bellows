@@ -85,10 +85,8 @@ describe('the task page header', () => {
         const html = renderHeader({ jobs: [job()] });
         expect(html).toContain('<section class="panel task-controls" aria-label="Task controls">');
         expect(html).not.toContain('page-header-meta');
-        // A plain success keeps its label for screen readers only; no status here is a pill.
-        expect(html).toMatch(
-            /<span aria-live="polite"><span class="task-status">.*<span class="visually-hidden">Succeeded<\/span>/
-        );
+        // The page writes the status word even for a plain success; no status here is a pill.
+        expect(html).toMatch(/<span aria-live="polite"><span class="task-status">.*<span>Succeeded<\/span>/);
         const running = renderHeader({ jobs: [job({ status: 'running', finishedAt: null, exitCode: null })] });
         expect(running).toMatch(/<span aria-live="polite"><span class="task-status">.*>Running<\/span>/);
         const waiting = { status: 'queued' as const, waitReason: 'review' as const, finishedAt: null, exitCode: null };
@@ -96,7 +94,8 @@ describe('the task page header', () => {
             /<span class="task-status">.*>Waiting for review<\/span>/
         );
         const done = renderHeader({ jobs: [job({ doneAt: '2026-09-01T13:00:00.000Z' })] });
-        expect(done).toMatch(/<span class="visually-hidden">Done<\/span>/);
+        expect(done).toMatch(/<span>Done<\/span>/);
+        expect(done).not.toContain('visually-hidden');
         expect(html).not.toMatch(/<span class="pill[^"]*"[^>]*>(<[^>]*>)*(Succeeded|Running|Done)/);
     });
 
@@ -160,6 +159,15 @@ describe('the task page header', () => {
             const html = renderHeader({ jobs: [job({ gates, taskWallClockMs: 1_800_000 })] });
             expect(statusLine(html).text).toBe('Succeeded · 30m');
             expect(html).not.toContain('Failed');
+        });
+
+        it('writes the status word in plain ink for a plain success, never a bare dot before the separator', () => {
+            const html = renderHeader({ jobs: [job({ taskWallClockMs: 1_800_000 })] });
+            const line = statusLine(html);
+            expect(line.markup).not.toContain('visually-hidden');
+            expect(line.markup).toContain('<span>Succeeded</span>');
+            expect(line.markup).not.toContain('is-failed');
+            expect(line.text).toBe('Succeeded · 30m');
         });
 
         it('keeps the duration out of the live region, so a tick announces nothing', () => {

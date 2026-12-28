@@ -1,5 +1,5 @@
 import { OBJECTIVE_MODE } from '@factory-ai/core/contract';
-import { cleanup, render as mount, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render as mount, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import type { Job } from '../src/api/useJobs.js';
@@ -116,6 +116,21 @@ describe('the recent tasks section', () => {
         render([job({ finishedAt: '2026-08-21T13:40:00.000Z' })], null);
         const link = screen.getByRole('link', { name: 'fix the failing gates' });
         expect(link.getAttribute('title')).toBe('fix the failing gates · 2026-08-21 13:40');
+    });
+
+    it('sorts Author by the login the cell shows, not by a name it hides', () => {
+        // Logins and names order oppositely: by login amy < zed, by name Aaron < Zoe.
+        const zed = { id: 'u-zed', login: 'zed', name: 'Aaron Doe', avatarUrl: null };
+        const amy = { id: 'u-amy', login: 'amy', name: 'Zoe Doe', avatarUrl: null };
+        const { container } = render(
+            [job({ id: 'a', author: zed, command: 'by zed' }), job({ id: 'b', author: amy, command: 'by amy' })],
+            null
+        );
+        fireEvent.click(screen.getByRole('button', { name: 'Author' }));
+        const th = screen.getByRole('button', { name: 'Author' }).closest('th');
+        expect(th?.getAttribute('aria-sort')).toBe('ascending');
+        const logins = [...container.querySelectorAll('tbody tr .by-user-user')].map((el) => el.textContent);
+        expect(logins).toEqual(['amy', 'zed']);
     });
 
     it.each([

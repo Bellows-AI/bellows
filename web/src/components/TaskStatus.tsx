@@ -6,7 +6,7 @@ const EMPHASIS: Partial<Record<TaskTone, string>> = { failed: 'is-failed', answe
 /**
  * A task's status as a dot and plain text — the one grammar the inbox, the task header and the
  * recent-tasks table share. Status never rides on color alone: the label always renders. `quiet`
- * moves a plain success's label out of sight for screen readers only; a failure and a question
+ * (lists only — the task page always writes the word) moves a plain success's label out of sight for screen readers only; a failure and a question
  * ignore it. `dot={false}` is for a row that already leads with its own mark.
  */
 export function TaskStatus({

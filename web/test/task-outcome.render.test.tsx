@@ -82,9 +82,7 @@ describe('TaskOutcome', () => {
         const rail = railOf(html);
         expect(rail).not.toContain('Waiting for review');
         expect(rail).not.toContain('no executor is occupied');
-        expect(rail).toMatch(
-            /<span aria-live="polite"><span class="task-status">.*<span class="visually-hidden">Done<\/span>/
-        );
+        expect(rail).toMatch(/<span aria-live="polite"><span class="task-status">.*<span>Done<\/span>/);
         expect(html).toContain('done by kim');
         // No follow-up is offered on the closed task.
         expect(html).not.toContain('<textarea');

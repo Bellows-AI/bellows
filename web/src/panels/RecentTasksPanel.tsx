@@ -52,7 +52,7 @@ const columns = (now: Date | undefined): DataTableColumn<Job>[] => [
             ) : (
                 'unknown'
             ),
-        sortValue: (job) => job.author?.name ?? job.author?.login ?? '',
+        sortValue: (job) => job.author?.login ?? 'unknown',
     },
     {
         key: 'finishedAt',

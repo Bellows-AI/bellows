@@ -19,14 +19,7 @@ import {
     isWaitingForReview,
     threadOwnerOf,
 } from '../task-outcome.js';
-import {
-    isPlainSuccess,
-    type TaskTone,
-    taskStatusLabel,
-    taskSummary,
-    taskTone,
-    threadNeedsAnswer,
-} from '../task-tree.js';
+import { type TaskTone, taskStatusLabel, taskSummary, taskTone, threadNeedsAnswer } from '../task-tree.js';
 
 /** The composer's field — Ask for another pass lands the caret there instead of sending anything. */
 export const FOLLOW_UP_INPUT_ID = 'follow-up-command';
@@ -55,13 +48,14 @@ export const notAuthorMessage = (latest: Job): string =>
  */
 export function ThreadStatus({ jobs, live = false }: { jobs: Job[]; live?: boolean }) {
     const job = { ...jobs[jobs.length - 1]!, needsAnswer: threadNeedsAnswer(jobs) };
-    const { label, tone, quiet } = withFailedChecks(
-        { label: taskStatusLabel(job), tone: taskTone(job), quiet: isPlainSuccess(job) },
+    // Always the word: the page has no list around it to explain a bare dot, and "· 30m" would follow nothing.
+    const { label, tone } = withFailedChecks(
+        { label: taskStatusLabel(job), tone: taskTone(job) },
         failedGateNames(job.gates)
     );
     return (
         <span aria-live={live ? 'polite' : undefined}>
-            <TaskStatus label={label} tone={tone} quiet={quiet} />
+            <TaskStatus label={label} tone={tone} />
         </span>
     );
 }
@@ -73,14 +67,14 @@ export function ThreadStatus({ jobs, live = false }: { jobs: Job[]; live?: boole
  * it, so a task that never finished never wears the failed wording.
  */
 function withFailedChecks(
-    status: { label: string; tone: TaskTone; quiet: boolean },
+    status: { label: string; tone: TaskTone },
     names: string[]
-): { label: string; tone: TaskTone; quiet: boolean } {
+): { label: string; tone: TaskTone } {
     if (names.length === 0) return status;
     const list = names.join(', ');
-    if (status.tone === 'review') return { label: `Failed: ${list}`, tone: 'failed', quiet: false };
+    if (status.tone === 'review') return { label: `Failed: ${list}`, tone: 'failed' };
     if (status.label === 'Failed') return { ...status, label: `Failed: ${list}` };
-    return { ...status, label: `${status.label} · ${list} failed`, quiet: false };
+    return { ...status, label: `${status.label} · ${list} failed` };
 }
 
 /** The one primary action the matrix (plan §3.2) gives the newest run. */
