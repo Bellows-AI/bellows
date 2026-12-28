@@ -94,7 +94,7 @@ export const COMPOSER_SHOT: Shot = {
     open: async (page) => {
         await withExecutor(page);
         await page.goto('/tasks/new');
-        return heading(page, 'New task');
+        return heading(page, 'What should we work on?');
     },
 };
 

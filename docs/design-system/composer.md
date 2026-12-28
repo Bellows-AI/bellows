@@ -36,7 +36,7 @@ primitives and the system contracts: [../design-system.md](../design-system.md).
 Classes defined here: `chat-input`, `chat-input-field`, `chat-input-box`, `chat-input-bar`, `chat-input-controls`,
 `chat-input-end`, `chat-input-send`, `composer-label`, `composer-fields`,
 `composer-helper`, `composer-param-input`, `composer-param-error`, `composer-param-details`,
-`composer-heading`, `composer-visually-hidden`, `composer-blocker`, `composer-note`, `composer-counter`, `is-over`,
+`composer-visually-hidden`, `composer-blocker`, `composer-note`, `composer-counter`, `is-over`,
 `composer-context-item`, `composer-context-value`,
 `composer-skill-menu`, `composer-skill-list`, `composer-skill-option`, `composer-skill-name`, `composer-skill-match`,
 `composer-skill-source`, `composer-skill-tip`, `composer-trigger-missing`,

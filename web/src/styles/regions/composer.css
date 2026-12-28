@@ -53,17 +53,6 @@
         gap: var(--space-3);
     }
 
-    /* The new-task heading, centred above the input. */
-    .composer-heading {
-        font-size: var(--text-2xl);
-        font-weight: 600;
-        line-height: 28px;
-        margin: var(--space-1) auto 0;
-        max-width: var(--page-form);
-        text-align: center;
-        width: 100%;
-    }
-
     /* The label is still the textarea's name; the heading above carries the visible question. */
     .composer-visually-hidden {
         border: 0;

@@ -546,7 +546,7 @@ test.describe('attachments in the composer', () => {
         const zone = page.locator('.task-compose');
         const overlay = zone.getByText('Drop files to attach');
         // The page heading sits outside the input: a drop there still attaches.
-        const label = page.getByText('What should we work on?', { exact: true });
+        const label = page.getByRole('heading', { name: 'What should we work on?' });
         await expect(overlay).toHaveCount(0);
         await dragFiles(label, 'dragenter', ['card.txt']);
         await expect(overlay).toBeVisible();
@@ -566,7 +566,7 @@ test.describe('attachments in the composer', () => {
         await stubAttachments(page);
         await page.goto('/tasks/new');
         await prompt(page).fill('keep this draft');
-        for (const target of [page.getByRole('heading', { name: 'New task' }), page.locator('.sidenav').first()]) {
+        for (const target of [page.getByRole('heading', { name: 'What should we work on?' }), page.locator('.sidenav').first()]) {
             await dragFiles(target, 'dragover', ['stray.txt']);
             const notCancelled = await target.evaluate((node) => {
                 const data = new DataTransfer();

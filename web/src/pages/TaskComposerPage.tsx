@@ -53,7 +53,7 @@ export function TaskComposerPage() {
 
     return (
         <>
-            <PageHeader title="New task" />
+            <PageHeader title="What should we work on?" />
             {tasks.error ? <StateNote state="error">{tasks.error}</StateNote> : null}
             {sessionLoading ? (
                 <Skeleton shape="card" size="page" label="Loading your draft…" />
