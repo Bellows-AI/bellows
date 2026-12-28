@@ -631,6 +631,7 @@
         padding: var(--space-3);
         text-align: left;
         width: 100%;
+        box-shadow: none;
     }
 
     .task-stats-trigger:hover {
@@ -818,6 +819,7 @@
         margin-left: var(--space-2);
         padding: 0;
         text-decoration: underline;
+        box-shadow: none;
     }
 
     .task-stats-detail > td {

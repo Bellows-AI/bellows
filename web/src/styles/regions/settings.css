@@ -188,6 +188,7 @@
         margin: var(--space-3) 0;
         min-width: 0;
         padding: 0;
+        box-shadow: none;
     }
 
     .picker-field > label,
@@ -628,8 +629,10 @@
         white-space: nowrap;
     }
 
-    /* A name that opens its row sits on its column's left edge, beside its header and its note. */
+    /* A name that opens its row sits on its column's left edge, beside its header and its note. Block, so the
+       line box's descender gap never sits between the name and its note, or below the pair. */
     table.data td > button.row-link-target {
+        display: block;
         min-height: 0;
         padding-inline: 0;
         text-align: left;
@@ -1079,6 +1082,7 @@
         justify-content: center;
         padding: 0;
         width: 36px;
+        box-shadow: none;
     }
 
     .env-icon-button:hover:not(:disabled) {

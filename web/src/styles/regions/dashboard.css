@@ -322,6 +322,7 @@
         display: inline-flex;
         justify-content: center;
         padding: 0;
+        box-shadow: none;
     }
 
     .info-tip-button:hover,
@@ -666,6 +667,7 @@
         font-size: var(--text-sm);
         margin-inline-start: var(--space-2);
         padding: 0;
+        box-shadow: none;
     }
 
     .usage-by-model {

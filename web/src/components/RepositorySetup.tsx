@@ -39,16 +39,9 @@ function installationNote(installation: Installation): string | null {
     return `Installation: ${installation.account ?? 'GitHub App'}${scope}.`;
 }
 
-/** The header's one muted line: the organization and the GitHub installation it reads from. */
-export function RepositoryHeaderMeta({
-    organization,
-    installation,
-}: {
-    organization: string | null;
-    installation: Installation;
-}) {
-    const parts = [organization ? `Organization: ${organization}` : null, installationNote(installation)];
-    const line = parts.filter(Boolean).join(' · ');
+/** The header's one muted line: the GitHub installation the list reads from. The organization is the app header's. */
+export function RepositoryHeaderMeta({ installation }: { installation: Installation }) {
+    const line = installationNote(installation);
     return line ? <span className="muted">{line}</span> : null;
 }
 

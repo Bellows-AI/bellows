@@ -57,7 +57,7 @@ never utilities, and every color it renders resolves through a token.
 
 New and changed UI follows these rules:
 
-- No colored left borders or inset left stripes; 1px `--line` dividers are structure, not status — `web/test/styles.test.ts` ("no rule draws a left stripe"), `web/src/styles/primitives.css`.
+- No colored left borders or inset left stripes, in either `box-shadow` spelling; 1px `--line` dividers are structure, not status. A button skin that drops its frame restates `box-shadow: none`, or the light theme's hairline draws a box around it — `web/test/styles.test.ts` ("no rule draws a left stripe", "a borderless button variant draws no hairline shadow"), `web/src/styles/primitives.css`.
 - A `pill` marks an exception: a failure, a warning, a question or a live run. Type, scope, defaults and ordinary outcomes are plain text — `.pill` in `web/src/styles/primitives.css`.
 - A state is said once per row. A label hidden from sight stays for screen readers through `visually-hidden` — `web/src/pages/TaskInboxPage.tsx`. Only lists whose context explains a bare dot (inbox, Recent tasks) hide a plain success's label; the task page always writes the status word — `web/src/panels/TaskHeader.tsx`.
 - At most one sentence describes a page, and a section has none; explanations live in `site/`. The consequence of an irreversible action or an access change always stays — `web/src/components/PageHeader.tsx`, `web/src/components/ConfirmDialog.tsx`.
@@ -65,7 +65,7 @@ New and changed UI follows these rules:
 - Plain words only: no internal vocabulary, no hash or id a person cannot act on — `web/src/task-tree.ts`.
 - A row with a detail view opens it from anywhere in the row, through one real link or button stretched over it; its other controls keep their own clicks — `.row-link`, `.row-link-target` in `web/src/styles/primitives.css`; a row without a detail page wears neither.
 - Loading holds the shape of what it replaces, so nothing moves when it lands; a first read is a `Skeleton`, an error or an empty list is a `StateNote`, never a skeleton — `web/src/components/Skeleton.tsx`, `web/src/components/StateNote.tsx`.
-- A dialog never opens on top of another dialog — `web/src/components/ConfirmDialog.tsx`.
+- A dialog never opens on top of another dialog; the providers page holds one dialog state — `web/src/components/ConfirmDialog.tsx`, `e2e/polish.spec.ts` ("a dialog never opens over another").
 
 ## Stated limits
 

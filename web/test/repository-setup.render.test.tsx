@@ -49,16 +49,13 @@ const list = (overrides: Record<string, unknown> = {}) =>
 describe('RepositoryListNotices', () => {
     it('organization and installation access render as inline header meta, not a key-value card', () => {
         const html = render(
-            <RepositoryHeaderMeta
-                organization="Acme"
-                installation={{ account: 'acme', repositorySelection: 'selected' }}
-            />
+            <RepositoryHeaderMeta installation={{ account: 'acme', repositorySelection: 'selected' }} />
         );
-        expect(html).toContain('Organization: Acme');
+        expect(html).not.toContain('Organization:');
         expect(html).toContain('Installation: acme — access to selected repositories.');
         expect(html).not.toContain('<dl');
         expect(html).not.toContain('repo-scope');
-        expect(render(<RepositoryHeaderMeta organization={null} installation={null} />)).toBe('');
+        expect(render(<RepositoryHeaderMeta installation={null} />)).toBe('');
     });
 
     it('says the list is cached, and why, when the last refresh failed', () => {

@@ -436,9 +436,9 @@ describe('Settings repositories page', () => {
         expect(html).not.toContain('Choose a repository…');
     });
 
-    it('states the scope context in the header: the organization the repositories belong to', () => {
+    it('does not repeat the organization the app header already names', () => {
         const html = render('/settings/repos');
-        expect(html).toMatch(/class="page-header-meta"[\s\S]*Organization: Bellows AI/);
+        expect(html).not.toContain('Organization: Bellows AI');
     });
 
     it('keeps the repositories table full width — no master/detail split', () => {

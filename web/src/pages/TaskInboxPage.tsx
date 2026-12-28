@@ -630,7 +630,7 @@ export function TaskInboxPage() {
 
     return (
         <section className="inbox">
-            {/* The page's one heading lives in the shared PageHeader (issue 159): no eyebrow and no
+            {/* The page's one heading lives in the shared PageHeader (issue 159): no kicker line and no
                 description, New task as the page's one action. The org-wide counts ride the tabs. */}
             <PageHeader
                 title="Tasks"

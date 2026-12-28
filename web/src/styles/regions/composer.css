@@ -125,8 +125,12 @@
         position: absolute;
     }
 
+    /* The paperclip rides the first line, not the last: its center is the first line's (12px field padding +
+       half the 20px line), which is also the send arrow's center on a one-line field. */
     .chat-input-box > .attachment-add {
+        bottom: auto;
         left: 8px;
+        top: 10px;
     }
 
     /* The round arrow at every width; disabled (the muted fill) until there is text. */
@@ -634,6 +638,11 @@
 
         .chat-input-box:has(> .attachment-add) > .chat-input-field {
             padding-left: 58px;
+        }
+
+        /* The 44px target centers on the first line (17px padding + 10px half-line - 22px half-target). */
+        .chat-input-box > .attachment-add {
+            top: 5px;
         }
     }
 }

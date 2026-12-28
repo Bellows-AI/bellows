@@ -185,26 +185,39 @@ test('Opening another repository with a dirty variables draft asks before switch
 test('on a phone every card and description on a settings list ends inside its panel', async ({ page }) => {
     await signedIn(page);
     await page.setViewportSize({ width: 390, height: 844 });
-    for (const [path, ready] of [
-        ['/settings/skills', 'Built-in'],
-        ['/settings/repos', 'Repositories'],
-        ['/settings/agents', 'Agents'],
-        ['/settings/providers', 'Providers and executors'],
-        ['/settings/workspace', 'Workspace'],
+    const CARDS = '.table-cards tr, .skill-description, .provider-card, .repo-table tr';
+    // `populated` is a row that only exists once the list loaded: the measurement waits for it, so a page still
+    // showing its skeleton cannot pass by having nothing to measure.
+    let measured = 0;
+    for (const [path, ready, populated] of [
+        ['/settings/skills', 'Built-in', '.skill-description'],
+        ['/settings/repos', 'Repositories', '.repo-table tbody tr'],
+        ['/settings/agents', 'Agents', null],
+        ['/settings/providers', 'Providers and executors', null],
+        ['/settings/workspace', 'Workspace', null],
+        ['/settings/organization/notifications', 'Organization', null],
+        ['/', 'Usage overview', null],
     ] as const) {
         await page.goto(path);
         await expect(page.getByRole('heading', { name: ready, exact: true }).first()).toBeVisible({ timeout: 60_000 });
-        const escaping = await page.locator('main').evaluate((main) => {
+        if (populated) await expect(page.locator(populated).first()).toBeVisible({ timeout: 60_000 });
+        const { escaping, count } = await page.locator('main').evaluate((main, selector) => {
             const edge = (node: Element) => node.getBoundingClientRect().right;
-            return [...main.querySelectorAll('.table-cards tr, .skill-description, .provider-card')]
-                .filter((node) => node.getClientRects().length > 0)
-                .filter((node) => {
-                    const panel = node.closest('section') ?? main;
-                    const bounds = node.classList.contains('provider-card') ? main : panel;
-                    return edge(node) > edge(bounds) + 0.5;
-                })
-                .map((node) => `${node.className || node.tagName}: ${node.textContent?.slice(0, 40)}`);
-        });
+            const shown = [...main.querySelectorAll(selector)].filter((node) => node.getClientRects().length > 0);
+            return {
+                count: shown.length,
+                escaping: shown
+                    .filter((node) => {
+                        const panel = node.closest('section') ?? main;
+                        const bounds = node.classList.contains('provider-card') ? main : panel;
+                        return edge(node) > edge(bounds) + 0.5;
+                    })
+                    .map((node) => `${node.className || node.tagName}: ${node.textContent?.slice(0, 40)}`),
+            };
+        }, CARDS);
         expect(escaping, path).toEqual([]);
+        if (populated) expect(count, `${path} rows measured`).toBeGreaterThan(0);
+        measured += count;
     }
+    expect(measured, 'some cards or rows were measured').toBeGreaterThan(0);
 });
