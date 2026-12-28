@@ -14,9 +14,6 @@ import { ProvidersBody } from '../providers/ProvidersBody.js';
 import { useProviderActions } from '../providers/useProviderActions.js';
 import { useSettingsPage } from './SettingsLayout.js';
 
-export const PROVIDERS_PAGE_PURPOSE =
-    'A provider holds a key. An executor runs an agent and a model on a provider. Tasks run on your default executor unless they pick another.';
-
 const EMPTY_TITLE = 'No providers yet';
 const EMPTY_BODY =
     'Add a provider key and Bellows creates your default executor on it, the same as onboarding. Until then, tasks are refused with “No executor”.';
@@ -57,35 +54,18 @@ export function SettingsProvidersPage() {
             </section>
         );
     } else {
-        body = (
-            <ProvidersBody
-                data={data}
-                connections={rows}
-                admin={admin}
-                busy={page.busy}
-                actions={page.actions}
-                onClearMine={() =>
-                    void page.run(() => workspace.clearDefaultExecutor(), 'You now run on the organization default.')
-                }
-            />
-        );
+        body = <ProvidersBody data={data} connections={rows} admin={admin} busy={page.busy} actions={page.actions} />;
     }
 
     return (
         <>
             <PageHeader
                 title="Providers and executors"
-                description={PROVIDERS_PAGE_PURPOSE}
                 actions={
                     data !== null && rows !== null && !empty ? (
-                        <>
-                            <button type="button" onClick={() => setDialog({ kind: 'executor' })}>
-                                Add executor
-                            </button>
-                            <button type="button" className="primary" onClick={addProvider}>
-                                Add provider
-                            </button>
-                        </>
+                        <button type="button" className="primary" onClick={addProvider}>
+                            Add provider
+                        </button>
                     ) : null
                 }
             />

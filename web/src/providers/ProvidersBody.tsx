@@ -3,11 +3,9 @@ import type { ProviderConnectionMeta } from '@factory-ai/core/contract';
 import { useState } from 'react';
 import type { WorkspacePayload } from '../api/useWorkspace.js';
 import { StateNote } from '../components/StateNote.js';
-import { DefaultsStrip } from './DefaultsStrip.js';
 import {
-    type ExecutorRowView,
-    myDefaultId,
-    orgDefaultId,
+    cantRunDefaultNote,
+    NO_DEFAULT_NOTE,
     providerGroups,
     SCOPE_FILTERS,
     unusableDefaultNote,
@@ -16,9 +14,9 @@ import {
 import { type ProviderActions, ProviderCard } from './ProviderCard.js';
 
 /**
- * The page's list once both reads are answered: the unusable-default note, the defaults strip, the All / Organization /
- * Personal filter and one card per provider. The defaults are the member's whatever the filter shows, so they are read
- * off the unfiltered groups.
+ * The page's list once both reads are answered: the warning when no default can run, the All / Organization / Personal
+ * filter and one card per provider. The default is the member's whatever the filter shows, so it is read off the
+ * unfiltered groups.
  */
 export function ProvidersBody({
     data,
@@ -26,36 +24,35 @@ export function ProvidersBody({
     admin,
     busy,
     actions,
-    onClearMine,
 }: {
     data: WorkspacePayload;
     connections: readonly ProviderConnectionMeta[];
     admin: boolean;
     busy: boolean;
     actions: ProviderActions;
-    onClearMine: () => void;
 }) {
     const [filter, setFilter] = useState<ScopeFilter>('all');
     const [viewing, setViewing] = useState<string | null>(null);
     const groups = providerGroups(data, connections, filter);
     const everyRow = providerGroups(data, connections, 'all').flatMap((group) => group.executors);
-    const defaultRow = (id: string | null): ExecutorRowView | null => everyRow.find((row) => row.id === id) ?? null;
-    // A default whose provider cannot run is told on its card (the amber default); the rest is the executor's own state.
     const unusable = data.defaultExecutor?.unusable;
     const ownState = unusable === 'suspended' || unusable === 'missing' ? unusable : null;
+    // The default tasks run on: the member's own, else the organization's. Its provider's state is told here, once.
+    const defaultRow = everyRow.find((row) => row.mine) ?? everyRow.find((row) => row.orgDefault);
+    const warning = ownState
+        ? unusableDefaultNote(data.defaultExecutor?.name ?? '', ownState)
+        : defaultRow?.cantRun
+          ? cantRunDefaultNote(
+                connections.find((connection) => connection.id === defaultRow.providerConnectionId)?.name ??
+                    defaultRow.providerName,
+                defaultRow.cantRun.reason
+            )
+          : data.defaultExecutor === null
+            ? NO_DEFAULT_NOTE
+            : null;
     return (
         <>
-            {ownState ? (
-                <StateNote state="error">{unusableDefaultNote(data.defaultExecutor?.name ?? '', ownState)}</StateNote>
-            ) : null}
-            <DefaultsStrip
-                mine={defaultRow(myDefaultId(data))}
-                org={defaultRow(orgDefaultId(data))}
-                connections={connections}
-                admin={admin}
-                busy={busy}
-                onClearMine={onClearMine}
-            />
+            {warning ? <StateNote state="error">{warning}</StateNote> : null}
             <div className="providers-filter">
                 <RadioGroup className="tabs" aria-label="Show" value={filter} onChange={setFilter}>
                     {SCOPE_FILTERS.map((option) => (
@@ -64,11 +61,6 @@ export function ProvidersBody({
                         </Radio>
                     ))}
                 </RadioGroup>
-                <span className="muted">
-                    {admin
-                        ? 'You manage organization providers and executors.'
-                        : 'Organization providers and executors are managed by your admins.'}
-                </span>
             </div>
             <div className="provider-list">
                 {groups.map((group) => {

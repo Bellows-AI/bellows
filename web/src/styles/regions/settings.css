@@ -3,61 +3,8 @@
    in docs/design-system.md. */
 @layer components {
 
-    /* Settings → Providers and executors: the defaults strip, the All / Organization / Personal filter and one card
+    /* Settings → Providers and executors: the All / Organization / Personal filter and one card
        per provider (head, inline models, its executors table, footer action). */
-    .defaults-strip {
-        display: grid;
-        gap: var(--space-3);
-        grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
-        margin-bottom: var(--space-4);
-    }
-
-    .default-card {
-        margin: 0;
-        background: var(--surface-soft);
-        border: 1px solid var(--line);
-        border-radius: var(--radius-xl);
-        display: flex;
-        flex-direction: column;
-        gap: var(--space-1);
-        min-width: 0;
-        padding: var(--space-3) var(--space-4);
-    }
-
-    .default-card-key {
-        color: var(--ink-muted);
-        font-size: var(--text-xs);
-        font-weight: 600;
-        text-transform: uppercase;
-    }
-
-    .default-card-value {
-        align-items: center;
-        display: flex;
-        font-weight: 600;
-        gap: var(--space-2);
-        overflow-wrap: anywhere;
-    }
-
-    .default-card-note {
-        font-size: var(--text-sm);
-        overflow-wrap: anywhere;
-    }
-
-    .default-card .tertiary {
-        align-self: flex-start;
-    }
-
-    .default-card.is-cant-run {
-        background: var(--warn-wash);
-        border-color: var(--warn-border);
-    }
-
-    .default-card-cant-run {
-        color: var(--lamp-wait);
-        font-weight: 600;
-    }
-
     .provider-cant-run {
         align-items: center;
         background: var(--warn-wash);
@@ -1532,7 +1479,6 @@
         .provider-foot button,
         .provider-empty-state button,
         .provider-models button,
-        .default-card button,
         .providers-filter [role='radio'],
         .providers-retry,
         .settings-toggle,

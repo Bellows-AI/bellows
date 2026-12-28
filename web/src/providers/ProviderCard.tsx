@@ -14,10 +14,8 @@ import {
     canManage,
     CANT_RUN_EFFECT,
     BUDGET_EXHAUSTED_EFFECT,
-    KEY_REJECTED_EFFECT,
     cantRunSentence,
     cantRunCause,
-    endpointLabel,
     type ExecutorRowView,
     NOT_ALLOWED_FIX,
     type ProviderGroup,
@@ -47,6 +45,7 @@ export interface ProviderActions {
     onEditExecutor: (row: ExecutorRowView) => void;
     onMakeMine: (row: ExecutorRowView) => void;
     onMakeOrgDefault: (row: ExecutorRowView) => void;
+    onClearMine: () => void;
     onClearOrgDefault: () => void;
     onSuspend: (row: ExecutorRowView, suspended: boolean) => void;
     onRemoveExecutor: (row: ExecutorRowView) => void;
@@ -69,6 +68,7 @@ export function executorMenu(row: ExecutorRowView, admin: boolean, actions: Prov
                 onSelect: () => actions.onMakeOrgDefault(row),
                 ...why,
             },
+        row.mine && { label: 'Clear my default', onSelect: actions.onClearMine },
         admin && row.orgDefault && { label: 'Clear organization default', onSelect: actions.onClearOrgDefault },
         manage && {
             label: row.suspended ? 'Resume' : 'Suspend',
@@ -101,8 +101,13 @@ function ExecutorRow({
             <td data-label="Executor">
                 <span className="pill-list provider-exec-name">
                     <span title={row.name}>{row.name}</span>
-                    {row.mine ? <span className="muted">Your default</span> : null}
-                    {row.orgDefault ? <span className="muted">Org default</span> : null}
+                    {row.mine || row.orgDefault ? (
+                        <span className="muted">
+                            {[row.mine && 'Your default', row.orgDefault && 'Organization default']
+                                .filter(Boolean)
+                                .join(' · ')}
+                        </span>
+                    ) : null}
                     {row.suspended ? (
                         <span className="pill pill-warn" title={row.suspendedReason ?? undefined}>
                             Suspended
@@ -274,12 +279,10 @@ function CantRunNote({
     return (
         <div className="provider-cant-run" role="note">
             <span>
-                {cantRunSentence(connection, reason)}{' '}
+                {cantRunSentence(connection, reason)}
                 {reason === 'key_rejected'
-                    ? KEY_REJECTED_EFFECT
-                    : reason === 'budget_exhausted'
-                      ? BUDGET_EXHAUSTED_EFFECT
-                      : CANT_RUN_EFFECT}
+                    ? ''
+                    : ` ${reason === 'budget_exhausted' ? BUDGET_EXHAUSTED_EFFECT : CANT_RUN_EFFECT}`}
                 {reason === 'not_allowed' ? ` ${NOT_ALLOWED_FIX}` : ''}
             </span>
             {(reason === 'key_rejected' || reason === 'budget_exhausted') && canManage(connection.scope, admin) ? (
@@ -307,7 +310,7 @@ function CantRunNote({
 }
 
 /**
- * One provider and the executors on it: the head (mark, name, endpoint, scope, Edit and its menu), the state sentence
+ * One provider and the executors on it: the head (mark, name, provider and scope, a custom endpoint or a missing key, Edit and its menu), the state sentence
  * a provider that cannot run adds (`providerStatePills`, the one place those are decided), the inline models, the
  * executors table and the footer action. The group with no connection is the "Needs a provider" card.
  */
@@ -349,11 +352,16 @@ export function ProviderCard({
                 <div className="provider-title">
                     <b>{connection.name}</b>
                     <span className="muted">
-                        {PROVIDER_META[connection.provider].label} · {endpointLabel(connection)} ·{' '}
-                        {connection.hasKey ? 'key stored' : 'no key'}
+                        {[
+                            PROVIDER_META[connection.provider].label,
+                            SCOPE_LABEL[connection.scope],
+                            connection.baseUrl,
+                            !connection.hasKey && 'no key',
+                        ]
+                            .filter(Boolean)
+                            .join(' · ')}
                     </span>
                 </div>
-                <span className="muted">{SCOPE_LABEL[connection.scope]}</span>
                 {pills.map((pill) => (
                     <span key={pill} className="pill pill-warn">
                         {pill}

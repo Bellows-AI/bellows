@@ -152,13 +152,10 @@ export function cantRunSentence(connection: ProviderConnectionMeta, reason: Prov
     return connection.scope === 'org' ? 'Deactivated by an admin. The key is kept.' : 'Deactivated. The key is kept.';
 }
 
-/** "<provider> refused this key on <when>: <message>.", the one sentence a rejected key says. */
+/** What a rejected key does to its executors, and the way out; the provider's own message follows when it gave one. */
 export function keyRejectedSentence(connection: ProviderConnectionMeta): string {
-    const { rejectedAt, message } = connection.cantRun ?? {};
-    const label = PROVIDER_META[connection.provider].label;
-    const when = rejectedAt ? ` on ${timestamp(rejectedAt)} UTC` : '';
-    const why = message ? `: ${message.replace(/[.\s]+$/, '')}` : '';
-    return `${label} refused this key${when}${why}.`;
+    const { message } = connection.cantRun ?? {};
+    return `${KEY_INVALID_SENTENCE}${message ? ` ${message.replace(/[.\s]+$/, '')}.` : ''}`;
 }
 
 /** "<provider> reported this key out of budget on <when>: <message>.", the one sentence a used-up budget says. */
@@ -170,9 +167,9 @@ export function budgetExhaustedSentence(connection: ProviderConnectionMeta): str
     return `${label} reported this key out of budget${when}${why}.`;
 }
 
-/** What a rejected key does to its executors, said under its sentence: a running task is handed back, never failed. */
-export const KEY_REJECTED_EFFECT =
-    'Its executors can’t run: a new task naming one is refused, and a queued one waits until the key is replaced.';
+/** The sentence a rejected key says: a running task is handed back, never failed. */
+export const KEY_INVALID_SENTENCE =
+    'The key is invalid. New tasks are refused and queued ones wait until you replace it.';
 
 /** What a used-up budget does to its executors, and the way out: a check that passes, or a new key. */
 export const BUDGET_EXHAUSTED_EFFECT =
@@ -206,9 +203,6 @@ export const canDeactivate = (connection: ProviderConnectionMeta, admin: boolean
 /** What a row without a configured model says: it runs on the agent's own default. */
 export const AGENT_DEFAULT_LABEL = 'Agent default';
 
-/** How the endpoint reads on a card: the connection's base URL, else the provider's own endpoint. */
-export const endpointLabel = (connection: ProviderConnectionMeta): string => connection.baseUrl ?? 'default endpoint';
-
 /**
  * How removing a provider goes: a plain confirmation when no executor runs on it, a move of them to another provider
  * when some do. The one place that decides it.
@@ -235,6 +229,10 @@ export function moveTargets(
             executors.every((row) => providerAgents(target.provider).includes(row.type as ExecutorType))
     );
 }
+
+/** Said at the top of the page when no executor is the default: a task that names no executor is refused. */
+export const NO_DEFAULT_NOTE =
+    'No default executor: a task that names no executor is refused until you make one the default.';
 
 const UNUSABLE_DEFAULT_CAUSE = {
     suspended: 'suspended',

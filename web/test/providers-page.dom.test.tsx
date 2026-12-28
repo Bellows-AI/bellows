@@ -8,7 +8,7 @@ import { boardHandler, orgExecutor, personalExecutor, providerConnection, settin
 
 /**
  * Settings → Providers and executors, mounted through the real route table over the stateful board stub: one list
- * grouped by provider, the defaults strip, the All / Organization / Personal filter, the row actions, and the reads
+ * grouped by provider, the default on its executor, the All / Organization / Personal filter, the row actions, and the reads
  * that must never become a verdict. The dialogs are `providers-dialogs.dom.test.tsx`'s.
  */
 
@@ -55,8 +55,12 @@ describe('the providers page list', () => {
         expect(within(anthropic).getByRole('row', { name: /Claude Code · Sonnet/ })).toBeTruthy();
         expect(within(anthropic).getByRole('row', { name: /Claude Code · Opus/ })).toBeTruthy();
         expect(within(anthropic).queryByRole('row', { name: /GPT-5\.1/ })).toBeNull();
-        expect(within(anthropic).getByText('Organization')).toBeTruthy();
+        expect(within(anthropic).getByText('Anthropic · Organization')).toBeTruthy();
         expect(within(anthropic).getByRole('button', { name: 'Add executor on Anthropic' })).toBeTruthy();
+        // The default endpoint and a stored key are not said; only a custom endpoint and a missing key are.
+        expect(anthropic.textContent).not.toContain('default endpoint');
+        expect(anthropic.textContent).not.toContain('key stored');
+        expect(anthropic.textContent).not.toContain('no key');
         // The runner class and gate repair are not columns.
         expect(within(anthropic).queryByRole('columnheader', { name: /runner|gate/i })).toBeNull();
 
@@ -70,11 +74,11 @@ describe('the providers page list', () => {
 
         const anthropic = await card('Anthropic');
         const row = within(anthropic).getByRole('row', { name: /Claude Code · Sonnet/ });
-        for (const text of ['Organization', 'Org default', 'Claude Code']) {
+        for (const text of ['Anthropic · Organization', 'Organization default', 'Claude Code']) {
             const found = within(anthropic).getAllByText(text)[0]!;
             expect(found.closest('.pill'), text).toBeNull();
         }
-        expect(within(row).getByText('Org default').closest('.pill')).toBeNull();
+        expect(within(row).getByText('Organization default').closest('.pill')).toBeNull();
     });
 
     it('keeps the pill on a suspended executor', async () => {
@@ -121,28 +125,49 @@ describe('the providers page list', () => {
     });
 });
 
-describe('the defaults strip', () => {
-    it('names your default and the organization default, and "Use the organization default instead" clears yours', async () => {
+describe('the default, on the executor', () => {
+    it('has no default cards, one Add provider in the header and an Add executor on each card', async () => {
+        const board = twoProviders();
+        board.myDefaultId = board.executors[0]!.id;
+        stubFetch(boardHandler(board));
+        renderProviderPage(PAGE);
+
+        await card('Anthropic');
+        expect(screen.queryByRole('group', { name: 'Your default' })).toBeNull();
+        expect(screen.queryByRole('group', { name: 'Organization default' })).toBeNull();
+        expect(screen.queryByRole('button', { name: 'Add executor' })).toBeNull();
+        expect(screen.getAllByRole('button', { name: 'Add provider' })).toHaveLength(1);
+        expect(screen.queryByText(/A provider holds a key/)).toBeNull();
+        expect(screen.queryByRole('alert')).toBeNull();
+    });
+
+    it('writes Your default as text beside the executor, and its menu clears it', async () => {
         const board = twoProviders();
         board.myDefaultId = board.executors[0]!.id;
         const calls = stubFetch(boardHandler(board));
         const user = userEvent.setup();
         renderProviderPage(PAGE);
 
-        const mine = await screen.findByRole('group', { name: 'Your default' });
-        expect(within(mine).getByText('OpenCode · GPT-5.1')).toBeTruthy();
-        const org = screen.getByRole('group', { name: 'Organization default' });
-        expect(within(org).getByText('Claude Code · Sonnet')).toBeTruthy();
-
-        await user.click(within(mine).getByRole('button', { name: 'Use the organization default instead' }));
+        const mine = await card('My OpenAI');
+        const row = within(mine).getByRole('row', { name: /GPT-5\.1/ });
+        expect(within(row).getByText('Your default')).toBeTruthy();
+        await menuItem(user, mine, 'executor OpenCode · GPT-5.1', 'Clear my default');
         await waitFor(() =>
             expect(
                 calls.some((call) => call.method === 'DELETE' && call.url === '/api/workspace/executors/default')
             ).toBe(true)
         );
-        await waitFor(() =>
-            expect(within(screen.getByRole('group', { name: 'Your default' })).getByText('None')).toBeTruthy()
-        );
+        await waitFor(() => expect(within(row).queryByText('Your default')).toBeNull());
+    });
+
+    it('says both defaults as one text when one executor is both', async () => {
+        const board = twoProviders();
+        board.myDefaultId = board.orgExecutors[0]!.id;
+        stubFetch(boardHandler(board));
+        renderProviderPage(PAGE);
+
+        const row = within(await card('Anthropic')).getByRole('row', { name: /Claude Code · Sonnet/ });
+        expect(within(row).getByText('Your default · Organization default')).toBeTruthy();
     });
 
     it('lets an admin make an organization executor the organization default from its menu', async () => {
@@ -160,7 +185,9 @@ describe('the defaults strip', () => {
         );
         await waitFor(() =>
             expect(
-                within(screen.getByRole('group', { name: 'Organization default' })).getByText('Claude Code · Opus')
+                within(within(anthropic).getByRole('row', { name: /Claude Code · Opus/ })).getByText(
+                    'Organization default'
+                )
             ).toBeTruthy()
         );
     });
@@ -195,7 +222,20 @@ describe('a member', () => {
     });
 });
 
-describe('an unusable default', () => {
+describe('the default warning', () => {
+    it('says nothing while a default can run', async () => {
+        stubFetch(boardHandler(twoProviders()));
+        renderProviderPage(PAGE);
+        await card('Anthropic');
+        expect(screen.queryByRole('alert')).toBeNull();
+    });
+
+    it('says there is no default only when the workspace read confirms none', async () => {
+        stubFetch(boardHandler(settingsBoard({ providerConnections: [providerConnection('Anthropic')] })));
+        renderProviderPage(PAGE);
+        expect((await screen.findByRole('alert')).textContent).toMatch(/^No default executor:/);
+    });
+
     it('says why in words: suspended', async () => {
         const board = twoProviders();
         stubFetch(
@@ -217,7 +257,7 @@ describe('an unusable default', () => {
 });
 
 describe('a member pinning the organization default', () => {
-    it('shows it as their own pick: the pill, the strip’s way back, and no second Make my default', async () => {
+    it('shows it as their own pick: the text, Clear my default, and no second Make my default', async () => {
         const board = twoProviders({ role: MEMBER_ROLE });
         const sonnet = board.orgExecutors[0]!;
         stubFetch(boardHandler(board));
@@ -226,23 +266,20 @@ describe('a member pinning the organization default', () => {
         const anthropic = await card('Anthropic');
 
         // Before: the organization default is only the fallback.
-        const mine = await screen.findByRole('group', { name: 'Your default' });
-        expect(within(mine).getByText('None')).toBeTruthy();
         const row = within(anthropic).getByRole('row', { name: /Claude Code · Sonnet/ });
-        expect(within(row).getByText('Org default')).toBeTruthy();
+        expect(within(row).getByText('Organization default')).toBeTruthy();
         expect(within(row).queryByText('Your default')).toBeNull();
 
         await menuItem(user, anthropic, 'executor Claude Code · Sonnet', 'Make my default');
         await waitFor(() => expect(board.myDefaultId).toBe(sonnet.id));
-        await waitFor(() => expect(within(row).getByText('Your default')).toBeTruthy());
-        expect(within(row).getByText('Org default')).toBeTruthy();
+        await waitFor(() => expect(within(row).getByText('Your default · Organization default')).toBeTruthy());
+        // The only thing left for a member to do to it is clear their pick, never a second Make my default.
+        await user.click(within(anthropic).getByRole('button', { name: 'Actions for executor Claude Code · Sonnet' }));
         expect(
-            within(screen.getByRole('group', { name: 'Your default' })).getByRole('button', {
-                name: 'Use the organization default instead',
-            })
-        ).toBeTruthy();
-        // Nothing is left for a member to do to it: no second Make my default, and so no menu at all.
-        expect(within(row).queryByRole('button', { name: 'Actions for executor Claude Code · Sonnet' })).toBeNull();
+            within(await screen.findByRole('menu'))
+                .getAllByRole('menuitem')
+                .map((item) => item.textContent)
+        ).toEqual(['Clear my default']);
     });
 });
 
@@ -257,8 +294,6 @@ describe('models', () => {
             within(within(anthropic).getByRole('row', { name: /Sonnet/ })).getByText('claude-sonnet-5-5')
         ).toBeTruthy();
         expect(within(within(anthropic).getByRole('row', { name: /Opus/ })).getByText('Agent default')).toBeTruthy();
-        const org = screen.getByRole('group', { name: 'Organization default' });
-        expect(within(org).getByText(/claude-sonnet-5-5/)).toBeTruthy();
         // No configuration is read for them: a member cannot read an organization profile's.
         expect(calls.filter((c) => c.url === '/api/workspace/executors' || c.url === '/api/org/executors')).toEqual([]);
     });
