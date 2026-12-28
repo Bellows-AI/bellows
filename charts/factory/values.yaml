@@ -225,11 +225,6 @@ mcp:
     # Browser origins besides auth.publicUrl allowed to call the endpoint: exact origins, no wildcard.
     trustedOrigins: []
 
-# Batches (docs/configuration.md). Off, the batch routes answer 404, the batch MCP tools are not listed and the batch
-# background loops do not start; data is kept and in-flight batches freeze until it is turned back on.
-batches:
-    enabled: false
-
 # Where this board runs (docs/configuration.md): self-hosted or cloud. Cloud refuses a Claude subscription OAuth token
 # in executor settings, member env and at claim, and refuses to render without the dashboard.admission maxRunning and
 # maxRunningPerOrg caps, or any dashboard.planDefaults limit.

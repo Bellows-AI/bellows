@@ -76,7 +76,6 @@ commit message needs a force-push to fix.
 | `server/src/log.ts`, `server/src/otel*.ts`, `server/src/pg-trace.ts`, `driver/src/otel*.ts`, `driver/src/log.ts` | [docs/observability.md](docs/observability.md) |
 | `server/src/routes/jobs/*`, `db/jobs/*`, `006_jobs.sql`, `driver/*`, `cli/*` | [docs/jobs.md](docs/jobs.md) |
 | `driver/src/gates/gate-excerpt.ts`, the gate log stream, `--last --full`, `routes/jobs/job-handlers-gate-log.ts` | [docs/gate-output.md](docs/gate-output.md) |
-| `core/src/batch-plan.ts`, `059_batches.sql`, `db/batches/*`, `routes/batches/*` | [docs/batches.md](docs/batches.md) |
 | `workflow`, `027_workflows.sql`, `db/workflows/*`, `routes/workflows.ts` | [docs/workflows.md](docs/workflows.md) |
 | `server/src/db/jobs/job-store-replays.ts`, `is_replay`, `replay_of`, `REPLAY_SOURCE_*` | [docs/replays.md](docs/replays.md) |
 | `agent`, `agent_invocation`, `180_agents.sql`, `server/src/db/agents/*`, `routes/agents.ts`, `core/src/agents.ts` | [docs/agents.md](docs/agents.md) |
@@ -219,7 +218,7 @@ cannot tell you:
   `@factory-ai/core` to `core/dist`. A stale `core/dist` reads as a source bug;
   `npm run build -w core`.
 - **A new `core/src` file must be re-exported by exactly one `core/src/entries/<x>.ts`**, and `server`, `web` and
-  `e2e` import the subpath they use (`@factory-ai/core/batch`, never a bare `@factory-ai/core`), or the server reports
+  `e2e` import the subpath they use (`@factory-ai/core/pr`, never a bare `@factory-ai/core`), or the server reports
   "module has no exported member". `core/test/core-index.test.ts`.
 - **`driver/` and `cli/` import nothing from other packages, `core` included.** They are HTTP clients; a shared type
   is copied, never imported. `driver/` may depend on `@opentelemetry/*`, `@fastify/otel` and `pino`

@@ -109,7 +109,7 @@ describe('the test-jobs harness', () => {
         expect(boot).not.toContain('api GET /api/health)")" = \'200\'');
     });
 
-    // job_question and the batch tables reference job: a plain truncate of a named list is refused
+    // job_question references job: a plain truncate of a named list is refused
     // by postgres the day a migration adds a referencing table, which is how the harness broke.
     it('empties every table that references a job, not a list that rots', () => {
         expect(SCRIPT).toContain("-c 'truncate job, workflow cascade'");

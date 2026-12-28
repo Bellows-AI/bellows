@@ -12,7 +12,7 @@ one created by hand. Checkout, gates and publish are driver machinery, never nod
 | Block registry and expansion compiler | `server/src/db/workflows/workflow-blocks/index.ts`, `types.ts` | `server/test/workflow-block-compiler.test.ts` |
 | Built-in blocks | `server/src/db/workflows/workflow-blocks/github-review-reconcile.ts`, `merge-conflict-autofix.ts` | `server/test/workflow-block-github-review-reconcile.test.ts`, `workflow-block-merge-conflict-autofix.test.ts` |
 | Durable waits: park, wake, poke, settle | `server/src/db/workflows/workflow-blocks/runtime.ts`, `runtime-params.ts`, `runtime-settle.ts`, `server/src/db/pr-lifecycle-store.ts` | `server/test/workflow-block-runtime.test.ts`, `workflow-block-runtime-settle.test.ts`, `server/test-db/job-store.block-wait.test.ts` |
-| PR follower: the periodic PR read behind a lost webhook (wait wake, merged and closed PRs) | `server/src/pr-follower.ts`, `server/src/db/pr-follow-store.ts`, `server/migrations/082_pr_follow.sql`, `server/src/orgs.ts` | `server/test-db/pr-follow.test.ts` |
+| PR follower: the periodic PR read behind a lost webhook (wait wake, merged and closed PRs); the PR observation (assessment, fingerprint) and reader it shares with its rate-limit pause | `server/src/pr-follower.ts`, `server/src/db/pr-follow-store.ts`, `server/migrations/082_pr_follow.sql`, `server/src/orgs.ts`, `core/src/pr-observation.ts`, `server/src/github/pr-read.ts`, `server/src/pr-reader.ts` | `server/test-db/pr-follow.test.ts`, `core/test/pr-observation.test.ts`, `server/test/github.pr-read.test.ts` |
 | CRUD, scope, compile at create | `server/src/db/workflows/workflow-store.ts`, `server/src/routes/workflows.ts` | `server/test-db/workflow-store.test.ts`, `server/test/routes.workflows.test.ts` |
 | Review verdict markers | `server/src/db/workflows/workflow-templates.ts` | `server/test/evidence-policy.test.ts` |
 | Launch resolution, `wait/cancel`, `wait/poke` | `server/src/routes/jobs/jobs.ts`, `job-workflow-resolution.ts` | `server/test/routes.jobs.test.ts` |
@@ -54,7 +54,7 @@ one created by hand. Checkout, gates and publish are driver machinery, never nod
 - Every declared parameter is required; `param` is a reserved node name.
 - A definition with no reachable `publish: true` node is refused at create.
 - A missed delivery is repaired by the PR follower within `PR_FOLLOW_INTERVAL_MS` (15 min per PR, reads shared
-  with the batch observer's rate-limit pause); `wait/poke` releases a wait sooner. Check events never fold a wait.
+  by the PR reader's rate-limit pause); `wait/poke` releases a wait sooner. Check events never fold a wait.
 - Two PR activities in one provider second that leave every field the read returns identical (a second comment,
   say) wake a wait once, not twice; a lost webhook for the second is only repaired by the next change or `wait/poke`.
 - Neither built-in block merges or closes a pull request.

@@ -293,9 +293,6 @@ spec:
                         value: {{ .Values.mcp.enabled | quote }}
                       - name: MCP_TRUSTED_ORIGINS
                         value: {{ join "," .Values.mcp.trustedOrigins | quote }}
-                      # Batches (docs/configuration.md); off by default.
-                      - name: BATCHES_ENABLED
-                        value: {{ .Values.batches.enabled | quote }}
                       # Where this board runs (docs/configuration.md): self-hosted or cloud.
                       - name: DEPLOYMENT_MODE
                         value: {{ .Values.deploymentMode | quote }}

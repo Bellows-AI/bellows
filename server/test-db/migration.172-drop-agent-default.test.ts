@@ -24,6 +24,7 @@ if (url) assertTestDatabase(url);
 const enabled = Boolean(url);
 
 const VERSION = '172_drop_agent_default.sql';
+const DROP_BATCHES = '197_drop_batches.sql';
 const REASON = 'its agent default was removed; pick an executor and start again';
 const DIR = new URL('../migrations/', import.meta.url);
 let admin: Sql;
@@ -218,8 +219,11 @@ beforeAll(async () => {
                values (${org}, ${profileJob}, 'work', ${profileJob}, ${ids.bob}, 'other', 'user', 'm-5')`;
 
     await pool.unsafe(readFileSync(new URL(VERSION, DIR), 'utf8'));
-    // The claim tests below run today's stores, which read the columns later migrations added.
-    for (const name of versioned((n) => n > VERSION)) await pool.unsafe(readFileSync(new URL(name, DIR), 'utf8'));
+    // The claim tests below run today's stores, which read the columns later migrations added. 197 drops the batch
+    // tables this suite seeds and asserts on, so it is not applied here (migration.197-drop-batches.test.ts).
+    for (const name of versioned((n) => n > VERSION && n < DROP_BATCHES)) {
+        await pool.unsafe(readFileSync(new URL(name, DIR), 'utf8'));
+    }
 });
 
 afterAll(async () => {
