@@ -584,18 +584,25 @@ describe.skipIf(!enabled)('what a task that starts tasks reads — database', ()
         return { deep, parent, coordinator, child, sibling, grandchild, stranger, foreign, followUp: followed.id };
     }
 
-    const asTasks = (ids: Record<string, string>) => (people: Record<Who, Caller>) =>
-        new Map<string, Caller>(
-            Object.entries(ids).map(([name, root]) => [
-                gwt(name),
-                { ...people.alice, scopes: ['factory:read', 'factory:write'], task: { jobId: root, rootJobId: root } },
-            ])
-        );
+    /** Task callers by token name; a name in `readOnly` holds only `factory:read`, as a replay does. */
+    const asTasks =
+        (ids: Record<string, string>, readOnly: readonly string[] = []) =>
+        (people: Record<Who, Caller>) =>
+            new Map<string, Caller>(
+                Object.entries(ids).map(([name, root]) => [
+                    gwt(name),
+                    {
+                        ...people.alice,
+                        scopes: readOnly.includes(name) ? ['factory:read'] : ['factory:read', 'factory:write'],
+                        task: { jobId: root, rootJobId: root },
+                    },
+                ])
+            );
 
     it('lets each read tool reach its own thread and what it started at any depth, and refuses the rest', async () => {
         const probe = await boot();
         const w = await world(probe.userOf('alice'), probe.userOf('bob'));
-        const { url } = await boot(asTasks({ coordinator: w.coordinator, child: w.child, replay: w.coordinator }));
+        const { url } = await boot(asTasks({ coordinator: w.coordinator, child: w.child }));
         const tools: readonly [string, (taskId: string) => Record<string, unknown>][] = [
             ['get_task', (taskId) => ({ taskId })],
             ['get_task_result', (taskId) => ({ taskId })],
@@ -624,6 +631,35 @@ describe.skipIf(!enabled)('what a task that starts tasks reads — database', ()
             }
             // A person still reads a task of the organization that is none of their own.
             expect((await call(url, 'alice', tool, args(w.stranger))).isError, tool).toBeFalsy();
+        }
+    });
+
+    it('holds a replay to its own thread: the three reads refuse the coordinator, its child and a stranger, and the list shows none', async () => {
+        const probe = await boot();
+        const w = await world(probe.userOf('alice'), probe.userOf('bob'));
+        const replay = await make(w.deep, probe.userOf('alice'));
+        await sql`update job set is_replay = true where org_id = ${ORG} and id = ${replay}`;
+        const { url } = await boot(asTasks({ replay }, ['replay']));
+        for (const [tool, args] of [
+            ['get_task', (taskId: string) => ({ taskId })],
+            ['get_task_result', (taskId: string) => ({ taskId })],
+            ['wait_task', (taskId: string) => ({ taskId, budgetSeconds: 4 })],
+        ] as const) {
+            const own = await call(url, gwt('replay'), tool, args(replay));
+            expect(own.isError, `${tool} ${JSON.stringify(own.data)}`).toBeFalsy();
+            for (const id of [w.coordinator, w.child, w.stranger]) {
+                const refused = await call(url, gwt('replay'), tool, args(id));
+                expect(refused.data, tool).toMatchObject({ outcome: 'refused', code: 'FORBIDDEN', status: 403 });
+                expect(refused.data.message).toMatch(MESSAGE);
+            }
+        }
+        // The list leaves replays out for everyone, so its own thread is not in it either.
+        for (const state of ['attention', 'running', 'review', 'past', 'archived']) {
+            const listed = await call(url, gwt('replay'), 'list_tasks', { state, limit: 50 });
+            expect(listed.isError, JSON.stringify(listed.data)).toBeFalsy();
+            const ids = listed.data.tasks.map((t: { id: string }) => t.id);
+            expect(ids, state).not.toEqual(expect.arrayContaining([w.coordinator]));
+            for (const id of [w.coordinator, w.child, w.stranger, replay]) expect(ids, state).not.toContain(id);
         }
     });
 
