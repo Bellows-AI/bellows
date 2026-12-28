@@ -738,21 +738,13 @@ describe('the stylesheet — sizing and motion (#189)', () => {
         expect(body('.provider-mark')).not.toMatch(/border\s*:/);
     });
 
-    it('paints the repos table sticky column on the canvas it sits on, not a raised tier', () => {
+    it('keeps the repos table free of a sticky column: the name is the row’s only control', () => {
         const css = stripComments(readFileSync(join(webSrc, 'styles/regions/settings.css'), 'utf8'));
         // The env editor's save bar floats over the list on purpose: raised, with its shadow.
         const sticky = rules(css).filter(
             ([prelude, text]) => /position\s*:\s*sticky/.test(text) && prelude.trim() !== '.env-savebar'
         );
-        expect(sticky.length).toBeGreaterThan(0);
-        for (const [prelude, text] of sticky) {
-            expect(text, prelude).toMatch(/background\s*:\s*var\(--surface\)/);
-            expect(text, prelude).not.toMatch(/surface-raised|box-shadow/);
-        }
-        const configured = rules(css).find(
-            ([p]) => p.trim() === 'table.repo-table tr.repo-row-configured td:last-child'
-        );
-        expect(configured?.[1]).not.toContain('surface-raised');
+        expect(sticky.map(([prelude]) => prelude)).toEqual([]);
     });
 
     it('draws the chat input as one rounded card the field sits bare inside, its chips on the shared quiet trigger', () => {
@@ -1166,13 +1158,14 @@ describe('the design-system inventory', () => {
             expect(preludes).not.toContain('.env-savebar-actions button');
             expect(preludes).not.toContain('.settings-actions button, .repo-table button');
         }
+        // A long repository name wraps inside its button instead of pushing the row wide.
         const settings = rules(stripComments(readFileSync(join(webSrc, 'styles/regions/settings.css'), 'utf8')));
         expect(
             settings.some(
                 ([prelude, text]) =>
                     prelude.replace(/\s+/g, ' ').trim() === '.repo-table button' && /white-space:\s*nowrap/.test(text)
             )
-        ).toBe(true);
+        ).toBe(false);
     });
 
     it('puts every action row on the shared .action-row primitive', () => {

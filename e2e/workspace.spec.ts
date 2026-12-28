@@ -65,21 +65,17 @@ test('the workspace page carries no checkout state; the repositories page lists 
     await page.goto('/settings/repos');
     const tracked = page.getByRole('region', { name: 'Tracked repositories' });
     await expect(tracked).toBeVisible();
-    await expect(tracked.getByRole('button', { name: 'Configure' }).first()).toBeVisible({ timeout: 60_000 });
+    await expect(tracked.locator('.row-link-target').first()).toBeVisible({ timeout: 60_000 });
     await expect(page.getByRole('button', { name: 'Save selection' })).toHaveCount(0);
     await expect(page.getByRole('checkbox')).toHaveCount(0);
     const reposText = await page.locator('main').innerText();
     for (const gone of ['Checkout status', 'Last commit', 'ORG_WORKSPACE_ROOT', 'Not checked out']) {
         expect(reposText, gone).not.toContain(gone);
     }
-    // The compact table keeps its cells in the sans face: branch, visibility text and Configure never inherit the
+    // The compact table keeps its cells in the sans face: branch and the repository name never inherit the
     // monospace the shared table once gave non-first cells.
     const firstRow = tracked.locator('tbody tr').first();
-    for (const target of [
-        firstRow.locator('td[data-label="Branch"]'),
-        firstRow.locator('td[data-label="Repository"] .muted'),
-        firstRow.getByRole('button', { name: 'Configure' }),
-    ]) {
+    for (const target of [firstRow.locator('td[data-label="Branch"]'), firstRow.locator('.row-link-target')]) {
         expect(await target.evaluate((node) => getComputedStyle(node).fontFamily)).not.toMatch(
             /IBM Plex Mono|monospace/
         );
@@ -118,10 +114,10 @@ test('no settings action word wraps at 1024px', async ({ page }) => {
         expect(await wrapped(), path).toEqual([]);
     }
 
-    // The repositories page with its detail open: the table's Configure and the repository
+    // The repositories page with its detail open: the table's repository name and the repository
     // editor's footer share the narrowed width.
     await page.goto('/settings/repos');
-    await page.getByRole('button', { name: 'Configure' }).click();
+    await page.locator('.repo-table .row-link-target').first().click();
     const detailHeading = page.getByRole('heading', { name: /^Selected repository:/ });
     await expect(detailHeading).toBeVisible({ timeout: 60_000 });
     await expect(detailHeading).toBeFocused();
@@ -154,7 +150,7 @@ test('the workspace section renders nothing malformed', async ({ page }) => {
     await page.screenshot({ path: `${SHOTS}/settings-workspace-env.png`, fullPage: true });
 });
 
-test('Configure on another repository with a dirty variables draft asks before switching', async ({ page }) => {
+test('Opening another repository with a dirty variables draft asks before switching', async ({ page }) => {
     await signedIn(page);
     // The seed tracks one repository: the repos answer gains a second so a switch exists.
     await page.route('**/api/repos', async (route) => {
@@ -165,7 +161,7 @@ test('Configure on another repository with a dirty variables draft asks before s
         await route.fulfill({ response, json: body });
     });
     await page.goto('/settings/repos');
-    const configure = page.getByRole('button', { name: 'Configure' });
+    const configure = page.locator('.repo-table .row-link-target');
     await expect(configure).toHaveCount(2, { timeout: 60_000 });
     await configure.first().click();
     const editor = page.locator('section.env-editor');

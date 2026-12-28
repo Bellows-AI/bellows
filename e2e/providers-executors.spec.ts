@@ -107,9 +107,6 @@ async function menuAction(page: Page, owner: string, action: string) {
     await page.getByRole('menu').getByRole('menuitem', { name: action, exact: true }).click();
 }
 
-const defaults = (page: Page, which: 'Your default' | 'Organization default') =>
-    page.getByRole('group', { name: which });
-
 test('Add provider creates the provider and its executor as one card, and the filter narrows the list', async ({
     page,
 }) => {
@@ -138,8 +135,8 @@ test('Add provider creates the provider and its executor as one card, and the fi
         await expect(dialog).toHaveCount(0);
 
         await expect(card(page, NAMES.org).getByRole('row').filter({ hasText: EXEC.sonnet })).toBeVisible();
-        await expect(card(page, NAMES.org)).toContainText('Organization');
-        await expect(card(page, NAMES.org)).toContainText('key stored');
+        await expect(card(page, NAMES.org)).toContainText('Anthropic · Organization');
+        await expect(card(page, NAMES.org)).not.toContainText('key stored');
 
         // A personal executor on the personal provider, from the card's own footer.
         await page.getByRole('button', { name: `Add executor on ${NAMES.personal}`, exact: true }).click();
@@ -218,9 +215,9 @@ test('defaults, Suspend and Remove: a default cannot be removed, and an executor
 
         // The organization default, from the row's menu; then the admin's own default.
         await menuAction(page, `executor ${EXEC.sonnet}`, 'Make organization default');
-        await expect(defaults(page, 'Organization default')).toContainText(EXEC.sonnet);
+        await expect(row(page, NAMES.org, EXEC.sonnet)).toContainText('Organization default');
         await menuAction(page, `executor ${EXEC.opus}`, 'Make my default');
-        await expect(defaults(page, 'Your default')).toContainText(EXEC.opus);
+        await expect(row(page, NAMES.org, EXEC.opus)).toContainText('Your default');
         await page.screenshot({ path: `${SHOTS}/settings-providers-defaults.png`, fullPage: true });
 
         // A default is not removed from under the tasks that name no executor.
@@ -231,11 +228,9 @@ test('defaults, Suspend and Remove: a default cannot be removed, and an executor
         await expect(notice).toHaveCount(0);
         await expect(row(page, NAMES.org, EXEC.opus)).toBeVisible();
 
-        // "Use the organization default instead" gives the choice back.
-        await defaults(page, 'Your default')
-            .getByRole('button', { name: 'Use the organization default instead' })
-            .click();
-        await expect(defaults(page, 'Your default')).toContainText('None');
+        // "Clear my default" gives the choice back.
+        await menuAction(page, `executor ${EXEC.opus}`, 'Clear my default');
+        await expect(row(page, NAMES.org, EXEC.opus)).not.toContainText('Your default');
 
         // Suspend withholds the default actions; Resume brings them back.
         await menuAction(page, `executor ${EXEC.extra}`, 'Suspend');
@@ -464,7 +459,7 @@ test('the page fits a phone: no horizontal scroll, and the row controls are fing
     try {
         const id = await createConnection(page, { scope: 'org', name: NAMES.org, provider: 'anthropic' });
         await createOrgExecutor(page, { name: EXEC.sonnet, connectionId: id });
-        // Your own default shows "Use the organization default instead".
+        // Your own default shows beside the executor, and its menu clears it.
         const orgRows = (await (await page.request.get('/api/org/executors')).json()) as {
             executors: { id: string; name: string }[];
         };
@@ -490,7 +485,6 @@ test('the page fits a phone: no horizontal scroll, and the row controls are fing
             row(page, NAMES.org, EXEC.sonnet).getByRole('button', { name: 'Edit' }),
             executorTrigger(page, EXEC.sonnet),
             card(page, NAMES.org).getByRole('button', { name: `Add executor on ${NAMES.org}` }),
-            defaults(page, 'Your default').getByRole('button', { name: 'Use the organization default instead' }),
             ...(await page.getByRole('radiogroup', { name: 'Show' }).getByRole('radio').all()),
         ]) {
             const box = (await control.boundingBox())!;
@@ -534,7 +528,7 @@ test('deactivate → can’t run → reactivate: the card, the rows and the defa
         for (const name of [EXEC.sonnet, EXEC.opus]) await createOrgExecutor(page, { name, connectionId: id });
         await page.goto('/settings/providers');
         await menuAction(page, `executor ${EXEC.sonnet}`, 'Make organization default');
-        await expect(defaults(page, 'Organization default')).toContainText(EXEC.sonnet);
+        await expect(row(page, NAMES.org, EXEC.sonnet)).toContainText('Organization default');
 
         // The confirmation names what stops and warns about the default.
         await menuAction(page, `provider ${NAMES.org}`, 'Deactivate');
@@ -550,9 +544,7 @@ test('deactivate → can’t run → reactivate: the card, the rows and the defa
         await expect(provider).toContainText('The key is kept');
         // The card says why once; the executor row is only dimmed.
         await expect(row(page, NAMES.org, EXEC.opus)).not.toContainText('Can’t run');
-        await expect(defaults(page, 'Organization default')).toContainText(
-            `Can’t run: provider ${NAMES.org} is deactivated.`
-        );
+        await expect(page.getByRole('alert')).toContainText(`Can’t run: provider ${NAMES.org} is deactivated.`);
         for (const theme of ['light', 'dark']) {
             await page.evaluate((t) => document.documentElement.setAttribute('data-theme', t), theme);
             await page.screenshot({ path: `${SHOTS}/settings-providers-deactivated-${theme}.png`, fullPage: true });
@@ -574,7 +566,7 @@ test('deactivate → can’t run → reactivate: the card, the rows and the defa
         await page.reload();
         await expect(row(page, NAMES.org, EXEC.opus)).toBeVisible();
         await expect(card(page, NAMES.org)).not.toContainText('Deactivated');
-        await expect(defaults(page, 'Organization default')).not.toContainText('Can’t run');
+        await expect(page.getByRole('alert')).toHaveCount(0);
     } finally {
         await cleanUp(page);
     }
@@ -592,7 +584,7 @@ test('a rejected key: the card, the rows and the default say so, and Replace key
         for (const name of [EXEC.sonnet, EXEC.opus]) await createOrgExecutor(page, { name, connectionId: id });
         await page.goto('/settings/providers');
         await menuAction(page, `executor ${EXEC.sonnet}`, 'Make organization default');
-        await expect(defaults(page, 'Organization default')).toContainText(EXEC.sonnet);
+        await expect(row(page, NAMES.org, EXEC.sonnet)).toContainText('Organization default');
 
         // The mark is the board's own state (a run's refusal or a live check); the page reads it from the two polls.
         const cantRun = {
@@ -627,13 +619,11 @@ test('a rejected key: the card, the rows and the default say so, and Replace key
         const provider = card(page, NAMES.org);
         await expect(provider).toContainText('Key rejected');
         await expect(provider).toContainText(
-            'Anthropic refused this key on 2026-11-27 10:30:00 UTC: invalid x-api-key.'
+            'The key is invalid. New tasks are refused and queued ones wait until you replace it. invalid x-api-key.'
         );
         // The card says why once; the executor row is only dimmed.
         await expect(row(page, NAMES.org, EXEC.opus)).not.toContainText('Can’t run');
-        await expect(defaults(page, 'Organization default')).toContainText(
-            `Can’t run: provider ${NAMES.org} is refusing its key.`
-        );
+        await expect(page.getByRole('alert')).toContainText(`Can’t run: provider ${NAMES.org} is refusing its key.`);
         for (const theme of ['light', 'dark']) {
             await page.evaluate((t) => document.documentElement.setAttribute('data-theme', t), theme);
             await page.screenshot({ path: `${SHOTS}/settings-providers-key-rejected-${theme}.png`, fullPage: true });

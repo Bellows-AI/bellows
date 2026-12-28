@@ -20,9 +20,9 @@ const PHONE = { width: 390, height: 844 };
 const skillMd = (name: string, body: string) =>
     `---\nname: ${name}\ndescription: An end to end skill.\n---\n\n# ${name}\n\n${body}\n`;
 
-const section = (page: Page, title: 'My workspace' | 'Organization') =>
+const section = (page: Page, title: 'Yours' | 'Organization') =>
     page.locator('section.panel').filter({ has: page.getByRole('heading', { name: new RegExp(`^${title}`) }) });
-const rowOf = (page: Page, title: 'My workspace' | 'Organization', name: string) =>
+const rowOf = (page: Page, title: 'Yours' | 'Organization', name: string) =>
     section(page, title).getByRole('row').filter({ hasText: name });
 
 async function openSkills(page: Page) {
@@ -30,7 +30,7 @@ async function openSkills(page: Page) {
     await expect(section(page, 'Organization')).toBeVisible();
 }
 
-async function rowAction(page: Page, title: 'My workspace' | 'Organization', name: string, action: string) {
+async function rowAction(page: Page, title: 'Yours' | 'Organization', name: string, action: string) {
     await rowOf(page, title, name)
         .getByRole('button', { name: `Actions for ${name}` })
         .click();
@@ -78,8 +78,9 @@ test.describe('settings skills', () => {
         await expect(row).toBeVisible();
         await expect(row.getByRole('switch', { name: `Enable ${name}` })).toBeDisabled();
         await expect(row.getByRole('button', { name: 'Edit', exact: true })).toHaveCount(0);
+        await expect(row.getByRole('button', { name: 'View', exact: true })).toHaveCount(0);
         await expect(section(page, 'Organization').getByRole('button', { name: 'New skill' })).toHaveCount(0);
-        await row.getByRole('button', { name: 'View', exact: true }).click();
+        await row.getByRole('button', { name, exact: true }).click();
         await expect(page.locator('.skill-view-source')).toContainText(`name: ${name}`);
         await shots(page, 'member');
     });
@@ -89,21 +90,21 @@ test.describe('settings skills', () => {
         await setRole(MEMBER_ROLE);
         await openSkills(page);
 
-        await section(page, 'My workspace').getByRole('button', { name: 'Upload .zip' }).click();
+        await section(page, 'Yours').getByRole('button', { name: 'Upload .zip' }).click();
         await page.getByLabel('Choose a .zip file').setInputFiles({
             name: 'upload.zip',
             mimeType: 'application/zip',
             buffer: zipOf({ 'SKILL.md': skillMd(name, 'first'), 'scripts/run.sh': 'echo hi\n' }),
         });
-        const row = rowOf(page, 'My workspace', name);
+        const row = rowOf(page, 'Yours', name);
         await expect(row).toBeVisible();
 
-        await row.getByRole('button', { name: 'Edit', exact: true }).click();
+        await row.getByRole('button', { name, exact: true }).click();
         await page.getByLabel('SKILL.md', { exact: true }).fill(skillMd(name, 'second'));
         await page.getByRole('button', { name: 'Save new version' }).click();
         await expect(page.getByRole('button', { name: 'Save new version' })).toHaveCount(0);
 
-        await rowAction(page, 'My workspace', name, 'View SKILL.md and files');
+        await rowAction(page, 'Yours', name, 'View SKILL.md and files');
         const view = page.locator('.skill-view');
         await expect(view.locator('.skill-view-source')).toContainText('second');
         await expect(view.locator('.skill-files')).toContainText('SKILL.md');
@@ -116,14 +117,14 @@ test.describe('settings skills', () => {
         await expect(sw).not.toBeChecked();
 
         const download = page.waitForEvent('download');
-        await rowAction(page, 'My workspace', name, 'Download .zip');
+        await rowAction(page, 'Yours', name, 'Download .zip');
         const file = await download;
         expect(file.suggestedFilename()).toBe(`${name}.zip`);
         const zip = await readFile(await file.path());
         expect(zip.includes('SKILL.md')).toBe(true);
         expect(zip.includes('scripts/run.sh')).toBe(true);
 
-        await rowAction(page, 'My workspace', name, 'Delete');
+        await rowAction(page, 'Yours', name, 'Delete');
         await page.getByRole('button', { name: 'Delete skill' }).click();
         await expect(row).toHaveCount(0);
     });
