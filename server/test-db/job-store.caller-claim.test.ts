@@ -22,6 +22,7 @@ const enabled = Boolean(process.env.DATABASE_URL);
 const ORG = testOrg();
 const USER = testUser('coordinator-owner');
 const LEASE_SECONDS = 60;
+const SHORT_LEASE_MS = 600;
 const OK = { status: 'succeeded', exitCode: 0, output: 'ok' } as const;
 
 /** Resolves once some backend of this database waits on a lock held by another. */
@@ -216,6 +217,55 @@ describe.skipIf(!enabled)('a task caller’s write holds its own claim — datab
             expect(await following).toMatchObject({ id: expect.any(String) });
         }
     );
+
+    it('judges the lease after the wait for its row, not before', async () => {
+        const f = await finished();
+        await db.sql`
+            update job set lease_expires_at = now() + ${SHORT_LEASE_MS / 2} * interval '1 millisecond'
+            where org_id = ${ORG} and id = ${f.parent}
+        `;
+        // A lock that changes nothing on the row, as a disconnect's: the waiting statement reads no new version.
+        const disconnect = await holding(
+            db.sql,
+            (tx) => tx`select id from job where org_id = ${ORG} and id = ${f.parent} for no key update`
+        );
+        const before = await rows();
+        const writing = refusedWith(WRITES.create.run(f, f.claim), true);
+        await untilBlocked(db.sql);
+        await new Promise((resolve) => setTimeout(resolve, SHORT_LEASE_MS));
+        await disconnect.release();
+        await writing;
+        expect(await rows()).toEqual(before);
+    });
+
+    // A settle takes its own row, then its thread's root; the caller's stop holds that root when its id is lower.
+    it('never deadlocks with the settle of the follow-up it stops', async () => {
+        let f = await finished();
+        while (f.child > f.parent) {
+            await store.complete(f.parent, f.run.leaseToken, OK);
+            f = await finished();
+        }
+        const next = await store.createFollowUp(f.child, 'more', USER.id);
+        if (typeof next === 'string') throw new Error(next);
+        expect((await store.claim('worker-4', LEASE_SECONDS))!.id).toBe(next.id);
+        const lock = (id: string) => (tx: TransactionSql) =>
+            tx`select id from job where org_id = ${ORG} and id = ${id} for no key update`;
+        const settle = await holding(db.sql, lock(next.id));
+        const stopping = store.stop(next.id, USER.id, f.claim);
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        await settle.release(lock(f.child));
+        expect(await stopping).toMatchObject({ result: 'requested' });
+    });
+
+    it('answers a stop whose target stays locked as retryable', async () => {
+        const f = await family();
+        const settle = await holding(
+            db.sql,
+            (tx) => tx`select id from job where org_id = ${ORG} and id = ${f.child} for no key update`
+        );
+        await refusedWith(store.stop(f.child, USER.id, f.claim), true);
+        await settle.release();
+    });
 
     it('answers a claim it could not read as retryable', async () => {
         const f = await finished();

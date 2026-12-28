@@ -1,3 +1,4 @@
+import { setTimeout } from 'node:timers/promises';
 import type { TransactionSql } from 'postgres';
 
 /** The claim a task caller's token was minted for. A person's call has none. */
@@ -6,7 +7,7 @@ export interface TaskClaim {
     claimSeq: number;
 }
 
-/** A task caller's write found its own claim not live. `retryable`: it is moving, or could not be read. */
+/** A task caller's write found its own claim not live. `retryable`: the claim is moving, or it or the target could not be read. */
 export class CallerClaimError extends Error {
     constructor(
         readonly retryable: boolean,
@@ -14,7 +15,7 @@ export class CallerClaimError extends Error {
     ) {
         super(
             retryable
-                ? "This task's own claim could not be confirmed. Nothing was written. Retry shortly."
+                ? 'This write could not be confirmed. Nothing was written. Retry shortly.'
                 : 'This task was stopped, finished or taken over. Nothing was written.',
             cause === undefined ? undefined : { cause }
         );
@@ -56,13 +57,40 @@ async function readHeld(tx: TransactionSql, orgId: string, claim: TaskClaim, tar
             for no key update
         `;
     }
-    // clock_timestamp(), not now(): the lock may have waited since the transaction began.
+    const held = await tx`select id from job where org_id = ${orgId} and id = ${claim.jobId} for share`;
+    if (held.length === 0) return;
+    // A statement of its own: the one that waited for the lock may answer what it computed before the wait. Not
+    // now(), the transaction's start.
     const [row] = await tx<{ current: boolean; live: boolean }[]>`
         select claim_seq = ${claim.claimSeq} and status = 'running' and finished_at is null
                    and cancel_requested_at is null as current,
                coalesce(lease_expires_at > clock_timestamp(), false) as live
         from job where org_id = ${orgId} and id = ${claim.jobId}
-        for share
     `;
     return row;
+}
+
+const LOCK_NOT_AVAILABLE = '55P03';
+const TARGET_TRIES = 5;
+const TARGET_RETRY_MS = 50;
+
+/**
+ * Runs a task caller's write on a RUNNING row. A settle holds that row and then waits for its root, which this
+ * transaction may hold with the caller's: so `write` takes the row `nowait` when `held` is true, and a row in use
+ * rolls everything back and is tried again. A person's write holds nothing else and waits.
+ */
+export async function onRunningTarget<T>(
+    claim: TaskClaim | undefined,
+    write: (held: boolean) => Promise<T>
+): Promise<T> {
+    if (claim === undefined) return write(false);
+    for (let tries = 1; ; tries += 1) {
+        try {
+            return await write(true);
+        } catch (e) {
+            if ((e as { code?: unknown }).code !== LOCK_NOT_AVAILABLE) throw e;
+            if (tries === TARGET_TRIES) throw new CallerClaimError(true, e);
+        }
+        await setTimeout(TARGET_RETRY_MS);
+    }
 }
