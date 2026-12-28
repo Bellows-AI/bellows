@@ -117,7 +117,7 @@ const openOutput = <S extends z.ZodType>(schema: S): S => {
     } as unknown as S;
 };
 
-/** The tools a task principal sees: discover repos, start, read, wait on, follow up and stop tasks (docs/mcp.md). */
+/** The tools a task principal sees: discover repos, start, read, wait on, follow up, retry and stop tasks (docs/mcp.md). */
 export const ORCHESTRATION_TOOL_NAMES: readonly string[] = [
     'list_repos',
     'preflight_task',
@@ -127,6 +127,7 @@ export const ORCHESTRATION_TOOL_NAMES: readonly string[] = [
     'get_task_result',
     'wait_task',
     'follow_up_task',
+    'retry_task',
     'stop_task',
 ];
 

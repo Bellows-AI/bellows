@@ -5,7 +5,7 @@ import type { TaskClaim } from '../../db/jobs/caller-claim.js';
 import type { JobActionStore } from '../../db/jobs/job-store-action-types.js';
 import type { OrgRegistry } from '../../orgs.js';
 import { bad, body } from '../helpers.js';
-import { resolveJobRoute } from '../route-guards.js';
+import { refuseOutsideSubtree, resolveJobRoute } from '../route-guards.js';
 import { validateCommandField, validateModelField } from './job-field-validation.js';
 import { guardKeyed, idempotencyOf, sendQueued } from './job-idempotency.js';
 import { followUpRefusal } from './job-refusals.js';
@@ -30,9 +30,10 @@ export function callerClaimOf(request: FastifyRequest): TaskClaim | undefined {
 // the body: the adjustment is bound to the executor that ran the task, copied from the parent at
 // insert like the repo and the session. Only `model` may change: the parent's otherwise.
 export async function handleFollowUp(orgs: OrgRegistry, request: FastifyRequest, reply: FastifyReply) {
-    const route = await resolveJobRoute<keyof JobActionStore>(orgs, request, reply);
+    const route = await resolveJobRoute<keyof JobActionStore | 'relationToTask'>(orgs, request, reply);
     if (!route) return reply;
     const { store, id } = route;
+    if (await refuseOutsideSubtree(store, request, reply, { id, to: 'steer' })) return reply;
 
     const fields = body(request.body);
     const commandResult = validateCommandField(fields.command);

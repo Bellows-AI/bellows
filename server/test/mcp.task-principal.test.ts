@@ -142,7 +142,7 @@ describe('the task principal on the MCP endpoint', () => {
             new StreamableHTTPClientTransport(board.url, { requestInit: { headers: bearer('gwt_TASK') } })
         );
         const expected = TOOLS.filter((tool) => ORCHESTRATION_TOOL_NAMES.includes(tool.name)).map((tool) => tool.name);
-        expect(expected).toHaveLength(9);
+        expect(expected).toHaveLength(10);
         expect((await client.listTools()).tools.map((tool) => tool.name)).toEqual(expected);
         await client.close();
     });
@@ -210,7 +210,7 @@ const lookup: AttemptOfGatewayToken = async (token) => {
     return RUNS[kind]!;
 };
 const READS = ['get_task', 'get_task_result', 'list_repos', 'list_tasks', 'preflight_task', 'wait_task'];
-const WRITES = ['create_task', 'follow_up_task', 'stop_task'];
+const WRITES = ['create_task', 'follow_up_task', 'retry_task', 'stop_task'];
 
 describe('which run may use the board, through the gateway and the board', () => {
     const closers: (() => Promise<void>)[] = [];
@@ -278,7 +278,7 @@ describe('which run may use the board, through the gateway and the board', () =>
 
     it.each([
         ['replay', WRITES],
-        ['coordinator', ['retry_task', 'archive_task', 'invoke_agent', 'list_executors']],
+        ['coordinator', ['edit_task', 'archive_task', 'invoke_agent', 'list_executors']],
     ])('refuses a %s the tools it is not offered, called by name', async (kind, tools) => {
         const { connect } = await runner();
         const client = await connect(kind);
