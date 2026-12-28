@@ -35,7 +35,7 @@ runners' executors emit, and the metrics instruments, are in [telemetry.md](tele
 - **A record never carries an error's message, stack or cause**: a client error spells the request it failed on, which
   names a repository. Log `{ err }` (serialized to its class) or `describeError(e)` in a line.
 - **The close failure is logged before the SDK shuts down**, so it is exported (`closeOnSignal`).
-- **A log call never names a repository or a branch**, in its message or a field: it carries the job, batch or org id.
+- **A log call never names a repository or a branch**, in its message or a field: it carries the job or org id.
 - **No URL path or query carries a credential into a span**: `url.full` and `http.url` are `scheme://host`, a server
   span's `url.path` and `http.target` are the route pattern (`<unmatched>` for none), and `url.query` is absent.
 - **The scrubber joins the tracer provider's own processor list** because `NodeSDK` builds the env exporters only when

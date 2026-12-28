@@ -2,7 +2,6 @@ import type { OrgRuntime } from '../../orgs.js';
 import { agentReplyStores } from './agent-replies.js';
 import { artifactStores } from './artifacts.js';
 import { attachmentStores } from './attachments.js';
-import { batchStores } from './batches.js';
 import { commerceStores } from './commerce.js';
 import { connectionStores } from './connections.js';
 import type { OrgObjectContext, OrgStoreContext } from './context.js';
@@ -10,6 +9,7 @@ import { envStores } from './env.js';
 import { executorStores } from './executors.js';
 import { jobStores, prStores } from './jobs.js';
 import { orchestrationStores } from './orchestration.js';
+import { prFollowerStores } from './pr-follower.js';
 import { notificationStores } from './notifications.js';
 import { orgExportStores } from './org.js';
 import { providerSetupStores } from './provider-setup.js';
@@ -43,10 +43,7 @@ export function buildOrgStores(
     | 'prs'
     | 'jobs'
     | 'modelRequired'
-    | 'batches'
-    | 'batchObserver'
     | 'prFollower'
-    | 'batchMerger'
     | 'workflows'
     | 'agents'
     | 'agentTriggers'
@@ -74,7 +71,7 @@ export function buildOrgStores(
         prs,
         jobs,
         modelRequired,
-        ...batchStores(ctx, { jobs, prs }),
+        ...prFollowerStores(ctx, { jobs, prs }),
         ...workflowStores(ctx),
         agents: createAgentStore(ctx),
         agentTriggers: createAgentTriggerStore({ sql: ctx.sql, orgId: ctx.orgId, ready: ctx.ready }),

@@ -10,8 +10,8 @@ import {
 
 /**
  * Issue #661: a conflict the sync hands to the agent is the agent's to resolve. A publish over a
- * tree that still holds one pushes nothing and reports cause `conflict`, which the batch repairs
- * (core/src/batch-recovery.ts) on the `repairs` budget; it is never infrastructure.
+ * tree that still holds one pushes nothing and reports cause `conflict`, which the board treats as repairable;
+ * it is never infrastructure.
  */
 const USER = '11111111-2222-3333-4444-555555555555';
 const job = {

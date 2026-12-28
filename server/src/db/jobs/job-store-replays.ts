@@ -19,7 +19,6 @@ import type { ParamValues, WorkflowDefinition } from '../workflows/workflow-sche
 import type { CreateTarget } from './job-store-action-types.js';
 import type { JobStoreContext } from './job-store-context.js';
 import { refuseAtReplayCap } from './job-store-replay-cap.js';
-import { backsBatchTask } from './job-store-rows.js';
 import { insertJobInTx } from './job-store-thread-actions.js';
 
 /** The start commit sources the board cannot read itself; the API layer supplies both. A rejection is inconclusive. */
@@ -113,7 +112,7 @@ export async function resolveReplayStart(
 }
 
 /**
- * The source row held `for share`, `missing`, or `invalid` for a replay, a reviewer, a non-root or a batch task root.
+ * The source row held `for share`, `missing`, or `invalid` for a replay, a reviewer or a non-root.
  * The lock lasts to the end of the caller's transaction: the insert transaction reads the row it copies under it.
  */
 async function readSource(tx: TransactionSql, orgId: string, id: string): Promise<SourceRow | 'missing' | 'invalid'> {
@@ -125,7 +124,7 @@ async function readSource(tx: TransactionSql, orgId: string, id: string): Promis
     `;
     if (!row) return 'missing';
     if (row.review_of !== null || row.is_replay || row.root_job_id !== row.id) return 'invalid';
-    return (await backsBatchTask(tx, orgId, row.id)) ? 'invalid' : row;
+    return row;
 }
 
 /** The create target of the replay: the source's inputs, the request's overrides over them, no agent, no connection. */

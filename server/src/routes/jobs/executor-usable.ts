@@ -82,14 +82,14 @@ export interface UsableProfile {
 /**
  * A selection must name a profile its scope holds, and not a suspended one: a name the scope does
  * not hold (404 `UNKNOWN_EXECUTOR`) or a suspended profile (409 `EXECUTOR_SUSPENDED`) would otherwise
- * queue a task the claim fails minutes later. The one resolution `POST /api/jobs` and a batch launch
+ * queue a task the claim fails minutes later. The one resolution `POST /api/jobs` and the preflight
  * share; the claim keeps its own check for a profile removed after the task was queued. True when a
  * refusal (or a failed read) has already landed on `reply`. A selection naming no executor, a board
  * with no executor store or an unauthenticated caller has nothing to resolve against, so it refuses nothing.
  * `refused` once the refusal is on `reply`; otherwise the usable profile's executor type (`known` null when none resolved)
  * and its config.
  */
-export async function refusedAsUnusable(
+async function refusedAsUnusable(
     request: FastifyRequest,
     reply: FastifyReply,
     opts: {
@@ -269,7 +269,7 @@ export async function modelStanding(
 }
 
 /**
- * Create's and a batch launch's model check: 409 `NO_MODEL` when the task's agent has no model credential, 409
+ * Create's model check: 409 `NO_MODEL` when the task's agent has no model credential, 409
  * `PROVIDER_CONNECTION_REFUSED` when the profile's connection cannot be used, the failure's 503 when the names cannot
  * be read. True once a refusal is on `reply`. An agent the board does not know passes, as create lets it through; the
  * claim judges it again on the env that travels.

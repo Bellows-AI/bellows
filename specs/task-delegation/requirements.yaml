@@ -104,7 +104,7 @@ inputs:
     meaning: >-
       What is asked. read: lists, details, results, waits and the start check. create: a new task or
       coordinator. spawn: a subtask, from a written prompt or a saved agent. follow_up, stop and retry name an existing task. other: everything else, such as answering a question,
-      closing, archiving, editing and batches.
+      closing, archiving and editing.
   - id: call.target
     type: enum
     values: [none, own, subtree, other, foreign, unconfirmed]
@@ -172,7 +172,7 @@ inputs:
     type: enum
     values: [idle, running, kept, unconfirmed]
     meaning: >-
-      A task to be removed and everything below it, taken together with the batch any of them belongs to, as read while
+      A task to be removed and everything below it, as read while
       holding all their job rows and before anything of theirs is destroyed. running: a run of one of them is queued,
       waiting or running. kept: no run is, but one of them is archived, is still to be archived with a
       task above, or is not past the retention window yet. idle:

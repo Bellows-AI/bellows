@@ -35,7 +35,6 @@ const WHOLE_STORE_SUITES = [
     'server/test-db/driver-client.test.ts',
     'server/test-db/driver-credentials.test.ts',
     'server/test-db/mcp.attachment-handoff.test.ts',
-    'server/test-db/mcp.tools-batch.test.ts',
     'server/test-db/mcp.tools-jobs.test.ts',
     'server/test-db/mcp.tools-write.test.ts',
     'server/test-db/notification-subscriptions.routes.test.ts',

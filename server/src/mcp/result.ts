@@ -22,13 +22,13 @@ const failure = (structured: Record<string, unknown>, text: string): CallToolRes
     structuredContent: structured,
 });
 
-/** One path-addressed problem a board refusal listed (a refused batch plan names each). */
+/** One path-addressed problem a board refusal listed (a refused body names each). */
 export interface RefusalIssue {
     readonly path: string;
     readonly message: string;
 }
 
-const issueText = (issue: RefusalIssue): string => `${issue.path || '(plan)'}: ${issue.message}`;
+const issueText = (issue: RefusalIssue): string => `${issue.path || '(body)'}: ${issue.message}`;
 
 /** Past this many issues the text counts the rest; `structuredContent` keeps the whole bounded list. */
 const TEXT_ISSUES = 3;
@@ -40,7 +40,7 @@ const issuesTextOf = (issues: readonly RefusalIssue[]): string => {
 
 /**
  * A refusal the board (or the tool layer) gave: the caller was heard and the answer is no. `code` is the board's;
- * `reason` is its machine-readable sub-reason when it sent one (`BATCH_UNSUPPORTED` / `multi_target`).
+ * `reason` is its machine-readable sub-reason when it sent one.
  */
 export const refusal = (
     code: string,

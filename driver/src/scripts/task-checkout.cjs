@@ -10,8 +10,7 @@
 //   CHECKOUT    — the task's own tree;
 //   REMOTE      — where it is cloned from (`<cloneBase>/<owner>/<name>.git`);
 //   BRANCH      — the branch the tree runs on (`factory/<thread root id>`);
-//   BASE_BRANCH — optional, STARTING claims only: the branch the task bases on (a batch task's
-//                 target branch). The branch is created off, and rebased onto, origin/<base>
+//   BASE_BRANCH — optional, STARTING claims only: the branch the task bases on. The branch is created off, and rebased onto, origin/<base>
 //                 instead of origin/<default>. A base the fetched remote lacks is a named refusal,
 //                 never the empty-remote path.
 //   START_REVISION — optional, STARTING claims only: a replay's start commit (40 hex). An absent tree is created AT it
@@ -624,7 +623,7 @@ const resolveBase = () => {
         refuse(
             'the base branch origin/' +
                 base +
-                ' does not exist on the remote; create it, or point the batch target at a branch that does',
+                ' does not exist on the remote; create it, or base the task on a branch that does',
             KIND_MISSING_BASE_BRANCH
         );
     }

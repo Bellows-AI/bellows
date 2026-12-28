@@ -58,22 +58,8 @@ describe('/api/auth/me', () => {
             ],
             mode: 'github',
             mcp: false,
-            batches: false,
         });
         expect(body).not.toHaveProperty('workspacePath');
-    });
-
-    it('reports batches: true when the deployment enables them', async () => {
-        const { app } = await setup({ config: { batches: { enabled: true } } });
-        const cookie = await signIn(app);
-
-        const response = await app.inject({
-            method: 'GET',
-            url: '/api/auth/me',
-            cookies: { [SESSION_COOKIE]: cookie },
-        });
-
-        expect(response.json()).toMatchObject({ batches: true });
     });
 
     it('reports the deployment mode, so the settings can explain the cloud credential rule', async () => {

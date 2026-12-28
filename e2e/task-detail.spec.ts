@@ -198,13 +198,13 @@ test.describe('the task detail actions', () => {
             route.fulfill({
                 status: 409,
                 contentType: 'application/json',
-                body: JSON.stringify({ error: 'Task is part of a batch', code: 'BATCH_TASK_THREAD' }),
+                body: JSON.stringify({ error: 'Task cannot be archived now', code: 'TASK_ARCHIVED' }),
             })
         );
         await trigger.click();
         await page.getByRole('menuitem', { name: 'Archive task' }).click();
         await dialog.getByRole('button', { name: 'Archive task' }).click();
-        await expect(dialog.getByRole('alert')).toContainText('Task is part of a batch');
+        await expect(dialog.getByRole('alert')).toContainText('Task cannot be archived now');
         await expect(dialog).toBeVisible();
         await page.screenshot({ path: `${SHOTS}/task-archive-refused.png`, fullPage: true });
         await dialog.getByRole('button', { name: 'Cancel' }).click();

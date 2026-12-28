@@ -1542,7 +1542,7 @@ describe('the opencode-executor permission policy', () => {
     it(
         'adds nothing without a driver-shaped task directory',
         async () => {
-            expect(await runEntrypoint({ defaultBranch: 'develop', env: { BASE_BRANCH: 'batch-sandbox' } })).toBe(
+            expect(await runEntrypoint({ defaultBranch: 'develop', env: { BASE_BRANCH: 'sandbox-base' } })).toBe(
                 'unset'
             );
         },

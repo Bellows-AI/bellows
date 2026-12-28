@@ -132,7 +132,7 @@ const NOOP_OUTPUT_CAP_BYTES = NOOP_OUTPUT_CAP_KB * BYTES_PER_KB;
  */
 const MERGE_CONFLICT_PROBE_OUTPUT_CAP_BYTES = MERGE_CONFLICT_PROBE_OUTPUT_CAP_KB * BYTES_PER_KB;
 
-/** The wall-clock bound one helper run gets, on either executor — a batch-Job-shaped aux step. */
+/** The wall-clock bound one helper run gets, on either executor — a Job-shaped aux step. */
 export const HELPER_TIMEOUT_MS = 300_000;
 
 const NOOP_SCRIPT = script('helper-noop.cjs');

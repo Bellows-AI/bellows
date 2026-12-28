@@ -22,7 +22,7 @@ Which repositories an organization sees, where that list comes from, and what it
 - **Whole-list readers follow the cursor.** `GET /api/repos` answers one page; `bellows repo list` and the MCP `list_repos` tool read every page (a failed page fails the read, never a partial list). `cli/test/discovery.test.ts`, `server/test/mcp.tools-discovery.test.ts`.
 - **One list, no second roster.** The installation's report intersected with the org's
   `tracked_repo` allowlist, computed inside `RepoSource` (`snapshotNames()`), is what scopes stats,
-  `otherRepoSessions`, the picker, and the repo validation of task, batch and env writes. An empty allowlist
+  `otherRepoSessions`, the picker, and the repo validation of task and env writes. An empty allowlist
   means every reported repo, which is why the onboarding screen's all-checked confirm writes
   nothing. `server/test/repo-source.test.ts`.
 - **Only the listing is cached; the allowlist is read on every `list()`**, so a selection written
@@ -43,6 +43,6 @@ Which repositories an organization sees, where that list comes from, and what it
   in the `/api/stats` payload as `meta.repos`, not behind a second request.
 - **Installation access is the whole boundary.** Any member sees every repo the org tracks; GitHub
   repo permissions are not projected into Factory ([organizations.md](organizations.md)). A write that
-  names a repo (`POST /api/jobs`, a batch, env) validates it against the tracked list: `400 UNKNOWN_REPO`,
+  names a repo (`POST /api/jobs`, env) validates it against the tracked list: `400 UNKNOWN_REPO`,
   and `503 UNAVAILABLE` when the list cannot be read. `server/test/routes.jobs.test.ts`,
-  `server/test/routes.batches.test.ts`, `server/test/routes.env.test.ts`.
+  `server/test/routes.env.test.ts`.

@@ -110,7 +110,7 @@ interface LaunchAsk {
  * Whether this selection may launch a task, asked the same way by a create, an agent run and an agent save: the
  * repositories, the executor, its model credential, the branch, then the skills, so the same bad request is
  * refused for the same reason everywhere. The executor it runs on, or null once a refusal is on `reply`.
- * A batch launch judges a whole plan and the preflight reports every check, so both call the single checks.
+ * The preflight reports every check, so it calls the single checks.
  */
 export async function launchableSelection(
     orgs: OrgRegistry,

@@ -7,8 +7,6 @@ import { buildApp } from '../src/app.js';
 import type { McpCaller, OAuthStore } from '../src/auth/oauth-store.js';
 import { hashToken } from '../src/auth/session.js';
 import { createAuthStore } from '../src/auth/store.js';
-import { createBatchStore } from '../src/db/batches/batch-store.js';
-import type { BatchStore } from '../src/db/batches/batch-store-types.js';
 import { createJobStore } from '../src/db/jobs/job-store.js';
 import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
 import type { JobStore } from '../src/db/jobs/job-store-types.js';
@@ -20,7 +18,6 @@ import { telemetryStoreStub } from '../test/helpers-harness.js';
 import { signedIn } from '../test/helpers-identity.js';
 import { staticRegistry } from '../test/helpers-registry.js';
 import { stubTelemetryClient } from '../test/helpers-telemetry.js';
-import { BATCH_REPO, batchPlan, headOf, prTask, rootOf, startBatch } from './batch-fixtures.js';
 import { testOrg } from './fixtures-accounts.js';
 import { oauthConnection } from './fixtures-connections.js';
 import { useTestDb } from './harness.js';
@@ -42,19 +39,12 @@ const db = useTestDb({ orgs: [ORG, OTHER_ORG] });
 let sql: Sql;
 let jobs: JobStore;
 let otherJobs: JobStore;
-let batches: BatchStore;
 beforeAll(() => {
     if (!enabled) return;
     sql = db.sql;
     const prs = createPrLifecycleStore({ sql, orgId: ORG });
     jobs = createJobStore({ sql, orgId: ORG, prs });
     otherJobs = createJobStore({ sql, orgId: OTHER_ORG });
-    batches = createBatchStore({
-        sql,
-        orgId: ORG,
-        stop: (id, by) => jobs.stop(id, by),
-        close: (id, by) => jobs.markDone(id, by),
-    });
 });
 
 const closers: (() => Promise<unknown>)[] = [];
@@ -107,7 +97,7 @@ async function boot() {
         mcp: { enabled: true, resource, trustedOrigins: [] },
     });
     const repos = staticRepoSource([{ owner: 'acme', name: 'web' }]);
-    const orgA = staticRegistry({ config, telemetry: stubTelemetryClient(), repos, jobs, batches });
+    const orgA = staticRegistry({ config, telemetry: stubTelemetryClient(), repos, jobs });
     const orgB = staticRegistry({ config, telemetry: stubTelemetryClient(), repos, jobs: otherJobs });
     const orgs: OrgRegistry = { ...orgA, for: (id) => (id === OTHER_ORG ? orgB.for(id) : orgA.for(id)) };
     const auth = createAuthStore({ sql });
@@ -186,7 +176,6 @@ const WRITE_TOOLS: readonly (readonly [string, (id: string) => Record<string, un
     ['answer_question', (id) => ({ jobId: id, questionId: 'toolu_x', answers: ['a'] })],
     ['stop_task', (id) => ({ jobId: id, confirm: true })],
     ['mark_task_done', (id) => ({ jobId: id })],
-    ['force_close_task', (id) => ({ jobId: id, confirm: true })],
     ['reopen_task', (id) => ({ jobId: id })],
     ['archive_task', (id) => ({ jobId: id, confirm: true })],
     ['unarchive_task', (id) => ({ jobId: id })],
@@ -486,34 +475,6 @@ describe.skipIf(!enabled)('the task write tools — database', () => {
         expect(lost.data).toMatchObject({ outcome: 'refused', code: 'QUESTION_ANSWERED', status: 409 });
         const missing = await call(url, 'alice', 'answer_question', { jobId: id, questionId: 'nope', answers: ['a'] });
         expect(missing.data).toMatchObject({ outcome: 'refused', code: 'question_not_found' });
-    });
-
-    it('refuses a plain done on a live batch thread and closes it only through force_close_task with confirm:true', async () => {
-        const { url, userOf } = await boot();
-        const batchId = await startBatch(
-            batches,
-            batchPlan('Writes', [{ key: 'one', tasks: [prTask('a')] }]),
-            userOf('alice')
-        );
-        await batches.reconcile(batchId);
-        const root = await rootOf(batches, batchId, 'a');
-        expect(BATCH_REPO).toBe(REPO);
-
-        const plain = await call(url, 'alice', 'mark_task_done', { jobId: root });
-        expect(plain.isError).toBe(true);
-        expect(plain.data).toMatchObject({ outcome: 'refused', code: 'BATCH_TASK_THREAD', status: 409 });
-        expect(plain.data.message).toMatch(/live batch/);
-
-        const unconfirmed = await call(url, 'alice', 'force_close_task', { jobId: root });
-        expect(unconfirmed.data).toMatchObject({ outcome: 'refused', code: 'confirmation_required' });
-        expect((await headOf(sql, root)).status).not.toBe('stopped');
-
-        const forced = await call(url, 'alice', 'force_close_task', { jobId: root, confirm: true });
-        expect(forced.isError, JSON.stringify(forced.data)).toBeFalsy();
-        expect(forced.data).toMatchObject({ id: root, batch: batchId, task: 'a', outcome: 'cancelled' });
-        expect((await headOf(sql, root)).status).toBe('stopped');
-        const [task] = (await batches.get(batchId))!.tasks.filter((t) => t.key === 'a');
-        expect(task?.execution).toBe('cancelled');
     });
 
     it('refuses a read-scope token on every write tool and an outsider as not found, changing nothing', async () => {

@@ -69,43 +69,41 @@ describe('mapping a bridge outcome to a tool result', () => {
     it('a 4xx that lists path-addressed issues keeps them, bounded and cleaned, in the data and the text', () => {
         const issues = [
             { path: 'stages[0].key', message: 'must be a key' },
-            { path: '', message: 'a plan must be a JSON object' },
+            { path: '', message: 'a body must be a JSON object' },
             { path: 'x', message: `<b>bad</b>\u0000${'y'.repeat(1000)}` },
             { path: 7, message: 'dropped: not a path' },
             ...Array.from({ length: 40 }, (_, n) => ({ path: `p${n}`, message: 'm' })),
         ];
-        const mapped = map(respond(400, { error: 'The batch plan is not valid', code: 'BAD_BATCH', issues }));
+        const mapped = map(respond(400, { error: 'The request is not valid', code: 'BAD_BODY', issues }));
         const structured = mapped.result.structuredContent as { issues: { path: string; message: string }[] };
-        expect(structured).toMatchObject({ outcome: 'refused', code: 'BAD_BATCH', status: 400 });
+        expect(structured).toMatchObject({ outcome: 'refused', code: 'BAD_BODY', status: 400 });
         expect(structured.issues).toHaveLength(20);
         expect(structured.issues.slice(0, 2)).toEqual([
             { path: 'stages[0].key', message: 'must be a key' },
-            { path: '', message: 'a plan must be a JSON object' },
+            { path: '', message: 'a body must be a JSON object' },
         ]);
         expect(structured.issues[2]!.message.length).toBeLessThanOrEqual(500);
         expect(unsafe(structured.issues[2]!.message)).toBe(false);
         const text = (mapped.result.content[0] as { text: string }).text;
-        expect(text).toContain('BAD_BATCH: The batch plan is not valid (stages[0].key: must be a key; (plan): a plan');
+        expect(text).toContain('BAD_BODY: The request is not valid (stages[0].key: must be a key; (body): a body');
     });
 
     it('keeps a code-like `reason` beside the code, and drops one that is not an identifier', () => {
-        const kept = map(
-            respond(409, { error: 'one repository only', code: 'BATCH_UNSUPPORTED', reason: 'multi_target' })
-        );
+        const kept = map(respond(409, { error: 'one target only', code: 'NOT_SUPPORTED', reason: 'multi_target' }));
         expect(kept.result.structuredContent).toMatchObject({
             outcome: 'refused',
-            code: 'BATCH_UNSUPPORTED',
+            code: 'NOT_SUPPORTED',
             reason: 'multi_target',
         });
-        const hostile = map(respond(409, { error: 'no', code: 'BATCH_UNSUPPORTED', reason: '<b>multi target</b>' }));
+        const hostile = map(respond(409, { error: 'no', code: 'NOT_SUPPORTED', reason: '<b>multi target</b>' }));
         expect(hostile.result.structuredContent).not.toHaveProperty('reason');
-        const absent = map(respond(409, { error: 'no', code: 'BATCH_UNSUPPORTED' }));
+        const absent = map(respond(409, { error: 'no', code: 'NOT_SUPPORTED' }));
         expect(absent.result.structuredContent).not.toHaveProperty('reason');
     });
 
     it('lists only the first few issues in the text and counts the rest; the data keeps the bounded list', () => {
         const issues = Array.from({ length: 20 }, (_, n) => ({ path: `p${n}`, message: 'm'.repeat(500) }));
-        const mapped = map(respond(400, { error: 'The batch plan is not valid', code: 'BAD_BATCH', issues }));
+        const mapped = map(respond(400, { error: 'The request is not valid', code: 'BAD_BODY', issues }));
         const structured = mapped.result.structuredContent as { issues: unknown[] };
         expect(structured.issues).toHaveLength(20);
         const text = (mapped.result.content[0] as { text: string }).text;

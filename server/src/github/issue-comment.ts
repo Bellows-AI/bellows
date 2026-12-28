@@ -1,4 +1,4 @@
-import { READ_RATE_LIMITED } from '@factory-ai/core/batch';
+import { READ_RATE_LIMITED } from '@factory-ai/core/pr';
 import { CONTENT_TYPE_HEADER, JSON_CONTENT_TYPE, parseReplyMarker } from '@factory-ai/core/contract';
 import { GitHubAppError } from './app-token.js';
 import { classifyReadFailure } from './pr-read.js';

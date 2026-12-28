@@ -219,13 +219,11 @@ describe('test-jobs --changed path-to-phase map', () => {
         }
     });
 
-    it('selects nothing for commerce, batches, the documentation site or a route no phase calls', () => {
+    it('selects nothing for commerce, the documentation site or a route no phase calls', () => {
         for (const file of [
             'server/src/commerce/commerce-client.ts',
             'server/src/db/commerce-store.ts',
             'server/src/routes/commerce.ts',
-            'server/src/db/batches/batch-store.ts',
-            'server/src/routes/batches/batch-handlers.ts',
             'server/src/routes/tokens.ts',
             'server/src/routes/audit.ts',
             'server/src/seed/cli.ts',

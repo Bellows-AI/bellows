@@ -16,7 +16,7 @@ export const USAGE = `usage: bellows job create (<command...> | --file <path> | 
        bellows job questions <id> [--json]
        bellows job answer <id> <question-id> --answer <text>... [--json]
        bellows job stop <id> [--json]
-       bellows job done <id> [--force] [--json]
+       bellows job done <id> [--json]
        bellows job reopen <id> [--json]
        bellows job archive <id> [--json]    stops a running task first; list it with task list --state archived
        bellows job unarchive <id> [--json]
@@ -36,17 +36,6 @@ export const USAGE = `usage: bellows job create (<command...> | --file <path> | 
        bellows replay show <id> [--json]
        bellows replay diff <id> [--json]
        bellows replay bundle <id> [--source] -o <file>
-       bellows batch import (--file <path> | --stdin) [--idempotency-key <key>] [--json]
-       bellows batch update <id> --version <n> (--file <path> | --stdin) [--json]
-       bellows batch validate <id> [--json]
-       bellows batch start <id> --version <n> [--idempotency-key <key>] [--json]
-       bellows batch inspect <id> [--json]
-       bellows batch report <id> [--json]
-       bellows batch list [--json]
-       bellows batch wait <id> [--timeout <seconds>] [--json]
-       bellows batch retry <id> <task> [--json]
-       bellows batch accept <id> <task> [--json]
-       bellows batch cancel <id> [--json]
        bellows operator list [--json]                every organization and its status (the board operator only)
        bellows operator suspend <org-id> [--json]    no new tasks until reactivated
        bellows operator refuse <org-id> [--json]     no new tasks; only an activate lifts it
@@ -86,16 +75,6 @@ every 10 s (default budget 300 s) and ends 0 succeeded, 4 failed, 5 canceled, 6 
 for a person, 3 when the budget ran out; leaving it never stops the task.
 
 'task list' is one row per task plus its head run; 'job list' is per run. A --cursor fits only its own filters.
-batch plans are JSON documents (the board's plan contract, docs/batches.md): import makes a draft,
-update replaces the whole draft at the --version you last read (a stale one is refused and nothing
-is written), validate shows the plan as start would freeze it — each stage's effective policy and
-the concurrency — and start freezes it at that version. The plan is carried whole: a
-multi-repository draft round-trips through inspect and update, but start refuses it for now (one
-repository target on its default branch). The board runs the batch: wait only watches — it ends
-0 when every task succeeded, 4 when one failed, 5 when cancelled or expired, 6 when a task waits on a person
-(a human review gate; the PRs needing action are listed) and 3 when the budget ran out — and
-leaving it, or the CLI, never cancels anything. A code-changing task needs its merged PR;
-accept only answers a declared human-reviewed no-PR task, and the board refuses the rest.
 
 config:
   FACTORY_URL    the board's base URL (required)
@@ -120,10 +99,6 @@ exit codes: 0 ok (a wait: the run succeeded), 1 the board refused, 2 usage or co
 retry queues a fresh attempt of the task's existing command; follow-up queues NEW instructions.
 edit replaces the command of a queued run you created, in place; the board refuses it once the run
 is claimed. reopen undoes done. The board decides every refusal.
-
-done on a live batch's thread is refused: the batch closes it when it ends. --force closes it now:
-the board stops the run, cancels its batch task (never retried; a required one holds its stage until
-the batch is cancelled) and leaves its PR open.
 
 A question's --answer values go one per prompt, in the order \`job questions\` lists them: an
 option's label, or free text (a multi-select joins its picks with ", "). The board is the

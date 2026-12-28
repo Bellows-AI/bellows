@@ -3,7 +3,6 @@ import type { FastifyBaseLogger, FastifyInstance, FastifyServerOptions } from 'f
 import { createBaseApp } from './app-base.js';
 import { registerAuthArea } from './areas/auth.js';
 import { registerAgentsArea } from './areas/agents.js';
-import { registerBatchesArea } from './areas/batches.js';
 import { registerCommerceArea } from './areas/commerce.js';
 import { registerConnectionsArea } from './areas/connections.js';
 import { registerEnvArea } from './areas/env.js';
@@ -224,7 +223,6 @@ export async function buildApp({
     await registerTasksArea(app, { orgs });
     await registerWorkflowsArea(app, { orgs });
     await registerAgentsArea(app, { config, orgs });
-    await registerBatchesArea(app, { config, orgs });
     await registerEnvArea(app, { config, orgs });
     await registerConnectionsArea(app, { orgs, integrations, destroyRevokedSecret });
     await registerRunnerCredentialsArea(app, {

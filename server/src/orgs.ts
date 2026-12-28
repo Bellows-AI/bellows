@@ -10,10 +10,7 @@ import { orgRetentionView, type RetentionView } from './db/org-retention.js';
 import type { AttachmentStore } from './attachments/attachment-store.js';
 import type { ArtifactBackend } from './artifacts/backend.js';
 import type { AppConfig } from './config.js';
-import type { BatchMerger } from './batch-merger.js';
-import type { BatchPrObserver } from './batch-pr-observer.js';
 import type { PrFollower } from './pr-follower.js';
-import type { BatchStore } from './db/batches/batch-store-types.js';
 import type { ConnectionGrants } from './db/connection-grants.js';
 import type { OrchestrationWakeStore } from './orchestration/wake-store.js';
 import type { OrgConnectionStore } from './db/org-connections.js';
@@ -81,14 +78,8 @@ export interface OrgRuntime {
     envVars?: EnvVarStore | undefined;
     /** A task must bring its own model credential (`modelKeyRequired`: cloud, no platform model); absent is false. */
     modelRequired?: boolean | undefined;
-    /** The batch plans (059) the batch routes read and freeze; present with the other stores. */
-    batches?: BatchStore | undefined;
-    /** Reads each batch task's PR from GitHub and records the observations (063); present with the batch store. */
-    batchObserver?: BatchPrObserver | undefined;
-    /** Reads the PRs the webhook alone used to move (waits, merged non-batch threads); absent with no PR store. */
+    /** Reads the PRs the webhook alone used to move (waits, merged threads); absent with no PR store. */
     prFollower?: PrFollower | undefined;
-    /** Merges the PRs of automerge stages and verifies each merged stage (064); absent offline, where the board cannot merge. */
-    batchMerger?: BatchMerger | undefined;
     /** A page of the repository's branch names (or a prefix search) through the org's installation; absent offline. */
     listBranches?: GitHubAppClient['listBranches'] | undefined;
     /** The repository's own skills at a branch tip through the org's installation; rejects when unconfirmed; absent offline. */
@@ -141,11 +132,7 @@ export interface OrgRegistry {
     list(): Promise<{ id: string; name: string; installationId: string | null }[]>;
     /** Warms every existing org's stats cache, once migrations have landed. */
     warmAll(): Promise<void>;
-    /** One scheduling pass over every org's open batches (docs/batches.md); one org's failure is logged, not thrown. */
-    reconcileBatches(): Promise<void>;
-    /** One observation pass, then one merge pass, over every org's batch PRs (docs/batches.md); one org's failure is logged, not thrown. */
-    observeBatchPrs(): Promise<void>;
-    /** One PR-follower pass over every org's single-task PRs (docs/workflows.md); runs whether or not batches are enabled. */
+    /** One PR-follower pass over every org's single-task PRs (docs/workflows.md). */
     followPrs(): Promise<void>;
 }
 
@@ -318,34 +305,6 @@ export function createOrgRegistry(deps: OrgRegistryDeps): OrgRegistry {
                 (await this.list()).map(async (org) => {
                     const rt = await this.for(org.id);
                     rt?.service.ensureFresh();
-                })
-            );
-        },
-
-        async reconcileBatches() {
-            await ready;
-            await Promise.all(
-                (await this.list()).map(async (org) => {
-                    try {
-                        await (await this.for(org.id))?.batches?.reconcileOpen();
-                    } catch (e) {
-                        logger('batches').error({ orgId: org.id, err: e }, 'reconcile failed');
-                    }
-                })
-            );
-        },
-
-        async observeBatchPrs() {
-            await ready;
-            await Promise.all(
-                (await this.list()).map(async (org) => {
-                    try {
-                        const runtime = await this.for(org.id);
-                        // Observe first: a merge decision is only as good as the observation it reads.
-                        await runtime?.batchObserver?.observeDue().finally(() => runtime?.batchMerger?.mergeDue());
-                    } catch (e) {
-                        logger('batches').error({ orgId: org.id, err: e }, 'observe failed');
-                    }
                 })
             );
         },

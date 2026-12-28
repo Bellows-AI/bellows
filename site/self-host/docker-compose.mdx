@@ -133,7 +133,7 @@ For an evaluation where you cannot register a GitHub App, run the stack on a Git
 
 <Steps>
   <Step title="Create the token">
-    Create a classic token with the `repo` scope. A fine-grained token does not work: GitHub does not let one read the check runs of a private repository, which pull request and batch tracking read.
+    Create a classic token with the `repo` scope. A fine-grained token does not work: GitHub does not let one read the check runs of a private repository, which pull request tracking reads.
   </Step>
   <Step title="Add it to .env">
     Set `GITHUB_PAT=` to the token and leave the `GITHUB_APP_*` lines empty: the board refuses to start with both.

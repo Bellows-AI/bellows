@@ -19,7 +19,7 @@ import { USAGE } from './usage.js';
 /**
  * `bellows agent …`: an HTTP client of the board's agent routes. The board owns the invocation and
  * its task — a wait that ends, an interrupt or a closed terminal never stops either. Every command
- * returns a `CommandResult` for `run` to print, exactly like the job and batch commands.
+ * returns a `CommandResult` for `run` to print, exactly like the job commands.
  */
 
 export interface AgentIo {

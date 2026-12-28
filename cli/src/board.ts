@@ -1,6 +1,5 @@
 import type { GateActivity, PrActivity } from './activity-types.js';
 import { agentRoutes, type AgentRoutes } from './agent.js';
-import { batchRoutes, type BatchRoutes } from './batch.js';
 import { operatorRoutes, type OperatorRoutes } from './operator-routes.js';
 import { replayRoutes, type ReplayRoutes } from './replay-routes.js';
 import { attachRoutes, type FollowUpExtras } from './attach.js';
@@ -73,7 +72,7 @@ export interface BoardJobRecord {
     sessionId: string | null;
     exitCode: number | null;
     failureKind: string | null;
-    /** Beside a `gate`, `publish` or `helper` kind: what caused it, which batch recovery decides on. */
+    /** Beside a `gate`, `publish` or `helper` kind: what caused it. */
     failureCause: string | null;
     summary: string | null;
     gates: readonly { name: string; status: string; exitCode?: number | null; output?: string | null }[] | null;
@@ -214,20 +213,6 @@ export interface JobDone {
     doneAt: string | null;
 }
 
-/**
- * A forced done on a live batch's thread: its batch task is `cancelled` (or `kept` its outcome when
- * already accepted or its batch ended first), the PR it opened is left open, and `doneAt` is null
- * (a 202) while the stopped run is still settling.
- */
-export interface BatchThreadClosed {
-    id: string;
-    batch: string;
-    task: string;
-    outcome: 'cancelled' | 'kept';
-    pr: string | null;
-    doneAt: string | null;
-}
-
 /** The 200 body of a queued-command edit: the same run, still queued, with its new command. */
 export interface JobEdited {
     id: string;
@@ -311,7 +296,7 @@ export interface BoardTaskPage {
     nextCursor: string | null;
 }
 
-export interface BoardClient extends BatchRoutes, OperatorRoutes, AgentRoutes, ReplayRoutes {
+export interface BoardClient extends OperatorRoutes, AgentRoutes, ReplayRoutes {
     createJob(input: {
         command: string;
         repo?: string | undefined;
@@ -373,8 +358,7 @@ export interface BoardClient extends BatchRoutes, OperatorRoutes, AgentRoutes, R
     editJob(id: string, command: string): Promise<JobEdited>;
     stopJob(id: string): Promise<JobStopped>;
     reopenJob(id: string): Promise<JobReopened>;
-    /** `force` also closes a live batch's thread, cancelling its batch task. */
-    markDone(id: string, force?: boolean): Promise<JobDone | BatchThreadClosed>;
+    markDone(id: string): Promise<JobDone>;
     archiveJob(id: string): Promise<JobArchived>;
     unarchiveJob(id: string): Promise<JobArchived>;
     /**
@@ -644,7 +628,6 @@ export function createBoardClient({
 
         ...readRoutes((path) => request(at(path), { headers: authHeaders() })),
 
-        ...batchRoutes((path, init, onResponse) => request(at(path), init, onResponse), authHeaders),
         ...operatorRoutes((path, init) => request(at(path), init), authHeaders),
         ...agentRoutes((path, init) => request(at(path), init), authHeaders),
         ...replayRoutes((path, init, transferMs) => request(at(path, transferMs), init), authHeaders),
@@ -680,20 +663,13 @@ export function createBoardClient({
             })) as JobReopened;
         },
 
-        // The three actions take no body, so they send no content-type either — a forced done aside.
+        // The three actions take no body, so they send no content-type either.
         async stopJob(id) {
             return (await request(at(`${jobPath(id)}/stop`), { method: 'POST', headers: authHeaders() })) as JobStopped;
         },
 
-        async markDone(id, force = false) {
-            const init = force
-                ? {
-                      method: 'POST',
-                      headers: { ...authHeaders(), [CONTENT_TYPE_HEADER]: JSON_CONTENT_TYPE },
-                      body: JSON.stringify({ force: true }),
-                  }
-                : { method: 'POST', headers: authHeaders() };
-            return (await request(at(`${jobPath(id)}/done`), init)) as JobDone | BatchThreadClosed;
+        async markDone(id) {
+            return (await request(at(`${jobPath(id)}/done`), { method: 'POST', headers: authHeaders() })) as JobDone;
         },
 
         archiveJob: (id) => archiving(id, 'archive'),

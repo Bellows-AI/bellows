@@ -44,7 +44,7 @@ export interface ServerMetrics {
     mcpTool(tool: string, outcome: McpToolOutcome, seconds: number): void;
     claim: ClaimObserver;
     /**
-     * Runs one pass of a board background loop and observes it: `timedPass('batch_reconcile', () => …)`.
+     * Runs one pass of a board background loop and observes it: `timedPass('notification_delivery', () => …)`.
      * A new loop is wrapped the same way, in one line, where it starts.
      */
     timedPass<T>(loop: string, fn: () => Promise<T>): Promise<T>;

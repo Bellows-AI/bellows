@@ -7,10 +7,6 @@ Your client lists these tools itself. This page explains what each does. Read to
 
 Most tools take a task id. Where a tool says `jobId`, you can pass the task id or the id of any run in it.
 
-<Note>
-  Batch tools exist but stay hidden unless your administrator enables batches. They are not covered here.
-</Note>
-
 ## Discovery
 
 Use these to find valid values before you create a task.
@@ -61,15 +57,14 @@ All of these act as you. Tools that create runs accept an `idempotencyKey` (8-12
 | `stop_task` | Stops a queued or running task. Destructive | `jobId`, `confirm` |
 | `mark_task_done` | Marks a finished task done. Refused while it runs | `jobId` |
 | `reopen_task` | Clears the done mark so the task takes a follow-up again | `jobId` |
-| `force_close_task` | Forces a task closed, leaving its pull request open. Destructive | `jobId`, `confirm` |
-| `archive_task` | Archives a task: it leaves the active list and stays readable. A queued or running task is stopped first. Refused for a batch task. Destructive | `jobId`, `confirm` |
+| `archive_task` | Archives a task: it leaves the active list and stays readable. A queued or running task is stopped first. Destructive | `jobId`, `confirm` |
 | `unarchive_task` | Brings an archived task back to the active list. Refused if it is not archived | `jobId` |
 | `create_attachment_upload` | Returns a single-use upload link for one file; call again with `uploadId` to check its state | none, or `uploadId`, `maxBytes`, `mediaTypes` |
 
 A task that starts other tasks does not need to wait for them inside its run. When a task it started finishes, Bellows queues a follow-up on the starting task that names each finished task, its repository, its status and its pull request.
 
 <Warning>
-  Destructive tools (`stop_task`, `force_close_task`, `archive_task`) do nothing unless you pass `confirm: true`. Without it, the tool tells you what it would do.
+  Destructive tools (`stop_task`, `archive_task`) do nothing unless you pass `confirm: true`. Without it, the tool tells you what it would do.
 </Warning>
 
 ### Attach a file

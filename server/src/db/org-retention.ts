@@ -20,7 +20,7 @@ import { logger } from '../log.js';
  *
  * 1. window — the plan's `retentionDays` against the effective one: higher applies at once, lower after a 30-day
  *    notice with one `system` audit row; no row is unlimited, so an org's first window is a notice too.
- * 2. stamp — each eligible task root (and each of its reviews, or every thread of an eligible batch) gets a
+ * 2. stamp — each eligible task root (and each of its reviews) gets a
  *    `thread_expiry` row under the thread's lock, re-checked there. From then on `lockThreadRootInTx` finds the
  *    thread gone (no follow-up, retry or reopen) and every object write to its prefixes is refused.
  * 3. expire — once `OBJECT_WRITE_DRAIN_MS` has passed since the stamp: secrets that name a member, then every object
@@ -38,7 +38,7 @@ export const RETENTION_INTERVAL_MS = 3_600_000;
 export const RETENTION_PASS_MS = 120_000;
 /** A lower window applies this long after the plan lowered it (decided). */
 export const DOWNGRADE_NOTICE_DAYS = 30;
-/** Threads (or batches) stamped, and stamped units expired, per org per pass. */
+/** Threads stamped, and stamped units expired, per org per pass. */
 export const THREADS_PER_PASS = 100;
 const POINT_BATCH_ROWS = 10_000;
 const POINT_BATCHES = 10;
@@ -47,7 +47,7 @@ const STAMP_KEEP_HOURS = 24;
 const MS_PER_SECOND = 1000;
 
 /** Closed: what a unit's `last_error` and the pass line name, never tenant data. */
-export type RetentionError = PurgeError | 'batch-unexpired' | 'thread-refused' | 'lease-lost';
+export type RetentionError = PurgeError | 'thread-refused' | 'lease-lost';
 
 export interface OrgRetentionDeps {
     sql: Sql;
@@ -129,18 +129,6 @@ function settledBefore(sql: Sql | TransactionSql, orgId: string, root: Fragment,
         and not exists (
             select 1 from workflow_wait w where w.org_id = ${orgId} and w.root_job_id = ${root}
               and w.completed_at is null and w.cancelled_at is null)
-    )`;
-}
-
-/** A batch every thread of which is settled, finished or never started, last changed before `cutoff`. */
-function batchSettledBefore(sql: Sql | TransactionSql, orgId: string, batch: Fragment, cutoff: Fragment): Fragment {
-    return sql`(
-        exists (
-            select 1 from batch bx where bx.org_id = ${orgId} and bx.id = ${batch} and bx.updated_at < ${cutoff}
-              and (bx.status = 'draft' or bx.completed_at is not null or bx.cancelled_at is not null))
-        and not exists (
-            select 1 from batch_task t where t.org_id = ${orgId} and t.batch_id = ${batch} and t.root_job_id is not null
-              and not ${settledBefore(sql, orgId, sql`t.root_job_id`, cutoff)})
     )`;
 }
 
@@ -252,7 +240,7 @@ export async function lockedRetentionWindow(
     return { days, cutoff };
 }
 
-/** Step 2: stamps up to the bound of eligible lone threads, then of eligible batches. `days` selects only. */
+/** Step 2: stamps up to the bound of eligible threads. `days` selects only. */
 async function stampEligible(pass: OrgPass, days: number): Promise<void> {
     const { deps, orgId, counts } = pass;
     const { sql } = deps;
@@ -263,7 +251,6 @@ async function stampEligible(pass: OrgPass, days: number): Promise<void> {
         select r.id from job r
         where r.org_id = ${orgId} and r.root_job_id = r.id and r.review_of is null and r.created_at < ${cutoff}
           and not exists (select 1 from thread_expiry e where e.org_id = r.org_id and e.root_job_id = r.id)
-          and not exists (select 1 from batch_task t where t.org_id = r.org_id and t.root_job_id = r.id)
           and ${settledBefore(sql, orgId, sql`r.id`, cutoff)}
         order by r.created_at, r.id limit ${bound}
     `;
@@ -272,9 +259,7 @@ async function stampEligible(pass: OrgPass, days: number): Promise<void> {
         const stamped = await fencedStep(pass, async (ftx, window) => {
             if ((await lockStampedRoots(ftx, orgId, [id])).length !== 1) return false;
             const [still] = await ftx<{ ok: boolean }[]>`
-                select ${settledBefore(ftx, orgId, ftx`${id}::uuid`, window.cutoff)}
-                   and not exists (select 1 from batch_task t where t.org_id = ${orgId} and t.root_job_id = ${id})
-                   as ok
+                select ${settledBefore(ftx, orgId, ftx`${id}::uuid`, window.cutoff)} as ok
             `;
             if (still?.ok !== true) return false;
             await stampInTx(ftx, orgId, [id], `thread:${id}`);
@@ -282,44 +267,6 @@ async function stampEligible(pass: OrgPass, days: number): Promise<void> {
         });
         if (stamped) counts.stamped += 1;
     }
-    const batches = await sql<{ id: string }[]>`
-        select b.id from batch b
-        where b.org_id = ${orgId} and b.updated_at < ${cutoff}
-          and not exists (select 1 from thread_expiry e where e.org_id = b.org_id and e.unit = 'batch:' || b.id)
-          and ${batchSettledBefore(sql, orgId, sql`b.id`, cutoff)}
-        order by b.updated_at, b.id limit ${Math.max(0, bound - roots.length)}
-    `;
-    for (const { id } of batches) {
-        if (pass.expired()) return;
-        await stampBatch(pass, id);
-    }
-}
-
-/** Stamps every thread of a settled batch as one unit; a batch that backs none is deleted at once. */
-async function stampBatch(pass: OrgPass, batchId: string): Promise<void> {
-    const { orgId, counts } = pass;
-    const outcome = await fencedStep(pass, async (ftx, window) => {
-        const [batch] = await ftx`select 1 from batch where org_id = ${orgId} and id = ${batchId} for update`;
-        if (!batch) return 'gone';
-        const roots = await ftx<{ id: string }[]>`
-            select root_job_id as id from batch_task
-            where org_id = ${orgId} and batch_id = ${batchId} and root_job_id is not null
-        `;
-        const ids = roots.map((row) => row.id);
-        if ((await lockStampedRoots(ftx, orgId, ids)).length !== ids.length) return 'gone';
-        const [still] = await ftx<{ ok: boolean }[]>`
-            select ${batchSettledBefore(ftx, orgId, ftx`${batchId}::uuid`, window.cutoff)} as ok
-        `;
-        if (still?.ok !== true) return 'gone';
-        if (ids.length === 0) {
-            await ftx`delete from batch where org_id = ${orgId} and id = ${batchId}`;
-            return 'deleted';
-        }
-        await stampInTx(ftx, orgId, ids, `batch:${batchId}`);
-        return 'stamped';
-    });
-    if (outcome === 'stamped') counts.stamped += 1;
-    if (outcome === 'deleted') counts.expired += 1;
 }
 
 interface Unit {
@@ -458,11 +405,8 @@ class ThreadRefusedError extends Error {}
 async function expireRows(pass: OrgPass, unit: Unit): Promise<RetentionError | null> {
     const { orgId } = pass;
     const step = fencedStep(pass, async (ftx) => {
-        const batchId = unit.unit.startsWith('batch:') ? unit.unit.slice('batch:'.length) : null;
-        if (batchId) await ftx`select 1 from batch where org_id = ${orgId} and id = ${batchId} for update`;
         const roots = await lockUnitThreads(ftx, orgId, unit);
         const jobIds = await unitJobIds(ftx, orgId, unit.roots);
-        if (batchId) await ftx`delete from batch where org_id = ${orgId} and id = ${batchId}`;
         for (const root of roots) {
             const removed = await removeLockedThreadInTx(ftx, { orgId, prs: undefined }, root, null);
             if (typeof removed === 'string' && removed !== 'missing') throw new ThreadRefusedError();

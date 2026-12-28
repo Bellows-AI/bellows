@@ -161,8 +161,6 @@ export interface AppConfig {
     readonly posthog: PostHogConfig;
     /** The board-hosted MCP server (MCP_*); off by default. See `config-mcp.ts`. */
     readonly mcp: McpConfig;
-    /** Batches (BATCHES_ENABLED); off by default. Off: routes answer 404, MCP tools are unlisted, loops do not start. */
-    readonly batches: { readonly enabled: boolean };
     /** The runner classes an org executor profile may name (RUNNER_CLASSES); none when unset. See `config-runner-classes.ts`. */
     readonly runnerClasses: readonly RunnerClassOption[];
     /**
@@ -721,7 +719,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, injectedGitHub?
         },
         commerce: loadCommerceConfig(env),
         posthog: loadPostHogConfig(env),
-        batches: { enabled: bool(env.BATCHES_ENABLED, false, 'BATCHES_ENABLED') },
         runnerClasses: loadRunnerClassOptions(env.RUNNER_CLASSES),
         deploymentMode,
         cloudSubscriptionOrgIds: loadCloudSubscriptionOrgIds(env.CLOUD_SUBSCRIPTION_ORG_IDS, deploymentMode),

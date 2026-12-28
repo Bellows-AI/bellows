@@ -9,13 +9,11 @@ describe('the route classes (what a scoped caller may do)', () => {
         expect(new Set(keys).size).toBe(keys.length);
     });
 
-    it('reads are GETs and the two dry-run POSTs; the rest is write; HEAD rides GET', () => {
+    it('reads are GETs and the dry-run POST; the rest is write; HEAD rides GET', () => {
         expect(classOf('GET', '/api/jobs')).toBe('read');
         expect(classOf('HEAD', '/api/jobs')).toBe('read');
         expect(classOf('POST', '/api/jobs')).toBe('write');
         expect(classOf('POST', '/api/jobs/preflight')).toBe('read');
-        expect(classOf('POST', '/api/batches/:id/validate')).toBe('read');
-        expect(classOf('POST', '/api/batches/:id/start')).toBe('write');
         expect(classOf('GET', '/api/integrations/:provider/callback')).toBe('none');
         expect(classOf('POST', '/api/tokens')).toBe('none');
         expect(classOf('GET', '/api/connections')).toBe('read');

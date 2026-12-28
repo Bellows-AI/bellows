@@ -157,13 +157,6 @@ is orthogonal to how the run ended — a `failed` run can be marked done, and `d
 status. `200 { id, status, doneAt }`, idempotent. `409 NOT_FINISHED` while a turn is still
 running. A done thread takes no more follow-ups.
 
-A thread that backs a batch task is closed by its batch when the batch ends; while the batch is
-live, done answers `409 BATCH_TASK_THREAD`. `npm run dev -w cli -- job done <id> --force` closes it
-anyway: the board stops the run, cancels its batch task (never retried; a required one holds its
-stage until the batch is cancelled) and leaves its PR open, naming it. `200 { id, batch, task, pr,
-doneAt }`, or `202` with `doneAt: null` while the stopped run settles. Prefer the batch-control
-skill's actions; force only on the user's explicit word.
-
 **Archive** takes the task off the active list and deletes nothing: the thread, runs, logs, PR
 links and attachments stay readable (`npm run dev -w cli -- task list --state archived`). A running
 task is **stopped first**, so it has the cost of a stop, which is why it needs the user's

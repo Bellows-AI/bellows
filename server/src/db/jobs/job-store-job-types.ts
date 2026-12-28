@@ -64,9 +64,7 @@ export type FailureKind =
 
 /**
  * What lies under a `gate`, `publish` or `helper` failure, stored as
- * `job.failure_cause` and read only by the batch scheduler's recovery: a conflict or failed check is
- * repaired, a transport loss or an environment fault retried, a refusal or bad configuration left to
- * a person. Null on every other kind. Copied from the driver's `board.ts`, which depends on nothing.
+ * `job.failure_cause`: a conflict or failed check, a transport loss or an environment fault, a refusal or bad configuration. Null on every other kind. Copied from the driver's `board.ts`, which depends on nothing.
  */
 export type FailureCause = 'verification' | 'conflict' | 'denied' | 'config' | 'transport' | 'environment' | 'unknown';
 
@@ -253,7 +251,7 @@ export interface Job {
     /** Who archived the task; first writer wins beside `archivedAt`. Filled by the detail reads only. */
     archivedBy: UserRef | null;
     /** The agent session this attempt runs as, once its driver has reported it. */
-    /** The branch the thread bases on (batch target, else the root's request), or null for the remote default. Filled by the detail reads (get/thread) only. */
+    /** The branch the thread bases on (the root's request), or null for the remote default. Filled by the detail reads (get/thread) only. */
     baseBranch: string | null;
     /**
      * The skills this row's CLI does not list and why: `switched_off` or `needs_connection`. Filled by `get`
@@ -278,8 +276,7 @@ export interface Job {
      */
     failureKind: FailureKind | null;
     /**
-     * What caused a `gate`, `publish` or `helper` failure — the half a batch's recovery
-     * decides on. Null beside any other kind, on success, and when the worker reported none.
+     * What caused a `gate`, `publish` or `helper` failure — the half that says what to do next. Null beside any other kind, on success, and when the worker reported none.
      */
     failureCause: FailureCause | null;
     /**

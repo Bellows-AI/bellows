@@ -119,7 +119,7 @@ export interface GitState {
     rebasing: boolean;
 }
 
-/** Why a publish refused a tree that still holds a conflict; the cause is `conflict`, so a batch repairs it. */
+/** Why a publish refused a tree that still holds a conflict; the cause is `conflict`. */
 export const unresolvedConflictReason = (state: Pick<GitState, 'conflicts' | 'rebasing'>): string =>
     'the checkout still has an unresolved merge conflict' +
     (state.conflicts.length ? ` in ${state.conflicts.join(', ')}` : '') +
@@ -447,7 +447,7 @@ export function parseGitState(stdout: string): GitState {
  * decisions the two executors must never let drift — branch reuse, the fallback identity,
  * `--force-with-lease`, PR reuse — live in `publishCheckout` below; this is only WHAT to run,
  * and the transport decides where a container running it comes from (`docker run --rm` with a
- * swapped entrypoint on one platform, a batch Job whose `command` is the same argv on the other).
+ * swapped entrypoint on one platform, a Kubernetes Job whose `command` is the same argv on the other).
  */
 export interface PublishStep {
     /** The step's name in failure messages — "git push", the tool's own words. */

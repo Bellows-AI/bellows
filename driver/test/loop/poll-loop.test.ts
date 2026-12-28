@@ -491,7 +491,7 @@ describe('the poll loop', () => {
 
     // A pre-run refusal is the driver's own environment failing, never the agent's work: nothing
     // syncs, no runner is reached, and the verdict names its kind. A refused executor
-    // selection is deterministic — config, so the board rests the thread and a batch asks a person
+    // selection is deterministic — config, so the board rests the thread and asks a person
     // rather than retrying it as a transient runner error.
     const suspendedReason = 'The personal executor "main" is suspended. Resume it or choose another executor.';
     const skillsReason =
@@ -700,7 +700,7 @@ describe('the poll loop', () => {
     // intact; anything unnamed (a conflict, a stray error) stays infrastructure.
     it.each([
         ['branch_unrestorable', 'the task branch factory/x could not be restored (re-queue the task)', 'config'],
-        ['missing_base_branch', 'the base branch origin/batch-sandbox does not exist on the remote', 'config'],
+        ['missing_base_branch', 'the base branch origin/sandbox-base does not exist on the remote', 'config'],
         [undefined, 'the task worktree could not be rebased onto origin/main: conflict', 'runner_error'],
     ] as const)('reports a sync refusal of kind %s as %s', async (kind, reason, failureKind) => {
         const board = stubBoard([job(1)]);

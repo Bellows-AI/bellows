@@ -191,12 +191,12 @@ describe.skipIf(!enabled)('the finish round cap on the claim', () => {
         expect(woken.finishRounds).toBe(6);
     });
 
-    it('freezes the cap on a root a batch launches, through the same insert', async () => {
+    it('freezes the cap on a root inserted inside a caller transaction', async () => {
         await sql.begin((tx) =>
             insertJobInTx(
                 tx,
                 { sql, orgId: ORG },
-                { command: 'batch task', createdBy: null, target: { repo: null, executor: null } }
+                { command: 'in-tx task', createdBy: null, target: { repo: null, executor: null } }
             )
         );
         expect((await claim()).finishRounds).toBe(DEFAULT_GATE_FIX_ROUNDS);

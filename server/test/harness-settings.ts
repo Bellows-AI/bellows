@@ -2,7 +2,6 @@ import type { FastifyInstance } from 'fastify';
 import type { AppDeps } from '../src/app.js';
 import { createBaseApp, type BaseAppDeps } from '../src/app-base.js';
 import { registerAuthArea } from '../src/areas/auth.js';
-import { registerBatchesArea } from '../src/areas/batches.js';
 import { registerCommerceArea } from '../src/areas/commerce.js';
 import { registerConnectionsArea } from '../src/areas/connections.js';
 import { registerEnvArea } from '../src/areas/env.js';
@@ -33,12 +32,6 @@ export async function buildTasksApp(deps: AreaDeps<'orgs'>): Promise<FastifyInst
 export async function buildWorkflowsApp(deps: AreaDeps<'orgs'>): Promise<FastifyInstance> {
     const app = await createBaseApp(deps);
     await registerWorkflowsArea(app, deps);
-    return app;
-}
-
-export async function buildBatchesApp(deps: AreaDeps<'orgs'>): Promise<FastifyInstance> {
-    const app = await createBaseApp(deps);
-    await registerBatchesArea(app, deps);
     return app;
 }
 
