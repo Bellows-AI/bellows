@@ -40,15 +40,15 @@ describe.skipIf(!hasGit())('the task checkout script (a shallow clone)', () => {
     });
 
     it('fetches the claim base and the pushed task branch beside the default', () => {
-        git(fx.work(), 'push', 'origin', 'main:refs/heads/batch-sandbox');
+        git(fx.work(), 'push', 'origin', 'main:refs/heads/sandbox-base');
         git(fx.work(), 'switch', '-c', fx.branch());
         fx.commitIn(fx.work(), 'TASK.md', 'task work\n', 'the task commit');
         git(fx.work(), 'push', 'origin', fx.branch());
         git(fx.work(), 'switch', 'main');
-        expect(runScript({ ...fx.syncEnv(), BASE_BRANCH: 'batch-sandbox' })).toMatchObject({ ok: true, reason: null });
+        expect(runScript({ ...fx.syncEnv(), BASE_BRANCH: 'sandbox-base' })).toMatchObject({ ok: true, reason: null });
         expect(originRefs()).toEqual([
             'refs/remotes/origin/HEAD',
-            'refs/remotes/origin/batch-sandbox',
+            'refs/remotes/origin/sandbox-base',
             `refs/remotes/origin/${fx.branch()}`,
             'refs/remotes/origin/main',
         ]);
@@ -56,8 +56,8 @@ describe.skipIf(!hasGit())('the task checkout script (a shallow clone)', () => {
     });
 
     it('fails without a refusal when the branch listing is empty', () => {
-        git(fx.work(), 'push', 'origin', 'main:refs/heads/batch-sandbox');
-        const result = runScript({ ...fx.syncEnv(), BASE_BRANCH: 'batch-sandbox', ...silentLsRemote() });
+        git(fx.work(), 'push', 'origin', 'main:refs/heads/sandbox-base');
+        const result = runScript({ ...fx.syncEnv(), BASE_BRANCH: 'sandbox-base', ...silentLsRemote() });
         expect(result.ok).toBe(false);
         expect(result.kind).toBeUndefined();
         expect(result.reason).toContain('inconclusive branch listing');

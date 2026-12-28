@@ -30,7 +30,7 @@
 //   CHECKOUT      — the task's own tree (`/task/<repo segment>`), to be created;
 //   REMOTE        — where it is cloned from;
 //   BRANCH        — the task branch, the fallback when the header names no valid branch;
-//   BASE_BRANCH   — optional: the claim's base branch (a batch task's target), fetched and deepened against like the default;
+//   BASE_BRANCH   — optional: the claim's base branch, fetched and deepened against like the default;
 //   CHUNKS        — JSON [{offset,length,sha256}]: the checkpoint stream, from the board's pointer;
 //   RESTORE_URL / RESTORE_TOKEN — the control endpoint serving the chunks, and its bearer (the supervisor adds them);
 //   SESSIONS_DIR  — optional: where the Claude session files go (`<transcript dir>/projects/<working dir>`);

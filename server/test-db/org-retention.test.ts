@@ -479,14 +479,4 @@ describe.skipIf(!enabled)('the pass', () => {
         expect(await present(old)).toBe(true);
         expect(lines).toEqual([expect.stringContaining('retention.refused')]);
     });
-
-    it('deletes a draft batch left untouched past the window', async () => {
-        await settle(org, 7);
-        const [draft] = await db.sql<{ id: string }[]>`
-            insert into batch (org_id, plan_version, title, policy, concurrency, updated_at)
-            values (${org}, 1, 'draft', 'human', 1, now() - interval '30 days') returning id
-        `;
-        await pass();
-        expect(await db.sql`select 1 from batch where id = ${draft!.id}`).toHaveLength(0);
-    });
 });

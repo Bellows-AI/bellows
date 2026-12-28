@@ -1,4 +1,4 @@
-import { isBranchName } from '@factory-ai/core/batch';
+import { isBranchName } from '@factory-ai/core/pr';
 import { ERROR_CODES } from '@factory-ai/core/contract';
 import { type CatalogEntry, connectionEnvNames, selectedBy, type Skill } from '@factory-ai/core/integrations';
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';

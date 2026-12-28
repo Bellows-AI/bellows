@@ -29,7 +29,6 @@ import type {
 import type {
     CancelWaitResult,
     EditCommandResult,
-    BatchesDisabledRefusal,
     FollowUpRefusal,
     PokeWaitResult,
     ArchiveResult,
@@ -51,9 +50,7 @@ import type { ReclaimClaim, ReclaimRenewal } from '../src/db/jobs/job-store-recl
 import type { OrgDemand } from '../src/db/jobs/job-store-admission.js';
 import type { WorkflowRecord, WorkflowStore } from '../src/db/workflows/workflow-store.js';
 import type { WorkflowDefinition } from '../src/db/workflows/workflow-schema.js';
-import type { BatchStore } from '../src/db/batches/batch-store-types.js';
 import { buildJobsApp } from './harness-area.js';
-import { memoryBatchStore } from './helpers-batch-store.js';
 import type { UserExecutorStore } from '../src/db/user-executor-store.js';
 import { memoryAuthStore } from './helpers-auth-store-credentials.js';
 import { makeClaim } from './helpers-claim.js';
@@ -213,15 +210,15 @@ function stubStore(
         records?: ActivityRecords;
         /** What `taskJobIds` answers: the canonical task's job ids, from board records; just the asked id when absent. */
         taskJobs?: string[];
-        followUp?: FollowUpRefusal | BatchesDisabledRefusal;
-        retry?: RetryRefusal | BatchesDisabledRefusal;
+        followUp?: FollowUpRefusal;
+        retry?: RetryRefusal;
         /** What the store answers a queued-command edit with; ok echoes the new command back. */
         edit?: EditCommandResult;
         /** The store recognizes the request's key: it answers the row already made. */
         replayed?: boolean;
         /** The store finds the request's key already used for a different request. */
         keyReused?: boolean;
-        done?: { status: JobStatus; doneAt: string } | 'missing' | 'conflict' | 'batch' | BatchesDisabledRefusal;
+        done?: { status: JobStatus; doneAt: string } | 'missing' | 'conflict';
         /** Where the board says the suspend landed, on the 'ok' path. */
         suspendStatus?: JobStatus;
         stop?: StopResult;
@@ -712,8 +709,6 @@ async function harnessOfBoards(boards: readonly (readonly [string, StoreStub])[]
             for: async (orgId) => runtimes.get(orgId) ?? null,
             list: async () => boards.map(([orgId]) => ({ id: orgId, name: orgId, installationId: null })),
             warmAll: async () => {},
-            reconcileBatches: async () => {},
-            observeBatchPrs: async () => {},
             followPrs: async () => {},
         },
     });
@@ -1815,8 +1810,6 @@ describe('POST /api/jobs/leases — the orphan reaper’s batched lookup (issue 
                     { id: 'org-dead', name: 'org-dead', installationId: null },
                 ],
                 warmAll: async () => {},
-                reconcileBatches: async () => {},
-                observeBatchPrs: async () => {},
                 followPrs: async () => {},
             },
         });
@@ -1862,8 +1855,6 @@ describe('POST /api/jobs/leases — the orphan reaper’s batched lookup (issue 
                     { id: 'org-foreign', name: 'org-foreign', installationId: null },
                 ],
                 warmAll: async () => {},
-                reconcileBatches: async () => {},
-                observeBatchPrs: async () => {},
                 followPrs: async () => {},
             },
         });
@@ -2734,14 +2725,6 @@ describe('POST /api/jobs/:id/archive and /unarchive', () => {
         expect(store.archived).toEqual([{ id: ID, archivedBy: null }]);
     });
 
-    // A batch task's thread is the batch's history: the batch's own paths are the sanctioned ones.
-    it('refuses a batch task', async () => {
-        const instance = await harnessWith(stubStore({ archive: 'batch' }));
-        const response = await post(instance, `/api/jobs/${ID}/archive`, {});
-        expect(response.statusCode).toBe(409);
-        expect(response.json().code).toBe('BATCH_TASK_THREAD');
-    });
-
     it('unarchives the thread', async () => {
         const store = stubStore({ unarchive: { result: 'ok' } });
         const instance = await harnessWith(store);
@@ -3281,24 +3264,6 @@ describe('POST /api/jobs/:id/follow-up', () => {
     });
 });
 
-describe('a batch thread while BATCHES_ENABLED is off', () => {
-    const DISABLED = { code: 'BATCHES_DISABLED' };
-
-    it("answers a follow-up on it 404 BATCHES_DISABLED, the batch routes' answer", async () => {
-        const instance = await harnessWith(stubStore({ followUp: 'batches_disabled' }));
-        const response = await post(instance, `/api/jobs/${ID}/follow-up`, { command: 'again' });
-        expect(response.statusCode).toBe(404);
-        expect(response.json()).toMatchObject(DISABLED);
-    });
-
-    it('answers a retry on it 404 BATCHES_DISABLED', async () => {
-        const instance = await harnessWith(stubStore({ retry: 'batches_disabled' }));
-        const response = await post(instance, `/api/jobs/${ID}/retry`, {});
-        expect(response.statusCode).toBe(404);
-        expect(response.json()).toMatchObject(DISABLED);
-    });
-});
-
 describe('POST /api/jobs/:id/retry', () => {
     // Retry takes NOTHING from the body: the command is the thread head's, copied at insert, and
     // everything else about the run comes from the thread. A stale body is ignored, never read.
@@ -3403,95 +3368,6 @@ describe('POST /api/jobs/:id/done', () => {
         const response = await post(instance, `/api/jobs/${ID}/done`, {});
         expect(response.statusCode).toBe(409);
         expect(response.json().code).toBe('NOT_FINISHED');
-    });
-
-    /** A harness whose org has a batch store answering the force-close with `closed`, recording each call. */
-    async function harnessWithBatches(jobs: StoreStub, closed: Awaited<ReturnType<BatchStore['closeTask']>>) {
-        const calls: { jobId: string; closedBy: string | null }[] = [];
-        const batches: BatchStore = {
-            ...memoryBatchStore(),
-            async closeTask(jobId, closedBy) {
-                calls.push({ jobId, closedBy });
-                return closed;
-            },
-        };
-        const config = testConfig();
-        const app = track(await buildJobsApp({ config, orgs: staticRegistry({ config, jobs, batches }) }));
-        return { instance: app, calls };
-    }
-
-    const CLOSED = {
-        batchId: 'b1',
-        task: 'a',
-        outcome: 'cancelled' as const,
-        pr: 'https://github.com/acme/web/pull/7',
-        doneAt: '2026-10-13T12:00:00.000Z',
-    };
-
-    it.each([{}, { force: true }])(
-        'answers 404 BATCHES_DISABLED for done %j on a batch thread with the flag off, and closes nothing',
-        async (payload) => {
-            const { instance, calls } = await harnessWithBatches(stubStore({ done: 'batches_disabled' }), CLOSED);
-            const response = await post(instance, `/api/jobs/${ID}/done`, payload);
-            expect(response.statusCode).toBe(404);
-            expect(response.json().code).toBe('BATCHES_DISABLED');
-            expect(calls).toEqual([]);
-        }
-    );
-
-    it('refuses a plain done on a live batch thread, naming --force (#676)', async () => {
-        const { instance, calls } = await harnessWithBatches(stubStore({ done: 'batch' }), CLOSED);
-        const response = await post(instance, `/api/jobs/${ID}/done`, {});
-        expect(response.statusCode).toBe(409);
-        expect(response.json().code).toBe('BATCH_TASK_THREAD');
-        expect(response.json().error).toContain('--force');
-        expect(calls).toEqual([]);
-    });
-
-    it('force-closes a live batch thread and names the PR it left open', async () => {
-        const { instance, calls } = await harnessWithBatches(stubStore({ done: 'batch' }), CLOSED);
-        const response = await post(instance, `/api/jobs/${ID}/done`, { force: true });
-        expect(response.statusCode).toBe(200);
-        expect(response.json()).toEqual({
-            id: ID,
-            batch: 'b1',
-            task: 'a',
-            outcome: 'cancelled',
-            pr: 'https://github.com/acme/web/pull/7',
-            doneAt: '2026-10-13T12:00:00.000Z',
-        });
-        expect(calls).toEqual([{ jobId: ID, closedBy: null }]);
-    });
-
-    it('says the task kept its outcome when it was accepted or its batch ended first', async () => {
-        const { instance } = await harnessWithBatches(stubStore({ done: 'batch' }), { ...CLOSED, outcome: 'kept' });
-        const response = await post(instance, `/api/jobs/${ID}/done`, { force: true });
-        expect(response.statusCode).toBe(200);
-        expect(response.json()).toMatchObject({ batch: 'b1', task: 'a', outcome: 'kept' });
-    });
-
-    it('answers 202 while the force-closed run is still settling', async () => {
-        const { instance } = await harnessWithBatches(stubStore({ done: 'batch' }), { ...CLOSED, doneAt: null });
-        const response = await post(instance, `/api/jobs/${ID}/done`, { force: true });
-        expect(response.statusCode).toBe(202);
-        expect(response.json()).toMatchObject({ id: ID, batch: 'b1', doneAt: null });
-    });
-
-    it('takes force on a thread no live batch backs as a plain done', async () => {
-        const { instance, calls } = await harnessWithBatches(stubStore(), CLOSED);
-        const response = await post(instance, `/api/jobs/${ID}/done`, { force: true });
-        expect(response.statusCode).toBe(200);
-        expect(response.json()).toEqual({ id: ID, status: 'succeeded', doneAt: '2026-08-21T12:10:00.000Z' });
-        expect(calls).toEqual([]);
-    });
-
-    it('refuses a force that is not a boolean before touching the store', async () => {
-        const store = stubStore();
-        const { instance } = await harnessWithBatches(store, CLOSED);
-        const response = await post(instance, `/api/jobs/${ID}/done`, { force: 'yes' });
-        expect(response.statusCode).toBe(400);
-        expect(response.json().code).toBe('BAD_BODY');
-        expect(store.markedDone).toEqual([]);
     });
 });
 

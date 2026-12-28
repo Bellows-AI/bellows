@@ -9,11 +9,9 @@ import { createFilesystemStore } from '../src/artifacts/fs-store.js';
 import type { ObjectStore } from '../src/artifacts/object-store.js';
 import { createAttachmentRows } from '../src/attachments/attachment-rows.js';
 import { createAttachmentStore } from '../src/attachments/attachment-store.js';
-import { createBatchStore } from '../src/db/batches/batch-store.js';
 import { PlanLimitError, type PlanLimits } from '../src/db/plan-limits.js';
 import type { MetricRow } from '../src/telemetry/otlp.js';
 import { createPostgresStore } from '../src/telemetry/store.js';
-import { batchPlan, prTask } from './batch-fixtures.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
 import { craftJob } from './fixtures-jobs.js';
 import { useTestDb } from './harness.js';
@@ -124,15 +122,6 @@ describe.skipIf(!enabled)('token allowance per organization', () => {
         await sql`delete from org_plan where org_id = ${ORG}`;
         await pushPlan(ORG, { tokens: 1000, periodStart: before, periodEnd: new Date(Date.now() + 86_400_000) });
         expect(await refusal(create(ORG))).toMatchObject({ limit: 'tokens' });
-    });
-
-    it('refuses a new batch past the allowance too, naming `tokens`', async () => {
-        await pushPlan(ORG, { tokens: 100 });
-        const batches = createBatchStore({ sql, orgId: ORG });
-        const plan = batchPlan('Allowance', [{ key: 's1', tasks: [prTask('a')] }]);
-        await expect(batches.create(plan, MEMBER.id)).resolves.toMatchObject({ id: expect.any(String) });
-        await report(ORG, [tokenRow({ value: 100 })]);
-        expect(await refusal(batches.create(plan, MEMBER.id))).toMatchObject({ limit: 'tokens', max: 100 });
     });
 
     it('takes the allowance from the Free default when no plan was pushed', async () => {

@@ -1,18 +1,20 @@
 import { randomUUID } from 'node:crypto';
-import { nextObservationDelayMs, OBSERVE_INTERVAL_MS, type ReadErrorKind } from '@factory-ai/core/batch';
+import { nextObservationDelayMs, OBSERVE_INTERVAL_MS, type ReadErrorKind } from '@factory-ai/core/pr';
 import type { Sql, TransactionSql } from 'postgres';
-import { OBSERVATION_LEASE_MS } from './batches/batch-store-observation.js';
 
 /**
  * The PR follower's cadence rows (082; docs/workflows.md): which PRs are due for a read. Nothing
  * here says what a PR looked like — the follower applies what it reads to the wait, ledger and
  * thread rows — so a row can be lost and rebuilt. A reader leases a row while it reads GitHub with
- * no lock held, and commits only while the lease stands, the shape of the batch observation.
+ * no lock held, and commits only while the lease stands.
  */
+
+/** How long a claimed row is the claimant's alone; a reader that dies frees it after this. */
+const OBSERVATION_LEASE_MS = 120_000;
 
 /**
  * How often a followed PR is read. The webhook is the fast path; this is the backstop, and a read
- * is several REST calls, so it is a quarter of an hour rather than the batch observer's minute.
+ * is several REST calls, so it is a quarter of an hour rather than the observation interval's minute.
  */
 const FOLLOW_EVERY_N_OBSERVATIONS = 15;
 export const PR_FOLLOW_INTERVAL_MS = FOLLOW_EVERY_N_OBSERVATIONS * OBSERVE_INTERVAL_MS;
@@ -39,8 +41,8 @@ export type PrFollowResult =
 const nowOf = (deps: PrFollowDeps): Date => (deps.now ? deps.now() : new Date());
 
 /**
- * The PRs worth reading: the PR of every open wait, and the PR a live non-batch thread published
- * that no merge has been recorded for. A batch task's PR is the batch observer's, a done thread has
+ * The PRs worth reading: the PR of every open wait, and the PR a live thread published
+ * that no merge has been recorded for. A done thread has
  * nothing left to close, and a removed thread's orphaned publication row is not counted.
  */
 const candidates = (tx: TransactionSql, orgId: string) => tx`
@@ -52,7 +54,6 @@ const candidates = (tx: TransactionSql, orgId: string) => tx`
       and exists (select 1 from job j where j.org_id = p.org_id and j.id = p.root_job_id and not j.is_replay)
       and not exists (select 1 from pr_merge m
                       where m.org_id = p.org_id and m.repo = p.repo and m.pr_number = p.pr_number)
-      and not exists (select 1 from batch_task t where t.org_id = p.org_id and t.root_job_id = p.root_job_id)
       and not exists (select 1 from job d
                       where d.org_id = p.org_id and d.root_job_id = p.root_job_id and d.done_at is not null)
     union

@@ -1,7 +1,7 @@
 import { ERROR_CODES } from '@factory-ai/core/contract';
 import type { FastifyReply } from 'fastify';
 import { bad } from '../helpers.js';
-import { HTTP_CONFLICT, HTTP_FORBIDDEN, batchesDisabled, notFoundJob } from './job-limits.js';
+import { HTTP_CONFLICT, HTTP_FORBIDDEN, notFoundJob } from './job-limits.js';
 
 /**
  * The shared refusal renderers of the job routes' person writes — "what the store's refusal
@@ -9,13 +9,7 @@ import { HTTP_CONFLICT, HTTP_FORBIDDEN, batchesDisabled, notFoundJob } from './j
  * for that file's line budget. They render; they validate nothing.
  */
 
-export type FollowUpRefusal =
-    | 'missing'
-    | 'not_finished'
-    | 'task_done'
-    | 'task_archived'
-    | 'forbidden'
-    | 'batches_disabled';
+export type FollowUpRefusal = 'missing' | 'not_finished' | 'task_done' | 'task_archived' | 'forbidden';
 export type RetryRefusal = FollowUpRefusal;
 
 /** The refusals follow-up and retry share; only the verb in the forbidden message differs. */
@@ -32,8 +26,6 @@ function finishedTaskRefusal(reply: FastifyReply, reason: FollowUpRefusal, verb:
                 error: 'Task is archived — unarchive it first',
                 code: ERROR_CODES.TASK_ARCHIVED,
             });
-        case 'batches_disabled':
-            return batchesDisabled(reply);
         case 'forbidden':
             return bad(
                 reply,

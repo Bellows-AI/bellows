@@ -555,16 +555,11 @@ export function publicationJoinFragment(sql: Sql): Fragment {
 }
 
 /**
- * The branch a thread bases on, for the claim and every read alike: the frozen target branch of the
- * batch task the thread works, else the branch the ROOT job was created with. Neither means the
- * remote default. Indexed lookups by root, so a thread's every row reads the same value.
+ * The branch a thread bases on, for the claim and every read alike: the branch the ROOT job was created
+ * with, or null for the remote default. An indexed lookup by root, so a thread's every row reads the same value.
  */
 export function threadBaseBranchFragment(sql: Sql): Fragment {
-    return sql`coalesce((select tg.branch from batch_task t
-                         join batch_target tg on tg.org_id = t.org_id and tg.batch_id = t.batch_id
-                                             and tg.key = t.target_key
-                         where t.org_id = job.org_id and t.root_job_id = job.root_job_id),
-                         (select r.base_branch from job r where r.org_id = job.org_id and r.id = job.root_job_id))`;
+    return sql`(select r.base_branch from job r where r.org_id = job.org_id and r.id = job.root_job_id)`;
 }
 
 /**
@@ -592,53 +587,4 @@ export function taskPreviewColumnsFragment(sql: Sql): Fragment {
         summary, runtime, activity_at, creator_id, creator_login, creator_name, creator_avatar_url,
         wait_reason, waiting_since, wait_terminal_reason, needs_answer, title, title_origin, title_revision
     `;
-}
-
-/**
- * A thread that backs a batch task is the batch's history and a completed stage's evidence
- * (docs/batches.md): removing it, reopening it or closing it on a PR merge would rewrite what the
- * batch already decided, or block the task's retry. The batch's retry and cancel are the sanctioned
- * paths; done is `batchThreadState`'s.
- */
-export async function backsBatchTask(tx: TransactionSql, orgId: string, rootJobId: string): Promise<boolean> {
-    const rows = await tx`select 1 from batch_task where org_id = ${orgId} and root_job_id = ${rootJobId}`;
-    return rows.length > 0;
-}
-
-/**
- * Whether the named job's thread backs a batch task while `BATCHES_ENABLED` is off: the batch
- * is hidden then, so a retry or follow-up on its thread (a new job on the batch's task) is refused. A job
- * outside a batch, a missing job, and every job with the flag on are not hidden.
- */
-export async function batchThreadHidden(
-    { sql, orgId, batches }: Pick<JobStoreContext, 'sql' | 'orgId' | 'batches'>,
-    id: string
-): Promise<boolean> {
-    if (batches) return false;
-    const rows = await sql`
-        select 1 from job j join batch_task t on t.org_id = j.org_id and t.root_job_id = j.root_job_id
-        where j.org_id = ${orgId} and j.id = ${id}
-    `;
-    return rows.length > 0;
-}
-
-/**
- * Whether Done may close a batch task's thread: null when no task backs it, `closed` once the
- * batch ended (completed, cancelled or expired) or a person force-closed the task — nothing will
- * retry it — and `live` otherwise, where Done would block the task's retry (docs/batches.md).
- */
-export async function batchThreadState(
-    tx: TransactionSql,
-    orgId: string,
-    rootJobId: string
-): Promise<'closed' | 'live' | null> {
-    const [row] = await tx<{ closed: boolean }[]>`
-        select (b.completed_at is not null or b.cancelled_at is not null or b.expired_at is not null
-                or t.closed_at is not null) as closed
-        from batch_task t
-        join batch b on b.org_id = t.org_id and b.id = t.batch_id
-        where t.org_id = ${orgId} and t.root_job_id = ${rootJobId}
-    `;
-    if (!row) return null;
-    return row.closed ? 'closed' : 'live';
 }

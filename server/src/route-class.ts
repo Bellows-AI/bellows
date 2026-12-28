@@ -57,7 +57,7 @@ export const ROUTE_CLASSES: readonly (readonly [
     routeClass: RouteClass,
     role: RouteRole,
 ])[] = [
-    // A GET is a read; the two dry-run POSTs (a batch validation and a task preflight) change nothing and are reads.
+    // A GET is a read; the dry-run POST (the task preflight) changes nothing and is a read.
     // Everything that touches a credential, secret, connection, provider authorization, membership or outbound
     // destination is `none`.
     // The role is who may call it at all, whatever the credential: `admin` for what administers the whole
@@ -97,7 +97,6 @@ export const ROUTE_CLASSES: readonly (readonly [
     ['GET', '/api/attachments/upload-requests/:id', 'write', MEMBER_ROLE],
     // The audit log names every member's actions: an admin read, never reachable by a scoped grant.
     ['GET', '/api/audit', 'none', ADMIN_ROLE],
-    ['GET', '/api/batches', 'read', MEMBER_ROLE],
     // The operator's surface spans every organization: never reachable by a scoped grant or by an org role.
     ['GET', '/api/operator/orgs', 'none', OPERATOR_ROLE],
     ['GET', '/api/operator/orgs/:id', 'none', OPERATOR_ROLE],
@@ -109,8 +108,6 @@ export const ROUTE_CLASSES: readonly (readonly [
     ['POST', '/api/operator/driver-credentials', 'none', OPERATOR_ROLE],
     ['POST', '/api/operator/driver-credentials/:id/revoke', 'none', OPERATOR_ROLE],
     ['POST', '/api/operator/driver-credentials/:id/rotate', 'none', OPERATOR_ROLE],
-    ['GET', '/api/batches/:id', 'read', MEMBER_ROLE],
-    ['GET', '/api/batches/:id/report', 'read', MEMBER_ROLE],
     ['GET', '/api/commerce', 'read', MEMBER_ROLE],
     ['GET', '/api/connections', 'read', MEMBER_ROLE],
     ['GET', '/api/env', 'read', MEMBER_ROLE],
@@ -168,12 +165,6 @@ export const ROUTE_CLASSES: readonly (readonly [
     ['POST', '/api/agents/:id/tokens/:tokenId/revoke', 'none', ADMIN_ROLE],
     ['POST', '/api/attachments', 'write', MEMBER_ROLE],
     ['POST', '/api/attachments/upload-requests', 'write', MEMBER_ROLE],
-    ['POST', '/api/batches', 'write', MEMBER_ROLE],
-    ['POST', '/api/batches/:id/cancel', 'write', MEMBER_ROLE],
-    ['POST', '/api/batches/:id/start', 'write', MEMBER_ROLE],
-    ['POST', '/api/batches/:id/tasks/:key/accept', 'write', MEMBER_ROLE],
-    ['POST', '/api/batches/:id/tasks/:key/retry', 'write', MEMBER_ROLE],
-    ['POST', '/api/batches/:id/validate', 'read', MEMBER_ROLE],
     ['POST', '/api/integrations/:provider/authorizations', 'none', MEMBER_ROLE],
     ['POST', '/api/oauth/consent/approve', 'none', MEMBER_ROLE],
     ['POST', '/api/oauth/consent/deny', 'none', MEMBER_ROLE],
@@ -227,7 +218,6 @@ export const ROUTE_CLASSES: readonly (readonly [
     ['PUT', '/api/agents/:id', 'write', ADMIN_ROLE],
     ['PUT', '/api/agents/:id/triggers/:triggerId', 'write', ADMIN_ROLE],
     ['PUT', '/api/agents/:id/connections/:connectionId', 'write', ADMIN_ROLE],
-    ['PUT', '/api/batches/:id', 'write', MEMBER_ROLE],
     ['PUT', '/api/env/org', 'none', ADMIN_ROLE],
     ['PUT', '/api/env/org/vars', 'none', ADMIN_ROLE],
     ['PUT', '/api/env/org/vars/:name', 'none', ADMIN_ROLE],

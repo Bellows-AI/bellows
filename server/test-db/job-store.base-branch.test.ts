@@ -21,7 +21,7 @@ type JobSlices = ReturnType<typeof jobStoreOf>;
 /**
  * a task names the branch it bases on at creation; the choice lives on the root row and
  * every claim of the thread (retry, follow-up, reclaim) reads it from there, so no insert site
- * copies it. A batch task's frozen target still wins (batch-dispatch.test.ts pins that).
+ * copies it.
  */
 const enabled = Boolean(process.env.DATABASE_URL);
 const ORG = testOrg();

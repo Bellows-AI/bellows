@@ -84,7 +84,7 @@ function onlyJestTestTimeouts(output: string): boolean {
  * The `failure_cause` of a failed declared gate. `environment` when the exit or the
  * output shows the environment, not the diff, failed the gate — a stale file handle wins over any
  * exit, since a broken filesystem fails assertions too; `verification` otherwise, so a
- * genuine failing assertion is still repaired. Core's `batch-recovery.ts` decides what each
+ * genuine failing assertion is still repaired. The board decides what each
  * cause means; this package depends on nothing, so the signals live here.
  */
 export function gateCauseOf(failure: { exitCode: number; output: string }): FailureCause {

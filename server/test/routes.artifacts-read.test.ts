@@ -57,8 +57,6 @@ async function harness(boards: Record<string, { artifacts: ArtifactStore; jobPre
                 for: async (orgId) => runtimes.get(orgId) ?? null,
                 list: async () => [...runtimes.keys()].map((id) => ({ id, name: id, installationId: null })),
                 warmAll: async () => {},
-                reconcileBatches: async () => {},
-                observeBatchPrs: async () => {},
                 followPrs: async () => {},
             },
         })

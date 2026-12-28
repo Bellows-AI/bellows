@@ -1,4 +1,4 @@
-import { isBranchName } from '@factory-ai/core/batch';
+import { isBranchName } from '@factory-ai/core/pr';
 import {
     COMMAND_LIMIT,
     ERROR_CODES,

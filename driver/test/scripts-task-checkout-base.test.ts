@@ -6,12 +6,12 @@ import { gitProbeScript } from '../src/publish/publish.js';
 import { git, hasGit, runScript, setupWorktreeFixture } from './fixtures/git-worktree-support.js';
 
 /**
- * The checkout sync on a claim that names its base (BASE_BRANCH, a batch task's target branch):
+ * The checkout sync on a claim that names its base (BASE_BRANCH):
  * the task tree is created off and rebased onto `origin/<base>`, never the remote default.
  */
 describe.skipIf(!hasGit())('the task checkout script (a named base branch)', () => {
     const fx = setupWorktreeFixture();
-    const BASE = 'batch-sandbox';
+    const BASE = 'sandbox-base';
 
     const pushBase = (file: string, message: string): void => {
         git(fx.work(), 'checkout', '-B', BASE, `origin/${BASE}`);

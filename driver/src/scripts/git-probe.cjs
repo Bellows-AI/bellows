@@ -333,7 +333,7 @@ try {
     git('rev-parse', '--is-inside-work-tree');
     out.cloned = true;
     out.branch = git('branch', '--show-current');
-    // A claim that names its base (BASE_BRANCH, a batch task's target) compares against it instead.
+    // A claim that names its base (BASE_BRANCH) compares against it instead.
     try {
         out.defaultBranch =
             process.env.BASE_BRANCH ||

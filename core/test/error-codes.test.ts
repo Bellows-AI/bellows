@@ -17,7 +17,7 @@ describe('ERROR_CODES', () => {
         expect(ERROR_CODES.RESULT_BUNDLE_UNAVAILABLE).toBe('RESULT_BUNDLE_UNAVAILABLE');
     });
 
-    it('carries the batch launch check’s unknown-executor refusal', () => {
+    it('carries the unknown-executor refusal', () => {
         expect(ERROR_CODES.UNKNOWN_EXECUTOR).toBe('UNKNOWN_EXECUTOR');
     });
 
@@ -49,10 +49,6 @@ describe('ERROR_CODES', () => {
 
     it('carries the runner-class refusal the executor dialog branches on', () => {
         expect(ERROR_CODES.BAD_RUNNER_CLASS).toBe('BAD_RUNNER_CLASS');
-    });
-
-    it('carries the disabled-batches answer the web and CLI branch on', () => {
-        expect(ERROR_CODES.BATCHES_DISABLED).toBe('BATCHES_DISABLED');
     });
 
     it('carries the replay cap refusal the replay route answers with', () => {

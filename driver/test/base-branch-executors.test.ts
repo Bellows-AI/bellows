@@ -16,7 +16,7 @@ import { REPO_ROOT, readRepoFile } from './fixtures/repo-files.js';
 import { k8sSyncStep } from './k8s-sync-step.js';
 
 /**
- * A claim that names its base branch (a batch task's target) on BOTH executors: the startup sync
+ * A claim that names its base branch on BOTH executors: the startup sync
  * carries BASE_BRANCH as a literal on docker and kubernetes alike, and a claim without one, or
  * with a value no branch can have, carries none.
  */
@@ -51,7 +51,7 @@ const base: BoardJob = {
     repo: 'Bellows-AI/bellows',
     env: {},
 };
-const onSandbox: BoardJob = { ...base, baseBranch: 'batch-sandbox' };
+const onSandbox: BoardJob = { ...base, baseBranch: 'sandbox-base' };
 const malformed: BoardJob = { ...base, baseBranch: '-x;rm' };
 
 /** The env of the sync step the docker runner submits to the attempt's supervisor for `job`. */
@@ -84,11 +84,11 @@ const k8sSyncEnv = async (job: BoardJob): Promise<Record<string, string>> => (aw
 
 describe('the startup sync of a claim with a base branch', () => {
     it('on docker: BASE_BRANCH in the sync step’s env', async () => {
-        expect(await dockerSync(onSandbox)).toMatchObject({ BASE_BRANCH: 'batch-sandbox' });
+        expect(await dockerSync(onSandbox)).toMatchObject({ BASE_BRANCH: 'sandbox-base' });
     });
 
     it('on kubernetes: the same literal, in the sync step’s env', async () => {
-        expect(await k8sSyncEnv(onSandbox)).toMatchObject({ BASE_BRANCH: 'batch-sandbox' });
+        expect(await k8sSyncEnv(onSandbox)).toMatchObject({ BASE_BRANCH: 'sandbox-base' });
     });
 
     it.each([
@@ -108,17 +108,17 @@ describe('the run of a claim with a base branch', () => {
             .env as { name: string; value?: string }[];
 
     it('hands the agent BELLOWS_BASE_BRANCH on both executors, never BASE_BRANCH', () => {
-        expect(dockerRun(onSandbox)).toContain('BELLOWS_BASE_BRANCH=batch-sandbox');
+        expect(dockerRun(onSandbox)).toContain('BELLOWS_BASE_BRANCH=sandbox-base');
         expect(dockerRun(onSandbox).some((arg) => arg.startsWith('BASE_BRANCH='))).toBe(false);
         const env = k8sRunEnv(onSandbox);
-        expect(env).toEqual(expect.arrayContaining([{ name: 'BELLOWS_BASE_BRANCH', value: 'batch-sandbox' }]));
+        expect(env).toEqual(expect.arrayContaining([{ name: 'BELLOWS_BASE_BRANCH', value: 'sandbox-base' }]));
         expect(env.map((entry) => entry.name)).not.toContain('BASE_BRANCH');
     });
 
     it('hands it to an opencode run too', () => {
         const opencode = { ...onSandbox, executorType: 'opencode' } as BoardJob;
         const argv = dockerArgs(loadDriverConfig({}), opencode, null, { envFile: '/tmp/env-file' });
-        expect(argv).toContain('BELLOWS_BASE_BRANCH=batch-sandbox');
+        expect(argv).toContain('BELLOWS_BASE_BRANCH=sandbox-base');
     });
 
     it('hands none without one', () => {

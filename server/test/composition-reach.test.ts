@@ -36,7 +36,7 @@ const INFRASTRUCTURE: Record<string, RegExp[]> = {
         /^\.\/agents\/comment-trigger\.js$/,
         /^\.\/routes\/agent-invoke\.js$/,
         /^\.\/areas\//,
-        /^\.\/(app|batch-loops|config|identifiers|log|metrics|orgs|shutdown)\.js$/,
+        /^\.\/(app|config|identifiers|log|metrics|orgs|pr-reader|shutdown)\.js$/,
         /^\.\/auth\/(github|oauth-sweep|membership-guard|driver-credentials|org-key)\.js$/,
         /^\.\/artifacts\/(backend|fs-store)\.js$/,
         /^\.\/attachments\/attachment-collector\.js$/,
@@ -93,9 +93,6 @@ describe('OrgRuntime', () => {
 const KEYS_TODAY = [
     'artifacts',
     'attachments',
-    'batchMerger',
-    'batchObserver',
-    'batches',
     'commerce',
     'connectionGrants',
     'connections',

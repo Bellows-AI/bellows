@@ -475,39 +475,6 @@
 │   /api/tasks (HEAD)
 │   • (onRequest) ["anonymous()"]
 │   • (onSend) ["anonymous()","headRouteOnSendHandler()"]
-├── /api/batches (POST, GET)
-│   • (onRequest) ["anonymous()","anonymous()"]
-│   • (onSend) ["anonymous()"]
-│   /api/batches (HEAD)
-│   • (onRequest) ["anonymous()","anonymous()"]
-│   • (onSend) ["anonymous()","headRouteOnSendHandler()"]
-│   └── /:id (GET, PUT)
-│       • (onRequest) ["anonymous()","anonymous()"]
-│       • (onSend) ["anonymous()"]
-│       /:id (HEAD)
-│       • (onRequest) ["anonymous()","anonymous()"]
-│       • (onSend) ["anonymous()","headRouteOnSendHandler()"]
-│       ├── /report (GET)
-│       │   • (onRequest) ["anonymous()","anonymous()"]
-│       │   • (onSend) ["anonymous()"]
-│       │   /report (HEAD)
-│       │   • (onRequest) ["anonymous()","anonymous()"]
-│       │   • (onSend) ["anonymous()","headRouteOnSendHandler()"]
-│       ├── /validate (POST)
-│       │   • (onRequest) ["anonymous()","anonymous()"]
-│       │   • (onSend) ["anonymous()"]
-│       ├── /start (POST)
-│       │   • (onRequest) ["anonymous()","anonymous()"]
-│       │   • (onSend) ["anonymous()"]
-│       ├── /tasks/:key/retry (POST)
-│       │   • (onRequest) ["anonymous()","anonymous()"]
-│       │   • (onSend) ["anonymous()"]
-│       ├── /tasks/:key/accept (POST)
-│       │   • (onRequest) ["anonymous()","anonymous()"]
-│       │   • (onSend) ["anonymous()"]
-│       └── /cancel (POST)
-│           • (onRequest) ["anonymous()","anonymous()"]
-│           • (onSend) ["anonymous()"]
 ├── /api/env (GET)
 │   • (onRequest) ["anonymous()"]
 │   • (onSend) ["anonymous()"]

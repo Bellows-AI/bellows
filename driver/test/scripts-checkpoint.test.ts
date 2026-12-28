@@ -478,8 +478,8 @@ describe.skipIf(!hasGit())('the checkpoint script in a partial clone', () => {
         const { work, bare } = makeOrigin(dir);
         git(bare, 'config', 'uploadpack.allowFilter', 'true');
         git(bare, 'config', 'uploadpack.allowAnySHA1InWant', 'true');
-        // A batch base two commits ahead of main on one file: the clone's checkout fetches only the newer blob.
-        git(work, 'checkout', '-b', 'batch-base');
+        // A base two commits ahead of main on one file: the clone's checkout fetches only the newer blob.
+        git(work, 'checkout', '-b', 'sandbox-ahead');
         writeFileSync(join(work, 'a.txt'), 'v1\n');
         git(work, 'add', 'a.txt');
         git(work, 'commit', '-m', 'a v1');
@@ -489,11 +489,11 @@ describe.skipIf(!hasGit())('the checkpoint script in a partial clone', () => {
         writeFileSync(join(work, 'other.txt'), 'main moved\n');
         git(work, 'add', 'other.txt');
         git(work, 'commit', '-m', 'main moves');
-        git(work, 'push', '--quiet', `file://${bare}`, 'main', 'batch-base');
+        git(work, 'push', '--quiet', `file://${bare}`, 'main', 'sandbox-ahead');
 
         const clone = join(dir, 'task', 'factory');
         execFileSync('git', ['clone', '--quiet', '--filter=blob:none', '--no-checkout', `file://${bare}`, clone]);
-        git(clone, 'checkout', '--quiet', '-b', 'factory/root', 'origin/batch-base');
+        git(clone, 'checkout', '--quiet', '-b', 'factory/root', 'origin/sandbox-ahead');
         writeFileSync(join(clone, 'task.txt'), 'unpushed work\n');
         git(clone, 'add', 'task.txt');
         git(clone, 'commit', '-m', 'task commit');
@@ -507,10 +507,15 @@ describe.skipIf(!hasGit())('the checkpoint script in a partial clone', () => {
         );
 
         const outDir = join(dir, 'out');
-        const verdict = runCheckpoint({ CHECKOUT: clone, BRANCH: 'factory/root', BASE: 'batch-base', OUT_DIR: outDir });
+        const verdict = runCheckpoint({
+            CHECKOUT: clone,
+            BRANCH: 'factory/root',
+            BASE: 'sandbox-ahead',
+            OUT_DIR: outDir,
+        });
 
         expect(verdict).toMatchObject({ ok: true, state: 'complete' });
-        expect(verdict.header).toMatchObject({ base: 'batch-base', defaultBranch: null });
+        expect(verdict.header).toMatchObject({ base: 'sandbox-ahead', defaultBranch: null });
         expect(verdict.header?.prerequisites).toHaveLength(Object.keys(refs).length);
         expect(verdict.header?.prerequisites).toEqual(
             expect.arrayContaining(Object.entries(refs).map(([ref, sha]) => ({ ref, sha })))

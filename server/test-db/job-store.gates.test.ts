@@ -88,7 +88,7 @@ describe.runIf(enabled)('the execution plan on the job store', () => {
         expect(claim?.services).toEqual(services);
         expect(claim?.planRevision).toBe(REVISION);
         expect(claim?.planRefusal).toBeNull();
-        // The reader is asked for the claimed repo at the thread's base branch — none outside a batch.
+        // The reader is asked for the claimed repo at the thread's base branch — none when the root named none.
         expect(asked).toEqual([['acme/web', null]]);
     });
 

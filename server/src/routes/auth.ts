@@ -463,8 +463,6 @@ export const authRoutes =
                 mode: auth.mode,
                 // Whether this board serves MCP: the account page shows the connected apps only when it does.
                 mcp: config.mcp.enabled,
-                // Whether batches are enabled: the SPA shows the Batches pages only when they are.
-                batches: config.batches.enabled,
                 // Where this board runs: cloud settings explain why an OAuth token is refused.
                 deploymentMode: config.deploymentMode,
                 // Which GitHub credential this board runs on: the SPA flags a PAT board (docs/configuration.md).

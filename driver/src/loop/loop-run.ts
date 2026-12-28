@@ -595,7 +595,7 @@ function gateHistory(rt: LoopRuntime, gateSession: GateSession | null): readonly
  * A launch the board refused in the claim itself: the executor selection, then the selected
  * skills, then the execution plan (a `.bellows.yaml` that does not resolve at the
  * claimed revision, or services that cannot share one pod). All `config`: the member fixes the
- * settings, the selection or the file and retries, and a batch asks a person instead of retrying
+ * settings, the selection or the file and retries, and the board asks a person instead of retrying
  * it as infrastructure. True when the task was failed here and nothing may launch — no sync, no
  * service, no gate environment, no agent.
  */

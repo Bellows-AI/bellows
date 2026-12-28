@@ -1,5 +1,5 @@
-import { READ_BINDING, sameRepo } from '@factory-ai/core/batch';
-import type { PrFacts } from '@factory-ai/core/batch';
+import { READ_BINDING, sameRepo } from '@factory-ai/core/pr';
+import type { PrFacts } from '@factory-ai/core/pr';
 import { createHash } from 'node:crypto';
 import type { Sql, TransactionSql } from 'postgres';
 import {
@@ -10,7 +10,7 @@ import {
     readFacts,
     type PrReader,
     type ReadPause,
-} from './batch-pr-observer.js';
+} from './pr-reader.js';
 import type { PrLifecycleStore } from './db/pr-lifecycle-store.js';
 import {
     claimDue,
@@ -23,8 +23,8 @@ import { logger } from './log.js';
 
 /**
  * The PR follower (docs/workflows.md): the periodic PR read behind the two paths that only a
- * webhook drove — a parked block wait on a PR, and the merged-PR close of a non-batch thread. It
- * reads through the batch observer's reader, backoff and rate-limit pause and applies exactly what
+ * webhook drove — a parked block wait on a PR, and the merged-PR close of a thread. It
+ * reads through `pr-reader.ts`'s reader, backoff and rate-limit pause and applies exactly what
  * the webhook would have, idempotently: the webhook stays the fast path, and a pass after it
  * changes nothing. A failed read changes nothing and is retried on the backoff.
  */
@@ -36,13 +36,13 @@ export interface PrFollowerDeps {
     /** Absent offline: nothing is followed. */
     reader?: PrReader | undefined;
     prs: Pick<PrLifecycleStore, 'cancelForRepoPr' | 'foldObservedActivity'>;
-    /** Records a merge GitHub reports: the job store's `closeMergedPr`, the batch observer's own hand-off. */
+    /** Records a merge GitHub reports: the job store's `closeMergedPr`. */
     recordMerge: (repo: string, prNumber: number, deliveryId: string, mergedAt: Date | undefined) => Promise<unknown>;
     now?: (() => Date) | undefined;
     concurrency?: number | undefined;
     /** How far a newly followed PR's first read is spread; the follow interval when absent. */
     spreadMs?: number | undefined;
-    /** The org's rate-limit pause, shared with the batch observer. */
+    /** The org's rate-limit pause. */
     pause?: ReadPause | undefined;
 }
 

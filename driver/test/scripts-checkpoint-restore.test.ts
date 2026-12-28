@@ -370,18 +370,18 @@ describe.skipIf(!hasGit())('the checkpoint restore script', () => {
     });
 
     it('fetches the claim base branch into the restored tree', async () => {
-        git(fx.work(), 'push', 'origin', 'main:refs/heads/batch-sandbox');
+        git(fx.work(), 'push', 'origin', 'main:refs/heads/sandbox-base');
         const sandbox = git(fx.work(), 'rev-parse', 'main');
         workedTree();
         const { stream, chunks } = checkpointStream();
         const { url } = await serve(stream);
 
-        expect(await restore(chunks, url, { BASE_BRANCH: 'batch-sandbox' })).toMatchObject({
+        expect(await restore(chunks, url, { BASE_BRANCH: 'sandbox-base' })).toMatchObject({
             ok: true,
             restored: true,
         });
 
-        expect(git(restoredTree(), 'rev-parse', 'origin/batch-sandbox')).toBe(sandbox);
+        expect(git(restoredTree(), 'rev-parse', 'origin/sandbox-base')).toBe(sandbox);
     });
 
     it('falls back to the task branch when the header names an invalid branch', async () => {

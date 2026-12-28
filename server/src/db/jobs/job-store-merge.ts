@@ -7,7 +7,6 @@
 
 import { waitAdvisoryXactLock } from '../pool.js';
 import type { Sql, TransactionSql } from 'postgres';
-import { backsBatchTask } from './job-store-rows.js';
 import { queueReclaimIfThreadDone } from './job-store-reclaim-queue.js';
 import { lockRootRowsInTx, lockThreadRootInTx } from '../connection-bindings.js';
 import type { JobStoreContext } from './job-store-context.js';
@@ -179,8 +178,6 @@ async function applyMergeCloseToRoot(tx: TransactionSql, ctx: JobStoreContext, r
         select 1 as one from job where org_id = ${orgId} and id = ${rootJobId} and is_replay
     `;
     if (replayRow) return false;
-    // A batch task's PR merge is the batch's gate to judge, not a Done: the thread stays retryable.
-    if (await backsBatchTask(tx, orgId, rootJobId)) return false;
 
     const [marked] = await tx<{ root_job_id: string }[]>`
         insert into job_merge_close (org_id, root_job_id)

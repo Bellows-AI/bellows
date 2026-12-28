@@ -357,7 +357,7 @@ describe.skipIf(!hasGit())('the task checkout script (START_REVISION)', () => {
     it('starts at the revision although the claim base branch is gone', () => {
         const start = headOfOrigin();
 
-        expect(runScript({ ...fx.syncEnv(), START_REVISION: start, BASE_BRANCH: 'deleted-batch' })).toMatchObject({
+        expect(runScript({ ...fx.syncEnv(), START_REVISION: start, BASE_BRANCH: 'deleted-branch' })).toMatchObject({
             ok: true,
             reason: null,
         });

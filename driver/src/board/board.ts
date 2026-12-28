@@ -197,8 +197,8 @@ export interface BoardJob extends ClaimSkills {
     taskGeneration?: number | undefined;
     taskRestore?: TaskRestore | undefined;
     /**
-     * The branch the run bases its checkout and its PR on — a batch task's target branch. Absent
-     * outside a batch, where the remote default (`origin/HEAD`) is the base. Copied from the
+     * The branch the run bases its checkout and its PR on — the branch the task was created on. Absent
+     * when it named none, where the remote default (`origin/HEAD`) is the base. Copied from the
      * board's claim, never imported; read through `baseBranchOf`, which drops a malformed value.
      */
     baseBranch?: string | null;

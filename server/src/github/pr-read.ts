@@ -12,11 +12,11 @@ import {
     type CheckItem,
     type PrFacts,
     type ReadErrorKind,
-} from '@factory-ai/core/batch';
+} from '@factory-ai/core/pr';
 import { GitHubAppError } from './app-token.js';
 
 /**
- * The installation-authenticated read of a task's PR (docs/batches.md): state, target, head, the
+ * The installation-authenticated read of a task's PR (docs/workflows.md): state, target, head, the
  * required contexts and every check on the head, as `PrFacts`. Facts only — what they mean is
  * core's `assessPullRequest`. A failure is a `GitHubReadError` naming the kind, because an
  * unreachable or forbidden PR must never read as a passing one.
@@ -310,15 +310,6 @@ export async function readPullRequest(call: ApiCall, repo: string, number: numbe
     };
 }
 
-/** The target branch as it stands: its tip, whether it holds given commits, and the tip's own checks. */
-export interface BranchState {
-    headSha: string;
-    /** Whether the tip contains each asked commit, by sha. */
-    contains: Record<string, boolean>;
-    requiredContexts: string[] | null;
-    checks: CheckItem[];
-}
-
 /**
  * The tip commit of a branch: null only when GitHub confirms the branch is absent (404). A refusal
  * (403) or an answer without a tip sha is inconclusive and throws — never an "absent" verdict.
@@ -374,44 +365,4 @@ export async function readPrMergeBase(call: ApiCall, repo: string, number: numbe
         if (e instanceof GitHubReadError && e.kind === READ_NOT_FOUND) return null;
         throw e;
     }
-}
-
-/** Whether `head` descends from `sha`: GitHub's compare says `ahead` or `identical`. An unknown commit is not contained. */
-async function containsCommit(call: ApiCall, base: string, sha: string, head: string): Promise<boolean> {
-    if (sha === head) return true;
-    try {
-        const body = (await call(`${base}/compare/${sha}...${head}`)) as { status?: string };
-        return body.status === 'ahead' || body.status === 'identical';
-    } catch (e) {
-        if (e instanceof GitHubReadError && e.kind === READ_NOT_FOUND) return false;
-        throw e;
-    }
-}
-
-/**
- * What a stage's combined verification reads (docs/batches.md): the target's tip, whether each
- * merge commit is on it, and the checks on that tip against what the target requires. A tip that
- * cannot be read is a read error, never a pass.
- */
-export async function readBranchState(
-    call: ApiCall,
-    repo: string,
-    branch: string,
-    shas: readonly string[]
-): Promise<BranchState> {
-    const base = `/repos/${repo}`;
-    const requirements = await readRequirements(call, base, branch);
-    const headSha = requirements.targetSha;
-    if (headSha === null) throw new GitHubReadError(`branch ${branch} of ${repo} could not be read`, READ_NOT_FOUND);
-    const [runs, statuses, held] = await Promise.all([
-        readCheckRuns(call, base, headSha),
-        readStatuses(call, base, headSha),
-        Promise.all(shas.map(async (sha) => [sha, await containsCommit(call, base, sha, headSha)] as const)),
-    ]);
-    return {
-        headSha,
-        contains: Object.fromEntries(held),
-        requiredContexts: requirements.contexts,
-        checks: [...runs, ...statuses],
-    };
 }

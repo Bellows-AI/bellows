@@ -75,12 +75,12 @@ describe('the kubernetes runner restoring a task volume', () => {
     });
 
     it('passes the claim base branch to the restore step', async () => {
-        const run = await k8sSyncRun(job({ baseBranch: 'batch-sandbox' }), {
+        const run = await k8sSyncRun(job({ baseBranch: 'sandbox-base' }), {
             checkpoints: board(FOUND),
             answer: () => OK,
         });
         expect(run.steps[0]?.id).toMatch(/-restore$/);
-        expect(run.steps[0]?.env).toMatchObject({ BASE_BRANCH: 'batch-sandbox' });
+        expect(run.steps[0]?.env).toMatchObject({ BASE_BRANCH: 'sandbox-base' });
     });
 
     it('deletes the older claim only after the restore reports ok', async () => {

@@ -1,10 +1,17 @@
 /**
- * The batch PR observer's pure decisions (docs/batches.md): what GitHub's facts about a task's PR
- * mean, when to look again, and which findings a recovery may act on. No I/O — the board reads the
- * provider outside any lock, asks here, and commits the answer only if the task is still bound to
- * what was read. Observation supplies facts; recovery (batch-recovery.ts) decides what to do.
+ * The PR follower's pure decisions: what GitHub's facts about a task's PR mean and when to look
+ * again. No I/O — the board reads the provider outside any lock, asks here, and commits the answer
+ * only if the task is still bound to what was read.
  */
-import { BATCH_RETRY_BACKOFF_BASE_MS, MAX_EVIDENCE_ITEMS, recoveryBackoffMs } from './batch-recovery.js';
+
+/** Bounds on the evidence a person reads. */
+export const MAX_EVIDENCE_ITEMS = 20;
+
+/** Backoff before the next look after a failed read: doubles from the base, capped. */
+const READ_BACKOFF_BASE_MS = 60_000;
+const READ_BACKOFF_MAX_MS = 900_000;
+const readBackoffMs = (n: number): number =>
+    Math.min(READ_BACKOFF_BASE_MS * 2 ** Math.max(0, n - 1), READ_BACKOFF_MAX_MS);
 
 export const PR_OPEN = 'open';
 export const PR_CLOSED = 'closed';
@@ -74,7 +81,7 @@ const TRANSIENT_READ_ERRORS: readonly string[] = [READ_RATE_LIMITED, READ_TRANSP
 export const isTransientReadError = (kind: string): boolean => TRANSIENT_READ_ERRORS.includes(kind);
 
 /** The refresh cadence of an eligible active PR. */
-export const OBSERVE_INTERVAL_MS = BATCH_RETRY_BACKOFF_BASE_MS;
+export const OBSERVE_INTERVAL_MS = READ_BACKOFF_BASE_MS;
 /** Mergeability is computed lazily by GitHub; an unanswered one is asked again soon. */
 export const OBSERVE_MERGEABILITY_RETRY_MS = 20_000;
 
@@ -250,7 +257,7 @@ export function nextObservationDelayMs(
     state: { ok: true; mergeabilityUnknown: boolean } | { ok: false; failures: number; retryAfterMs: number | null }
 ): number {
     if (state.ok) return state.mergeabilityUnknown ? OBSERVE_MERGEABILITY_RETRY_MS : OBSERVE_INTERVAL_MS;
-    return Math.max(recoveryBackoffMs(state.failures), state.retryAfterMs ?? 0);
+    return Math.max(readBackoffMs(state.failures), state.retryAfterMs ?? 0);
 }
 
 /** Whether `a` and `b` name one repository: GitHub owner/name is case-insensitive. */

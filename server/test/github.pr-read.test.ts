@@ -1,4 +1,4 @@
-import { assessPullRequest } from '@factory-ai/core/batch';
+import { assessPullRequest } from '@factory-ai/core/pr';
 import { describe, expect, it } from 'vitest';
 import type { GitHubConfig } from '../src/config.js';
 import { createGitHubAppClient } from '../src/github/app-client.js';
@@ -9,7 +9,7 @@ import { fakeArtifacts, JOB, manifest, ref, stream, type FakeStream } from './he
 
 /**
  * The real client over a fake GitHub: which endpoints a PR read touches, how each status maps to
- * a read error, and what the facts say. What a fake cannot prove is in docs/batches.md: a hosted
+ * a read error, and what the facts say. What a fake cannot prove: a hosted
  * merge queue, an App without the right permissions, or protection only an admin token can read.
  */
 const API = 'https://api.github.test';

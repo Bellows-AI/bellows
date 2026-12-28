@@ -345,17 +345,6 @@ describe.skipIf(!enabled)('an upgrade that commits after the pass took its org',
         `;
         expect(left.map((row) => row.days)).toEqual([8, 179]);
     });
-
-    it('keeps an empty batch the longer window covers', async () => {
-        const [draft] = await db.sql<{ id: string }[]>`
-            insert into batch (org_id, plan_version, title, policy, concurrency, updated_at)
-            values (${org}, 1, 'draft', 'human', 1, now() - interval '30 days') returning id
-        `;
-        const racing = hookedAt('select b.id from batch b', () => upgradeTo(180));
-        await pass({ sql: racing.sql, writeDrainMs: 0 });
-        expect(racing.fired()).toBe(true);
-        expect(await db.sql`select 1 from batch where id = ${draft!.id}`).toHaveLength(1);
-    });
 });
 
 describe.skipIf(!enabled)('the org lease', () => {

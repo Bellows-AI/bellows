@@ -235,7 +235,7 @@ export function setupDecision(halt: SetupHalt): EndDecision {
  * spent interruption budget. The board recovers an expired lease as an interruption while it can,
  * and retires the job `dead` with no output once it cannot, so that LAST attempt (`lastAttempt` on
  * the claim) reports a failed verdict carrying `reason` instead: the reason is what `job
- * investigate`, the web and a batch report show.
+ * investigate`, and the web show.
  */
 export function leaveDecision(job: BoardJob, reason: string, exitCode: number | null, logReason: string): EndDecision {
     return setupDecision(leaveConclusion(job, reason, exitCode, logReason));
