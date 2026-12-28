@@ -4,14 +4,15 @@ import type { Sleep } from '../poll.js';
 import { awaitThreadClear } from '../thread-fence.js';
 import { CONTAINER_ID, type ExecDocker, readDocker, tabRows } from './docker-runner-support.js';
 
-/** The states of a container that is over; one only `created` may still be started. */
+/** The states of a container that is over, and those of one that is not: one only `created` may still be started. */
 const OVER: readonly string[] = ['exited', 'dead'];
+const HOLDS: readonly string[] = ['created', 'running', 'paused', 'restarting', 'removing'];
 const FORMAT = `{{.ID}}\t{{.State}}\t{{.Label "${JOB_LABEL}"}}`;
 const FIELDS = 3;
 
 const rowsOf = (stdout: string): string[][] | null => {
     const rows = tabRows(FIELDS, CONTAINER_ID)(stdout);
-    return rows?.every(([, state, job]) => state && job) ? rows : null;
+    return rows?.every(([, state = '', job]) => job && (OVER.includes(state) || HOLDS.includes(state))) ? rows : null;
 };
 
 /** `awaitThreadClear` over the daemon's containers: the thread's other jobs' that are not over. */
