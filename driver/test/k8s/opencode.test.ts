@@ -248,7 +248,7 @@ describe('the kubernetes runner under opencode', () => {
                 return Promise.resolve({ status: 200, body: '{}' });
             }
             if (path.startsWith(`${jobsPath(namespace)}?`)) return ok({ items: [] });
-            if (path.startsWith(`${ns}/pods?`) && decodeURIComponent(path).includes('factory.job=')) {
+            if (path.startsWith(`${ns}/pods?`) && /factory\.(job|thread)=/.test(decodeURIComponent(path))) {
                 return ok({ items: [] });
             }
             if (path.startsWith(`${ns}/services?`) || path.startsWith(`${ns}/services/`)) {

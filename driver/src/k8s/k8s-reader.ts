@@ -1,8 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { BoardJob } from '../board/board.js';
-import { FINISHED_PHASES } from './k8s-adopt.js';
 import { deleteJob, jobPodsPath } from './k8s-auxspec.js';
-import { asPod } from './k8s-pod-shapes.js';
+import { asPod, FINISHED_PHASES } from './k8s-pod-shapes.js';
 import { jobsPath, readerJobSpec, runnerName } from './k8s-podspec.js';
 import { readJobPodVerdict, readJobStatus, readList, timedOutOf } from './k8s-poll.js';
 import { boundedBy, HTTP_ERROR_STATUS, POLL_MS, withSignal } from './k8s-transport.js';

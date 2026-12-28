@@ -55,13 +55,20 @@ function runningServicesPs(calls: readonly string[][]): { stdout: string } {
     };
 }
 
+/** The thread fence's listing (its states and jobs) of one running container of the thread's root job, the suite's. */
+const threadListing = (args: string[], id: string): string | null => {
+    const thread = args.find((arg) => arg.startsWith('label=factory.thread='))?.split('=')[2];
+    return thread === undefined ? null : `${id}\trunning\t${thread}\n`;
+};
+
 /**
  * A `ps` answer naming one container: the fence's `--format` listing renders each id beside its
  * lease label — an older attempt's, as every container of a job carries one — a bare `-q`/`-aq`
  * listing the id alone.
  */
 const psListing = (args: string[], id: string): string =>
-    args.includes('--format') ? `${id}\taaaaaaaa-1111-4111-8111-aaaaaaaaaaaa\t0\n` : `${id}\n`;
+    threadListing(args, id) ??
+    (args.includes('--format') ? `${id}\taaaaaaaa-1111-4111-8111-aaaaaaaaaaaa\t0\n` : `${id}\n`);
 
 /** The suite's job with no services on the claim, for the block below that shadows `job`. */
 const baseJob = job;
@@ -97,7 +104,9 @@ describe('auxiliary services (RUNNER_SERVICES)', () => {
             // The attempt's own service: what the fence's lease-labelled listing shows for it.
             if (args[0] === 'ps')
                 return {
-                    stdout: args.includes('--format') ? `c0ffee000001\t${job.leaseToken}\t1\n` : 'c0ffee000001\n',
+                    stdout:
+                        threadListing(args, 'c0ffee000001') ??
+                        (args.includes('--format') ? `c0ffee000001\t${job.leaseToken}\t1\n` : 'c0ffee000001\n'),
                 };
             // The task supervisor finalized: the group's `wait` answers its exit status.
             if (args[0] === 'wait') return { stdout: '0\n' };
@@ -415,6 +424,8 @@ describe('auxiliary services (RUNNER_SERVICES)', () => {
     // Issue #773: no network is an attempt's, so the fence lists none.
     it("run()'s fence spares this attempt's own containers, and lists no network", async () => {
         const exec = vitest.fn(async (args: string[]) => {
+            const thread = threadListing(args, 'b0b0b0b0b001');
+            if (thread !== null) return { stdout: thread };
             if (args[0] === 'ps' && args.includes('--format')) {
                 return {
                     stdout: `b0b0b0b0b001\t${job.leaseToken}\t1\nb0b0b0b0b002\taaaaaaaa-1111-4111-8111-aaaaaaaaaaaa\t0\n`,
@@ -935,6 +946,9 @@ describe('auxiliary services (RUNNER_SERVICES)', () => {
         let psCount = 0;
         const exec = vitest.fn(async (args: string[]) => {
             if (isServiceRun(args)) return { stdout: '' };
+            // The thread fence's two looks per run are no part of the count below.
+            const thread = threadListing(args, 'a6a6a6a6a6a6');
+            if (thread !== null) return { stdout: thread };
             if (args[0] === 'ps') {
                 psCount++;
                 // ps #1 is A's entry fence; ps #2 is A's fence-half teardown; ps #3 is A's

@@ -281,6 +281,15 @@ export function labelDaemon({
         // The fence's `--format` asks for each object's attempt labels beside its name or its id, as
         // docker renders it: a container's id is the daemon's 12 hex characters, never its name.
         const format = args[args.indexOf('--format') + 1] ?? '';
+        // The thread fence's listing: each container's state (`state` in the map, running unless set) and job.
+        if (format.includes('{{.State}}')) {
+            return {
+                stdout: [...entries.entries()]
+                    .filter(([, labels]) => matches(labels, filters))
+                    .map(([name, labels]) => [idOf(name), labels.state ?? 'running', labels['factory.job']].join('\t'))
+                    .join('\n'),
+            };
+        }
         const withLease = format.includes('factory.lease');
         const first = (name: string): string => (format.startsWith('{{.ID}}') ? idOf(name) : name);
         return {

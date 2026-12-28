@@ -256,7 +256,7 @@ describe('the attempt fences have exactly one owner (issue #472)', () => {
         const blocked = new LeftoverTerminating('the leftover pod p on node n is still terminating after its delete');
         const expected = {
             halt: 'interrupt',
-            reason: `the claim waits for a leftover still terminating: ${blocked.message}`,
+            reason: `the claim waits for an earlier runner to end: ${blocked.message}`,
             refused: true,
             blocked: true,
         };

@@ -97,7 +97,7 @@ describe('adoptStep', () => {
 
         expect(answer).toEqual({
             halt: 'interrupt',
-            reason: 'the claim waits for a leftover still terminating: the leftover pod p on node n is still terminating after its delete',
+            reason: 'the claim waits for an earlier runner to end: the leftover pod p on node n is still terminating after its delete',
             refused: true,
             blocked: true,
         });

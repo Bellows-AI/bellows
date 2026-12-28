@@ -100,3 +100,6 @@ export const validCounters = (status: Record<string, unknown>): boolean =>
         (Array.isArray(status.conditions) &&
             status.conditions.every((c) => isRecord(c) && typeof c.type === 'string'))) &&
     ['succeeded', 'failed', 'active'].every((field) => status[field] === undefined || isCount(status[field]));
+
+/** A runner pod that ran to its end — `Succeeded` or `Failed` — writes nothing any more. */
+export const FINISHED_PHASES: readonly string[] = ['Succeeded', 'Failed'];
