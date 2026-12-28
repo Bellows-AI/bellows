@@ -11,7 +11,7 @@ npx tla specs/task-volume/TaskVolume.tla -config specs/task-volume/LateDeleteAdo
 
 `npx vitest run core/test/tla-specs.test.ts` runs them all.
 
-## The race (BEL-932)
+## The race
 
 The reaper's last read and its delete are separate steps, `Reread` and `Delete`. The delete used to name only the
 volume's `uid`, which an adoption does not change. `LateDeleteAdopted.cfg` ends with
@@ -43,13 +43,13 @@ Both protocols run under the same bounds: 5 claims, 3 versions of the work, 3 ge
 ## Model and code
 
 This is a model, not a proof of the code: nothing derives one from the other. For the wider pilot on task state
-transitions (BEL-823) it covers the volume's part of a claim and a finish, not the transitions of the job row.
+transitions it covers the volume's part of a claim and a finish, not the transitions of the job row.
 
 | Step | Code | Gap |
 | --- | --- | --- |
 | `Scan`, `Reread` | `driver/src/reaper.ts` | the first read of the board is part of `Scan` |
 | `Delete` | `driver/src/k8s/k8s-reaper.ts` | all generations go in one step; the code sends one delete each |
-| `Claim` | `driver/src/task-restore.ts`, `driver/src/k8s/k8s-task-volume.ts` | listing and stamping are one step, so a delete between them (BEL-970) is tested in `driver/test/k8s-reaper.test.ts` instead |
+| `Claim` | `driver/src/task-restore.ts`, `driver/src/k8s/k8s-task-volume.ts` | listing and stamping are one step, so a delete between them is tested in `driver/test/k8s-reaper.test.ts` instead |
 | `touch` | `resourceVersion` in `driver/src/k8s/k8s-reaper.ts` | anything may move a real `resourceVersion`, which only delays a delete |
 
 The race runs against the real reaper and volume code in `driver/test/k8s-reaper.test.ts`.
