@@ -141,10 +141,14 @@ export const ORCHESTRATION_TOOL_NAMES: readonly string[] = [
     'stop_task',
 ];
 
-/** The tools one caller is offered: a task principal only the orchestration tools. */
+/** The tools one caller is offered: a task principal only the orchestration tools its scopes allow, so a replay reads. */
 export const toolsForCaller = (caller: Caller | null, batchesEnabled: boolean): readonly Tool[] =>
     caller?.task
-        ? toolsFor(batchesEnabled).filter((tool) => ORCHESTRATION_TOOL_NAMES.includes(tool.name))
+        ? toolsFor(batchesEnabled).filter(
+              (tool) =>
+                  ORCHESTRATION_TOOL_NAMES.includes(tool.name) &&
+                  requiredScopes(tool).every((scope) => holds(caller, scope))
+          )
         : toolsFor(batchesEnabled);
 
 /** Registers every tool on a per-request server. */

@@ -37,6 +37,7 @@ describe('attempt of gateway token', () => {
             execution_user_id: null,
             claim_seq: '1',
             review: false,
+            agent: false,
             replay_scope: false,
             current: 't',
             running: true,
@@ -44,6 +45,11 @@ describe('attempt of gateway token', () => {
         };
         const { sql } = stubOf([row]);
         await expect(createAttemptOfGatewayToken({ sql })(TOKEN)).rejects.toThrow('non-boolean');
+    });
+
+    it('rejects a row that does not say whether an agent started the thread', async () => {
+        const row = { claim_seq: '1', review: false, replay_scope: false, current: true, running: true, live: true };
+        await expect(createAttemptOfGatewayToken({ sql: stubOf([row]).sql })(TOKEN)).rejects.toThrow('non-boolean');
     });
 
     it('answers isReplay from the replay flag of the row', async () => {
@@ -56,6 +62,7 @@ describe('attempt of gateway token', () => {
             execution_user_id: 'u',
             claim_seq: '1',
             review: false,
+            agent: false,
             current: true,
             running: true,
             live: true,

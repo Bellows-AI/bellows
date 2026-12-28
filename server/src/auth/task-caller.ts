@@ -1,7 +1,8 @@
 import { ERROR_CODES } from '@factory-ai/core/contract';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { AttemptOfGatewayToken } from '../db/attempt-of-gateway-token.js';
-import { GATEWAY_TOKEN_PREFIX } from '../db/gateway-token.js';
+import { boardAccessOf } from '../db/board-access.js';
+import { GATEWAY_TOKEN_PATTERN, GATEWAY_TOKEN_PREFIX } from '../db/gateway-token.js';
 import { setAuthInfo } from '../mcp/auth-info.js';
 import { withCaller } from '../mcp/server.js';
 import type { AuthStore, Caller } from './store.js';
@@ -9,16 +10,18 @@ import type { AuthStore, Caller } from './store.js';
 /** What a task bearer resolves to: the principal, or why not. `pending` is a lease mid-takeover (503), never a refusal. */
 export type TaskCallerCheck =
     | { ok: true; caller: Caller }
-    | { ok: false; reason: 'unknown' | 'repo-bound' | 'pending' };
+    | { ok: false; reason: 'unknown' | 'pending' }
+    | { ok: false; reason: 'forbidden'; message: string };
 export type TaskCallerOf = (token: string) => Promise<TaskCallerCheck>;
 
-/** The scopes a task principal holds: read and write, never more (route-class.ts). */
-export const TASK_SCOPES = ['factory:read', 'factory:write'] as const;
+/** The scopes a task principal holds: read and write, never more (route-class.ts); a replay only reads. */
+const TASK_SCOPES = ['factory:read', 'factory:write'] as const;
+const REPLAY_SCOPES = ['factory:read'] as const;
 
 /**
  * A repository-free attempt's gwt_ as its execution user in its organization. The attempt lookup already requires the
- * current claim, a running job, no stop request, a live lease and a member execution user; a thread with a repository
- * is refused here so a repo-bound task never drives other tasks.
+ * current claim, a running job, no stop request, a live lease and a member execution user; `boardAccessOf` then refuses
+ * a thread with a repository, a saved agent's thread and a review, so none of them drives other tasks.
  */
 export function createTaskCallerOf(deps: {
     attemptOf: AttemptOfGatewayToken;
@@ -27,13 +30,18 @@ export function createTaskCallerOf(deps: {
     return async (token) => {
         const attempt = await deps.attemptOf(token);
         if (!attempt.ok) return { ok: false, reason: attempt.pending ? 'pending' : 'unknown' };
-        if (attempt.rootRepo !== null) return { ok: false, reason: 'repo-bound' };
+        const access = boardAccessOf(attempt);
+        if (!access.ok) return { ok: false, reason: 'forbidden', message: access.message };
         if (attempt.executionUserId === null) return { ok: false, reason: 'unknown' };
         const member = await deps.store.memberCaller(attempt.orgId, attempt.executionUserId);
         if (!member) return { ok: false, reason: 'unknown' };
         return {
             ok: true,
-            caller: { ...member, scopes: TASK_SCOPES, task: { jobId: attempt.jobId, rootJobId: attempt.rootJobId } },
+            caller: {
+                ...member,
+                scopes: access.readOnly ? REPLAY_SCOPES : TASK_SCOPES,
+                task: { jobId: attempt.jobId, rootJobId: attempt.rootJobId },
+            },
         };
     };
 }
@@ -41,13 +49,29 @@ export function createTaskCallerOf(deps: {
 const HTTP_UNAUTHORIZED = 401;
 const HTTP_FORBIDDEN = 403;
 const HTTP_UNAVAILABLE = 503;
+const UNCHECKED_MESSAGE = 'This task token could not be checked. Retry shortly.';
 const LEASE_PENDING_MESSAGE = "This task's lease is moving to a new attempt. Retry shortly.";
 const BEARER = /^Bearer\s+/i;
 
+const SCHEME = /^(?:Bearer|token)\s+/i;
+
+/** Whether any header carries a gateway token, bare or behind its scheme. */
+export const presentsTaskToken = (headers: FastifyRequest['headers']): boolean =>
+    Object.values(headers)
+        .flat()
+        .some((value) => value !== undefined && GATEWAY_TOKEN_PATTERN.test(value.replace(SCHEME, '').trim()));
+
+/** A gateway token presented to any other route of the board. */
+export async function refuseTaskToken(reply: FastifyReply): Promise<void> {
+    await reply
+        .code(HTTP_UNAUTHORIZED)
+        .send({ error: 'A task token opens only the MCP endpoint', code: ERROR_CODES.UNAUTHENTICATED });
+}
+
 /**
  * The MCP gate's step for a `gwt_` bearer; false when the request carries none. Otherwise binds the principal to the
- * request or sends the refusal, and answers true: `pending` is a 503 the client retries, `repo-bound` a 403, anything
- * else a 401. A lookup that throws reaches the hook's `guard` as a 503.
+ * request or sends the refusal, and answers true: `pending` is a 503 the client retries, `forbidden` a 403, anything
+ * else a 401. A lookup that throws proves nothing about the run, whatever it threw, so it is a 503 too.
  */
 export async function enforceTaskBearer(
     taskCallerOf: TaskCallerOf | undefined,
@@ -57,21 +81,35 @@ export async function enforceTaskBearer(
     const header = request.headers.authorization;
     const token = header && BEARER.test(header) ? header.replace(BEARER, '').trim() : '';
     if (!token.startsWith(GATEWAY_TOKEN_PREFIX)) return false;
-    const check = taskCallerOf ? await taskCallerOf(token) : ({ ok: false, reason: 'unknown' } as const);
+    let check: TaskCallerCheck;
+    try {
+        check = taskCallerOf ? await taskCallerOf(token) : { ok: false, reason: 'unknown' };
+    } catch (error) {
+        request.log.error({ err: error }, 'a task token could not be checked');
+        await reply
+            .code(HTTP_UNAVAILABLE)
+            .header('retry-after', '1')
+            .send({ error: UNCHECKED_MESSAGE, code: ERROR_CODES.UNAVAILABLE, retryable: true });
+        return true;
+    }
     if (check.ok) {
         request.auth = { kind: 'user', caller: check.caller };
-        setAuthInfo(request, withCaller({ token, clientId: 'bellows-task', scopes: [...TASK_SCOPES] }, check.caller));
+        setAuthInfo(
+            request,
+            withCaller(
+                { token, clientId: 'bellows-task', scopes: [...(check.caller.scopes as readonly string[])] },
+                check.caller
+            )
+        );
     } else if (check.reason === 'pending') {
         await reply
             .code(HTTP_UNAVAILABLE)
             .header('retry-after', '1')
             .send({ error: LEASE_PENDING_MESSAGE, code: ERROR_CODES.LEASE_PENDING, retryable: true });
+    } else if (check.reason === 'forbidden') {
+        await reply.code(HTTP_FORBIDDEN).send({ error: check.message, code: ERROR_CODES.FORBIDDEN });
     } else {
-        const forbidden = check.reason === 'repo-bound';
-        await reply.code(forbidden ? HTTP_FORBIDDEN : HTTP_UNAUTHORIZED).send({
-            error: forbidden ? 'Only a repository-free task may call the board' : 'Invalid task token',
-            code: forbidden ? ERROR_CODES.FORBIDDEN : ERROR_CODES.UNAUTHENTICATED,
-        });
+        await reply.code(HTTP_UNAUTHORIZED).send({ error: 'Invalid task token', code: ERROR_CODES.UNAUTHENTICATED });
     }
     return true;
 }

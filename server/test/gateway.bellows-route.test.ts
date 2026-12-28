@@ -41,6 +41,8 @@ describe('the bellows gateway route', () => {
         expect(await refusalOf(requestOf({ path: '/mcp/x' }))).toEqual([404, 'NOT_FOUND']);
         expect(await refusalOf(requestOf({ query: 'x=1' }))).toEqual([404, 'NOT_FOUND']);
         expect(await refusalOf(requestOf(), { ...FREE, rootRepo: 'acme/web' })).toEqual([403, 'FORBIDDEN']);
+        expect(await refusalOf(requestOf(), { ...FREE, agent: true })).toEqual([403, 'FORBIDDEN']);
+        expect(await refusalOf(requestOf(), { ...FREE, review: true })).toEqual([403, 'FORBIDDEN']);
         expect(await refusalOf(requestOf(), FREE, null)).toEqual([409, 'NO_BOARD_URL']);
     });
 });
