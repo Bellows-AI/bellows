@@ -1,3 +1,4 @@
+import { newAgent } from './fixtures-agents.js';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { useTestDb } from './harness.js';
@@ -114,7 +115,33 @@ describe.skipIf(!enabled)('gateway token', () => {
             claimSeq: claim.claimSeq,
             review: false,
             isReplay: false,
+            agent: false,
         });
+    });
+
+    it('says an agent started the thread, on its first run and on a follow-up', async () => {
+        const agent = await newAgent(db.sql, ORG);
+        const rootId = await craft();
+        const snapshot = db.sql.json(agent.snapshot as never);
+        await db.sql`
+            update job set agent_id = ${agent.id}, agent_snapshot = ${snapshot} where org_id = ${ORG} and id = ${rootId}
+        `;
+        const first = await store.claim('w1', LEASE_SECONDS);
+        if (!first) throw new Error('no claim');
+        expect(await attemptOfGatewayToken(first.gatewayToken)).toMatchObject({ jobId: rootId, agent: true });
+        await db.sql`
+            update job set status = 'succeeded', finished_at = now()
+            where org_id = ${ORG} and id = ${rootId}
+        `;
+        const nextId = randomUUID();
+        await db.sql`
+            insert into job (org_id, id, command, status, parent_job_id, root_job_id, created_by, execution_user_id)
+            select org_id, ${nextId}, 'more', 'queued', id, id, created_by, execution_user_id
+            from job where org_id = ${ORG} and id = ${rootId}
+        `;
+        const next = await store.claim('w1', LEASE_SECONDS);
+        if (!next) throw new Error('no claim');
+        expect(await attemptOfGatewayToken(next.gatewayToken)).toMatchObject({ jobId: nextId, agent: true });
     });
 
     it('resolves a replay claim token with the replay scope', async () => {

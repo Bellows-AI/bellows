@@ -105,6 +105,7 @@ async function attemptOf(claim: Claim, review = false): Promise<GatewayAttempt> 
         claimSeq: Number(row.claim_seq),
         review,
         isReplay: false,
+        agent: false,
     };
 }
 

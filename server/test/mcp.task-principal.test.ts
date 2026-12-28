@@ -2,17 +2,20 @@ import { request as httpRequest } from 'node:http';
 import { createServer } from 'node:net';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import type { McpCaller, OAuthStore } from '../src/auth/oauth-store.js';
 import { hashToken } from '../src/auth/session.js';
 import { createTaskCallerOf, type TaskCallerOf } from '../src/auth/task-caller.js';
 import type { AttemptOfGatewayToken, GatewayAttempt } from '../src/db/attempt-of-gateway-token.js';
+import { LOCAL_ORG_ID } from '../src/identifiers.js';
+import { bellowsRoute } from '../src/gateway/routes/bellows.js';
 import { ORCHESTRATION_TOOL_NAMES, TOOLS } from '../src/mcp/registry.js';
 import { registerAuthArea } from '../src/areas/auth.js';
 import { registerMcpArea } from '../src/areas/mcp.js';
 import { registerMiscArea } from '../src/areas/misc.js';
 import { memoryAuthStore } from './helpers-auth-store-credentials.js';
 import { githubAuth, testConfig } from './helpers-config.js';
+import { GATEWAY_TEST_CONFIG, startGatewayApp } from './helpers-gateway.js';
 import { forAreas, telemetryStoreStub } from './helpers-harness-area.js';
 import { HTTP_FORBIDDEN, HTTP_OK, HTTP_SERVICE_UNAVAILABLE, HTTP_UNAUTHORIZED, trackApps } from './helpers-http.js';
 import { staticRegistry } from './helpers-registry.js';
@@ -39,20 +42,32 @@ const freePort = (): Promise<number> =>
         });
     });
 
-async function boot(): Promise<{ port: number; url: URL }> {
+async function boot(
+    over: { attempts?: AttemptOfGatewayToken; local?: boolean } = {}
+): Promise<{ port: number; url: URL }> {
     const port = await freePort();
     const publicUrl = `http://${LOCALHOST}:${port}`;
     const resource = `${publicUrl}/api/mcp`;
     const store = memoryAuthStore();
     const member = store.seedMember(ORG, 'octocat', 'member');
-    const taskCallerOf: TaskCallerOf = async (token) => {
+    if (over.local) store.seedLocalUser(LOCAL_ORG_ID);
+    const fromAttempts =
+        over.attempts &&
+        createTaskCallerOf({
+            attemptOf: async (token) => {
+                const found = await over.attempts!(token);
+                return found.ok ? { ...found, executionUserId: member.user.id } : found;
+            },
+            store,
+        });
+    const stubbed: TaskCallerOf = async (token) => {
         if (token === 'gwt_TASK') {
             return {
                 ok: true,
                 caller: { ...member, scopes: ['factory:read', 'factory:write'], task: { jobId: JOB, rootJobId: JOB } },
             };
         }
-        if (token === 'gwt_REPO') return { ok: false, reason: 'repo-bound' };
+        if (token === 'gwt_REPO') return { ok: false, reason: 'forbidden', message: 'No board for this task' };
         if (token === 'gwt_WAIT') return { ok: false, reason: 'pending' };
         return TASK_REPLY;
     };
@@ -63,7 +78,7 @@ async function boot(): Promise<{ port: number; url: URL }> {
         },
     };
     const config = testConfig({
-        auth: githubAuth({ publicUrl }),
+        auth: over.local ? { mode: 'none' } : githubAuth({ publicUrl }),
         port,
         mcp: { enabled: true, resource, trustedOrigins: [TRUSTED] },
     });
@@ -74,7 +89,7 @@ async function boot(): Promise<{ port: number; url: URL }> {
             store: telemetryStoreStub(),
             auth: store,
             oauth: oauth as OAuthStore,
-            taskCallerOf,
+            taskCallerOf: fromAttempts ?? stubbed,
         })
     );
     await app.listen({ port, host: LOCALHOST });
@@ -128,11 +143,11 @@ describe('the task principal on the MCP endpoint', () => {
         await client.close();
     });
 
-    it('refuses a gwt_ whose thread has a repository with 403', async () => {
+    it('answers a task that may not use the board 403 with the reason', async () => {
         const board = await boot();
         const reply = await post(board.port, bearer('gwt_REPO'));
         expect(reply.status).toBe(HTTP_FORBIDDEN);
-        expect(JSON.parse(reply.text).error).toBe('Only a repository-free task may call the board');
+        expect(JSON.parse(reply.text).error).toBe('No board for this task');
     });
 
     it('answers an unknown gwt_ 401 and a lease mid-takeover 503', async () => {
@@ -167,7 +182,125 @@ const attempt = (over: Partial<GatewayAttempt>): Awaited<ReturnType<AttemptOfGat
     claimSeq: 1,
     review: false,
     isReplay: false,
+    agent: false,
     ...over,
+});
+
+/** One task token per kind of run, as the attempt lookup answers it. */
+const tokenOf = (kind: string) => `gwt_${kind.padEnd(43, '_')}`;
+const RUNS: Record<string, Awaited<ReturnType<AttemptOfGatewayToken>>> = {
+    coordinator: attempt({}),
+    replay: attempt({ isReplay: true }),
+    review: attempt({ review: true }),
+    replay_review: attempt({ review: true, isReplay: true }),
+    agent: attempt({ agent: true }),
+    agent_replay: attempt({ agent: true, isReplay: true }),
+    agent_with_repo: attempt({ agent: true, repo: 'acme/web', rootRepo: 'acme/web' }),
+    task: attempt({ repo: 'acme/web', rootRepo: 'acme/web' }),
+    ended: { ok: false, pending: false },
+    moving: { ok: false, pending: true },
+};
+const lookup: AttemptOfGatewayToken = async (token) => {
+    const kind = Object.keys(RUNS).find((name) => tokenOf(name) === token);
+    if (!kind) throw new Error('the database is down');
+    return RUNS[kind]!;
+};
+const READS = ['get_task', 'get_task_result', 'list_repos', 'list_tasks', 'preflight_task', 'wait_task'];
+const WRITES = ['create_task', 'follow_up_task', 'stop_task'];
+
+describe('which run may use the board, through the gateway and the board', () => {
+    const closers: (() => Promise<void>)[] = [];
+    afterEach(async () => {
+        for (const close of closers.splice(0)) await close();
+    });
+
+    /** A runner's way in: the real gateway in front of the real board. Only the attempt lookup is faked. */
+    async function runner() {
+        const board = await boot({ attempts: lookup });
+        const gateway = await startGatewayApp({
+            routes: [bellowsRoute],
+            attemptOfGatewayToken: lookup,
+            config: { ...GATEWAY_TEST_CONFIG, boardUrl: `http://${LOCALHOST}:${board.port}` },
+        });
+        closers.push(gateway.close);
+        const doors = { gateway: new URL(`${gateway.url}/bellows/mcp`), board: board.url };
+        const connect = async (kind: string, door: keyof typeof doors = 'gateway') => {
+            const client = new Client({ name: 'task', version: '1' });
+            await client.connect(
+                new StreamableHTTPClientTransport(doors[door], { requestInit: { headers: bearer(tokenOf(kind)) } })
+            );
+            closers.push(() => client.close());
+            return client;
+        };
+        const statusOf = async (kind: string, door: keyof typeof doors) => {
+            const reply = await fetch(doors[door], {
+                method: 'POST',
+                headers: {
+                    'content-type': 'application/json',
+                    accept: 'application/json, text/event-stream',
+                    ...bearer(tokenOf(kind)),
+                },
+                body: JSON.stringify(initialize),
+            });
+            await reply.text();
+            return reply.status;
+        };
+        return { connect, statusOf };
+    }
+    const namesOf = async (client: Client) => (await client.listTools()).tools.map((tool) => tool.name).sort();
+
+    it.each([
+        ['coordinator', HTTP_OK],
+        ['replay', HTTP_OK],
+        ['review', HTTP_FORBIDDEN],
+        ['replay_review', HTTP_FORBIDDEN],
+        ['agent', HTTP_FORBIDDEN],
+        ['agent_replay', HTTP_FORBIDDEN],
+        ['agent_with_repo', HTTP_FORBIDDEN],
+        ['task', HTTP_FORBIDDEN],
+        ['ended', HTTP_UNAUTHORIZED],
+        ['moving', HTTP_SERVICE_UNAVAILABLE],
+        ['unreadable', HTTP_SERVICE_UNAVAILABLE],
+    ])('answers a %s run %i at the gateway and at the board', async (kind, status) => {
+        const { statusOf } = await runner();
+        expect([await statusOf(kind, 'gateway'), await statusOf(kind, 'board')]).toEqual([status, status]);
+    });
+
+    it('offers a coordinator reads and writes, and a replay only reads', async () => {
+        const { connect } = await runner();
+        expect(await namesOf(await connect('coordinator'))).toEqual([...READS, ...WRITES].sort());
+        expect(await namesOf(await connect('replay'))).toEqual(READS);
+    });
+
+    it.each([
+        ['replay', WRITES],
+        ['coordinator', ['retry_task', 'archive_task', 'invoke_agent', 'list_executors']],
+    ])('refuses a %s the tools it is not offered, called by name', async (kind, tools) => {
+        const { connect } = await runner();
+        const client = await connect(kind);
+        for (const name of tools) {
+            const called = await client.callTool({ name, arguments: {} }).then(
+                (result) => JSON.stringify(result),
+                (error: unknown) => String(error)
+            );
+            expect(called, name).toMatch(/not found/i);
+        }
+    });
+
+    it.each([
+        ['with sign-in', false],
+        ['with sign-in off', true],
+    ])('refuses a task token on every other route, %s', async (_mode, local) => {
+        const board = await boot({ attempts: lookup, local });
+        const call = async (headers: Record<string, string>) =>
+            (await fetch(`http://${LOCALHOST}:${board.port}/api/tokens`, { headers })).status;
+        const token = tokenOf('coordinator');
+        expect(await call(bearer(token))).toBe(HTTP_UNAUTHORIZED);
+        expect(await call({ 'x-api-key': token })).toBe(HTTP_UNAUTHORIZED);
+        expect(await call({ 'x-factory-gateway-token': token })).toBe(HTTP_UNAUTHORIZED);
+        // Without the token, the open local mode lets the same call past the gate.
+        if (local) expect(await call({})).not.toBe(HTTP_UNAUTHORIZED);
+    });
 });
 
 describe('createTaskCallerOf', () => {
@@ -178,6 +311,9 @@ describe('createTaskCallerOf', () => {
             attemptOf: attemptOf({
                 free: attempt({ executionUserId: member.user.id }),
                 bound: attempt({ rootRepo: 'acme/web', executionUserId: member.user.id }),
+                agent: attempt({ agent: true, executionUserId: member.user.id }),
+                review: attempt({ review: true, executionUserId: member.user.id }),
+                replay: attempt({ isReplay: true, executionUserId: member.user.id }),
                 wait: { ok: false, pending: true },
                 stranger: attempt({ executionUserId: 'U2' }),
             }),
@@ -187,7 +323,10 @@ describe('createTaskCallerOf', () => {
             ok: true,
             caller: { ...member, scopes: ['factory:read', 'factory:write'], task: { jobId: JOB, rootJobId: 'root-1' } },
         });
-        expect(await resolve('bound')).toEqual({ ok: false, reason: 'repo-bound' });
+        expect(await resolve('bound')).toMatchObject({ ok: false, reason: 'forbidden' });
+        expect(await resolve('agent')).toMatchObject({ ok: false, reason: 'forbidden' });
+        expect(await resolve('review')).toMatchObject({ ok: false, reason: 'forbidden' });
+        expect(await resolve('replay')).toMatchObject({ ok: true, caller: { scopes: ['factory:read'] } });
         expect(await resolve('wait')).toEqual({ ok: false, reason: 'pending' });
         expect(await resolve('gone')).toEqual({ ok: false, reason: 'unknown' });
         expect(await resolve('stranger')).toEqual({ ok: false, reason: 'unknown' });
