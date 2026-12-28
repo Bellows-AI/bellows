@@ -9,6 +9,7 @@ import { expireLease } from './fixtures-jobs.js';
 import { jobSlices } from './job-slices.js';
 import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
 import { claimMethods } from '../src/db/jobs/job-store-claim.js';
+import { subtreeRelation, subtreeRoots } from '../src/db/jobs/job-store-orchestration.js';
 import { readMethods } from '../src/db/jobs/job-store-reads.js';
 import { threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js';
 import { titleMethods } from '../src/db/jobs/job-store-title.js';
@@ -223,5 +224,80 @@ describe.skipIf(!enabled)('orchestration — database', () => {
         const again = await make(store, p, 'k-0000001');
         expect(again).toMatchObject({ id: first.id, replayed: true });
         expect(await childCount(db.sql, p)).toBe(1);
+    });
+});
+
+describe.skipIf(!enabled)('the subtree of a task — database', () => {
+    const relation = (caller: string, target: string, org = ORG) => subtreeRelation(db.sql, org, caller, target);
+    const subtreeOf = async (caller: string, org = ORG) =>
+        (await db.sql<{ id: string }[]>`${subtreeRoots(db.sql, org, caller)}`).map((row) => row.id).sort();
+
+    /** root → child → grandchild, a second child, and a task of nobody. */
+    async function tree() {
+        const store = storeWith(3, 10);
+        const root = (await make(store)).id;
+        const child = (await make(store, root)).id;
+        const sibling = (await make(store, root)).id;
+        const grandchild = (await make(store, child)).id;
+        return { store, root, child, sibling, grandchild, stranger: (await make(store)).id };
+    }
+
+    it('holds what a task started and what those started, at any depth, and never the task itself', async () => {
+        const { root, child, sibling, grandchild, stranger } = await tree();
+        expect(await relation(root, root)).toBe('own');
+        expect(await relation(root, child)).toBe('subtree');
+        expect(await relation(root, grandchild)).toBe('subtree');
+        expect(await relation(root, stranger)).toBe('other');
+        // Neither up nor sideways.
+        expect(await relation(child, root)).toBe('other');
+        expect(await relation(child, sibling)).toBe('other');
+        expect(await relation(child, grandchild)).toBe('subtree');
+    });
+
+    it('lists exactly the roots the relation calls subtree, for every pair', async () => {
+        const { root, child, sibling, grandchild, stranger } = await tree();
+        const all = [root, child, sibling, grandchild, stranger];
+        for (const caller of all) {
+            const related: string[] = [];
+            for (const target of all) if ((await relation(caller, target)) === 'subtree') related.push(target);
+            expect(await subtreeOf(caller)).toEqual(related.sort());
+        }
+        expect(await subtreeOf(root)).toEqual([child, sibling, grandchild].sort());
+    });
+
+    it('judges any row of a thread by its root', async () => {
+        const store = storeWith(3, 10);
+        const root = (await make(store)).id;
+        const rootRun = (await store.claim(WORKER, LEASE_SECONDS))!;
+        const child = (await make(store, root)).id;
+        await store.complete(root, rootRun.leaseToken, { status: 'succeeded', exitCode: 0, output: 'ok' });
+        const childRun = (await store.claim(WORKER, LEASE_SECONDS))!;
+        expect(childRun.id).toBe(child);
+        await store.session(child, childRun.leaseToken, randomUUID());
+        await store.complete(child, childRun.leaseToken, { status: 'succeeded', exitCode: 0, output: 'ok' });
+        const followUp = await store.createFollowUp(child, 'and also this', USER.id);
+        if (typeof followUp === 'string') throw new Error(`follow-up refused: ${followUp}`);
+
+        expect(await relation(root, followUp.id)).toBe('subtree');
+        expect(await relation(child, followUp.id)).toBe('own');
+        // The follow-up is a row of the child's thread, never a root of its own.
+        expect(await subtreeOf(root)).toEqual([child]);
+    });
+
+    it('answers null for a task that does not exist or is another organization’s', async () => {
+        const { root, child } = await tree();
+        expect(await relation(root, randomUUID())).toBeNull();
+        const other = testOrg();
+        expect(await relation(root, child, other)).toBeNull();
+        expect(await subtreeOf(root, other)).toEqual([]);
+    });
+
+    it('throws when the read fails: never "other"', async () => {
+        const { root, child } = await tree();
+        const failed = db.sql.begin(async (tx) => {
+            await tx`select 1 / 0`.catch(() => undefined);
+            return subtreeRelation(tx, ORG, root, child);
+        });
+        await expect(failed).rejects.toThrow();
     });
 });

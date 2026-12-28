@@ -1,4 +1,4 @@
-import type { TransactionSql } from 'postgres';
+import type { Fragment, Sql, TransactionSql } from 'postgres';
 import { waitAdvisoryXactLock } from '../pool.js';
 
 /** The orchestration caps (ORCHESTRATION_MAX_DEPTH, ORCHESTRATION_MAX_CHILDREN); config.ts reads them. */
@@ -64,3 +64,46 @@ export async function refuseOrchestrationOf(
     if (parentRootId === undefined) return;
     await refuseOrchestrationLimits(tx, orgId, parentRootId, limits ?? ORCHESTRATION_DEFAULTS);
 }
+
+/** How a task stands to a caller's thread: the thread itself, started by it at any depth, or neither. */
+export type SubtreeRelation = 'own' | 'subtree' | 'other';
+
+/**
+ * How `jobId` stands to the thread `callerRootId`, by the parent link of its thread's root: any row of a
+ * thread is judged as its root. Null when the organization has no such task; a read that fails throws.
+ */
+export async function subtreeRelation(
+    sql: Sql | TransactionSql,
+    orgId: string,
+    callerRootId: string,
+    jobId: string
+): Promise<SubtreeRelation | null> {
+    const [row] = await sql<{ own: boolean; below: boolean }[]>`
+        with recursive chain (id) as (
+            select root_job_id from job where org_id = ${orgId} and id = ${jobId}
+            -- union, not union all: a link that led back would end the walk instead of repeating it.
+            union
+            select j.orchestrator_root_job_id
+            from chain c join job j on j.org_id = ${orgId} and j.id = c.id
+            where j.orchestrator_root_job_id is not null
+        )
+        select t.root_job_id = ${callerRootId} as own,
+               exists (select 1 from chain where id = ${callerRootId}) as below
+        from job t where t.org_id = ${orgId} and t.id = ${jobId}
+    `;
+    if (!row) return null;
+    if (row.own) return 'own';
+    return row.below ? 'subtree' : 'other';
+}
+
+/** The roots `subtreeRelation` answers `subtree` for, as a query (one `id` column) a listing filters by. */
+export const subtreeRoots = (sql: Sql | TransactionSql, orgId: string, callerRootId: string): Fragment => sql`
+    with recursive subtree (id) as (
+        select id from job
+        where org_id = ${orgId} and orchestrator_root_job_id = ${callerRootId} and id = root_job_id
+        union
+        select j.id from subtree s join job j on j.org_id = ${orgId} and j.orchestrator_root_job_id = s.id
+        where j.id = j.root_job_id
+    )
+    select id from subtree
+`;
