@@ -9,7 +9,7 @@
 # the two differ the contract is ahead of the code.
 format: 1
 id: task-volume-ownership
-revision: 2
+revision: 3
 review: approved
 origin: The reaper could delete a task volume that a new claim had just adopted.
 scope: >-
@@ -67,17 +67,16 @@ inputs:
     meaning: The reaper's read of the thread right before the delete. A failed, partial or malformed answer is unconfirmed.
   - id: thread.status
     type: enum
-    values: [live, finalized, unfinalized, removed]
+    values: [live, finalized, removed]
     meaning: >-
       What the reaper's last confirmed read said. live: a job of the thread is queued or running. finalized: none is, and the last attempt recorded its end.
-      unfinalized: none is, and no end is recorded. removed: a confirmed answer does not hold the thread.
+      removed: a confirmed answer does not hold the thread.
   - id: thread.idle
     type: enum
     values: [unknown, fresh, ttl, bound]
     meaning: >-
-      Time since the last finalize, or since the volume was created when the thread is removed. With no recorded end, time
-      since the volume was created or the board last recorded anything for the thread, whichever is later. fresh: below
-      the ttl. ttl: from the ttl up to the bound. bound: past both. unknown: no usable date.
+      Time since the last finalize, or since the volume was created when the thread is removed. fresh: below the ttl.
+      ttl: from the ttl up to the bound. bound: past both. unknown: no usable date.
   - id: thread.whole
     type: bool
     meaning: The last attempt's artifacts are all terminal and its checkpoint is complete.
@@ -175,6 +174,8 @@ assumptions:
     statement: Every claim stamps the volume it adopts.
   - id: A6
     statement: A claim that stamped the volume before the reaper listed it shows as a live thread in the reaper's later read, until its end is recorded.
+  - id: A7
+    statement: The board records an attempt's end in the same update that ends it, so a thread with no live job always has a recorded end.
 
 guarantees:
   - id: R1
@@ -206,13 +207,13 @@ guarantees:
   - id: R6
     statement: The reaper SHALL NOT request a delete for a thread that is not whole while its transcript export is owed.
     sources: S4
-    when: { thread.status: [finalized, unfinalized], thread.whole: false, thread.export: owed }
+    when: { thread.status: finalized, thread.whole: false, thread.export: owed }
     must_not: request_delete
   - id: R7
     statement: A volume that stays unclaimed past the bound SHALL eventually be deleted.
     sources: [S9, U1, U4, U5]
-    assumes: [A2, A3, A4]
-    when: { volume.state: unclaimed, thread.status: [finalized, unfinalized, removed], thread.idle: bound }
+    assumes: [A2, A3, A4, A7]
+    when: { volume.state: unclaimed, thread.status: [finalized, removed], thread.idle: bound }
     eventually: accept_delete
   - id: R8
     statement: A claim SHALL NOT run on a volume whose stamp was not accepted.
@@ -239,11 +240,6 @@ guarantees:
     sources: U3
     when: { claim.listed: present, claim.stamp: accepted, volume.state: deleting }
     must: hand_back
-  - id: R13
-    statement: The reaper SHALL keep the volume of a thread with no recorded end up to the bound.
-    sources: U5
-    when: { thread.status: unfinalized, thread.idle: [unknown, fresh, ttl] }
-    must: keep
 
 scenarios:
   - id: R1.S1
@@ -271,11 +267,6 @@ scenarios:
     after: [attempt_finalized, time_passes, request_delete]
     when: { volume.state: unclaimed }
     then: accept_delete
-  - id: R7.S3
-    name: A thread that stopped without a recorded end is cleaned up at the bound
-    after: [time_passes, export_ends]
-    when: { reaper.listed: present, board.read: confirmed, thread.status: unfinalized, thread.idle: bound, thread.export: proved }
-    then: request_delete
   - id: R9.S1
     name: A follow-up arrives after the delete was accepted
     after: [request_delete, accept_delete, follow_up_queued]
@@ -291,11 +282,6 @@ scenarios:
     after: [time_passes, follow_up_queued, request_delete, accept_delete]
     when: { claim.listed: present, claim.stamp: accepted, volume.state: deleting }
     then: hand_back
-  - id: R13.S1
-    name: A thread with no recorded end is past the ttl but not the bound
-    after: [time_passes]
-    when: { reaper.listed: present, board.read: confirmed, thread.status: unfinalized, thread.idle: ttl }
-    then: keep
 
 # An api_server row answers a delete that was requested. One row per case; no two rows of an actor cover the same case. The checker does not prove that no case is missing.
 decisions:
@@ -324,11 +310,6 @@ decisions:
     when: { reaper.listed: present, board.read: confirmed, thread.status: live }
     then: keep
     because: R3
-  - id: D6
-    by: reaper
-    when: { reaper.listed: present, board.read: confirmed, thread.status: unfinalized, thread.idle: [unknown, fresh, ttl] }
-    then: keep
-    because: R13
   - id: D7
     by: reaper
     when: { reaper.listed: present, board.read: confirmed, thread.status: [finalized, removed], thread.idle: [unknown, fresh] }
@@ -357,16 +338,6 @@ decisions:
   - id: D12
     by: reaper
     when: { reaper.listed: present, board.read: confirmed, thread.status: removed, thread.idle: [ttl, bound] }
-    then: request_delete
-    because: R7
-  - id: D21
-    by: reaper
-    when: { reaper.listed: present, board.read: confirmed, thread.status: unfinalized, thread.idle: bound, thread.export: owed }
-    then: keep
-    because: R6
-  - id: D22
-    by: reaper
-    when: { reaper.listed: present, board.read: confirmed, thread.status: unfinalized, thread.idle: bound, thread.export: [proved, exhausted] }
     then: request_delete
     because: R7
   - id: D13
@@ -449,4 +420,6 @@ unknowns:
     options:
       - Keep it until the task is removed, as today.
       - Delete it at the bound, counted from the volume's creation.
-    decided: Yes. Delete it at the bound, counted as thread.idle says, once its transcript export is no longer owed.
+    decided: >-
+      No rule is needed. The case does not occur, because the board records every end (A7). Should an answer lack the
+      date anyway, the reaper keeps the volume, as today.

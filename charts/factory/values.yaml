@@ -117,6 +117,12 @@ dashboard:
     commerce:
         enabled: false
         url: ''
+    # Reports sign-in steps to PostHog for visitors who accepted analytics cookies
+    # (docs/configuration.md). Off with an empty token, which is the public project token (phc_…);
+    # with one, `host` is required, for example https://eu.i.posthog.com.
+    posthog:
+        projectToken: ''
+        host: ''
     # The dashboard's own ServiceAccount (it ran as `default`). It carries the cloud role binding the
     # artifact store's credentials come from: annotate it with the IRSA role ARN, bind it to a role
     # with an EKS Pod Identity association, or on GKE annotate it with

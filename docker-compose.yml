@@ -91,6 +91,8 @@ services:
             LINEAR_CLIENT_ID: ${LINEAR_CLIENT_ID:-}
             LINEAR_CLIENT_SECRET: ${LINEAR_CLIENT_SECRET:-}
             COOKIE_SECURE: ${COOKIE_SECURE:-}
+            POSTHOG_PROJECT_TOKEN: ${POSTHOG_PROJECT_TOKEN:-}
+            POSTHOG_HOST: ${POSTHOG_HOST:-}
             GITHUB_WEBHOOK_SECRET: ${GITHUB_WEBHOOK_SECRET:-}
             # The request limits (docs/limits.md); empty takes the default. The published port has no
             # proxy in front, so TRUSTED_PROXIES stays empty unless you put one there.
