@@ -5,6 +5,19 @@ description: "What changed in each Bellows release, in plain words."
 
 User-facing changes only. Self-hosting upgrade notes live in the release notes on [GitHub](https://github.com/Bellows-AI/bellows/releases).
 
+<Update label="v0.1.19" description="2026-12-28">
+  **Improved**
+  - **A quieter dashboard.** Colour and badges are left for what needs you, page texts are shorter, and in the task and agent lists the whole row opens the detail page.
+  - **Organization settings in tabs.** Members, Notifications, Variables and Audit log each have their own tab, and data retention sits under Audit log, for admins. See [Members](/guides/members).
+  - **One Integrations page.** Connected tools and the ones you can add are in one list. See [Connections](/guides/connections).
+  - The audit log names who or what a change was made to.
+  - The dashboard no longer has pages for batches. The CLI and the MCP tools for them work as before.
+
+  **Fixed**
+  - On the dashboard, a long task title no longer hides the task's status and author.
+  - A passed check no longer looks like a failed one on the task page.
+</Update>
+
 <Update label="v0.1.18" description="2026-12-27">
   **Improved**
   - **Signing in asks for less.** GitHub no longer asks you to let Bellows "Act on your behalf": sign-in reads your public profile only. You authorize once more at your next sign-in. Self-hosted deployments switch to a separate OAuth App for this. See [Create the GitHub App](/self-host/github-app).
