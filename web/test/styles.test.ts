@@ -735,6 +735,27 @@ describe('the stylesheet — sizing and motion (#189)', () => {
         expect(missing).toEqual([]);
     });
 
+    it('no borderless button keeps a hairline shadow, whatever its class is called', () => {
+        // The name list above misses a skin called `env-quiet`: take the classes from the `<button>` elements
+        // themselves and hold every rule that drops their frame to the same `box-shadow` restatement.
+        const classes = new Set<string>();
+        for (const path of walkFiles(webSrc).filter((p) => p.endsWith('.tsx'))) {
+            for (const m of readFileSync(path, 'utf8').matchAll(/<button\b[^>]*?className="([^"]+)"/g)) {
+                for (const name of m[1]!.split(/\s+/)) classes.add(name);
+            }
+        }
+        const FRAME_OFF = /border(?:-color)?:\s*[^;]*transparent|border:\s*(?:0|none)\b/;
+        const skinsAButton = (prelude: string) =>
+            prelude.split(',').some((part) => {
+                const last = [...part.matchAll(/\.([\w-]+)/g)].pop()?.[1];
+                return last !== undefined && classes.has(last) && !part.includes(':');
+            });
+        const missing = rules(stripComments(shippedCss()))
+            .filter(([prelude, body]) => skinsAButton(prelude) && FRAME_OFF.test(body) && !/box-shadow/.test(body))
+            .map(([prelude]) => prelude.trim().replace(/\s+/g, ' '));
+        expect(missing).toEqual([]);
+    });
+
     it('a tab draws no box', () => {
         const all = rules(stripComments(shippedCss()));
         const rule = all.find(([prelude]) => prelude.includes(".tabs [role='tab']") && !prelude.includes(':'));
