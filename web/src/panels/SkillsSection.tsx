@@ -9,19 +9,18 @@ import {
     type SkillRefusal,
     type StoredSkill,
 } from '../api/skills.js';
-import { Avatar } from '../components/Avatar.js';
 import { ConfirmDialog } from '../components/ConfirmDialog.js';
 import { Icon } from '../components/Icon.js';
 import { RowActions, type RowAction } from '../components/RowActions.js';
 import { Skeleton } from '../components/Skeleton.js';
 import { StateNote } from '../components/StateNote.js';
-import { managedHiddenNote, shadowedForMe, versionLabel } from '../settings/skill-rows.js';
+import { managedHiddenNote, shadowedForMe, updatedDate } from '../settings/skill-rows.js';
 import type { SkillList } from '../settings/useSkillLists.js';
 import { StoredSkillView } from './SkillView.js';
 import { ScrollRegion } from '../components/ScrollRegion.js';
 
 /**
- * One door's stored skills as a panel: My workspace (`workspace`) or Organization (`org`). Rows are the
+ * One door's stored skills as a panel: Yours (`workspace`) or Organization (`org`). Rows are the
  * wire rows; the section owns the row actions that need nothing but the board — switch, delete, promote,
  * download, view — and hands the editor's entry points (`onEditor`) to the page, which owns the inline
  * editor and upload card. `renderEditor` is where that card renders: above the table for a new skill or
@@ -37,17 +36,8 @@ export const UPLOAD_ZIP_LABEL = 'Upload .zip';
 export const NO_SKILLS = 'No skills yet.';
 export const NAME_TAKEN_NOTE = 'An organization skill already has this name. Rename yours first.';
 
-const TITLES: Record<SkillDoor, string> = { workspace: 'My workspace', org: 'Organization' };
+const TITLES: Record<SkillDoor, string> = { workspace: 'Yours', org: 'Organization' };
 const COLUMNS = 5;
-
-const ledeOf = (door: SkillDoor, canWrite: boolean): string => {
-    if (door === 'workspace') {
-        return 'Your own skills, offered to your tasks only. They always win over an organization or repository skill of the same name.';
-    }
-    return canWrite
-        ? 'As an admin you manage these skills for everyone in the organization.'
-        : 'These are managed by your organization admins and offered to every member’s tasks.';
-};
 
 const deleteNote = (door: SkillDoor): string =>
     door === 'org'
@@ -122,6 +112,7 @@ function SkillRow({
     skill,
     canWrite,
     busy,
+    open,
     shadowed,
     actions,
     onToggle,
@@ -130,6 +121,8 @@ function SkillRow({
     skill: StoredSkill;
     canWrite: boolean;
     busy: boolean;
+    /** Its view or its editor is open beneath the row. */
+    open: boolean;
     shadowed: boolean;
     actions: readonly RowAction[];
     onToggle: () => void;
@@ -137,22 +130,19 @@ function SkillRow({
 }) {
     const hidden = managedHiddenNote(skill);
     return (
-        <tr>
+        <tr className="row-link">
             <td data-label="Name">
-                <span className="member-identity">
-                    <Avatar author={{ login: skill.name, avatarUrl: null }} size={28} />
-                    <span className="member-login mono" title={skill.name}>
-                        {skill.name}
-                    </span>
-                    {shadowed ? (
-                        <span className="muted" title="Only for you: other members still get this one">
-                            Shadowed for you
-                        </span>
-                    ) : null}
-                </span>
-                {shadowed ? (
-                    <p className="skill-note skill-note-warn">Not used in your tasks: your own “{skill.name}” wins.</p>
-                ) : null}
+                <button
+                    type="button"
+                    className="tertiary row-link-target mono"
+                    title={skill.name}
+                    aria-expanded={open}
+                    disabled={busy}
+                    onClick={onPrimary}
+                >
+                    {skill.name}
+                </button>
+                {shadowed ? <p className="skill-note skill-note-warn">Your own skill replaces it</p> : null}
                 {hidden ? <p className="skill-note">Hidden from tasks · {hidden}</p> : null}
             </td>
             <td data-label="Description">
@@ -160,8 +150,8 @@ function SkillRow({
                     {skill.current.description}
                 </span>
             </td>
-            <td data-label="Version" className="muted">
-                {versionLabel(skill.current)}
+            <td data-label="Updated" className="muted">
+                {updatedDate(skill.current)}
             </td>
             <td data-label="Enabled">
                 <label className="settings-toggle">
@@ -178,12 +168,7 @@ function SkillRow({
                 </label>
             </td>
             <td data-label="Actions">
-                <RowActions
-                    rowName={skill.name}
-                    primary={{ label: canWrite ? 'Edit' : 'View', onSelect: onPrimary }}
-                    actions={actions}
-                    disabled={busy}
-                />
+                <RowActions rowName={skill.name} primary={null} actions={actions} disabled={busy} />
             </td>
         </tr>
     );
@@ -336,36 +321,45 @@ export function SkillsSection({
         { label: 'Delete', onSelect: () => setPending({ kind: 'delete', skill, error: null }), danger: true },
     ];
 
-    const row = (skill: StoredSkill) => (
-        <Fragment key={skill.id}>
-            <SkillRow
-                skill={skill}
-                canWrite={canWrite}
-                busy={busy}
-                shadowed={door === 'org' && shadowedForMe(skill, workspaceRows)}
-                actions={canWrite ? overflow(skill) : []}
-                onToggle={() => void writes.toggle(skill)}
-                onPrimary={() => (canWrite ? onEditor({ door, mode: 'edit', skill }) : setViewing(skill.id))}
-            />
-            {viewing === skill.id ? (
-                <UnderRow>
-                    <StoredSkillView door={door} id={skill.id} name={skill.name} onClose={() => setViewing(null)} />
-                </UnderRow>
-            ) : null}
-            {here && 'skill' in here && here.skill.id === skill.id ? <UnderRow>{renderEditor?.(here)}</UnderRow> : null}
-        </Fragment>
-    );
+    const row = (skill: StoredSkill) => {
+        const editing = here && 'skill' in here && here.skill.id === skill.id ? here : null;
+        const open = viewing === skill.id || editing !== null;
+        /** The name toggles what is open beneath the row: its editor for a writer, its view for a reader. */
+        const toggleOpen = () => {
+            if (open) {
+                setViewing(null);
+                if (editing) onEditor(null);
+            } else if (canWrite) onEditor({ door, mode: 'edit', skill });
+            else setViewing(skill.id);
+        };
+        return (
+            <Fragment key={skill.id}>
+                <SkillRow
+                    skill={skill}
+                    canWrite={canWrite}
+                    busy={busy}
+                    open={open}
+                    shadowed={door === 'org' && shadowedForMe(skill, workspaceRows)}
+                    actions={canWrite ? overflow(skill) : []}
+                    onToggle={() => void writes.toggle(skill)}
+                    onPrimary={toggleOpen}
+                />
+                {viewing === skill.id ? (
+                    <UnderRow>
+                        <StoredSkillView door={door} id={skill.id} name={skill.name} onClose={() => setViewing(null)} />
+                    </UnderRow>
+                ) : null}
+                {editing ? <UnderRow>{renderEditor?.(editing)}</UnderRow> : null}
+            </Fragment>
+        );
+    };
 
     return (
         <section className="panel">
             <div className="panel-head">
-                <h2>
-                    {title}
-                    <span className="count">{list.status === 'ok' ? list.skills.length : 0}</span>
-                </h2>
+                <h2>{title}</h2>
                 {canWrite ? <HeadActions door={door} busy={busy} onEditor={onEditor} /> : null}
             </div>
-            <p className="muted">{ledeOf(door, canWrite)}</p>
             {here && !('skill' in here) ? renderEditor?.(here) : null}
             <ListNote list={list} hasRows={rows.length > 0} />
             {rows.length > 0 ? (
@@ -375,7 +369,7 @@ export function SkillsSection({
                             <tr>
                                 <th scope="col">Name</th>
                                 <th scope="col">Description</th>
-                                <th scope="col">Version</th>
+                                <th scope="col">Updated</th>
                                 <th scope="col">Enabled</th>
                                 <th scope="col">
                                     <span className="muted">Actions</span>

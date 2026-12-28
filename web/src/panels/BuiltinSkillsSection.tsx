@@ -3,7 +3,6 @@ import { Link } from 'react-router-dom';
 import { listConnections } from '../api/connections.js';
 import { getBuiltin, listCatalog, setBuiltinEnabled, type BuiltinSkill, type CatalogSkill } from '../api/skills.js';
 import { ConfirmDialog } from '../components/ConfirmDialog.js';
-import { Icon } from '../components/Icon.js';
 import { Skeleton } from '../components/Skeleton.js';
 import { StateNote } from '../components/StateNote.js';
 import { builtinHiddenNote, needsOf, type ConnectionsState } from '../settings/skill-rows.js';
@@ -17,7 +16,8 @@ import { ScrollRegion } from '../components/ScrollRegion.js';
  * read is `'unknown'`: no row then claims a connection is missing.
  */
 
-const COLUMNS = 5;
+const COLUMNS = 3;
+const NEEDS_PREFIX = 'Needs ';
 export const CONNECTIONS_UNREAD_NOTE =
     'The connection status could not be read, so which skills a missing connection hides is not shown.';
 
@@ -54,38 +54,13 @@ function useBuiltinData() {
     return { catalog, connections, reload };
 }
 
-const ledeOf = (isAdmin: boolean): string =>
-    `Loaded into every task unless switched off here or a connection they need is missing. They update with each Bellows release. Names starting with factory- are reserved for them. ${
-        isAdmin
-            ? 'As an admin you can switch one off for the whole organization.'
-            : 'Your admins can switch one off for the organization.'
-    }`;
-
-/** The Needs cell: tools and connections as plain text, a missing connection as a warning pill (never claimed when unread). */
-function Needs({ skill, connections }: { skill: CatalogSkill; connections: ConnectionsState }) {
-    const labels = needsOf(skill.requires);
-    const missing = connections === 'unknown' ? null : builtinHiddenNote(skill, connections);
-    if (skill.requires.tools.length === 0 && labels.length === 0) return <span className="muted">—</span>;
+/** A problem under a row's name: a missing connection links to Integrations, a switched-off row just says so. */
+function RowNote({ hidden }: { hidden: string }) {
+    if (!hidden.startsWith(NEEDS_PREFIX)) return <p className="skill-note">Hidden from tasks · {hidden}</p>;
     return (
-        <span className="pill-list">
-            {skill.requires.tools.map((tool) => (
-                <span key={tool} className="mono" title="Ships in both runner images">
-                    {tool}
-                </span>
-            ))}
-            {labels.map((label) => {
-                const absent = missing === `Needs ${label}`;
-                return (
-                    <span
-                        key={label}
-                        className={absent ? 'pill pill-warn' : undefined}
-                        title={absent ? `Not loaded into tasks until ${label} is connected` : undefined}
-                    >
-                        {absent ? `${label} not connected` : label}
-                    </span>
-                );
-            })}
-        </span>
+        <p className="skill-note skill-note-warn">
+            Needs a <Link to="/settings/integrations">{hidden.slice(NEEDS_PREFIX.length)} connection</Link>
+        </p>
     );
 }
 
@@ -137,27 +112,12 @@ function BuiltinView({ name, onClose }: { name: string; onClose: () => void }) {
     );
 }
 
-/** What the section says above its table: the catalog read, an unread connections list, the missing-connection line. */
-function SectionNotes({
-    catalog,
-    connections,
-    missing,
-}: {
-    catalog: Catalog;
-    connections: ConnectionsState | null;
-    missing: number;
-}) {
+/** What the section says above its table: an unread connections list and the catalog read. */
+function SectionNotes({ catalog, connections }: { catalog: Catalog; connections: ConnectionsState | null }) {
     return (
         <>
             {connections === 'unknown' && catalog.status === 'ok' ? (
                 <StateNote state="error">{CONNECTIONS_UNREAD_NOTE}</StateNote>
-            ) : null}
-            {missing > 0 ? (
-                <p className="skill-note skill-note-warn">
-                    {missing} {missing === 1 ? 'skill is' : 'skills are'} hidden from tasks until{' '}
-                    {missing === 1 ? 'it gets' : 'they get'} a connection.{' '}
-                    <Link to="/settings/integrations">Set up in Integrations →</Link>
-                </p>
             ) : null}
             {catalog.status === 'loading' ? <Skeleton shape="rows" label="Loading skills…" /> : null}
             {catalog.status === 'error' ? <StateNote state="error">{catalog.error}</StateNote> : null}
@@ -198,25 +158,13 @@ export function BuiltinSkillsSection({ isAdmin }: { isAdmin: boolean }) {
 
     const skills = catalog.status === 'ok' ? catalog.skills : [];
     const known = connections ?? 'unknown';
-    const missing =
-        known === 'unknown'
-            ? 0
-            : skills.filter((skill) => builtinHiddenNote(skill, known)?.startsWith('Needs ')).length;
 
     return (
         <section className="panel">
             <div className="panel-head">
-                <h2>
-                    Built-in
-                    <span className="count">{skills.length}</span>
-                </h2>
-                <span className="muted">
-                    <Icon name="lock" />
-                    Ships with Bellows · read-only
-                </span>
+                <h2>Built-in</h2>
             </div>
-            <p className="muted">{ledeOf(isAdmin)}</p>
-            <SectionNotes catalog={catalog} connections={connections} missing={missing} />
+            <SectionNotes catalog={catalog} connections={connections} />
             {catalog.status === 'ok' && skills.length > 0 ? (
                 <ScrollRegion className="table-wrap" aria-label="Built-in skills">
                     <table className="data data-compact table-cards">
@@ -224,11 +172,7 @@ export function BuiltinSkillsSection({ isAdmin }: { isAdmin: boolean }) {
                             <tr>
                                 <th scope="col">Name</th>
                                 <th scope="col">Description</th>
-                                <th scope="col">Needs</th>
                                 <th scope="col">Enabled</th>
-                                <th scope="col">
-                                    <span className="muted">Actions</span>
-                                </th>
                             </tr>
                         </thead>
                         <tbody>
@@ -241,18 +185,21 @@ export function BuiltinSkillsSection({ isAdmin }: { isAdmin: boolean }) {
                                         view={<BuiltinView name={skill.name} onClose={() => setViewing(null)} />}
                                     >
                                         <td data-label="Name">
-                                            <span className="mono" title={skill.name}>
+                                            <button
+                                                type="button"
+                                                className="tertiary row-link-target mono"
+                                                title={skill.name}
+                                                aria-expanded={viewing === skill.name}
+                                                onClick={() => setViewing(viewing === skill.name ? null : skill.name)}
+                                            >
                                                 {skill.name}
-                                            </span>
-                                            {hidden ? <p className="skill-note">Hidden from tasks · {hidden}</p> : null}
+                                            </button>
+                                            {hidden ? <RowNote hidden={hidden} /> : null}
                                         </td>
                                         <td data-label="Description">
                                             <span className="skill-description" title={skill.description}>
                                                 {skill.description}
                                             </span>
-                                        </td>
-                                        <td data-label="Needs">
-                                            <Needs skill={skill} connections={known} />
                                         </td>
                                         <td data-label="Enabled">
                                             <label className="settings-toggle">
@@ -267,11 +214,6 @@ export function BuiltinSkillsSection({ isAdmin }: { isAdmin: boolean }) {
                                                     onChange={() => void toggle(skill)}
                                                 />
                                             </label>
-                                        </td>
-                                        <td data-label="Actions">
-                                            <button type="button" onClick={() => setViewing(skill.name)}>
-                                                View
-                                            </button>
                                         </td>
                                     </FragmentRows>
                                 );
@@ -309,7 +251,7 @@ export function BuiltinSkillsSection({ isAdmin }: { isAdmin: boolean }) {
 function FragmentRows({ children, open, view }: { children: ReactNode; open: boolean; view: ReactNode }) {
     return (
         <>
-            <tr>{children}</tr>
+            <tr className="row-link">{children}</tr>
             {open ? (
                 <tr>
                     <td colSpan={COLUMNS}>{view}</td>

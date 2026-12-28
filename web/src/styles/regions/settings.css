@@ -691,36 +691,8 @@
         margin-top: var(--space-1);
     }
 
-    /* The Skills page's one explanation: collapsed, so the lists are what the page opens on. */
-    .skills-about {
-        margin-bottom: var(--space-3);
-    }
-
-    .skills-about > summary {
-        cursor: pointer;
-        font-size: var(--text-sm);
-        font-weight: 600;
-        padding: 6px 0;
-    }
-
-    /* The Skills page: the precedence strip, the head actions, a row's quiet notes and the
+    /* The Skills page: the head actions, a row's quiet notes and the
        read-only view of one skill's SKILL.md and files. */
-    .skill-precedence {
-        align-items: center;
-        color: var(--ink-muted);
-        display: flex;
-        flex-wrap: wrap;
-        font-size: var(--text-sm);
-        gap: var(--space-2);
-        margin-bottom: var(--space-3);
-    }
-
-    .skill-precedence-item {
-        align-items: center;
-        display: inline-flex;
-        gap: var(--space-2);
-    }
-
     .skill-head-actions {
         display: flex;
         flex-wrap: wrap;
@@ -1587,7 +1559,6 @@
         button.notification-subscription-add,
         .integration-actions button,
         .picker-advanced > summary,
-        .skills-about > summary,
         .picker-field-actions button,
         .picker-actions button {
             align-items: center;
@@ -1597,8 +1568,7 @@
         }
 
         /* The Advanced summary keeps its native disclosure marker. */
-        .picker-advanced > summary,
-        .skills-about > summary {
+        .picker-advanced > summary {
             display: list-item;
         }
 

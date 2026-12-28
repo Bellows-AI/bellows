@@ -42,6 +42,5 @@ export const builtinHiddenNote = (entry: CatalogSkill, connections: ConnectionsS
 
 export const shortSha = (current: SkillVersion): string => current.sha256.slice(0, SHORT_SHA);
 
-/** The version cell: the short sha and the date. The author is only in View. */
-export const versionLabel = (current: SkillVersion): string =>
-    `${shortSha(current)} · ${current.createdAt.slice(0, DATE_LENGTH)}`;
+/** The Updated cell: the date of the current version. The hash and the author are only in View. */
+export const updatedDate = (current: SkillVersion): string => current.createdAt.slice(0, DATE_LENGTH);

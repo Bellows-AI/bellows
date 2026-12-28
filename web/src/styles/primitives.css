@@ -694,7 +694,7 @@
         color: var(--accent);
     }
 
-    .row-link button,
+    .row-link button:not(.row-link-target),
     .row-link a:not(.row-link-target),
     .row-link label,
     .row-link input {
