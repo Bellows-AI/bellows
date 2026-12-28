@@ -95,7 +95,7 @@ export function TokenUsagePanel({ telemetry, meta }: { telemetry: TelemetryStats
             actions={
                 points.length === 0 ? null : (
                     <div className="legend">
-                        <span className="chart-granularity">{daily ? 'By day' : 'By ISO week'}</span>
+                        <span className="chart-granularity">{daily ? 'By day' : 'Weekly'}</span>
                         {/* Toggles, not decoration: pressed state names what is on, the swatch + text
                             keep each series identifiable without color alone. */}
                         {legend('input', 'Input', 'swatch-primary')}

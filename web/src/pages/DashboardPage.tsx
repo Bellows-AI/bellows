@@ -5,7 +5,6 @@ import { useCompletedJobs } from '../api/useCompletedJobs.js';
 import { AnalyticsToolbar } from '../components/AnalyticsToolbar.js';
 import { PageHeader } from '../components/PageHeader.js';
 import { StatusBanner } from '../components/StatusBanner.js';
-import { describeRepos } from '../format.js';
 import { UsageByModel, UsageSummaryPanel } from '../panels/UsageSummaryPanel.js';
 import { RecentTasksPanel } from '../panels/RecentTasksPanel.js';
 import { TaskUsagePanel } from '../panels/TaskUsagePanel.js';
@@ -22,20 +21,18 @@ import {
 import type { RangeSelection, ScopeSelection } from '../components/RangeSelector.js';
 
 /**
- * The rendered-data sentence, speaking for the PAYLOAD. When the requested selection has moved
- * on from what rendered, the sentence keeps describing the visible figures and appends where the
- * next read is heading — the request state is never the headline. Split out of `DashboardPage`
- * so the page's own cognitive complexity stays low.
+ * Where the next read is heading, spoken only while the requested selection has moved on from
+ * what rendered — the live region is otherwise empty, and the visible figures are never
+ * re-described. Split out of `DashboardPage` so the page's own cognitive complexity stays low.
  */
-function dashboardSummary(
+function pendingChange(
     data: StatsPayload | null,
     range: RangeSelection,
     scope: ScopeSelection,
     now: Date
 ): string | null {
-    if (!data) return null;
-    if (!selectionMismatch(range, scope, data.meta)) return renderedSelection(data.meta);
-    return `${renderedSelection(data.meta)} · Updating to ${selectionText(requestedRange(range, now), scope)}`;
+    if (!data || !selectionMismatch(range, scope, data.meta)) return null;
+    return `Updating to ${selectionText(requestedRange(range, now), scope)}`;
 }
 
 /**
@@ -74,14 +71,13 @@ function AnalyticsPanels({ data, state }: { data: StatsPayload; state: Analytics
 const CLOCK_TICK_MS = 60_000;
 
 /**
- * The dashboard. The page header names the exact repos the figures combine, because that
- * describes THIS page's figures, not the app; the app bar stays chrome-only. The analytics
+ * The dashboard. The page header is the title alone: the repository count is said once, in the
+ * toolbar, and the app bar stays chrome-only. The analytics
  * toolbar panel carries Range, Scope, the repository coverage and the freshness stamp, with the
- * rendered-data summary beneath it. The scope toggle renders ONLY when the session reports a signed-in
+ * "Updating to …" live region beneath it. The scope toggle renders ONLY when the session reports a signed-in
  * MEMBER: under AUTH_MODE=none there is no "me" — the session hook still resolves the
  * deployment's `__local__` stand-in, and a toggle for it would advertise a filter the server
- * answers with SCOPE_REQUIRES_USER. `session.mode` is the tell; open mode gets the read-only
- * Organization value inside the toolbar instead.
+ * answers with SCOPE_REQUIRES_USER. `session.mode` is the tell; open mode shows no Scope at all.
  *
  * The state model is decided ONCE here, above the panels: loading, updating-to,
  * error-without-data, error-with-last-good-data, the one empty analytics state, the partial
@@ -103,15 +99,13 @@ export function DashboardPage() {
         return () => window.clearInterval(tick);
     }, []);
 
-    const summary = dashboardSummary(data, range, scope, now);
+    const pending = pendingChange(data, range, scope, now);
     const state = data && data.telemetry ? analyticsState(data.telemetry, data.tasks) : null;
 
     return (
         <>
-            {/* One h1, from the page header primitive (issue 159), carrying the page's name and
-                — once something has rendered — the exact repos the figures combine. Coverage
-                stays visible, not tooltip-buried. */}
-            <PageHeader title="Usage overview" description={data ? describeRepos(data.meta.repos) : undefined} />
+            {/* One h1, from the page header primitive (issue 159): the page's name, nothing else. */}
+            <PageHeader title="Usage overview" />
             <div className="dashboard-controls">
                 <AnalyticsToolbar
                     range={range}
@@ -121,7 +115,7 @@ export function DashboardPage() {
                     hasPersonalScope={session?.mode === 'github'}
                     data={data}
                     now={now}
-                    summary={summary}
+                    pendingChange={pending}
                 />
             </div>
             <StatusBanner

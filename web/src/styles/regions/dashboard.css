@@ -423,7 +423,7 @@
         max-width: 52ch;
     }
 
-    /* Recent tasks' heading row: the title and its Task board source pill. */
+    /* Recent tasks' heading row: the title and its View all link. */
     .recent-tasks-head {
         align-items: center;
         display: flex;
@@ -440,9 +440,15 @@
         margin-inline-start: auto;
     }
 
-    /* A status pill is words, not a figure: it keeps the sans face the mono data cells would hand it. */
-    .recent-tasks td .pill {
-        font-family: var(--font-sans);
+    /* The title takes the width the other columns leave and is cut with an ellipsis: table cells are
+       nowrap, so without this a long title sets the table's width and pushes Status and Author out of
+       the panel. `max-width: 0` with `width: 100%` is the auto-layout form of "take the rest". */
+    .recent-tasks .data td:first-child {
+        max-width: 0;
+        min-width: 12ch;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        width: 100%;
     }
 
     .chart-wrap {

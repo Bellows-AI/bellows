@@ -4,7 +4,6 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter, Outlet, Route, Routes } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
 import { DashboardPage } from '../src/pages/DashboardPage.js';
-import { describeRepos } from '../src/format.js';
 import { DEFAULT_RANGE, DEFAULT_SCOPE } from '../src/components/RangeSelector.js';
 import type { RangeSelection, ScopeSelection } from '../src/components/RangeSelector.js';
 import type { FetchState, StatsPayload } from '../src/api/useStats.js';
@@ -124,6 +123,9 @@ const DISABLED: StatsPayload = { telemetry: null, tasks: null, meta: META };
 
 const fakeTasks = idleTasks();
 
+/** The selection META rendered, so nothing is pending. */
+const SETTLED: RangeSelection = { preset: 'custom', from: '2026-08-14', to: '2026-08-21' };
+
 const GITHUB_SESSION = { mode: 'github', user: { login: 'alice' } } as unknown as Session;
 /** AUTH_MODE=none still answers /api/auth/me — with the local stand-in, whose mode is the tell. */
 const LOCAL_SESSION = { mode: 'none', user: { login: '__local__' } } as unknown as Session;
@@ -168,39 +170,17 @@ const render = (data: StatsPayload | null, opts: RenderOpts = {}) =>
         </MemoryRouter>
     );
 
-describe('describeRepos', () => {
-    // The comment that came with the function from the topbar: names, not counts — the figures
-    // below are only interpretable if you know what went into them.
-    it('says so when there is nothing configured', () => {
-        expect(describeRepos([])).toBe('no repositories configured');
-    });
-
-    it('folds a single owner, and names multiple owners outright', () => {
-        expect(
-            describeRepos([
-                { owner: 'acme', name: 'a' },
-                { owner: 'acme', name: 'b' },
-            ])
-        ).toBe('acme/{a, b}');
-        expect(
-            describeRepos([
-                { owner: 'acme', name: 'a' },
-                { owner: 'other', name: 'b' },
-            ])
-        ).toBe('acme/a, other/b');
-    });
-});
-
 describe('page header', () => {
-    it('renders exactly one h1 from the header primitive, naming the page and its repos', () => {
+    it('renders exactly one h1 from the header primitive, with no subtitle: the repository count is said once, in the filter bar', () => {
         const html = render(READY);
         // The page's one h1 is the header's (issue 159); the freshness stamp moved into the toolbar.
         expect(html.match(/<h1/g)?.length).toBe(1);
         expect(html).toContain('<h1>Usage overview</h1>');
-        expect(html).toContain('page-header-description');
+        expect(html).not.toContain('page-header-description');
         expect(html).not.toContain('page-header-meta');
         expect(html).not.toContain('page-header-actions');
-        expect(html).toContain('bellows.ai');
+        expect(html.slice(0, html.indexOf('</header>'))).not.toContain('bellows.ai');
+        expect(html.match(/1 repository/g)).toHaveLength(1);
         expect(html).not.toContain('AI usage telemetry');
         expect(html).not.toContain('Refresh');
     });
@@ -208,7 +188,6 @@ describe('page header', () => {
     it('keeps the h1 and drops the loading text while the first read is cold', () => {
         const html = render(null);
         expect(html.match(/<h1/g)).toHaveLength(1);
-        expect(html).not.toContain('page-header-description');
         expect(html).not.toContain('AI usage telemetry');
         expect(html).not.toContain('loading…');
     });
@@ -220,7 +199,7 @@ describe('analytics toolbar', () => {
         html.slice(html.indexOf('class="analytics-toolbar"'), html.indexOf('class="analytics-summary"'));
 
     it('labels Range and Scope and shows repository coverage as plain text with a dot', () => {
-        const html = toolbar(render(READY));
+        const html = toolbar(render(READY, { session: GITHUB_SESSION }));
         expect(html).toContain('>Range<');
         expect(html).toContain('>Scope<');
         // Read-only coverage, exact count: one repo renders as the singular — text, not a selector.
@@ -250,20 +229,20 @@ describe('analytics toolbar', () => {
         expect(toolbar(render(null))).toContain('Not updated yet');
     });
 
-    it('renders the rendered-data summary after the toolbar panel, not inside it', () => {
-        const html = render(READY);
-        expect(toolbar(html)).not.toContain('Aug 14–21 · Organization · 1 repository');
-        // The panel closes before the summary opens: the sentence sits under the bar, not in it.
+    it('keeps the polite live region mounted after the toolbar panel, empty until a change is pending', () => {
+        const html = render(READY, { range: SETTLED });
+        // The panel closes before the live region opens, and a settled selection says nothing.
         expect(toolbar(html).endsWith('</div><p ')).toBe(true);
-        expect(html).toContain('<p class="analytics-summary" aria-live="polite">');
+        expect(html).toContain('<p class="analytics-summary" aria-live="polite"></p>');
     });
 
-    it('renders a read-only Organization scope in open mode, never a dead Scope control', () => {
+    it('renders no Scope in open mode: one option is not a choice', () => {
         // No session (signed out) and the none-mode local stand-in both get the read-only value.
         for (const session of [null, LOCAL_SESSION]) {
             const html = render(READY, { session });
             expect(html).toContain('id="range-select"');
-            expect(html).toContain('<span class="toolbar-value">Organization</span>');
+            expect(html).not.toContain('>Scope<');
+            expect(html).not.toContain('toolbar-value');
             expect(html).not.toContain('role="tablist"');
         }
     });
@@ -277,19 +256,17 @@ describe('analytics toolbar', () => {
     });
 });
 
-describe('rendered-data summary', () => {
-    it('describes the payload meta as one sentence in a polite live region', () => {
-        const html = render(READY);
-        expect(html).toContain('Aug 14–21 · Organization · 1 repository');
-        expect(html).toContain('aria-live="polite"');
+describe('pending-change announcement', () => {
+    it('says nothing in the live region while the selection is settled', () => {
+        const html = render(READY, { range: SETTLED });
+        expect(html).not.toContain('Aug 14–21 · Organization · 1 repository');
+        expect(html).not.toContain('Updating to');
     });
 
-    it('keeps describing the payload and names what it is updating to on a pending change', () => {
-        // The requested range (30 days) differs from what rendered (Aug 14–21): the sentence
-        // stays about the visible figures and appends the destination.
+    it('names what it is updating to, in the polite live region, on a pending change', () => {
+        // The requested range (30 days) differs from what rendered (Aug 14–21).
         const html = render(READY, { range: { preset: 'month', from: '', to: '' } });
-        expect(html).toContain('Aug 14–21 · Organization · 1 repository');
-        expect(html).toContain('Updating to');
+        expect(html).toMatch(/<p class="analytics-summary" aria-live="polite">Updating to [^<]+<\/p>/);
     });
 });
 
@@ -359,9 +336,10 @@ describe('the shared state model', () => {
     it('renders the recent tasks outside the stats branch, in every state', () => {
         // Board data independence: completed jobs poll their own endpoint, so the recent-tasks
         // view renders even while the statistics read is cold or failing.
-        expect(render(null)).toContain('Task board');
-        expect(render(READY)).toContain('Task board');
-        expect(render(EMPTY)).toContain('Task board');
+        expect(render(null)).toContain('Recent tasks');
+        expect(render(READY)).toContain('Recent tasks');
+        expect(render(EMPTY)).toContain('Recent tasks');
+        expect(render(READY)).not.toContain('Task board');
     });
 
     it('puts Recent tasks last, on its own row, when ready', () => {
@@ -379,6 +357,8 @@ describe('the shared state model', () => {
     it('renders the full telemetry page when the selection is ready', () => {
         const html = render(READY);
         expect(html).toContain('Usage summary');
+        // The summary strip is self-evident; its heading only labels the region.
+        expect(html).toMatch(/<h2 class="visually-hidden">Usage summary/);
         expect(html).toContain('AI token usage');
         expect(html).toContain('Per-task usage');
         // Usage is never broken down per person.

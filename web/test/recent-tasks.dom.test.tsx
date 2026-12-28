@@ -6,7 +6,7 @@ import type { Job } from '../src/api/useJobs.js';
 import { RecentTasksPanel } from '../src/panels/RecentTasksPanel.js';
 
 /**
- * The dashboard's Task board section, queried by role and name under jsdom: the task's identity is the ROOT
+ * The dashboard's Recent tasks section, queried by role and name under jsdom: the task's identity is the ROOT
  * COMMAND's first line — the agent's closing summary is outcome text, not identity — linked to
  * the task page, the finish stamp is relative with the precise time on hover/focus, a failed
  * poll keeps the last good rows beside its alert, and the null-not-zero contract survives to
@@ -77,7 +77,7 @@ const render = (jobs: Job[] | null, error: string | null) =>
         </MemoryRouter>
     );
 
-describe('the task board section', () => {
+describe('the recent tasks section', () => {
     afterEach(cleanup);
 
     it('keeps titles and dates out of the identifier face and right-aligns the figures', () => {
@@ -86,13 +86,11 @@ describe('the task board section', () => {
         expect(container.querySelectorAll('td.align-end')).toHaveLength(1);
     });
 
-    it('heads the section Recent tasks with a Task board pill and the range/scope caption', () => {
-        render([job({})], null);
+    it('heads the section Recent tasks with no Task board pill', () => {
+        const { container } = render([job({})], null);
         expect(screen.getByRole('heading', { level: 2, name: 'Recent tasks' })).toBeTruthy();
-        // The range/scope note rides on the pill: a tooltip, and the note's accessible name.
-        const note = screen.getByRole('note', { name: 'Task board — not affected by range or scope' });
-        expect(note.textContent).toBe('Task board');
-        expect(note.getAttribute('title')).toBe('Not affected by range or scope');
+        expect(screen.queryByRole('note')).toBeNull();
+        expect(container.textContent).not.toContain('Task board');
         // View all tasks sits in the head row, beside the title.
         const link = screen.getByRole('link', { name: 'View all tasks' });
         expect(link.getAttribute('href')).toBe('/tasks');
@@ -100,16 +98,24 @@ describe('the task board section', () => {
         expect(screen.queryByText('Latest finished tasks from the board')).toBeNull();
     });
 
-    it('shows the author as an avatar, with the name as its alt text and tooltip', () => {
-        render([job({})], null);
-        const avatar = screen.getByRole('img', { name: 'Alice Doe' });
-        expect(avatar.getAttribute('src')).toBe('https://example.com/alice.png');
-        expect(avatar.parentElement?.getAttribute('title')).toBe('Alice Doe');
+    it('shows the author as visible text beside a decorative avatar', () => {
+        const { container } = render([job({})], null);
+        // The stretched row link covers tooltips, so the login must be readable without hovering.
+        expect(screen.getByText('alice')).toBeTruthy();
+        const avatar = container.querySelector('img.task-avatar');
+        expect(avatar?.getAttribute('src')).toBe('https://example.com/alice.png');
+        expect(avatar?.getAttribute('alt')).toBe('');
         cleanup();
-        // No avatar: the name stays as text.
+        // No avatar: the login stays as text.
         render([job({ author: { id: 'u-bob', login: 'bob', name: null, avatarUrl: null } })], null);
         expect(screen.queryByRole('img')).toBeNull();
-        expect(screen.getByText('bob').getAttribute('title')).toBe('bob');
+        expect(screen.getByText('bob')).toBeTruthy();
+    });
+
+    it('puts the exact finish time in the title link\'s own tooltip, after the title', () => {
+        render([job({ finishedAt: '2026-08-21T13:40:00.000Z' })], null);
+        const link = screen.getByRole('link', { name: 'fix the failing gates' });
+        expect(link.getAttribute('title')).toBe('fix the failing gates · 2026-08-21 13:40');
     });
 
     it.each([

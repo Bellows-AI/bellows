@@ -96,10 +96,9 @@ export function UsageSummaryPanel({ telemetry, meta }: { telemetry: TelemetrySta
     const perSession = t.activeHours === null || t.sessions === 0 ? null : t.activeHours / t.sessions;
     return (
         <section className="usage-summary">
-            <h2>
-                Usage summary
-                {meta.telemetry.source === 'fixture' ? <span className="badge">synthetic fixture</span> : null}
-            </h2>
+            {/* The strip is self-evident; its heading only labels the region for assistive tech. */}
+            <h2 className="visually-hidden">Usage summary</h2>
+            {meta.telemetry.source === 'fixture' ? <span className="badge">synthetic fixture</span> : null}
             <div className="usage-groups">
                 <MetricCard label="Sessions" value={num(t.sessions, 0)} visual={trend.visual} caption={trend.caption} />
                 <MetricCard
