@@ -10,7 +10,7 @@
 format: 1
 id: task-volume-ownership
 revision: 4
-review: approved
+review: pending
 origin: The reaper could delete a task volume that a new claim had just adopted.
 scope: >-
   One generation of one thread's task volume on kubernetes, and only claims of that thread. Left out: a thread's first
@@ -167,7 +167,9 @@ assumptions:
   - id: A2
     statement: A reaper keeps running its rounds.
   - id: A3
-    statement: Of the reads the reaper keeps making, the board confirms one, and of the deletes it keeps sending, the API server accepts one. Until then the volume stays.
+    statement: >-
+      Each request the reaper keeps making is answered at last: a listing by the API server, the read of the thread after
+      it and the read right before the delete by the board, and the delete by the API server. Until then the volume stays.
   - id: A4
     statement: An owed export ends as proved or exhausted.
   - id: A5

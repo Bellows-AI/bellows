@@ -37,8 +37,9 @@ TLA+ models of the board/driver protocols, checked in-process by the `tla` packa
   deletion under the assumptions R7 names. It is written for that contract: a reworded assumption or another
   `eventually` exits 2 until the game is read again — `core/test/spec-realize.test.ts`.
 - No script checks a scenario's `after`, the order of listing, stamp and delete (A1, A5, A6; the TLA+ model has it), or
-  how long anything takes. One `eventually` needs no dedicated realizability checker; a second one, or one that spans
-  the reaper and a claim, reopens that — `scripts/spec-realize.mjs`.
+  how long anything takes. While the game stays this small and its solver is checked independently, the pilot needs no
+  dedicated realizability checker; a second `eventually`, or one that spans the reaper and a claim, calls for a new
+  look at one — `scripts/spec-realize.mjs`, `core/test/spec-realize.test.ts`.
 - `z3-solver` is pinned to one exact version, and its work is capped in solver steps, not seconds —
   `core/test/spec-solve.test.ts`.
 - `tla` pulls `@typescript/typescript6`, whose `@typescript/old` alias would take `node_modules/.bin/tsc`; the
