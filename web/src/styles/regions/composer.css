@@ -53,6 +53,13 @@
         gap: var(--space-3);
     }
 
+    /* The new-task heading sits in the composer's own column, so it starts where the input card does. */
+    .composer-page-head {
+        margin: 0 auto;
+        max-width: var(--page-form);
+        width: 100%;
+    }
+
     /* The label is still the textarea's name; the heading above carries the visible question. */
     .composer-visually-hidden {
         border: 0;

@@ -317,6 +317,16 @@
         min-width: 140px;
     }
 
+    /* The consent decision: Allow and Deny side by side at one height, wrapping when the row is narrow. */
+    .onboarding-actions.consent-actions {
+        flex-direction: row;
+        flex-wrap: wrap;
+    }
+
+    .consent-actions button {
+        min-height: 40px;
+    }
+
     /* Continue is `aria-disabled`, never `disabled` (a blocked attempt must still be receivable),
        so `button.primary:disabled` cannot match it: the same recipe, keyed on the attribute, so
        a blocked Continue reads as unavailable rather than as the accent invitation (issue 284). */

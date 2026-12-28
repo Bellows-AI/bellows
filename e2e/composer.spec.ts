@@ -61,6 +61,24 @@ test.describe('the guided task composer', () => {
     const prompt = (page: Page) => page.getByLabel('What should the agent do?');
     test.beforeEach(({ page }) => withExecutor(page));
 
+    test("the heading starts at the composer column's left edge at every width", async ({ page }) => {
+        for (const [width, height] of [
+            [1440, 900],
+            [390, 844],
+        ] as const) {
+            await page.setViewportSize({ width, height });
+            await page.goto('/tasks/new');
+            const heading = (await page
+                .getByRole('heading', { level: 1, name: 'What should we work on?' })
+                .boundingBox())!;
+            const column = (await page.locator('.chat-input').boundingBox())!;
+            expect(
+                Math.abs(heading.x - column.x),
+                `heading x ${heading.x} vs composer x ${column.x} at ${width}`
+            ).toBeLessThanOrEqual(2);
+        }
+    });
+
     test('No repository launches a task with no repository, branch or workflow', async ({ page }) => {
         const problems = watchConsole(page);
         const launches = countLaunches(page);

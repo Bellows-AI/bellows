@@ -158,7 +158,7 @@ export function OAuthConsentPage({ navigate = followRedirect }: { navigate?: (ur
         <ConsentShell>
             <RequestDetails request={state.request} orgId={orgId} onOrg={setChosenOrg} disabled={busy} />
             {failure ? <StateNote state="error">{failure}</StateNote> : null}
-            <div className="onboarding-actions">
+            <div className="onboarding-actions consent-actions">
                 <button type="button" className="primary" disabled={busy} onClick={() => void answer(true)}>
                     Allow
                 </button>
