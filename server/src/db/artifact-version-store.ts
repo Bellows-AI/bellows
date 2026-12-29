@@ -5,6 +5,8 @@ import {
     JSON_CONTENT_TYPE,
     ARTIFACT_NAME_PATTERN,
     MAX_ARTIFACT_BYTES,
+    MAX_ARTIFACT_REQUEST_BYTES,
+    MAX_ARTIFACTS_PER_REQUEST,
     MAX_ARTIFACT_SCHEMA_CHARS,
     MAX_ARTIFACT_SOURCE_REVISIONS,
     type ArtifactMediaType,
@@ -266,4 +268,47 @@ export async function readArtifactVersion(
     `;
     if (!row) return { result: 'missing' };
     return { result: 'ok', version: { ...metaOf(row), body: row.body } };
+}
+
+export type ArtifactGrantRefusal = 'not-authorized' | 'duplicate' | 'too-many' | 'too-large';
+
+/** The versions a create or follow-up named cannot all be granted; the whole request is refused and nothing is written. */
+export class ArtifactGrantRefusedError extends Error {
+    constructor(readonly reason: ArtifactGrantRefusal) {
+        super(`artifacts refused: ${reason}`);
+        this.name = 'ArtifactGrantRefusedError';
+    }
+}
+
+/**
+ * Grants `ids` to thread `rootJobId`, named by the request whose first run is `jobId`, in the transaction that inserts the
+ * run. The asker is `askedBy` (the thread root of the task that asks) or, for a person, null; it may grant only what it
+ * may read, and one version it cannot read refuses the whole request. A grant takes no lock on the producer's thread.
+ */
+export async function bindArtifactsInTx(
+    tx: TransactionSql,
+    args: {
+        orgId: string;
+        jobId: string;
+        rootJobId: string;
+        askedBy: string | null;
+        ids: readonly string[] | undefined;
+    }
+): Promise<void> {
+    const { orgId, jobId, rootJobId, askedBy, ids = [] } = args;
+    if (ids.length === 0) return;
+    if (ids.length > MAX_ARTIFACTS_PER_REQUEST) throw new ArtifactGrantRefusedError('too-many');
+    if (new Set(ids).size !== ids.length) throw new ArtifactGrantRefusedError('duplicate');
+    const reader: ArtifactReader = askedBy === null ? { person: true } : { rootJobId: askedBy };
+    const readable = await readableVersionIds(tx, orgId, reader, ids);
+    if (ids.some((id) => !readable.has(id))) throw new ArtifactGrantRefusedError('not-authorized');
+    const [total] = await tx<{ bytes: number }[]>`
+        select coalesce(sum(size_bytes), 0)::float8 as bytes from artifact_version
+        where org_id = ${orgId} and id = any(${tx.array([...ids])}::uuid[])
+    `;
+    if (total!.bytes > MAX_ARTIFACT_REQUEST_BYTES) throw new ArtifactGrantRefusedError('too-large');
+    await tx`
+        insert into artifact_grant (org_id, version_id, root_job_id, job_id)
+        select ${orgId}, id, ${rootJobId}, ${jobId} from unnest(${tx.array([...ids])}::uuid[]) as t(id)
+    `;
 }

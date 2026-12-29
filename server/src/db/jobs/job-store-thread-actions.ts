@@ -15,6 +15,7 @@ import { ConfiguredDefaultUnusableError, resolveConfiguredDefault } from '../exe
 import { cancelWaitsWithEvent, insertAdminActionEvent } from './job-store-admin-event.js';
 import { addFollowUpBindings, bindOnCreate } from './job-store-connections.js';
 import { bindAttachmentsInTx, revokeThreadAttachmentsInTx } from './job-store-attachments.js';
+import { bindArtifactsInTx } from '../artifact-version-store.js';
 import { exists, hasRunningMember, stopReviewsOf, stopRows, workspacePathFor } from './job-store-rows.js';
 import { stopJob } from './job-store-run-control.js';
 import { queueReclaimIfThreadDone } from './job-store-reclaim-queue.js';
@@ -173,6 +174,7 @@ export async function insertJobInTx(
     // Pin and hide the row's skills after its bindings, in this transaction.
     await recordCreateDecisionInTx(tx, { orgId, jobId, createdBy: executionUser, target, githubApp: ctx.githubApp });
     await bindAttachmentsInTx(tx, { orgId, jobId, rootJobId: jobId, createdBy, ids: target.attachmentIds ?? [] });
+    await bindArtifactsInTx(tx, { orgId, jobId, rootJobId: jobId, askedBy, ids: target.artifactIds });
     await stampKey(tx, orgId, rows[0]!.id, idem);
     return { id: rows[0]!.id };
 }
@@ -204,6 +206,8 @@ export async function insertJobInTx(
 export interface FollowUpRowInput {
     connectionIds?: readonly string[] | undefined;
     attachmentIds?: readonly string[] | undefined;
+    /** Artifact versions (202) granted to the thread, named by this request. */
+    artifactIds?: readonly string[] | undefined;
     orgId: string;
     parentId: string;
     command: string;
@@ -344,7 +348,7 @@ async function defaultOfExecutorlessJob(
 
 /** createFollowUpRow's body, for a caller that already holds a transaction. */
 export async function followUpInTx(tx: TransactionSql, input: FollowUpRowInput): Promise<FollowUpRowResult> {
-    const { orgId, parentId, command, createdBy, connectionIds = [], attachmentIds = [] } = input;
+    const { orgId, parentId, command, createdBy, connectionIds = [], attachmentIds = [], artifactIds = [] } = input;
     const askedBy = await callerRootOf(tx, orgId, input.callerClaim);
     const idem = keyOfCaller(input.idempotency, askedBy);
     const admin = adminActs(createdBy, input.admin);
@@ -409,6 +413,7 @@ export async function followUpInTx(tx: TransactionSql, input: FollowUpRowInput):
         await recordFollowUpDecisionInTx(tx, input, rows[0].id, rootJobId);
         const ref = { orgId, jobId: rows[0].id, rootJobId: rootJobId, createdBy };
         await bindAttachmentsInTx(tx, { ...ref, ids: attachmentIds });
+        await bindArtifactsInTx(tx, { orgId, jobId: ref.jobId, rootJobId, askedBy, ids: artifactIds });
         await stampKey(tx, orgId, rows[0].id, idem);
         await insertAdminActionEvent(tx, { orgId, jobId: rows[0].id, action: 'follow-up', actorId: createdBy });
         return { id: rows[0].id };
@@ -975,6 +980,7 @@ export function threadActionMethods(
                 attachmentIds,
                 model,
                 callerClaim,
+                artifactIds,
             ]: Parameters<JobActionStore['createFollowUp']>
         ) {
             return createFollowUpRow(ctx.sql, {
@@ -988,6 +994,7 @@ export function threadActionMethods(
                 attachmentIds,
                 model,
                 callerClaim,
+                artifactIds,
                 githubApp: ctx.githubApp,
             });
         },

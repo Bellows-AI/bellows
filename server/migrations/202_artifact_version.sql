@@ -59,7 +59,7 @@ create table if not exists artifact_grant (
     job_id       uuid not null,
     created_at   timestamptz not null default now(),
 
-    constraint artifact_grant_pk primary key (org_id, version_id, root_job_id),
+    constraint artifact_grant_pk primary key (org_id, version_id, root_job_id, job_id),
     constraint artifact_grant_org_fk foreign key (org_id) references organization (id)
         on update cascade on delete cascade,
     constraint artifact_grant_version_fk foreign key (org_id, version_id) references artifact_version (org_id, id),

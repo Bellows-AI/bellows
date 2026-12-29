@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { ERROR_CODES } from '@factory-ai/core/contract';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { ConnectionRefusedError } from '../../db/connection-bindings.js';
+import { ArtifactGrantRefusedError } from '../../db/artifact-version-store.js';
 import { AttachmentRefusedError } from '../../db/jobs/job-store-attachments.js';
 import { canonical, IdempotencyKeyReusedError } from '../../db/jobs/job-store-idempotency.js';
 import type { IdempotentOperation } from '../../db/jobs/job-store-idempotency.js';
@@ -66,6 +67,7 @@ export function createIdempotencyOf(request: FastifyRequest, reply: FastifyReply
         workflowParams,
         connections,
         attachments,
+        artifacts,
         baseBranch,
         title,
         model,
@@ -80,6 +82,7 @@ export function createIdempotencyOf(request: FastifyRequest, reply: FastifyReply
         workflowParams,
         connections,
         attachments,
+        artifacts,
         baseBranch,
         title,
         model,
@@ -103,6 +106,7 @@ export async function guardKeyed<T>(
             if (
                 error instanceof ConnectionRefusedError ||
                 error instanceof AttachmentRefusedError ||
+                error instanceof ArtifactGrantRefusedError ||
                 error instanceof OrchestrationLimitError ||
                 error instanceof PlanLimitError ||
                 error instanceof OrgInactiveError
@@ -119,6 +123,10 @@ export async function guardKeyed<T>(
     }
     if (result.value instanceof AttachmentRefusedError) {
         await refuseAttachments(reply, result.value);
+        return { ok: false };
+    }
+    if (result.value instanceof ArtifactGrantRefusedError) {
+        await refuseArtifacts(reply, result.value);
         return { ok: false };
     }
     if (result.value instanceof OrchestrationLimitError) {
@@ -187,6 +195,29 @@ async function refuseAttachments(reply: FastifyReply, refusal: AttachmentRefused
         case 'too-many':
         case 'duplicate':
             return bad(reply, ERROR_CODES.BAD_ATTACHMENT, `attachments refused: ${refusal.reason}`);
+    }
+}
+
+/** The store refused the `artifacts` a create or follow-up named: the reply is sent. Nothing was written. */
+async function refuseArtifacts(reply: FastifyReply, refusal: ArtifactGrantRefusedError) {
+    switch (refusal.reason) {
+        case 'not-authorized':
+            return bad(
+                reply,
+                ERROR_CODES.ARTIFACT_VERSION_NOT_AUTHORIZED,
+                'An artifact version does not exist or you may not read it. Nothing was queued.',
+                HTTP_FORBIDDEN
+            );
+        case 'too-large':
+            return bad(
+                reply,
+                ERROR_CODES.ARTIFACT_VERSION_TOO_LARGE,
+                'The artifact versions together exceed the request limit',
+                HTTP_PAYLOAD_TOO_LARGE
+            );
+        case 'too-many':
+        case 'duplicate':
+            return bad(reply, ERROR_CODES.BAD_ARTIFACT_VERSION, `artifacts refused: ${refusal.reason}`);
     }
 }
 
