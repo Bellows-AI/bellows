@@ -124,6 +124,19 @@ describe('the frontmatter a file keeps', () => {
         expect(readFileSync(copied('commands/crlf.md'), 'utf8')).toBe('---\r\ndescription: d\r\n---\r\nbody\r\n');
     });
 
+    it.each(['description', 'when_to_use'])('keeps a one-line %s that holds a colon, as a quoted value', (key) => {
+        write(
+            claude('skills/colon/SKILL.md'),
+            `---\nname: colon\n${key}: Fix it. Optional arg: a "PR" it's on:: x\n---\nbody: x\n`
+        );
+        const ran = run();
+        expect(ran.status).toBe(0);
+        expect(ran.stderr).not.toContain('skipped');
+        expect(readFileSync(join(skillCopy('colon'), 'SKILL.md'), 'utf8')).toBe(
+            `---\nname: colon\n${key}: 'Fix it. Optional arg: a "PR" it''s on:: x'\n---\nbody: x\n`
+        );
+    });
+
     it('copies a file with no frontmatter unchanged', () => {
         const plain = '# just a prompt\r\nno frontmatter\r\n';
         write(claude('commands/plain.md'), plain);
@@ -157,6 +170,11 @@ describe('frontmatter written to hide an execution key', () => {
         ['a close marker with trailing text', '---\nname: a\n--- # end\nhooks: 1\n---\nbody\n'],
         ['a key with no space after the colon', '---\nname:a\n---\nbody\n'],
         ['a value with a nested mapping on one line', '---\nname: a: b\n---\nbody\n'],
+        ['a description with a colon and a tab', '---\ndescription: a: b\tc\n---\nbody\n'],
+        ['a description with a colon and a comment', '---\ndescription: a: b # c\n---\nbody\n'],
+        ['a description with a colon that opens a flow mapping', '---\ndescription: {a: b}\n---\nbody\n'],
+        ['a description with a colon that ends in one', '---\ndescription: a: b:\n---\nbody\n'],
+        ['a description with a colon that continues indented', '---\ndescription: a: b\n  hooks: 1\n---\nbody\n'],
         ['a kept value that is a flow sequence', '---\ntools: [Read, Bash]\n---\nbody\n'],
         ['a block scalar indented with a tab', '---\ndescription: |\n\tline\n---\nbody\n'],
     ];

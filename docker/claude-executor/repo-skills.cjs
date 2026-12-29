@@ -70,10 +70,19 @@ const SINGLE_QUOTED = /^'(?:[^']|'')*'$/;
 const DOUBLE_QUOTED = /^"[^"\\]*"$/;
 const PLAIN_START = /^[[\]{}&*!|>'"%@`#,]|^[?-](?:\s|$)/;
 
+/** The keys whose text people write as a sentence, where a colon and a space is punctuation. */
+const PROSE_KEYS = new Set(['description', 'when_to_use']);
+
 /** Whether `value` is a single-line scalar this reader keeps: plain without YAML syntax, or simply quoted. */
 function plainScalar(value) {
     if (value === '' || SINGLE_QUOTED.test(value) || DOUBLE_QUOTED.test(value)) return true;
     return !PLAIN_START.test(value) && !/[\t]/.test(value) && !/: |:$| #/.test(value);
+}
+
+/** `value` single-quoted when it is prose refused only for holding `: `, which YAML reads as a mapping; else as it is. */
+function quoteProse(name, value) {
+    if (!PROSE_KEYS.has(name) || plainScalar(value) || !plainScalar(value.replace(/:+ /g, ' '))) return value;
+    return `'${value.replace(/'/g, "''")}'`;
 }
 
 /**
@@ -81,9 +90,9 @@ function plainScalar(value) {
  * is not copied. The reader is strict, and anything it does not accept skips the whole file: a first line that is not
  * exactly `---`, no closing `---`, a lone carriage return, a line that is not blank, a comment, an indented continuation
  * or a plain `key: value` at column 0 (so no flow mapping, quoted or escaped key, tag, anchor, alias, merge key or second
- * document), a key twice, a kept key whose value is not one plain or quoted scalar line or a block scalar. A dropped key
- * takes every following indented, blank or `- ` line with it. A file with no frontmatter is copied unchanged; the body
- * after the closing line is never touched.
+ * document), a key twice, a kept key whose value is not one plain or quoted scalar line or a block scalar. A prose key
+ * whose value holds `: ` and nothing else refused is kept, quoted. A dropped key takes every following indented, blank or
+ * `- ` line with it. A file with no frontmatter is copied unchanged; the body after the closing line is never touched.
  */
 function sanitize(text) {
     const open = /^---(\r?\n)/.exec(text);
@@ -119,7 +128,7 @@ function sanitize(text) {
         const [, name, rest = ''] = key;
         if (seen.has(name)) return { skip: `the key ${name} twice` };
         seen.add(name);
-        const value = rest.trimEnd();
+        const value = quoteProse(name, rest.trimEnd());
         const continued = () => {
             const from = i;
             while (i < lines.length && (lines[i].trim() === '' || /^[ \t]/.test(lines[i]) || /^- /.test(lines[i]))) i += 1;
