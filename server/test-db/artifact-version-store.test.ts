@@ -4,7 +4,7 @@ import { MAX_ARTIFACT_BYTES } from '@factory-ai/core/contract';
 import { describe, expect, it } from 'vitest';
 import { ArtifactRefusedError, publishArtifactVersion, readArtifactVersion } from '../src/db/artifact-version-store.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
-import { craftJob } from './fixtures-jobs.js';
+import { craftJob, withoutTransitionGuard } from './fixtures-jobs.js';
 import { useTestDb } from './harness.js';
 
 /** Published artifact versions (202): written once, numbered in the producer's thread, read by the right callers. */
@@ -141,6 +141,18 @@ describe.skipIf(!enabled)('artifact version store', () => {
         await expect(publish(await runningRoot(), { body: 'a\u0000b' })).rejects.toMatchObject({
             reason: 'invalid-text',
         });
+    });
+
+    it('a replay publishes nothing, a read-only run does', async () => {
+        const replay = await runningRoot();
+        await db.sql`update job set is_replay = true where org_id = ${ORG} and id = ${replay}`;
+        await expect(publish(replay)).rejects.toMatchObject({ reason: 'replay' });
+        const readOnly = await runningRoot();
+        await withoutTransitionGuard(
+            db.sql,
+            (tx) => tx`update job set access = 'read' where org_id = ${ORG} and id = ${readOnly}`
+        );
+        await expect(publish(readOnly)).resolves.toMatchObject({ version: 1 });
     });
 
     it('a name outside letters, digits, dot, underscore and dash is refused', async () => {

@@ -34,7 +34,8 @@ export type ArtifactRefusal =
     | 'invalid-json'
     | 'invalid-text'
     | 'predecessor-unreadable'
-    | 'producer-gone';
+    | 'producer-gone'
+    | 'replay';
 
 /** A publish the caller asked for wrongly; nothing was written. */
 export class ArtifactRefusedError extends Error {
@@ -183,10 +184,12 @@ export async function readableVersionIds(
 export async function publishInTx(tx: TransactionSql, input: PublishInput): Promise<ArtifactVersionMeta> {
     const bytes = validate(input);
     const { orgId } = input;
-    const [producer] = await tx<{ root_job_id: string }[]>`
-        select root_job_id from job where org_id = ${orgId} and id = ${input.producerJobId}
+    const [producer] = await tx<{ root_job_id: string; is_replay: boolean }[]>`
+        select root_job_id, is_replay from job where org_id = ${orgId} and id = ${input.producerJobId}
     `;
     if (!producer) throw new ArtifactRefusedError('producer-gone');
+    // A replay is sealed: it publishes nothing. A read-only run may: handing a result over changes nothing outside.
+    if (producer.is_replay) throw new ArtifactRefusedError('replay');
     const rootJobId = producer.root_job_id;
     const locked = await tx`
         select id from job
