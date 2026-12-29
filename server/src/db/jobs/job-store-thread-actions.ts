@@ -723,6 +723,12 @@ export async function removeLockedThreadInTx(
         for update
     `;
     if (hasRunningMember([...members, ...reviews])) return 'conflict';
+    // A task keeps everything below it: a task this thread started stays only with it, so none may be left behind
+    // (the link no longer clears, 201). A caller deleting a whole subtree removes the children first.
+    const [started] = await tx`
+        select 1 from job where org_id = ${orgId} and orchestrator_root_job_id = ${rootJobId} limit 1
+    `;
+    if (started) return 'conflict';
 
     // The rows are gone for good — nothing joins through job.id at claim time (the
     // claim copies its session labels onto its own row), so deleting the audit trail is
