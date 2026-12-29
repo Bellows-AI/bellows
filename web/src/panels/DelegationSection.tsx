@@ -23,17 +23,14 @@ export function DelegationSection({ session }: { session: Session | null }) {
     const [busy, setBusy] = useState(false);
     const isAdmin = session?.role === ADMIN_ROLE;
 
-    // One read at a time, and a write supersedes the reads that began before it: a late answer never resets the switch.
+    // One read at a time: Try again is ignored while a read runs.
     const reading = useRef(false);
-    const epoch = useRef(0);
 
     /** Reads the setting. A failure leaves the value unknown; `keepError` keeps the sentence of the write that led here. */
     const read = async ({ signal, keepError = false }: { signal?: AbortSignal; keepError?: boolean } = {}) => {
-        const began = epoch.current;
         reading.current = true;
         const result = await readOrgDelegation(signal);
         reading.current = false;
-        if (began !== epoch.current) return;
         if (result.ok) {
             setEnabled(result.enabled);
             if (!keepError) setError(null);
@@ -51,9 +48,7 @@ export function DelegationSection({ session }: { session: Session | null }) {
 
     const change = async (next: boolean) => {
         setBusy(true);
-        epoch.current += 1;
         const result = await writeOrgDelegation(next);
-        epoch.current += 1;
         if (result.ok) {
             setEnabled(result.enabled);
             setError(null);
