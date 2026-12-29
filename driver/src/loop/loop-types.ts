@@ -127,7 +127,7 @@ export type VerdictBody = Parameters<Board['complete']>[1];
 export type SetupHalt =
     | { halt: 'fault'; log: string; verdict: VerdictBody }
     | { halt: 'leave'; log: string }
-    | { halt: 'interrupt'; reason: string; refused?: true; blocked?: true; nodeLoss?: true }
+    | { halt: 'interrupt'; reason: string; refused?: true; blocked?: true; deferred?: true; nodeLoss?: true }
     | { halt: 'concluded'; log: string; verdict: VerdictBody };
 
 /**
@@ -166,6 +166,8 @@ export type EndDecision =
           exitCode: number | null;
           refused?: true;
           blocked?: true;
+          /** A read-only run whose commit nobody answered for: the retry waits, inside the interruption budget. */
+          deferred?: true;
           /** The agent's helper asked for a connection the task lacks: released outside the budget, held by the board. */
           requirement?: true;
           /** The platform took the attempt away, on the executor's structured evidence: outside the poison budget. */

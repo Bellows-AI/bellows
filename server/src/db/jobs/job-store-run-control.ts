@@ -136,6 +136,7 @@ export async function suspendJob(
 /**
  * How long a blocked hand-back defers the next claim: the claim could not start because a
  * leftover of an earlier claim is still terminating, so an immediate re-claim would only meet it again.
+ * A deferred one waits alike, for the remote or the board that did not answer for a read-only run's commit.
  */
 export const BLOCKED_RETRY_SECONDS = 60;
 
@@ -161,6 +162,7 @@ export async function interruptJob(
         claimSeq = null,
         refused = false,
         blocked = false,
+        deferred = false,
         requirement = false,
         nodeLoss = false,
         daemonLoss = false,
@@ -185,6 +187,7 @@ export async function interruptJob(
             at: new Date().toISOString(),
             ...(keyRejected ? { [refusalFlag]: true } : {}),
             ...(blocked ? { blocked: true } : {}),
+            ...(deferred ? { deferred: true } : {}),
             ...(requirement ? { requirement: true } : {}),
             ...(nodeLoss ? { nodeLoss: true } : {}),
             ...(daemonLoss ? { daemonLoss: true } : {}),
@@ -266,7 +269,7 @@ export async function interruptJob(
                                                else superseded_lease_tokens end,
                 lease_token      = case when ${release} then null else lease_token end,
                 lease_expires_at = case when ${release} then now() else lease_expires_at end,
-                claim_deferred_until = case when ${release && blocked}
+                claim_deferred_until = case when ${release && (blocked || deferred)}
                     then now() + make_interval(secs => ${BLOCKED_RETRY_SECONDS}::int) else claim_deferred_until end,
                 cancel_requested_at = case when ${release} then null else cancel_requested_at end,
                 attempts         = case when ${repeated} then attempts else greatest(attempts - 1, 0) end,

@@ -38,10 +38,11 @@ export async function settleStartCommit(
 }
 
 /**
- * Hands the attempt back as an ordinary interruption: nothing launched, the checkout and any recorded commit stay for
- * the next claim, and the board's interruption budget and attempts bound the tries. The reason is the task's once they end.
+ * Hands the attempt back, `deferred`: nothing launched, the checkout and any recorded commit stay for the next claim,
+ * which the board holds back a minute, so an outage does not burn the tries. Its interruption budget and attempts
+ * bound them; the reason is the task's once they end.
  */
-const handedBack = (reason: string): SetupHalt => ({ halt: 'interrupt', reason, refused: true });
+const handedBack = (reason: string): SetupHalt => ({ halt: 'interrupt', reason, refused: true, deferred: true });
 
 /**
  * How a sync that did not succeed ends the attempt. A named `kind` is a confirmed refusal, final for every task. For a

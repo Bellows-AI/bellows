@@ -2634,6 +2634,17 @@ describe('POST /api/jobs/:id/interrupt', () => {
         });
     });
 
+    it('passes a deferred hand-back through on a release', async () => {
+        const store = stubStore({ verdict: 'ok' });
+        const interruption = { reason: 'the checkout got no answer', release: true, refused: true, deferred: true };
+        const response = await post(await harnessWith(store), `/api/jobs/${ID}/interrupt`, {
+            leaseToken: TOKEN,
+            ...interruption,
+        });
+        expect(response.statusCode).toBe(200);
+        expect(store.interrupted[0]!.interruption).toEqual({ ...interruption, claimSeq: null });
+    });
+
     it('passes a blocked hand-back through on a release', async () => {
         const store = stubStore({ verdict: 'ok' });
         const instance = await harnessWith(store);
@@ -2680,6 +2691,8 @@ describe('POST /api/jobs/:id/interrupt', () => {
         ['a refused adoption', { reason: 'adopted', release: false, claimSeq: 2, refused: true }],
         ['a blocked flag that is not a boolean', { reason: 'blocked', release: true, blocked: 'yes' }],
         ['a blocked adoption', { reason: 'adopted', release: false, claimSeq: 2, blocked: true }],
+        ['a deferred flag that is not a boolean', { reason: 'no answer', release: true, deferred: 'yes' }],
+        ['a deferred adoption', { reason: 'adopted', release: false, claimSeq: 2, deferred: true }],
         ['a nodeLoss flag that is not a boolean', { reason: 'evicted', release: true, nodeLoss: 'yes' }],
         ['a nodeLoss adoption', { reason: 'adopted', release: false, claimSeq: 2, nodeLoss: true }],
         ['a daemonLoss flag that is not a boolean', { reason: 'lost', release: true, daemonLoss: 'yes' }],

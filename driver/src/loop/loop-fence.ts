@@ -219,6 +219,7 @@ export function setupDecision(halt: SetupHalt): EndDecision {
                 exitCode: null,
                 ...(halt.refused ? { refused: true } : {}),
                 ...(halt.blocked ? { blocked: true } : {}),
+                ...(halt.deferred ? { deferred: true } : {}),
                 ...(halt.nodeLoss ? { nodeLoss: true } : {}),
             };
         case 'fault':

@@ -191,7 +191,7 @@ describe('the bound on the wait for the start commit', () => {
         const started = Date.now();
         const halt = await settleStartCommit(ctx, { ok: true, reason: null, head: HEAD, base: BASE }, 80);
         expect(Date.now() - started).toBeLessThan(2_000);
-        expect(halt).toMatchObject({ halt: 'interrupt', refused: true });
+        expect(halt).toMatchObject({ halt: 'interrupt', refused: true, deferred: true });
         // Inside the budget: a board that never confirms ends the task with the reason, not never.
         expect(halt).not.toHaveProperty('blocked');
         expect((halt as { reason: string }).reason).toContain('timed out');

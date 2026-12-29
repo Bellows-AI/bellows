@@ -6,12 +6,14 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { AgentWrite } from '@factory-ai/core/contract';
 import { runJob } from '../../driver/src/loop/loop-run.js';
 import type { StepRequest } from '../../driver/src/supervisor-contract.js';
+import type { VerdictBody } from '../../driver/src/loop/loop-types.js';
 import { git, hasGit, runScript, setupWorktreeFixture } from '../../driver/test/fixtures/git-worktree-support.js';
-import { ok, stubBoard, stubRunner, stubRuntime } from '../../driver/test/fixtures/loop-stubs.js';
+import { config, ok, stubBoard, stubRunner, stubRuntime } from '../../driver/test/fixtures/loop-stubs.js';
 import { EXECUTORS, readOnlyClaim } from '../../driver/test/fixtures/read-only-executors.js';
 import { createAttemptOfGatewayToken } from '../src/db/attempt-of-gateway-token.js';
 import { ConnectionRefusedError } from '../src/db/connection-bindings.js';
 import { createEnvVarStore } from '../src/db/env-var-store.js';
+import { INTERRUPTION_BUDGET } from '../src/db/jobs/job-store-interruption-budget.js';
 import { claimMethods } from '../src/db/jobs/job-store-claim.js';
 import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
 import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
@@ -711,19 +713,28 @@ describe.skipIf(!enabled)('the start commit of a read-only thread', () => {
         const moveTip = () => fx.pushToOrigin(`${randomUUID()}.md`, 'x\n', 'main moves on');
 
         /** One claim from its checkout to its end: every answer about its lease and its commit is the store's. */
-        async function run(claim: Claim, { remote = `file://${fx.bare()}`, cutBeforeRecord = false } = {}) {
+        async function run(
+            claim: Claim,
+            { remote = `file://${fx.bare()}`, cutBeforeRecord = false, boardDown = false } = {}
+        ) {
             const launched: string[] = [];
             const { board } = stubBoard([]);
             board.confirmStartRevision = async (_job, revisions) => {
                 if (cutBeforeRecord) return { state: 'lost' };
+                if (boardDown) return { state: 'unconfirmed', reason: 'HTTP 503' };
                 const answer = await store.recordStartRevision(claim.id, claim.leaseToken, revisions);
                 return answer.startRevision === undefined
                     ? { state: 'lost' }
                     : { state: 'stored', revision: answer.startRevision };
             };
-            board.interrupt = async (_job, { reason, release }) => {
-                await store.interrupt(claim.id, claim.leaseToken, { reason, release });
-                return 'held';
+            board.interrupt = async (_job, interruption) => {
+                const { result } = await store.interrupt(claim.id, claim.leaseToken, interruption);
+                if (result === 'ok') return 'held';
+                return result === 'exhausted' ? 'exhausted' : 'lost';
+            };
+            board.complete = async (_job, verdict) => {
+                verdicts.push(verdict);
+                return { state: 'held', reclaimId: null };
             };
             const runner = stubRunner(async () => {
                 launched.push(headOf(fx.checkout()));
@@ -736,11 +747,28 @@ describe.skipIf(!enabled)('the start commit of a read-only thread', () => {
                 if (synced.value) return synced.value;
                 throw synced.error;
             };
-            const { leaseToken, claimSeq, startRevision } = claim;
-            const job = readOnlyClaim({ leaseToken, claimSeq, ...(startRevision ? { startRevision } : {}) });
-            await runJob(stubRuntime(board, runner), job);
+            const { leaseToken, claimSeq, startRevision, attempts, maxAttempts, lastAttempt } = claim;
+            const tries = { attempts, maxAttempts, lastAttempt };
+            const job = readOnlyClaim({ leaseToken, claimSeq, ...tries, ...(startRevision ? { startRevision } : {}) });
+            // A short lease bounds the wait for the board's confirmation.
+            await runJob(stubRuntime(board, runner, { config: { ...config(), leaseSeconds: 2 } }), job);
             return launched;
         }
+        /** Every verdict the runs of a case reported. */
+        const verdicts: VerdictBody[] = [];
+        beforeEach(() => {
+            verdicts.length = 0;
+        });
+        const UNREACHABLE = { remote: 'file:///nonexistent/remote.git' };
+        /** The row's one pause: nobody may claim it now, and it ends within a minute. Waits it out. */
+        const waitOut = async (id: string) => {
+            expect(await store.claim('w', LEASE_SECONDS, NEW_DRIVER)).toBeNull();
+            const [row] = await sql<{ secs: number }[]>`
+                select extract(epoch from claim_deferred_until - now())::float as secs from job where id = ${id}`;
+            expect(row!.secs).toBeGreaterThan(50);
+            expect(row!.secs).toBeLessThanOrEqual(60);
+            await lapseDeferral(sql, id);
+        };
         const losses = again.flatMap(([name, next]) =>
             [true, false].flatMap((recorded) => [true, false].map((kept) => ({ name, next, recorded, kept })))
         );
@@ -772,15 +800,71 @@ describe.skipIf(!enabled)('the start commit of a read-only thread', () => {
             const start = headOf(fx.work());
             if (recorded) await sql`update job set start_revision = ${start} where id = ${root.id}`;
             const first = await claimOf();
-            expect(await run(first, { remote: 'file:///nonexistent/remote.git' })).toEqual([]);
+            expect(await run(first, UNREACHABLE)).toEqual([]);
             const [row] = await sql<{ status: string; attempts: number; interruptions: { reason: string }[] }[]>`
                 select status, attempts, interruptions from job where id = ${root.id}`;
             expect(row).toMatchObject({ status: 'queued', attempts: 0 });
             expect(row?.interruptions).toHaveLength(1);
             expect(row?.interruptions[0]?.reason).toMatch(/checkout.*nonexistent/s);
             if (recorded) moveTip();
+            await waitOut(root.id);
             expect(await run(await claimOf())).toEqual([start]);
             expect(await storedOn(root.id)).toBe(start);
+        });
+
+        it('waits before the claim after a commit the board did not confirm, and keeps that commit', async () => {
+            const root = await agentTask();
+            const start = headOf(fx.work());
+            expect(await run(await claimOf(), { boardDown: true })).toEqual([]);
+            moveTip();
+            await waitOut(root.id);
+            expect([await run(await claimOf()), await storedOn(root.id)]).toEqual([[start], start]);
+        });
+
+        it('starts on its commit after an outage of ten minutes', async () => {
+            const root = await agentTask();
+            const start = headOf(fx.work());
+            await sql`update job set start_revision = ${start} where id = ${root.id}`;
+            moveTip();
+            // Ten pauses of a minute each, before the time any try itself takes.
+            for (let attempt = 0; attempt < INTERRUPTION_BUDGET; attempt += 1) {
+                expect(await run(await claimOf(), UNREACHABLE)).toEqual([]);
+                await waitOut(root.id);
+            }
+            expect(verdicts).toEqual([]);
+            expect(await run(await claimOf())).toEqual([start]);
+            expect(verdicts).toMatchObject([{ status: 'succeeded' }]);
+        });
+
+        it.each([
+            ['at once', 1],
+            ['after the whole step deadline', 11],
+        ])('ends naming the checkout once an outage whose tries fail %s outlasts the bound', async (_name, minutes) => {
+            const root = await agentTask();
+            let tries = 0;
+            while (verdicts.length === 0 && tries < 20) {
+                tries += 1;
+                const claim = await claimOf();
+                expect(await run(claim, UNREACHABLE)).toEqual([]);
+                await sql`
+                    update job set interruptions = (
+                        select jsonb_agg(entry || jsonb_build_object('at',
+                            to_char((entry ->> 'at')::timestamptz at time zone 'utc' - make_interval(mins => ${minutes}),
+                                'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) order by n)
+                        from jsonb_array_elements(interruptions) with ordinality as entries(entry, n)
+                    ) where id = ${root.id}`;
+                const [row] = await sql<{ status: string }[]>`select status from job where id = ${root.id}`;
+                // Handed back, the row waits; past the bound the attempt is left to its lease.
+                await (row!.status === 'queued' ? waitOut(root.id) : expireLease(sql, root.id));
+            }
+            expect(verdicts).toMatchObject([
+                {
+                    status: 'failed',
+                    failureKind: 'runner_error',
+                    output: expect.stringMatching(/checkout.*nonexistent/s),
+                },
+            ]);
+            expect(tries).toBeGreaterThan(INTERRUPTION_BUDGET);
         });
     });
 

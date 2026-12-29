@@ -78,7 +78,11 @@ describe.skipIf(!hasGit()).each(EXECUTORS)('a read-only run that has not started
     const expectHandedBack = (run: Awaited<ReturnType<typeof claim>>, reason: RegExp) => {
         expect([run.launched, run.completed]).toEqual([[], []]);
         expect(run.interrupted).toHaveLength(1);
-        expect(run.interrupted[0]).toMatchObject({ release: true, reason: expect.stringMatching(reason) });
+        expect(run.interrupted[0]).toMatchObject({
+            release: true,
+            deferred: true,
+            reason: expect.stringMatching(reason),
+        });
         expect(run.interrupted[0]).not.toHaveProperty('blocked');
     };
 
