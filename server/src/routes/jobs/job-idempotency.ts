@@ -8,11 +8,11 @@ import { canonical, IdempotencyKeyReusedError } from '../../db/jobs/job-store-id
 import type { IdempotentOperation } from '../../db/jobs/job-store-idempotency.js';
 import { bad } from '../helpers.js';
 import { guard } from '../../error-handler.js';
-import { OrchestrationLimitError } from '../../db/jobs/job-store-orchestration.js';
+import { OrchestrationLimitError, ParentExpiringError } from '../../db/jobs/job-store-orchestration.js';
 import { PlanLimitError } from '../../db/plan-limits.js';
 import { OrgInactiveError } from '../../db/org-status.js';
 import { sendPlanLimit } from '../plan-limit.js';
-import { HTTP_CONFLICT, HTTP_CREATED, HTTP_FORBIDDEN, HTTP_PAYLOAD_TOO_LARGE } from './job-limits.js';
+import { HTTP_CONFLICT, HTTP_CREATED, HTTP_FORBIDDEN, HTTP_PAYLOAD_TOO_LARGE, notFoundJob } from './job-limits.js';
 
 /**
  * The request side of durable mutation idempotency (docs/jobs.md): the key header,
@@ -108,6 +108,7 @@ export async function guardKeyed<T>(
                 error instanceof AttachmentRefusedError ||
                 error instanceof ArtifactGrantRefusedError ||
                 error instanceof OrchestrationLimitError ||
+                error instanceof ParentExpiringError ||
                 error instanceof PlanLimitError ||
                 error instanceof OrgInactiveError
             ) {
@@ -137,6 +138,10 @@ export async function guardKeyed<T>(
             limit,
             max,
         });
+        return { ok: false };
+    }
+    if (result.value instanceof ParentExpiringError) {
+        await notFoundJob(reply);
         return { ok: false };
     }
     if (result.value instanceof PlanLimitError) {
