@@ -1,9 +1,12 @@
 import { randomUUID } from 'node:crypto';
+import { USER_SCOPE } from '@factory-ai/core/contract';
 import type { Sql, TransactionSql } from 'postgres';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { CallerClaimError, type TaskClaim } from '../src/db/jobs/caller-claim.js';
+import { CallerClaimError, callerRootOf, type TaskClaim } from '../src/db/jobs/caller-claim.js';
 import { claimMethods } from '../src/db/jobs/job-store-claim.js';
 import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
+import type { IdempotencyInput, IdempotentOperation } from '../src/db/jobs/job-store-idempotency.js';
+import { insertWorkflowSuccessor } from '../src/db/jobs/job-store-rows.js';
 import { readMethods } from '../src/db/jobs/job-store-reads.js';
 import { runControlMethods } from '../src/db/jobs/job-store-run-control.js';
 import { threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js';
@@ -23,6 +26,8 @@ const ORG = testOrg();
 const USER = testUser('coordinator-owner');
 const LEASE_SECONDS = 60;
 const SHORT_LEASE_MS = 600;
+/** Parallel repeats of one keyed write; each needs a connection of its own. */
+const REPEATS = 8;
 const OK = { status: 'succeeded', exitCode: 0, output: 'ok' } as const;
 
 /** Resolves once some backend of this database waits on a lock held by another. */
@@ -62,7 +67,7 @@ async function holding(sql: Sql, first: (tx: TransactionSql) => Promise<unknown>
 }
 
 describe.skipIf(!enabled)('a task caller’s write holds its own claim — database', () => {
-    const db = useTestDb({ orgs: [ORG], users: [USER] });
+    const db = useTestDb({ max: REPEATS + 2, orgs: [ORG], users: [USER] });
     let store: ReturnType<typeof jobStoreOf>;
     beforeAll(() => {
         store = jobStoreOf({ sql: db.sql, orgId: ORG, orchestration: { maxDepth: 2, maxChildren: 10 } });
@@ -325,5 +330,217 @@ describe.skipIf(!enabled)('a task caller’s write holds its own claim — datab
         const f = await finished();
         await store.complete(f.parent, f.run.leaseToken, OK);
         expect(await store.createFollowUp(f.child, 'more', USER.id)).toMatchObject({ id: expect.any(String) });
+    });
+
+    describe('with a key', () => {
+        type Ref = { id: string; replayed?: boolean };
+        const KEYED: [IdempotentOperation, (f: Family, claim: TaskClaim, key: string) => Promise<Ref | string>][] = [
+            [
+                'create',
+                (f, callerClaim, key) =>
+                    store.create('do the work', USER.id, {
+                        repo: null,
+                        executor: null,
+                        orchestratorRootJobId: f.parent,
+                        callerClaim,
+                        idempotency: idem('create', key),
+                    }),
+            ],
+            [
+                'follow-up',
+                (f, claim, key) =>
+                    store.createFollowUp(
+                        f.child,
+                        'more',
+                        USER.id,
+                        idem('follow-up', key),
+                        undefined,
+                        false,
+                        undefined,
+                        null,
+                        claim
+                    ),
+            ],
+            ['retry', (f, claim, key) => store.createRetry(f.child, USER.id, idem('retry', key), false, claim)],
+        ];
+        const idem = (operation: IdempotentOperation, key: string): IdempotencyInput => ({
+            operation,
+            key,
+            fingerprint: 'fp',
+        });
+        const made = async (write: Promise<Ref | string>): Promise<Ref> => {
+            const answer = await write;
+            if (typeof answer === 'string') throw new Error(answer);
+            return answer;
+        };
+        const count = async (): Promise<number> => {
+            const [row] = await db.sql<{ n: number }[]>`select count(*)::int as n from job where org_id = ${ORG}`;
+            return row!.n;
+        };
+        /** Claims whatever is queued until `id` is handed out, and answers its claim. */
+        const claimOf = async (id: string) => {
+            for (;;) {
+                const run = await store.claim('worker-5', LEASE_SECONDS);
+                if (!run) throw new Error(`could not claim ${id}`);
+                if (run.id === id) return { run, claim: { jobId: id, claimSeq: run.claimSeq } };
+            }
+        };
+        const askedBy = async (id: string): Promise<string | null> => {
+            const [row] = await db.sql<{ asked_by: string | null }[]>`
+                select request_parent_root_job_id as asked_by from job where org_id = ${ORG} and id = ${id}
+            `;
+            return row!.asked_by;
+        };
+
+        it.each(KEYED)('refuses a keyed %s once the caller’s thread is deleted', async (_, write) => {
+            const f = await finished();
+            const key = randomUUID();
+            await made(write(f, f.claim, key));
+            await store.complete(f.parent, f.run.leaseToken, OK);
+            expect(await store.removeThread(f.parent, USER.id)).toMatchObject({ result: 'ok' });
+            const before = await rows();
+            await refusedWith(write(f, f.claim, key), false);
+            await refusedWith(write(f, f.claim, randomUUID()), false);
+            expect(await rows()).toEqual(before);
+        });
+
+        it.each(KEYED)('records the caller’s thread as the parent of a %s', async (_, write) => {
+            const f = await finished();
+            expect(await askedBy((await made(write(f, f.claim, randomUUID()))).id)).toBe(f.parent);
+        });
+
+        it('records none for a person', async () => {
+            const f = await finished();
+            expect(await askedBy(f.parent)).toBeNull();
+            const next = await made(store.createFollowUp(f.child, 'more', USER.id));
+            expect(await askedBy(next.id)).toBeNull();
+            const { run } = await claimOf(next.id);
+            await store.complete(next.id, run.leaseToken, OK);
+            expect(await askedBy((await made(store.createRetry(next.id, USER.id))).id)).toBeNull();
+        });
+
+        it('returns one child to concurrent keyed creates of one claim', async () => {
+            const f = await finished();
+            const [, create] = KEYED[0]!;
+            const key = randomUUID();
+            const before = await count();
+            const answers = await Promise.all(Array.from({ length: REPEATS }, () => made(create(f, f.claim, key))));
+            expect(new Set(answers.map((answer) => answer.id)).size).toBe(1);
+            expect(await count()).toBe(before + 1);
+        });
+
+        it.each(KEYED.slice(1))('makes one run from concurrent keyed %s', async (_, write) => {
+            const f = await finished();
+            const key = randomUUID();
+            const before = await count();
+            const answers = await Promise.all(
+                Array.from({ length: REPEATS }, () => made(write(f, f.claim, key)).catch((e: unknown) => e))
+            );
+            const ids = new Set<string>();
+            for (const answer of answers) {
+                if (answer instanceof CallerClaimError) expect(answer.retryable).toBe(true);
+                else ids.add((answer as Ref).id);
+            }
+            expect(ids.size).toBe(1);
+            expect(await count()).toBe(before + 1);
+            expect(await write(f, f.claim, key)).toEqual({ id: [...ids][0], replayed: true });
+        });
+
+        it.each(KEYED)('returns the %s to the next claim after a lost response', async (_, write) => {
+            const f = await finished();
+            const key = randomUUID();
+            const lost = await made(write(f, f.claim, key));
+            await expireLease(db.sql, f.parent);
+            const { claim } = await claimOf(f.parent);
+            expect(claim.claimSeq).toBeGreaterThan(f.claim.claimSeq);
+            expect(await write(f, claim, key)).toEqual({ id: lost.id, replayed: true });
+        });
+
+        const LATER: [string, (f: Family) => Promise<string>][] = [
+            ['a follow-up', async (f) => (await made(store.createFollowUp(f.parent, 'go on', USER.id))).id],
+            [
+                'a workflow successor',
+                (f) =>
+                    db.sql.begin((tx) =>
+                        insertWorkflowSuccessor(tx, {
+                            orgId: ORG,
+                            command: 'next step',
+                            createdBy: USER.id,
+                            repo: null,
+                            executor: null,
+                            executorScope: USER_SCOPE,
+                            parentJobId: f.parent,
+                            sessionId: null,
+                            rootJobId: f.parent,
+                            workflowId: null,
+                            workflowName: null,
+                            workflowNode: 'next',
+                        })
+                    ),
+            ],
+        ];
+        for (const [later, next] of LATER) {
+            it.each(KEYED.slice(0, 2))(
+                `returns the %s to a later run of the caller’s thread: ${later}`,
+                async (_, write) => {
+                    const f = await finished();
+                    const key = randomUUID();
+                    const first = await made(write(f, f.claim, key));
+                    await store.complete(f.parent, f.run.leaseToken, OK);
+                    const { claim } = await claimOf(await next(f));
+                    expect(claim.jobId).not.toBe(f.parent);
+                    expect(await write(f, claim, key)).toEqual({ id: first.id, replayed: true });
+                }
+            );
+        }
+
+        it.each(KEYED)('writes nothing for a keyed %s repeated by a stopped caller', async (_, write) => {
+            const f = await finished();
+            const key = randomUUID();
+            await made(write(f, f.claim, key));
+            await store.stop(f.parent, USER.id);
+            const before = await rows();
+            await refusedWith(write(f, f.claim, key), false);
+            expect(await rows()).toEqual(before);
+        });
+
+        it('isolates one key on a follow-up asked by two callers of one user', async () => {
+            const grandparent = await make();
+            const above = (await claimOf(grandparent)).claim;
+            const parent = await make({ orchestratorRootJobId: grandparent, callerClaim: above });
+            const own = (await claimOf(parent)).claim;
+            const child = await make({ orchestratorRootJobId: parent, callerClaim: own });
+            await store.complete(child, (await claimOf(child)).run.leaseToken, OK);
+            const key = randomUUID();
+            const ask = (claim: TaskClaim) =>
+                made(
+                    store.createFollowUp(
+                        child,
+                        'more',
+                        USER.id,
+                        idem('follow-up', key),
+                        undefined,
+                        false,
+                        undefined,
+                        null,
+                        claim
+                    )
+                );
+
+            const first = await ask(above);
+            await store.complete(first.id, (await claimOf(first.id)).run.leaseToken, OK);
+            const second = await ask(own);
+
+            expect(second.replayed).toBeUndefined();
+            expect(second.id).not.toBe(first.id);
+            expect(await ask(above)).toEqual({ id: first.id, replayed: true });
+        });
+
+        it('answers a caller root it could not read as retryable', async () => {
+            const rootOf = (claim: TaskClaim | undefined) => db.sql.begin((tx) => callerRootOf(tx, ORG, claim));
+            await refusedWith(rootOf({ jobId: randomUUID(), claimSeq: 1 }), true);
+            await refusedWith(rootOf({ jobId: 'not a uuid', claimSeq: 1 }), true);
+            expect(await rootOf(undefined)).toBeNull();
+        });
     });
 });

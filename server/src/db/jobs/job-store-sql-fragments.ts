@@ -4,7 +4,7 @@
  * query takes them from here; `server/test/job-store-sql-fragments.test.ts` fails a second copy.
  */
 
-import { ORG_SCOPE } from '@factory-ai/core/contract';
+import { DEFAULT_GATE_FIX_ROUNDS, type ExecutorScope, ORG_SCOPE, USER_SCOPE } from '@factory-ai/core/contract';
 import type { Sql, Fragment, TransactionSql } from 'postgres';
 import { TERMINAL_STATUSES } from '../task-summary.js';
 
@@ -17,6 +17,11 @@ export function terminalFragment(q: Sql | TransactionSql, column = 'status'): Fr
 /** `<alias>.done_at is not null`: the thread carries a Done stamp. */
 export function doneFragment(q: Sql | TransactionSql, alias?: string): Fragment {
     return q`${q.unsafe(alias === undefined ? 'done_at' : `${alias}.done_at`)} is not null`;
+}
+
+/** The request a run belongs to (198): the first run of the request it continues, else the run itself. */
+export function requestIdFragment(q: Sql | TransactionSql, alias: string): Fragment {
+    return q`coalesce(${q.unsafe(`${alias}.request_job_id`)}, ${q.unsafe(`${alias}.id`)})`;
 }
 
 /**
@@ -137,3 +142,33 @@ export const providerUnavailable = (sql: Sql, alias: string, subscriptionAllowed
  */
 export const providerHoldJoin = (sql: Sql, subscriptionAllowed: boolean): Fragment =>
     sql`left join lateral (${holdRow(sql, 'job', subscriptionAllowed)}) ph on ${queued(sql, 'job')}`;
+
+/**
+ * The gate round cap every root freezes at create (162, 163), whatever its mode: the selected profile's
+ * `gate_fix_rounds`, the default when no profile resolved (an agent default, or a personal name with no caller to own
+ * it). Only the profile's own 0 yields 0.
+ */
+export function gateFixRoundsFragment(
+    tx: TransactionSql,
+    {
+        orgId,
+        createdBy,
+        target,
+        frozen,
+    }: {
+        orgId: string;
+        createdBy: string | null;
+        target: { executor: string | null; executorScope?: ExecutorScope | undefined };
+        frozen: number | null;
+    }
+) {
+    if (frozen !== null) return tx`${frozen}::integer`;
+    const scope = target.executorScope ?? USER_SCOPE;
+    const owner = scope === ORG_SCOPE ? null : createdBy;
+    if (target.executor === null || (scope !== ORG_SCOPE && owner === null))
+        return tx`${DEFAULT_GATE_FIX_ROUNDS}::integer`;
+    return tx`coalesce((
+        select p.gate_fix_rounds from executor_profile p
+        where p.org_id = ${orgId} and p.name = ${target.executor} and p.user_id is not distinct from ${owner}
+    ), ${DEFAULT_GATE_FIX_ROUNDS}::integer)`;
+}
