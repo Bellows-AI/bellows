@@ -455,6 +455,33 @@ describe.skipIf(!enabled)('the deletion of a tree', () => {
         expect(lines.join('\n')).not.toContain(parent);
     });
 
+    it('a blocked coordinator takes no place of the pass: more of them than it holds starve nothing', async () => {
+        await settle(org, 7);
+        for (let n = 0; n < 3; n += 1) {
+            const blocked = await thread(org, 40 * DAY);
+            await childOf(org, blocked, DAY);
+        }
+        const single = await thread(org, 30 * DAY);
+        const top = await thread(org, 30 * DAY);
+        const below = await childOf(org, top, 30 * DAY);
+        await pass({ threadsPerPass: 2 });
+        for (const id of [single, top, below]) expect(await present(id)).toBe(false);
+    });
+
+    it('a unit that keeps failing does not hold the place of a newer one', async () => {
+        await settle(org, 7);
+        const failing = await thread(org, 40 * DAY);
+        await chunkOf(org, failing);
+        const fine = await thread(org, 30 * DAY);
+        // Stamp both; only the older one fails to delete, and the bound is one unit per pass.
+        const broken = { objects: { ...objects, delete: () => Promise.reject(new Error('store down')) } };
+        await pass({ ...broken, threadsPerPass: 1 });
+        await pass({ ...broken, threadsPerPass: 1 });
+        await pass({ ...broken, threadsPerPass: 1 });
+        expect(await present(failing)).toBe(true);
+        expect(await present(fine)).toBe(false);
+    });
+
     it('one failed object delete keeps every row of the tree, and the next pass finishes', async () => {
         await settle(org, 7);
         const all = await tree();

@@ -1,5 +1,4 @@
 import type { Fragment, Sql, TransactionSql } from 'postgres';
-import { ThreadExpiringError } from '../object-write-fence.js';
 import { waitAdvisoryXactLock } from '../pool.js';
 
 /** The orchestration caps (ORCHESTRATION_MAX_DEPTH, ORCHESTRATION_MAX_CHILDREN); config.ts reads them. */
@@ -26,9 +25,20 @@ export class OrchestrationLimitError extends Error {
 }
 
 /**
+ * A create named a parent task whose thread the retention pass has stamped for expiry (`org-retention.ts`): it takes no
+ * new child. The route answers it as a follow-up on an expiring task is answered, as a task that does not exist.
+ */
+export class ParentExpiringError extends Error {
+    constructor() {
+        super('the task that asked for this one is being deleted');
+        this.name = 'ParentExpiringError';
+    }
+}
+
+/**
  * Refuses a child of `parentRootId` past either cap, in the create transaction and after the idempotent replay check.
  * The advisory lock serializes concurrent creates of one parent, so two cannot both pass the count. A parent whose
- * thread is stamped for expiry (`org-retention.ts`) refuses with `ThreadExpiringError`.
+ * thread is stamped for expiry (`org-retention.ts`) refuses with `ParentExpiringError`.
  */
 export async function refuseOrchestrationLimits(
     tx: TransactionSql,
@@ -41,7 +51,7 @@ export async function refuseOrchestrationLimits(
     // statement: a lock that waited on the stamping transaction keeps the snapshot its own statement started with.
     await tx`select 1 from job where org_id = ${orgId} and id = ${parentRootId} and root_job_id = id for share`;
     const [stamp] = await tx`select 1 from thread_expiry where org_id = ${orgId} and root_job_id = ${parentRootId}`;
-    if (stamp) throw new ThreadExpiringError();
+    if (stamp) throw new ParentExpiringError();
     const [chain] = await tx<{ depth: number }[]>`
         with recursive chain (id, depth) as (
             select ${parentRootId}::uuid, 0

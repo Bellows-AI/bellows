@@ -247,11 +247,26 @@ async function stampEligible(pass: OrgPass, days: number): Promise<void> {
     const bound = deps.threadsPerPass ?? THREADS_PER_PASS;
     const cutoff = cutoffOf(sql, days);
     // A thread's newest finish is never before its root's creation, so only roots created before the cutoff qualify.
+    // The subtree condition sits before the limit: a tree held by a task below (unsettled, or stamped by another unit)
+    // takes no place, or a bound's worth of them would be chosen on every pass and no later task would ever expire.
+    // The locked re-check in `stampSubtree` still decides.
     const roots = await sql<{ id: string }[]>`
         select r.id from job r
         where r.org_id = ${orgId} and r.root_job_id = r.id and r.review_of is null and r.created_at < ${cutoff}
           and not exists (select 1 from thread_expiry e where e.org_id = r.org_id and e.root_job_id = r.id)
           and ${settledBefore(sql, orgId, sql`r.id`, cutoff)}
+          and not exists (
+              with recursive below (id) as (
+                  select j.id from job j
+                  where j.org_id = ${orgId} and j.orchestrator_root_job_id = r.id and j.id = j.root_job_id
+                  union
+                  select j.id from below b join job j on j.org_id = ${orgId} and j.orchestrator_root_job_id = b.id
+                  where j.id = j.root_job_id
+              )
+              select 1 from below b
+              where exists (select 1 from thread_expiry e where e.org_id = ${orgId} and e.root_job_id = b.id)
+                 or not ${settledBefore(sql, orgId, sql`b.id`, cutoff)}
+          )
         order by r.created_at, r.id limit ${bound}
     `;
     for (const { id } of roots) {
@@ -521,7 +536,10 @@ async function expireRows(pass: OrgPass, unit: Unit): Promise<RetentionError | n
     );
 }
 
-/** Step 3: each stamped unit whose writes have drained, in stamp order, up to the bound. */
+/**
+ * Step 3: each stamped unit whose writes have drained, in stamp order, up to the bound. A unit that keeps failing
+ * (`attempts`) goes behind the others, so a bound's worth of them never holds the places of every later unit.
+ */
 async function expireStamped(pass: OrgPass, days: number | null): Promise<void> {
     const { deps, orgId, counts } = pass;
     const drainSecs = (deps.writeDrainMs ?? OBJECT_WRITE_DRAIN_MS) / MS_PER_SECOND;
@@ -530,7 +548,7 @@ async function expireStamped(pass: OrgPass, days: number | null): Promise<void> 
                bool_and(now() >= stamped_at + make_interval(secs => ${drainSecs})) as drained,
                bool_or(deleting_at is not null) as deleting
         from thread_expiry where org_id = ${orgId} and rows_deleted_at is null
-        group by unit order by min(stamped_at), unit limit ${deps.threadsPerPass ?? THREADS_PER_PASS}
+        group by unit order by max(attempts), min(stamped_at), unit limit ${deps.threadsPerPass ?? THREADS_PER_PASS}
     `;
     for (const unit of units) {
         if (pass.expired()) {

@@ -11,6 +11,7 @@ import type { ObjectStore } from '../src/artifacts/object-store.js';
 import { createCommercePlanWriter } from '../src/db/commerce-plan-writer.js';
 import { createFollowUpRow, createRetryRow, threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js';
 import { titleMethods } from '../src/db/jobs/job-store-title.js';
+import { ParentExpiringError } from '../src/db/jobs/job-store-orchestration.js';
 import { ThreadExpiringError } from '../src/db/object-write-fence.js';
 import { type OrgRetentionDeps, runRetentionPass } from '../src/db/org-retention.js';
 import { testSecretStore } from './env-secrets-harness.js';
@@ -376,7 +377,7 @@ describe.skipIf(!enabled)('a stamped tree', () => {
             await expect(
                 store.create('child', user.id, { repo: null, executor: null, orchestratorRootJobId: id }),
                 'child'
-            ).rejects.toBeInstanceOf(ThreadExpiringError);
+            ).rejects.toBeInstanceOf(ParentExpiringError);
             expect(
                 await store.renameTask(id, { title: 'renamed', revision: 0, caller: user.id, admin: true }),
                 'rename'
