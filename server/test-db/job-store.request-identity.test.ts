@@ -305,6 +305,14 @@ describe.skipIf(!enabled)('the request a run belongs to — database', () => {
         expect(await requestOf(id)).toEqual({ stored: null, request: id });
     });
 
+    it('a takeover of a run that continues a request keeps that request', async () => {
+        const { caller, request } = await continuingCaller();
+        await expireLease(sql, caller.id);
+        const next = await claimOf(caller.id);
+        expect(next.claimSeq).toBeGreaterThan(caller.claimSeq);
+        expect(await requestOf(caller.id)).toEqual(continues(request));
+    });
+
     it('a chain of two workflow transitions names the first run', async () => {
         const root = await walkOf(CHAIN);
         await run(root);

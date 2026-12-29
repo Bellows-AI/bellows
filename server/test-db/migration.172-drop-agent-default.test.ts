@@ -221,7 +221,7 @@ beforeAll(async () => {
     await pool.unsafe(readFileSync(new URL(VERSION, DIR), 'utf8'));
     // The claim tests below run today's stores, which read the columns later migrations added. 197 drops the batch
     // tables this suite seeds and asserts on, so it is not applied here (migration.197-drop-batches.test.ts).
-    for (const name of versioned((n) => n > VERSION && n < DROP_BATCHES)) {
+    for (const name of versioned((n) => n > VERSION && n !== DROP_BATCHES)) {
         await pool.unsafe(readFileSync(new URL(name, DIR), 'utf8'));
     }
 });
