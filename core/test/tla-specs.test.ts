@@ -104,7 +104,14 @@ const SPECS: Spec[] = [
     {
         dir: 'specs/durable-wait',
         module: 'DurableWait.tla',
-        mutants: {},
+        mutants: {
+            'BlindCommit.cfg': 'OneContinuation',
+            'CountsDeliveries.cfg': 'NoEarlyAll',
+            'ClaimIgnoresStop.cfg': 'NoClaimAfterStop',
+            'StaleConsumes.cfg': 'ConsumedByCurrent',
+            'TimeoutOverwrites.cfg': 'SnapshotFixed',
+            'DropsEarly.cfg': 'NotStuck',
+        },
         models: [
             'server/src/orchestration/wake-store.ts',
             'server/src/orchestration/wake-loop.ts',
