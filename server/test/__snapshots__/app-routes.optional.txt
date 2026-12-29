@@ -169,6 +169,12 @@
 │   /api/org/retention (HEAD)
 │   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()","anonymous()"]
 │   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()","headRouteOnSendHandler()"]
+├── /api/org/delegation (GET, PUT)
+│   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()","anonymous()"]
+│   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
+│   /api/org/delegation (HEAD)
+│   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()","anonymous()"]
+│   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()","headRouteOnSendHandler()"]
 ├── /api/org/notification-subscriptions (GET, POST)
 │   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()","anonymous()"]
 │   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]

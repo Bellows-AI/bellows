@@ -6,7 +6,7 @@ import type { CommentTriggerGitHub } from './github/trigger-client.js';
 import type { ArtifactStore } from './db/artifact-store.js';
 import type { SkillStore } from './db/skill-store.js';
 import type { OrgExport } from './db/org-export.js';
-import { createOrgDelegation, type OrgDelegation } from './db/org-delegation.js';
+import type { OrgDelegation } from './db/org-delegation.js';
 import { orgRetentionView, type RetentionView } from './db/org-retention.js';
 import type { AttachmentStore } from './attachments/attachment-store.js';
 import type { ArtifactBackend } from './artifacts/backend.js';
@@ -232,7 +232,6 @@ export function createOrgRegistry(deps: OrgRegistryDeps): OrgRegistry {
             telemetry,
             service: createStatsService({ config, repos, telemetry }),
             retention: () => orgRetentionView(sql, orgId, config.planDefaults),
-            delegation: createOrgDelegation({ sql, orgId }),
             ...(client
                 ? {
                       branchHead: (repo: string, branch: string) => client.readBranchHead(repo, branch),

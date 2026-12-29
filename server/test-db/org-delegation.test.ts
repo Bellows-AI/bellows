@@ -160,7 +160,8 @@ describe.skipIf(!enabled)('/api/org/delegation', () => {
             orgId: org,
         });
         await expect(failing.enabled()).rejects.toThrow('down');
-        const missing = createOrgDelegation({ sql, orgId: 'no-such-org' });
+        const gone = testOrg();
+        const missing = createOrgDelegation({ sql, orgId: gone });
         await expect(missing.enabled()).rejects.toThrow(/could not be read/);
     });
 

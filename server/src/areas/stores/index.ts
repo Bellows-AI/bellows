@@ -11,7 +11,7 @@ import { jobStores, prStores } from './jobs.js';
 import { orchestrationStores } from './orchestration.js';
 import { prFollowerStores } from './pr-follower.js';
 import { notificationStores } from './notifications.js';
-import { orgExportStores } from './org.js';
+import { orgDelegationStores, orgExportStores } from './org.js';
 import { providerSetupStores } from './provider-setup.js';
 import { skillStores } from './skills.js';
 import { workflowStores } from './workflows.js';
@@ -49,6 +49,7 @@ export function buildOrgStores(
     | 'agentTriggers'
     | 'agentTriggerGitHub'
     | 'commerce'
+    | 'delegation'
 > {
     const { envVars } = envStores(ctx);
     const { userExecutors } = executorStores(ctx);
@@ -80,6 +81,7 @@ export function buildOrgStores(
                 ? createCommentTriggerClient({ apiUrl: ctx.config.github.apiUrl, tokens: ctx.tokens })
                 : undefined,
         ...commerceStores(ctx),
+        delegation: orgDelegationStores(ctx),
     };
 }
 
