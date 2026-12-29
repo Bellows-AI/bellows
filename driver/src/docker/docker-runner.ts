@@ -1,4 +1,5 @@
 import type { KillReporting } from '../kill-report.js';
+import { resolveSourceVolume } from './docker-source-volume.js';
 import { ensureTaskVolume, removeTaskVolumes } from './docker-task-volume.js';
 import { claimContinuesSession } from '../claim.js';
 import { deliverClaimInputs, hasClaimInputs } from '../skill-inputs.js';
@@ -221,6 +222,8 @@ async function ensureGroup(
     assertJobNotKilled(deps.ledger, job);
     await dockerReclaimFence(deps, job, deps.ledger.signal(job));
     await awaitVolumeFree(deps, job, deps.ledger.signal(job));
+    // A subtask's source first: its identity is what the run's own volume is made, or checked, against.
+    await resolveSourceVolume(deps, job, signal);
     await ensureTaskVolume(deps, job, signal);
     // A fresh supervisor answers the token from here: not one a kill already took away.
     attachSteps(stepHostOf(deps), job);

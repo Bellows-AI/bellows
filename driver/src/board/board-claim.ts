@@ -131,7 +131,8 @@ export interface ClaimAccess {
  * (`sourceVolumeFault`): the run is handed back, never started without it.
  */
 export interface ClaimSource {
-    sourceVolume?: { rootJobId: string };
+    /** `volume` and `identity` are the driver's own: the name and identity the source's volume was resolved to, never read off the wire. */
+    sourceVolume?: { rootJobId: string; volume?: string; identity?: string };
     sourceVolumeFault?: true;
 }
 

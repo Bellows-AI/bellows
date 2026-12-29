@@ -8,6 +8,7 @@ import { type VolumeListing, planTaskVolume } from '../task-restore.js';
 import {
     TASK_MOUNT,
     TASK_ROOT_LABEL,
+    TASK_SOURCE_LABEL,
     generationOfName,
     taskInitScript,
     taskMountArgs,
@@ -162,6 +163,17 @@ export async function ensureTaskVolume(
         }
         if (read.value[TASK_ROOT_LABEL] !== taskRootOf(job)) {
             throw new Error(`the volume ${name} exists but is not labelled as the task volume of job ${job.id}`);
+        }
+        const began = read.value[TASK_SOURCE_LABEL];
+        if (
+            job.sourceVolume?.identity !== undefined &&
+            typeof began === 'string' &&
+            began !== job.sourceVolume.identity
+        ) {
+            throw new StartupRefused(
+                `the source volume of job ${job.id} is not the one its run began on (${began}); nothing was mounted`,
+                'transient'
+            );
         }
     }
     // The task group cannot write a fresh named volume's root: kubernetes hands it to GATE_GID
