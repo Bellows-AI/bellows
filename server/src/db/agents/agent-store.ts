@@ -1,6 +1,6 @@
 import type { Fragment, Sql } from 'postgres';
-import type { AgentParam, AgentView, AgentWrite } from '@factory-ai/core/contract';
-import { AGENT_SLUG, ERROR_CODES } from '@factory-ai/core/contract';
+import type { AgentAccess, AgentParam, AgentView, AgentWrite } from '@factory-ai/core/contract';
+import { AGENT_SLUG, ERROR_CODES, READ_ONLY_WORKFLOW_MESSAGE } from '@factory-ai/core/contract';
 import { satisfyWaitingForDelegation } from '../connection-bindings.js';
 import { UUID } from '../../identifiers.js';
 import { type DelegateResult, delegationMethods, insertBot, removeBot, renameBot } from './agent-bot.js';
@@ -84,6 +84,7 @@ interface AgentRow {
     model: string | null;
     bot_user_id: string | null;
     enabled: boolean;
+    access: AgentAccess;
     created_by: string | null;
     created_at: Date;
     updated_at: Date;
@@ -106,6 +107,7 @@ const toView = (row: AgentRow): AgentView => ({
     model: row.model,
     botUserId: row.bot_user_id,
     enabled: row.enabled,
+    access: row.access,
     createdBy: row.created_by,
     createdAt: row.created_at.toISOString(),
     updatedAt: row.updated_at.toISOString(),
@@ -113,6 +115,8 @@ const toView = (row: AgentRow): AgentView => ({
 
 const PG_UNIQUE_VIOLATION = '23505';
 const PG_FOREIGN_KEY_VIOLATION = '23503';
+const PG_CHECK_VIOLATION = '23514';
+const ACCESS_CHECK = 'agent_access_ck';
 const SLUG_UNIQUE = 'agent_slug_uk';
 const slugTaken = (slug: string): AgentRefusal => ({
     refused: true,
@@ -124,6 +128,13 @@ const isSlugViolation = (e: unknown): boolean =>
     e !== null &&
     (e as { code?: string }).code === PG_UNIQUE_VIOLATION &&
     (e as { constraint_name?: string }).constraint_name === SLUG_UNIQUE;
+/** The refusal a violated constraint of a write means, or the error itself. */
+function refusalOf(e: unknown, w: AgentWrite): AgentRefusal {
+    if (isSlugViolation(e)) return slugTaken(w.slug);
+    const { code, constraint_name: constraint } = (e ?? {}) as { code?: string; constraint_name?: string };
+    if (code !== PG_CHECK_VIOLATION || constraint !== ACCESS_CHECK) throw e;
+    return { refused: true, code: ERROR_CODES.BAD_WORKFLOW, message: READ_ONLY_WORKFLOW_MESSAGE };
+}
 const isInUse = (e: unknown): boolean =>
     typeof e === 'object' && e !== null && (e as { code?: string }).code === PG_FOREIGN_KEY_VIOLATION;
 
@@ -151,19 +162,19 @@ export function createAgentStore({ sql, orgId, ready }: { sql: Sql; orgId: strin
                     const [row] = await tx<{ id: string }[]>`
                         insert into agent (
                             org_id, slug, name, description, prompt_template, params, workflow_id, param_map,
-                            repos, repo, base_branch, executor, skills, model, bot_user_id, enabled, created_by
+                            repos, repo, base_branch, executor, skills, model, bot_user_id, enabled, access, created_by
                         ) values (
                             ${orgId}, ${w.slug}, ${w.name}, ${w.description}, ${w.promptTemplate},
                             ${tx.json(w.params as never)}, ${w.workflowId}, ${paramMapOf(w)},
                             ${tx.array(w.repos)}, ${w.repo}, ${w.baseBranch}, ${w.executor},
-                            ${tx.array(w.skills)}, ${w.model}, ${botUserId}, ${w.enabled ?? true}, ${createdBy}
+                            ${tx.array(w.skills)}, ${w.model}, ${botUserId}, ${w.enabled ?? true}, ${w.access ?? 'write'},
+                            ${createdBy}
                         ) returning id
                     `;
                     return { id: row!.id };
                 });
             } catch (e) {
-                if (isSlugViolation(e)) return slugTaken(w.slug);
-                throw e;
+                return refusalOf(e, w);
             }
         },
 
@@ -179,7 +190,8 @@ export function createAgentStore({ sql, orgId, ready }: { sql: Sql; orgId: strin
                             workflow_id = ${w.workflowId}, param_map = ${paramMapOf(w)},
                             repos = ${tx.array(w.repos)}, repo = ${w.repo}, base_branch = ${w.baseBranch},
                             executor = ${w.executor}, skills = ${tx.array(w.skills)}, model = ${w.model},
-                            enabled = coalesce(${w.enabled ?? null}::boolean, enabled), updated_at = now()
+                            enabled = coalesce(${w.enabled ?? null}::boolean, enabled),
+                            access = coalesce(${w.access ?? null}::text, access), updated_at = now()
                         where org_id = ${orgId} and id = ${id}
                         returning id, bot_user_id
                     `;
@@ -187,8 +199,7 @@ export function createAgentStore({ sql, orgId, ready }: { sql: Sql; orgId: strin
                     return rows[0] ? { id: rows[0].id } : { notFound: true as const };
                 });
             } catch (e) {
-                if (isSlugViolation(e)) return slugTaken(w.slug);
-                throw e;
+                return refusalOf(e, w);
             }
         },
 

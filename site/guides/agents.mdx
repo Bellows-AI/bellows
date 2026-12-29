@@ -18,6 +18,7 @@ An agent saves the configuration of a task so your team can start it again witho
 - **Base branch**.
 - **Executor**.
 - **Skills**.
+- **Access**: `write` (the default) or `read`. See [Read-only agents](#read-only-agents).
 - **Model**.
 - **Enabled**: whether the agent can be started.
 
@@ -30,6 +31,24 @@ An administrator can lend an agent one of their own active OAuth connections: `P
 A task run by an agent that needs a connection pauses until one is delegated. Delegating a matching connection resumes it, and an administrator can also bind or dismiss the waiting requirement from the task. Revoking a delegation makes the task wait for a connection again.
 
 The [GitHub Action](/guides/github-action) starts an agent from a workflow. The API also starts an agent (see [Invoke an agent](#invoke-an-agent)), and so does a comment (see [Comment trigger](/guides/comment-trigger)).
+
+## Read-only agents
+
+Set an agent to **Read-only** when its tasks only have to look: a review, a triage, a question about the code. Its tasks work in their own checkout of the repository and publish nothing. What Bellows hands a read-only run cannot write: not its gateway token, its lease, its environment or its executor configuration. A credential that someone puts into an attachment, the repository or a custom image is outside this guarantee, because the run can still reach the internet directly.
+
+A read-only task:
+
+- cannot push, open or change a pull request, comment on GitHub, or use a GraphQL call; it can fetch the repository and read GitHub through `gh api`. Most other `gh` commands use GraphQL and are refused.
+- uses no Jira or Linear connection. A skill that needs one fails the task.
+- gets no environment variable of the organization, the workspace or the repository, and no variable of the runner.
+- runs no gates, services or reviewers, and has no workflow.
+- uses the executor's provider, its model and that model's context and output limits. The MCP servers, headers, permissions and other settings of the executor do not apply.
+
+A follow-up, a retry and a replay of a read-only task are read-only too. Changing the agent later changes no existing task.
+
+<Note>
+The model id is shown on the task and sent to the provider, so never put a secret in it. OpenCode needs a model, set on the agent or the executor, and an executor that uses its own provider block needs a provider connection instead. When the model's real limits are smaller than 200,000 tokens of context and 32,000 of output, set its limits in the executor's configuration.
+</Note>
 
 ## Manage agents in the dashboard
 
@@ -71,13 +90,14 @@ Disabling or deleting an agent revokes its tokens. Enabling the agent again does
 
 `POST /api/agents/{agent id}/invoke` starts a task from a saved agent. Members and personal tokens may address the agent by id or slug; an agent token must use the id. The task runs as the agent's bot, on the agent's executor, repositories and model.
 
-The JSON body takes six fields, all optional except where noted. Anything else in the body, such as `source` or `executor`, is ignored.
+The JSON body takes seven fields, all optional except where noted. Anything else in the body, such as `source`, `executor` or `access`, is ignored.
 
 | Field | Meaning |
 | --- | --- |
 | `input` | Object of values for the agent's declared parameters. Undeclared keys are ignored and listed in the answer as `ignored_keys`. |
 | `repo` | A repository of the agent's list (case-insensitive). Defaults to the agent's default repository. |
 | `base_branch` | Overrides the agent's base branch. |
+| `revision` | For a [read-only agent](#read-only-agents) only: the full commit SHA (40 lowercase hexadecimal characters) its task starts from. Without it the task starts at the tip of the base branch. |
 | `dedupe_key` | Up to 256 printable characters. Required for an agent token; optional for a member, where the board generates one. |
 | `reply` | Where to post the result: `{ "github_pr": "acme/web#7" }` or `{ "github_issue": "acme/web#8" }`, on a repository of the agent's list that the GitHub App can reach. |
 | `source_url` | For an agent token only: the GitHub Actions run URL, `https://github.com/acme/web/actions/runs/42` (optionally `/attempts/2`), on a repository of the agent's list. Stored as `source_ref`; ignored for members. |
@@ -91,6 +111,7 @@ A new invocation answers `202` with `{ "invocation_id", "task_id", "url" }`; `ur
 | 400 | `BAD_AGENT_INPUT` | `input` is not an object, a value has the wrong type, or the rendered prompt is empty or too long. |
 | 400 | `BAD_DEDUPE_KEY` | `dedupe_key` is empty, too long or holds control characters; or missing for an agent token. |
 | 400 | `BAD_BASE_BRANCH` | `base_branch` is not a valid branch name. |
+| 400 | `BAD_REVISION` | `revision` is not a full commit SHA, or the agent is not read-only. |
 | 400 | `AGENT_REPO_NOT_ALLOWED` | `repo` is not in the agent's list. |
 | 400 | `BAD_REPLY_TARGET` | `reply` is malformed or names a repository outside the agent's list. |
 | 400 | `BAD_SOURCE_URL` | `source_url` is not a run URL of the agent's repositories. |

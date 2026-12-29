@@ -40,6 +40,7 @@ const agent = (overrides: Partial<AgentView> = {}): AgentView => ({
     skills: [],
     model: null,
     botUserId: null,
+    access: 'write',
     enabled: true,
     createdBy: null,
     createdAt: '2026-12-01T00:00:00.000Z',
@@ -336,6 +337,7 @@ describe('the agent form', () => {
             skills: ['factory-fix'],
             model: null,
             enabled: true,
+            access: 'write',
         });
         expect(screen.queryByRole('dialog', { name: 'Discard unsaved changes?' })).toBeNull();
     });
@@ -489,6 +491,32 @@ describe('the agent form', () => {
         mountForm(ADMIN_ROLE, `/settings/agents/${saved.id}`, { agents: [saved], workflowsDown: true });
         expect(await screen.findByRole('heading', { name: 'Workflow' })).toBeTruthy();
         expect(await screen.findByText('Workflows are unavailable')).toBeTruthy();
+    });
+
+    it('makes an agent read-only, says what that means and drops its workflow', async () => {
+        const user = userEvent.setup();
+        const stored = agent({ workflow: { id: 'wf-org', name: 'Triage flow' }, paramMap: { issue: 'x' } });
+        const workflows: WorkflowRow[] = [
+            { id: 'wf-org', name: 'Triage flow', scope: 'org', params: [{ name: 'issue' }] },
+        ];
+        const calls = mountForm(ADMIN_ROLE, `/settings/agents/${stored.id}`, { agents: [stored], workflows });
+        const readOnly = await screen.findByRole('checkbox', { name: 'Read-only' });
+        expect((readOnly as HTMLInputElement).checked).toBe(false);
+        expect(await screen.findByRole('heading', { name: 'Workflow' })).toBeTruthy();
+        await user.click(readOnly);
+        expect(screen.queryByRole('heading', { name: 'Workflow' })).toBeNull();
+        expect(screen.getByText(/MCP servers, headers, permissions and other settings of the executor/)).toBeTruthy();
+        await user.click(screen.getByRole('button', { name: 'Save agent' }));
+        await screen.findByRole('heading', { name: 'Agents' });
+        const put = calls.find((call) => call.method === 'PUT');
+        expect(put?.body).toMatchObject({ access: 'read', workflowId: null, paramMap: null });
+
+        cleanup();
+        const saved = agent({ access: 'read' });
+        mountForm(ADMIN_ROLE, `/settings/agents/${saved.id}`, { agents: [saved], workflows });
+        const checked = await screen.findByRole('checkbox', { name: 'Read-only' });
+        expect((checked as HTMLInputElement).checked).toBe(true);
+        expect(screen.queryByRole('heading', { name: 'Workflow' })).toBeNull();
     });
 
     it('adds repositories through the search picker and removes one by its chip', async () => {

@@ -46,6 +46,7 @@ async function newInput(over: Partial<AgentInvokeInput> = {}) {
         baseBranch: null,
         workflow: null,
         link: null,
+        revision: null,
         ...over,
     };
     return { agents, view, input };
@@ -207,6 +208,32 @@ describe.skipIf(!enabled)('agent invoke transaction', () => {
         const result = await store().invokeAgent(input);
         expect(result).toMatchObject({ kind: 'refused', status: 409, code: 'AGENT_CHANGED' });
         expect(await count('agent_invocation', input.dedupeKey)).toBe(0);
+    });
+
+    it('starts a read-only task of a read-only agent at the revision asked for', async () => {
+        const revision = 'a'.repeat(40);
+        const { agents, view, input } = await newInput();
+        await agents.update(view.id, agentWrite({ access: 'read' }));
+        const readOnly = (await agents.get(view.id))!;
+        const store = jobStoreOf({ sql: db.sql, orgId: ORG });
+        const ready = { ...input, agentUpdatedAt: readOnly.updatedAt, snapshot: snapshotOf(readOnly, null) };
+        const rowOf = async (over: Partial<AgentInvokeInput>) => {
+            const made = await store.invokeAgent({ ...ready, dedupeKey: `k-${randomUUID()}`, ...over });
+            if (made.kind !== 'created') throw new Error(`not created: ${JSON.stringify(made)}`);
+            return one(await db.sql`select access, start_revision from job where id = ${made.taskId}`);
+        };
+        expect(await rowOf({ revision })).toEqual({ access: 'read', start_revision: revision });
+        expect(await rowOf({ revision: null })).toEqual({ access: 'read', start_revision: null });
+    });
+
+    it('does not bring back the workflow or the access of an agent that became read-only meanwhile', async () => {
+        const { agents, view, input } = await newInput();
+        const before = await count('job', '');
+        await db.sql`select pg_sleep(0.01)`;
+        await agents.update(view.id, agentWrite({ access: 'read' }));
+        const store = jobStoreOf({ sql: db.sql, orgId: ORG });
+        expect(await store.invokeAgent(input)).toMatchObject({ kind: 'refused', code: 'AGENT_CHANGED' });
+        expect(await count('job', '')).toBe(before);
     });
 
     it('allows several invocations on one thread root', async () => {

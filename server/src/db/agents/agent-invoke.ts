@@ -44,6 +44,8 @@ export interface AgentInvokeInput {
     baseBranch: string | null;
     workflow: CreateTarget['workflow'];
     link: AgentLinkInput | null;
+    /** The commit a read-only agent's task starts from; without one the first checkout decides. */
+    revision?: string | null;
 }
 
 export type AgentInvokeResult =
@@ -191,6 +193,10 @@ export async function invokeAgentInTx(
         tokenAllowance: tokens,
         deploymentMode: ctx.deploymentMode,
     });
+    // The thread's start commit, known before any checkout reports one (190); nothing overwrites it later.
+    if (input.revision) {
+        await tx`update job set start_revision = ${input.revision} where org_id = ${orgId} and id = ${created.id}`;
+    }
     await hooks.after?.('job');
     await tx`
         update agent_invocation set root_job_id = ${created.id}, updated_at = now()

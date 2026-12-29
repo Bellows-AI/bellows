@@ -127,6 +127,8 @@ The JSON is merged into the agent's own settings in the runner. Some keys are ma
 | Claude Code | `hooks`, `enabledPlugins`, `extraKnownMarketplaces`, and the telemetry variables `CLAUDE_CODE_ENABLE_TELEMETRY` and `OTEL_*` under `env` |
 | OpenCode | `permission` |
 
+A task of a [read-only agent](/guides/agents#read-only-agents) uses only the executor's provider, model and model limits. MCP servers, headers, permissions and every other setting do not apply to it.
+
 **Gate repair rounds** are not shown in the dialog. A profile keeps the value it has (3 for a new one), and an edit saves it back unchanged. See [Gates](/guides/gates).
 
 ### Runner class

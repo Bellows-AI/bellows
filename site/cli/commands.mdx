@@ -171,7 +171,7 @@ An agent is a saved prompt with its own repositories and executor. These command
 
 | Command | What it does |
 | --- | --- |
-| `bellows agent list` | The saved agents: slug, whether it is enabled, default repository, executor and the inputs it declares (`*` marks a required one). |
+| `bellows agent list` | The saved agents: slug, whether it is enabled, default repository, executor, `read-only` for a [read-only agent](/guides/agents#read-only-agents), and the inputs it declares (`*` marks a required one). |
 | `bellows agent invoke <id\|slug> [--input <json>] [--repo owner/name] [--base-branch <branch>] [--dedupe-key <key>] [--wait [--timeout <seconds>]]` | Start a task from the agent and print the invocation and task ids. `--input` is a JSON object of the declared inputs. Every call carries a dedupe key (generated unless you give `--dedupe-key`): repeat the same command with the same key to recover an answer that never arrived. |
 | `bellows agent invocations <id\|slug> [<invocation-id>] [--limit <n>] [--before <invocation-id>]` | One invocation with its status, task, summary, pull request and reply, or a newest-first page (1 to 50) with the cursor of the next. |
 

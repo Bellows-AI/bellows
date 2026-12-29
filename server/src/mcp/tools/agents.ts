@@ -1,4 +1,4 @@
-import { INVOCATION_STATUSES } from '@factory-ai/core/contract';
+import { AGENT_ACCESSES, INVOCATION_STATUSES } from '@factory-ai/core/contract';
 import { z } from 'zod';
 import { judge, success } from '../result.js';
 import { defineTool, READ_ONLY, WRITES } from '../tool.js';
@@ -18,6 +18,9 @@ const AgentRow = z.object({
     name: z.string(),
     description: z.string(),
     enabled: z.boolean(),
+    access: z
+        .enum(AGENT_ACCESSES)
+        .describe('`read`: the task can write nothing outside its own checkout and publishes nothing.'),
     repo: z.string().describe('The default repository, owner/name.'),
     repos: z.array(z.string()).describe('The repositories the agent may run on.'),
     baseBranch: z.string().nullable(),
@@ -92,6 +95,13 @@ export const invokeAgent = defineTool({
             .max(MAX_NAME_CHARS)
             .optional()
             .describe("Default: the agent's base branch, else the repository's default branch."),
+        revision: z
+            .string()
+            .regex(/^[0-9a-f]{40}$/)
+            .optional()
+            .describe(
+                'The full commit SHA to start from; an agent with `access: read` only. Default: the tip of the base branch.'
+            ),
         dedupeKey: z
             .string()
             .min(1)
@@ -100,12 +110,12 @@ export const invokeAgent = defineTool({
             .describe('Names this logical invocation. Reuse the same key when retrying after a lost answer.'),
     }),
     output: AcceptedSchema,
-    run: ({ agent, input, repo, baseBranch, dedupeKey }, ctx) =>
+    run: ({ agent, input, repo, baseBranch, revision, dedupeKey }, ctx) =>
         ctx.call(
             {
                 method: 'POST',
                 url: `${agentPath(agent)}/invoke`,
-                body: bodyOf({ input, repo, base_branch: baseBranch, dedupe_key: dedupeKey }),
+                body: bodyOf({ input, repo, base_branch: baseBranch, revision, dedupe_key: dedupeKey }),
             },
             AcceptedSchema,
             (data) => `${data.replayed ? 'replayed' : 'invoked'} ${agent}: task ${data.task_id}`

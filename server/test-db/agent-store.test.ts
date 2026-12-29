@@ -199,6 +199,29 @@ describe.skipIf(!enabled)('the agent store', () => {
         expect((await store.get(id))?.enabled).toBe(true);
     });
 
+    it('stores the access, keeps it when the write omits it, and holds no workflow beside read', async () => {
+        const id = await created(write());
+        expect((await store.get(id))?.access).toBe('write');
+        expect(await store.update(id, write({ access: 'read' }))).toEqual({ id });
+        expect((await store.get(id))?.access).toBe('read');
+        expect(await store.update(id, write({ name: 'Renamed' }))).toEqual({ id });
+        expect(await store.get(id)).toMatchObject({ name: 'Renamed', access: 'read', workflow: null });
+        const withWorkflow = write({ workflowId: randomUUID(), paramMap: {} });
+        expect(await store.update(id, withWorkflow)).toMatchObject({ refused: true, code: 'BAD_WORKFLOW' });
+        expect(await store.create({ ...withWorkflow, slug: 'other', access: 'read' }, null)).toMatchObject({
+            refused: true,
+            code: 'BAD_WORKFLOW',
+        });
+        expect((await store.get(id))?.access).toBe('read');
+        const readOnly = await created(write({ access: 'read' }));
+        expect((await store.get(readOnly))?.access).toBe('read');
+        // Becoming read-only drops the workflow it had.
+        const flowing = await created(write({ workflowId: randomUUID(), paramMap: {} }));
+        expect(await store.update(flowing, write({ access: 'read' }))).toEqual({ id: flowing });
+        const [row] = await db.sql`select workflow_id, param_map from agent where id = ${flowing}`;
+        expect(row).toEqual({ workflow_id: null, param_map: null });
+    });
+
     it('never returns another organization agent', async () => {
         const w = write();
         const id = await created(w);

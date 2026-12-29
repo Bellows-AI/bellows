@@ -27,6 +27,7 @@ export const agentViewOf = (over: Partial<AgentView> = {}): AgentView => ({
     skills: [],
     model: null,
     botUserId: randomUUID(),
+    access: 'write',
     enabled: true,
     createdBy: null,
     createdAt: NOW,

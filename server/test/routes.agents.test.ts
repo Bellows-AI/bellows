@@ -74,6 +74,7 @@ const viewOf = (id: string, w: AgentWrite, enabled: boolean, createdBy: string |
         id,
         workflow: workflowId === null ? null : { id: workflowId, name: null },
         botUserId: null,
+        access: 'write',
         enabled,
         createdBy,
         createdAt: NOW,
@@ -411,6 +412,8 @@ describe('the agent routes', () => {
         expect(agents.updated).toHaveLength(1);
         expect(agents.updated[0]!.id).toBe(id);
         expect(agents.updated[0]!.write.enabled).toBeUndefined();
+        // A client that does not send the access never makes a read-only agent writable.
+        expect(agents.updated[0]!.write.access).toBeUndefined();
     });
 
     it('answers 409 AGENT_IN_USE for an agent tasks reference and 200 for a removable one', async () => {

@@ -1,5 +1,5 @@
 import { isRecord } from '@factory-ai/core/guards';
-import type { AgentView, AgentWrite } from '@factory-ai/core/contract';
+import { type AgentView, type AgentWrite, isAgentAccess } from '@factory-ai/core/contract';
 import { request } from './request.js';
 
 /**
@@ -43,7 +43,8 @@ export const isAgentView = (row: unknown): row is AgentView => {
         typeof row.executor === 'string' &&
         isStringArray(row.skills) &&
         isNullableString(row.model) &&
-        typeof row.enabled === 'boolean'
+        typeof row.enabled === 'boolean' &&
+        isAgentAccess(row.access)
     );
 };
 

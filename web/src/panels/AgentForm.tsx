@@ -173,6 +173,35 @@ function WorkflowSection({
 
 type Update = (patch: Partial<AgentDraft>) => void;
 
+/** Whether the agent's runs may write outside their own checkout. A read-only agent keeps no workflow: its steps publish. */
+function AccessSection({ draft, update }: { draft: AgentDraft; update: Update }) {
+    const readOnly = draft.access === 'read';
+    return (
+        <section className="panel">
+            <h2>Access</h2>
+            <label className="settings-toggle">
+                <input
+                    type="checkbox"
+                    checked={readOnly}
+                    onChange={(event) =>
+                        update(
+                            event.target.checked
+                                ? { access: 'read', workflowId: '', paramMap: {} }
+                                : { access: 'write' }
+                        )
+                    }
+                />
+                Read-only
+            </label>
+            <p className="muted">
+                {readOnly
+                    ? 'Tasks read the repository and GitHub and write nothing outside their own checkout: no push or pull request, connection, gate, workflow or environment variable. They use the executor’s provider and model. The MCP servers, headers, permissions and other settings of the executor do not apply.'
+                    : 'Tasks may push a branch, open a pull request and use the connections you delegate.'}
+            </p>
+        </section>
+    );
+}
+
 /** What the settings page read for the form: the organization's executors and the tracked repositories. */
 export type OrgExecutorRows = Parameters<typeof composerExecutorOptions>[1];
 export type TrackedRepos = ReturnType<typeof trackedRepos>;
@@ -469,7 +498,7 @@ export function AgentForm({
     const orgWorkflows = (workflows.workflows ?? []).filter((workflow) => workflow.scope === 'org');
     const chosen = orgWorkflows.find((workflow) => workflow.id === draft.workflowId) ?? null;
     const workflowParams = chosen === null ? null : chosen.params.map((param) => param.name);
-    const showWorkflow = draft.workflowId !== '' || orgWorkflows.length > 0;
+    const showWorkflow = draft.access !== 'read' && (draft.workflowId !== '' || orgWorkflows.length > 0);
     const dirty = !done && isDirty(draft, initial);
     const discard = useMemo(
         () => () => {
@@ -526,6 +555,7 @@ export function AgentForm({
                     tracked={tracked}
                     update={update}
                 />
+                <AccessSection draft={draft} update={update} />
                 {showWorkflow ? (
                     <WorkflowSection
                         draft={draft}

@@ -166,6 +166,7 @@ async function handleInvoke(deps: AgentInvokeRouteDeps, request: FastifyRequest,
         repo: asked.repo,
         baseBranch: asked.baseBranch,
         reply: asked.reply,
+        revision: asked.revision,
     };
     const prepared = await guard(
         reply,

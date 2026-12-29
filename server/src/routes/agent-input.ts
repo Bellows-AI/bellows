@@ -1,4 +1,5 @@
 import {
+    AGENT_ACCESSES,
     AGENT_DESCRIPTION_LIMIT,
     AGENT_ENUM_MAX_VALUES,
     AGENT_ENUM_VALUE_LIMIT,
@@ -15,10 +16,13 @@ import {
     AGENT_PROMPT_LIMIT,
     AGENT_SLUG,
     ERROR_CODES,
+    type AgentAccess,
     type AgentParam,
     type AgentParamType,
     type AgentWrite,
     agentParamNamesOf,
+    isAgentAccess,
+    READ_ONLY_WORKFLOW_MESSAGE,
 } from '@factory-ai/core/contract';
 import { isSafePattern } from '../db/workflows/workflow-pattern.js';
 import { UUID } from '../identifiers.js';
@@ -280,6 +284,16 @@ function checkRepoTarget(fields: Record<string, unknown>): Parsed<{ repos: strin
 
 type Launch = Pick<AgentWrite, 'baseBranch' | 'executor' | 'skills' | 'model' | 'enabled'>;
 
+/** `access`, absent as it is (the store keeps its own), and never `read` beside a workflow. */
+function checkAccess(raw: unknown, workflowId: string | null): Parsed<AgentAccess | undefined> {
+    if (raw === undefined) return ok(undefined);
+    if (!isAgentAccess(raw)) {
+        return fail(ERROR_CODES.BAD_AGENT_ACCESS, `access must be one of: ${AGENT_ACCESSES.join(', ')}`);
+    }
+    if (raw === 'read' && workflowId !== null) return fail(ERROR_CODES.BAD_WORKFLOW, READ_ONLY_WORKFLOW_MESSAGE);
+    return ok(raw);
+}
+
 /** The launch fields, each through the validator `POST /api/jobs` uses. */
 function checkLaunchFields(fields: Record<string, unknown>): Parsed<Launch> {
     const baseBranch = validateBaseBranchField(fields.baseBranch);
@@ -317,6 +331,8 @@ export function parseAgentBody(fields: Record<string, unknown>): Parsed<AgentDra
     if (rawWorkflow !== null && (typeof rawWorkflow !== 'string' || !UUID.test(rawWorkflow))) {
         return fail(ERROR_CODES.BAD_WORKFLOW, 'workflowId must be a workflow id');
     }
+    const access = checkAccess(fields.access, rawWorkflow);
+    if (!access.ok) return access;
     const target = checkRepoTarget(fields);
     if (!target.ok) return target;
     const launch = checkLaunchFields(fields);
@@ -329,6 +345,7 @@ export function parseAgentBody(fields: Record<string, unknown>): Parsed<AgentDra
         rawParamMap: fields.paramMap,
         ...target.value,
         ...launch.value,
+        access: access.value,
     });
 }
 

@@ -33,6 +33,7 @@ const view: AgentView = {
     skills: ['factory-fix'],
     model: 'claude-sonnet-5-5',
     botUserId: null,
+    access: 'write',
     enabled: false,
     createdBy: null,
     createdAt: '2026-12-01T00:00:00.000Z',
@@ -68,6 +69,7 @@ describe('draft conversion', () => {
             skills: ['factory-fix'],
             model: 'claude-sonnet-5-5',
             enabled: false,
+            access: 'write',
         });
     });
 

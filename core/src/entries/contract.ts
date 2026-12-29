@@ -206,6 +206,7 @@ export {
     agentParamNamesOf,
     agentPlaceholdersOf,
     isAgentAccess,
+    READ_ONLY_WORKFLOW_MESSAGE,
 } from '../agents.js';
 export type {
     AgentAccess,

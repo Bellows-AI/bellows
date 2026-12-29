@@ -22,6 +22,8 @@ export const AGENT_ACCESSES = ['write', 'read'] as const;
 export type AgentAccess = (typeof AGENT_ACCESSES)[number];
 export const isAgentAccess = (value: unknown): value is AgentAccess =>
     typeof value === 'string' && (AGENT_ACCESSES as readonly string[]).includes(value);
+export const READ_ONLY_WORKFLOW_MESSAGE =
+    'A read-only agent cannot have a workflow: its steps publish. Remove the workflow or allow writes.';
 /** Server-derived by the invoking channel, never read off a request body. `linear_comment` is reserved. */
 export const AGENT_INVOCATION_SOURCES = ['api', 'github_action', 'github_comment', 'ui', 'linear_comment'] as const;
 export type AgentInvocationSource = (typeof AGENT_INVOCATION_SOURCES)[number];
@@ -39,7 +41,10 @@ export interface AgentParam {
     values?: string[];
 }
 
-/** What a create or a replacement writes: the body of `POST` and `PUT /api/agents`, parsed. `enabled` absent keeps the stored value (create: true). */
+/**
+ * What a create or a replacement writes: the body of `POST` and `PUT /api/agents`, parsed. `enabled` and `access` absent
+ * keep the stored value (create: true and `write`), so a client that knows no access never makes an agent writable.
+ */
 export interface AgentWrite {
     slug: string;
     name: string;
@@ -55,11 +60,13 @@ export interface AgentWrite {
     skills: string[];
     model: string | null;
     enabled?: boolean | undefined;
+    access?: AgentAccess | undefined;
 }
 
 /** The API view of a stored agent. `workflow.name` is null when the definition no longer exists. */
-export interface AgentView extends Omit<AgentWrite, 'workflowId' | 'enabled'> {
+export interface AgentView extends Omit<AgentWrite, 'workflowId' | 'enabled' | 'access'> {
     id: string;
+    access: AgentAccess;
     workflow: { id: string; name: string | null } | null;
     botUserId: string | null;
     enabled: boolean;
