@@ -324,6 +324,10 @@
         "driver/test/fixtures/run-async.ts",
         "scripts/*"
     ],
+    "driver/test/lane-read-only-probe.test.ts": [
+        "driver/test/fixtures/repo-files.ts",
+        "scripts/"
+    ],
     "driver/test/lane-stubs.test.ts": [
         "docker/executor-common/ctl-agent.cjs",
         "core/test/model-env-names.test.ts",

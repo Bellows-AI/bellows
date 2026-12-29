@@ -2339,10 +2339,10 @@ begin_phase images
 cp docker/executor-common/ctl-agent.cjs docker/executor-common/factory-launch.sh docker/executor-common/factory-tool.cjs \
     docker/executor-common/tool-bash.sh scripts/stub-agent.sh scripts/lane-gh.sh scripts/lane-git-origin.mjs scripts/stub-runner.Dockerfile "$work/"
 cp docker/executor-common/attempt-pair.cjs docker/executor-common/board-call.cjs docker/executor-common/connection-ask.cjs docker/executor-common/gateway-client.cjs docker/executor-common/skill-view.cjs docker/skills/factory-jira/jira.cjs docker/skills/factory-linear/linear.cjs docker/skills/factory-task-title/task-title.cjs "$work/"
-cp docker/executor-common/gateway-client.cjs scripts/lane-model-call.cjs scripts/fake-model-endpoint.mjs "$work/"
+cp docker/executor-common/gateway-client.cjs scripts/lane-model-call.cjs scripts/lane-read-only-probe.cjs scripts/fake-model-endpoint.mjs "$work/"
 cp docker/executor-common/model-relay.cjs docker/executor-common/forward-rules.cjs scripts/lane-opencode-call.cjs "$work/"
 cp scripts/k8s-stub.sh "$work/stub.sh"
-printf 'FROM %s\nCOPY stub.sh /stub.sh\nCOPY attempt-pair.cjs board-call.cjs connection-ask.cjs skill-view.cjs jira.cjs linear.cjs task-title.cjs gateway-client.cjs lane-model-call.cjs fake-model-endpoint.mjs model-relay.cjs forward-rules.cjs lane-opencode-call.cjs /usr/local/bin/\nENTRYPOINT ["/usr/local/bin/factory-launch","sh","/usr/local/bin/stub-agent.sh","sh","/stub.sh"]\n' "$STUB_IMAGE-base" >"$work/stub.Dockerfile"
+printf 'FROM %s\nCOPY stub.sh /stub.sh\nCOPY attempt-pair.cjs board-call.cjs connection-ask.cjs skill-view.cjs jira.cjs linear.cjs task-title.cjs gateway-client.cjs lane-model-call.cjs lane-read-only-probe.cjs fake-model-endpoint.mjs model-relay.cjs forward-rules.cjs lane-opencode-call.cjs /usr/local/bin/\nENTRYPOINT ["/usr/local/bin/factory-launch","sh","/usr/local/bin/stub-agent.sh","sh","/stub.sh"]\n' "$STUB_IMAGE-base" >"$work/stub.Dockerfile"
 # Two Docker builds at once. Each process owns its log and is joined even if a sibling fails.
 docker build -f docker/Dockerfile --target runtime -q -t "$DASH_IMAGE" . >"$work/dashboard-build.log" 2>&1 &
 dash_build=$!
@@ -2569,6 +2569,7 @@ helm install "$RELEASE" charts/factory "${LOCAL_SETS[@]}" "${AUTH_SETS[@]}" ${RE
     --set 'isolation.sandboxPools[0].taint.key=factory.test/sandbox' \
     --set 'isolation.sandboxPools[0].taint.value=kata' --set "isolation.sandboxPools[0].runtimeClassNames={$KATA_RC}" \
     --set 'isolation.sandboxExemptNamespaces={kube-system,local-path-storage,lane-exempt-*}' \
+    --set-string runner.env=LANE_OPERATOR_PROBE --set-string runner.credentials.LANE_OPERATOR_PROBE=operator-marker \
     -n "$NAMESPACE" >/dev/null || {
     echo 'test-k8s: helm install failed'
     exit 1

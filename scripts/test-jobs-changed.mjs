@@ -60,6 +60,7 @@ export const RULES = [
     ...PHASES.map((phase) => [new RegExp(`^scripts/lanes/jobs/${phase}\\.sh$`), [phase], 'its own phase file']),
     [/^scripts\/lanes\/k8s\/[a-z-]+\.sh$/, NONE, 'kubernetes lane phases, covered by test:k8s'],
     [/^scripts\/lane-model-call\.cjs$/, NONE, 'the kind lane stub client of the gateway call, covered by test:k8s'],
+    [/^scripts\/lane-read-only-probe\.cjs$/, ['driver'], 'what a read-only agent tries; the kind workspace phase runs it too'],
     [/^scripts\/lane-opencode-call\.cjs$/, NONE, 'the kind lane stub client of the OpenCode gateway case, covered by test:k8s'],
     [/^scripts\/secrets-init\.mjs$/, NONE, 'writes secrets.env for a development checkout; pinned by server/test/secrets.environment.test.ts'],
     [/^scripts\/org-erasure\.mjs$/, NONE, 'an operator script over the board API; pinned by server/test-db/org-erasure-script.test.ts'],
