@@ -113,6 +113,7 @@ const SPECS: Spec[] = [
             'CountsDeliveries.cfg': 'NoEarlyAll',
             'ClaimIgnoresStop.cfg': 'NoClaimAfterStop',
             'StaleConsumes.cfg': 'ConsumedByCurrent',
+            'ConsumeIgnoresStop.cfg': 'NoConsumeAfterStop',
             'TimeoutOverwrites.cfg': 'SnapshotFixed',
             'DropsEarly.cfg': 'NotStuck',
         },
