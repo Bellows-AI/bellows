@@ -82,6 +82,11 @@ function rawGet(gateway: GatewayHarness, path: string): Promise<number> {
 
 const codeOf = async (response: Response) => ((await response.json()) as { code?: string }).code;
 
+const READ_ONLY = [
+    ['replay', { ...ATTEMPT, isReplay: true }],
+    ['review', { ...ATTEMPT, review: true }],
+] as const;
+
 describe('gateway github route', () => {
     it('sends an in-scope REST call to the API with the installation token', async () => {
         const { gateway, upstream } = await setup();
@@ -93,8 +98,15 @@ describe('gateway github route', () => {
         expect(upstream.requests[0]?.headers.authorization).toBe(`Bearer ${INSTALLATION_TOKEN}`);
     });
 
-    it('refuses every write of a replay and never asks for a token', async () => {
-        const { gateway, upstream, mint } = await setup({ attempt: { ...ATTEMPT, isReplay: true } });
+    it('lets an ordinary task write', async () => {
+        const { gateway, upstream } = await setup();
+        const response = await call(gateway, '/api/v3/repos/acme/widgets/pulls', { method: 'POST', body: '{}' });
+        expect(response.status).toBe(HTTP_OK);
+        expect(upstream.requests[0]?.method).toBe('POST');
+    });
+
+    it.each(READ_ONLY)('refuses every write of a %s and never asks for a token', async (_name, attempt) => {
+        const { gateway, upstream, mint } = await setup({ attempt });
         for (const method of ['POST', 'PATCH', 'PUT', 'DELETE']) {
             const response = await call(gateway, '/api/v3/repos/acme/widgets/pulls', { method, body: '{}' });
             expect(response.status).toBe(HTTP_FORBIDDEN);
@@ -104,8 +116,8 @@ describe('gateway github route', () => {
         expect(mint).not.toHaveBeenCalled();
     });
 
-    it('refuses GraphQL to a replay', async () => {
-        const { gateway, upstream } = await setup({ attempt: { ...ATTEMPT, isReplay: true } });
+    it.each(READ_ONLY)('refuses GraphQL to a %s', async (_name, attempt) => {
+        const { gateway, upstream } = await setup({ attempt });
         const response = await call(gateway, '/api/graphql', {
             method: 'POST',
             body: '{"query":"{ viewer { login } }"}',
@@ -115,8 +127,8 @@ describe('gateway github route', () => {
         expect(upstream.requests).toEqual([]);
     });
 
-    it('serves a REST read to a replay', async () => {
-        const { gateway, upstream } = await setup({ attempt: { ...ATTEMPT, isReplay: true } });
+    it.each(READ_ONLY)('serves a REST read to a %s', async (_name, attempt) => {
+        const { gateway, upstream } = await setup({ attempt });
         const response = await call(gateway, '/api/v3/repos/acme/widgets/pulls');
         expect(response.status).toBe(HTTP_OK);
         expect(upstream.requests).toHaveLength(1);
