@@ -332,6 +332,101 @@ describe.skipIf(!enabled)('a task caller’s write holds its own claim — datab
         expect(await store.createFollowUp(f.child, 'more', USER.id)).toMatchObject({ id: expect.any(String) });
     });
 
+    describe('below a stopped task', () => {
+        /** A running top, its running middle task and a finished task below the middle: the middle writes below it. */
+        async function tree() {
+            const top = await make();
+            const topRun = (await store.claim('worker-1', LEASE_SECONDS))!;
+            const topClaim: TaskClaim = { jobId: top, claimSeq: topRun.claimSeq };
+            const middle = await make({ orchestratorRootJobId: top, callerClaim: topClaim });
+            const middleRun = (await store.claim('worker-2', LEASE_SECONDS))!;
+            expect(middleRun.id).toBe(middle);
+            await store.session(middle, middleRun.leaseToken, randomUUID());
+            const claim: TaskClaim = { jobId: middle, claimSeq: middleRun.claimSeq };
+            const leaf = await make({ orchestratorRootJobId: middle, callerClaim: claim });
+            const leafRun = (await store.claim('worker-3', LEASE_SECONDS))!;
+            expect(leafRun.id).toBe(leaf);
+            await store.session(leaf, leafRun.leaseToken, randomUUID());
+            await store.complete(leaf, leafRun.leaseToken, OK);
+            return { top, topRun, middle, middleRun, claim, leaf };
+        }
+        type Tree = Awaited<ReturnType<typeof tree>>;
+        const BELOW = {
+            create: (t: Tree) => make({ orchestratorRootJobId: t.middle, callerClaim: t.claim }),
+            'follow-up': (t: Tree) =>
+                store.createFollowUp(t.leaf, 'more', USER.id, undefined, undefined, false, undefined, null, t.claim),
+            retry: (t: Tree) => store.createRetry(t.leaf, USER.id, undefined, false, t.claim),
+            stop: async (t: Tree) => {
+                const next = await store.createFollowUp(t.leaf, 'more', USER.id);
+                if (typeof next === 'string') throw new Error(next);
+                return store.stop(next.id, USER.id, t.claim);
+            },
+        };
+
+        it.each(Object.entries(BELOW))('%s: a caller two levels below a stopped task writes nothing', async (kind, run) => {
+            const t = await tree();
+            await store.stop(t.top, USER.id);
+            const before = await rows();
+            await refusedWith(run(t), false);
+            if (kind !== 'stop') expect(await rows()).toEqual(before);
+        });
+
+        it.each(Object.entries(BELOW))('%s: a caller run started after the stop may write', async (_, run) => {
+            const t = await tree();
+            await store.stop(t.top, USER.id);
+            // The person's follow-up on the middle task is a run of its own, created after the stop.
+            await store.complete(t.middle, t.middleRun.leaseToken, OK);
+            const next = await store.createFollowUp(t.middle, 'again', USER.id);
+            if (typeof next === 'string') throw new Error(next);
+            const nextRun = (await store.claim('worker-6', LEASE_SECONDS))!;
+            expect(nextRun.id).toBe(next.id);
+            const claim: TaskClaim = { jobId: next.id, claimSeq: nextRun.claimSeq };
+            const answer = await run({ ...t, claim });
+            expect(['missing', 'not_finished', 'forbidden', 'task_done', 'task_archived']).not.toContain(answer);
+        });
+
+        it('a create in flight commits first and the cascade then reaches the child', async () => {
+            const t = await tree();
+            const { gate, creating } = await heldCreateOf(t.middle, t.claim);
+            const stopping = store.stop(t.top, USER.id);
+            expect(await settledWithin(stopping, 200)).toBe(false);
+            await gate.release();
+            const child = await creating;
+            await stopping;
+            const [row] = await db.sql<{ covered: boolean }[]>`
+                select s.stopped_at >= c.created_at as covered
+                from task_stop s, job c
+                where s.org_id = ${ORG} and s.root_job_id = ${t.top} and c.org_id = ${ORG} and c.id = ${child}
+            `;
+            expect(row).toEqual({ covered: true });
+        });
+
+        it('a locked root above is retried, then 503', async () => {
+            const t = await tree();
+            const lock = (tx: TransactionSql) =>
+                tx`select id from job where org_id = ${ORG} and id = ${t.top} for no key update`;
+            const busy = await holding(db.sql, lock);
+            await refusedWith(BELOW.create(t), true);
+            await busy.release();
+            // Released within the retries, the write goes through.
+            const again = await holding(db.sql, lock);
+            const writing = BELOW.create(t);
+            await new Promise((resolve) => setTimeout(resolve, 60));
+            await again.release();
+            expect(await writing).toEqual(expect.any(String));
+        });
+
+        /** A create past its claim check, held at the lock that serializes one parent's children. */
+        async function heldCreateOf(parent: string, claim: TaskClaim) {
+            const gate = await holding(db.sql, (tx) => waitAdvisoryXactLock(tx, `orchestration:children:${ORG}:${parent}`));
+            const creating = make({ orchestratorRootJobId: parent, callerClaim: claim });
+            await untilBlocked(db.sql);
+            return { gate, creating };
+        }
+        const settledWithin = (work: Promise<unknown>, ms: number): Promise<boolean> =>
+            Promise.race([work.then(() => true), new Promise<false>((resolve) => setTimeout(() => resolve(false), ms))]);
+    });
+
     describe('with a key', () => {
         type Ref = { id: string; replayed?: boolean };
         const KEYED: [IdempotentOperation, (f: Family, claim: TaskClaim, key: string) => Promise<Ref | string>][] = [

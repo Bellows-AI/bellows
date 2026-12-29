@@ -5,7 +5,7 @@
  * with it. On zero rows ONE classification read says why — and a failed read throws, it never answers `missing`.
  */
 
-import { holdCallerClaim } from './caller-claim.js';
+import { holdCallerClaim, retryOnBusy } from './caller-claim.js';
 import type { JobActionStore } from './job-store-action-types.js';
 import type { TaskTitleOrigin } from '@factory-ai/core/contract';
 import type { CreatedRef, CreateTarget } from './job-store-action-types.js';
@@ -44,6 +44,16 @@ export interface JobTitleStore {
  * plan's queued limit or token allowance throws `PlanLimitError`.
  */
 export async function createTitledJob(
+    ctx: JobStoreContext,
+    command: string,
+    createdBy: string | null,
+    target: CreateTarget
+): Promise<CreatedRef> {
+    // A busy root above is retried a few times, as every write of a task caller is (`retryOnBusy`).
+    return retryOnBusy(() => createTitledJobOnce(ctx, command, createdBy, target));
+}
+
+async function createTitledJobOnce(
     ctx: JobStoreContext,
     command: string,
     createdBy: string | null,

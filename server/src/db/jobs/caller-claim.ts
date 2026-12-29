@@ -1,5 +1,6 @@
 import { setTimeout } from 'node:timers/promises';
 import type { Sql, TransactionSql } from 'postgres';
+import { isCovered } from './task-stop-fence.js';
 
 /** The claim a task caller's token was minted for. A person's call has none. */
 export interface TaskClaim {
@@ -30,6 +31,11 @@ export class CallerClaimError extends Error {
  *
  * `for share` on the caller's row makes a stop, a settle and a takeover wait for this commit, or makes this see them.
  * It lets two calls of one task run together, and a settling child insert its wake (an FK's KEY SHARE on the parent).
+ *
+ * Then every root above the caller's thread is held `for share nowait`, so a stop of any of them waits for this
+ * commit, or is seen here: a caller whose run a stop above covers (`task_stop`, 200) writes nothing. A busy root
+ * throws its raw `55P03` for the caller's retry loop (`retryOnBusy`); the transaction is rolled back with it, so
+ * nothing waits on a root while holding the caller's row.
  */
 export async function holdCallerClaim(tx: TransactionSql, orgId: string, claim: TaskClaim | undefined): Promise<void> {
     if (claim === undefined) return;
@@ -38,6 +44,50 @@ export async function holdCallerClaim(tx: TransactionSql, orgId: string, claim: 
     });
     if (!row?.current) throw new CallerClaimError(false);
     if (!row.live) throw new CallerClaimError(true);
+    await refuseCovered(tx, orgId, claim.jobId);
+}
+
+/** Longest chain of parent links walked; a longer one is not confirmed, never "no stop above". */
+const ANCESTOR_LIMIT = 32;
+
+/** The roots above the run's thread, nearest first, each held `for share nowait`. A missing link is not confirmed. */
+export async function holdRootsAbove(tx: TransactionSql, orgId: string, runId: string): Promise<string[]> {
+    // The caller's own root is read, not held: a settle of another run of the thread takes it for a moment.
+    const [own] = await tx<{ link: string | null }[]>`
+        select r.orchestrator_root_job_id as link
+        from job c join job r on r.org_id = c.org_id and r.id = c.root_job_id
+        where c.org_id = ${orgId} and c.id = ${runId}
+    `.catch((e: unknown) => {
+        throw new CallerClaimError(true, e);
+    });
+    if (own === undefined || own.link === undefined) throw new CallerClaimError(true);
+    const above: string[] = [];
+    let link = own.link;
+    for (let walked = 0; link !== null; walked += 1) {
+        // Only null ends the walk: a link that is not a string, or a chain too long, is not confirmed.
+        if (typeof link !== 'string' || walked === ANCESTOR_LIMIT) throw new CallerClaimError(true);
+        above.push(link);
+        let rows: { orchestrator_root_job_id: string | null }[];
+        try {
+            rows = await tx<{ orchestrator_root_job_id: string | null }[]>`
+                select orchestrator_root_job_id from job where org_id = ${orgId} and id = ${link} for share nowait
+            `;
+        } catch (e) {
+            if (isBusy(e)) throw e;
+            throw new CallerClaimError(true, e);
+        }
+        if (rows[0] === undefined) throw new CallerClaimError(true);
+        link = rows[0].orchestrator_root_job_id;
+    }
+    return above;
+}
+
+async function refuseCovered(tx: TransactionSql, orgId: string, runId: string): Promise<void> {
+    await holdRootsAbove(tx, orgId, runId);
+    const covered = await isCovered(tx, orgId, runId).catch((e: unknown) => {
+        throw new CallerClaimError(true, e);
+    });
+    if (covered) throw new CallerClaimError(false);
 }
 
 async function readHeld(tx: TransactionSql, orgId: string, claim: TaskClaim) {
