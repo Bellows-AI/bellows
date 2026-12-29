@@ -1,8 +1,8 @@
 import type { SyncResult } from '../publish/publish.js';
 import { isReadOnly, startPin } from '../start-pin.js';
 import { raceStep } from './loop-attempt.js';
-import { faultHalt } from './loop-fence.js';
-import { type AttemptCtx, type SetupConclusion, STOOD_DOWN } from './loop-types.js';
+import { faultHalt, syncFailureHalt } from './loop-fence.js';
+import { type AttemptCtx, type SetupConclusion, type SetupHalt, STOOD_DOWN } from './loop-types.js';
 
 /** The bound on the whole wait for a read-only start commit, every request and pause in it; never past half the lease. */
 const START_COMMIT_DEADLINE_MS = 60_000;
@@ -31,13 +31,27 @@ export async function settleStartCommit(
     const reported = typeof head === 'string' && typeof base === 'string' ? { head, base } : null;
     if (isReadOnly(job) && startPin(job) === undefined) {
         if (reported && FULL_SHA.test(reported.head)) return confirm(ctx, reported, deadlineMs);
-        return ended(
-            'The checkout reported no start commit, and a read-only task must stay on the one it starts from.'
-        );
+        return handedBack('the checkout reported no start commit');
     }
     if (reported) await rt.board.startRevision(job, reported, state.signal);
     return null;
 }
+
+/**
+ * Hands the attempt back as an ordinary interruption: nothing launched, the checkout and any recorded commit stay for
+ * the next claim, and the board's interruption budget and attempts bound the tries. The reason is the task's once they end.
+ */
+const handedBack = (reason: string): SetupHalt => ({ halt: 'interrupt', reason, refused: true });
+
+/**
+ * How a sync that did not succeed ends the attempt. A named `kind` is a confirmed refusal, final for every task. For a
+ * read-only run anything else is no answer about its commit — a remote nobody reached, a step cut or unreadable, a
+ * record on the volume that does not parse — so the attempt is handed back. An ordinary task ends on it, as ever.
+ */
+export const failedSyncHalt = (job: AttemptCtx['job'], synced: SyncResult): SetupHalt =>
+    isReadOnly(job) && synced.kind === undefined
+        ? handedBack(`the checkout of the task's commit failed: ${synced.reason ?? 'no reason was given'}`)
+        : syncFailureHalt(synced);
 
 const ended = (reason: string): SetupConclusion =>
     faultHalt('its start commit is not settled, failing', reason, 'runner_error');
@@ -72,10 +86,5 @@ async function confirm(
         if (pausing > 0 && (await raceStep(state.signal, rt.sleep(pausing))) === null) return STOOD_DOWN;
     }
     // Nothing launched, and the write may have landed: the next claim reads what the board holds.
-    return {
-        halt: 'interrupt',
-        reason: `the start commit could not be confirmed with the board: ${why}`,
-        refused: true,
-        blocked: true,
-    };
+    return handedBack(`the start commit could not be confirmed with the board: ${why}`);
 }

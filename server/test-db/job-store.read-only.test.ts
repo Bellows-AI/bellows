@@ -1,8 +1,14 @@
 import { randomUUID } from 'node:crypto';
+import { rmSync } from 'node:fs';
 import pino from 'pino';
 import type { Sql } from 'postgres';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { AgentWrite } from '@factory-ai/core/contract';
+import { runJob } from '../../driver/src/loop/loop-run.js';
+import type { StepRequest } from '../../driver/src/supervisor-contract.js';
+import { git, hasGit, runScript, setupWorktreeFixture } from '../../driver/test/fixtures/git-worktree-support.js';
+import { ok, stubBoard, stubRunner, stubRuntime } from '../../driver/test/fixtures/loop-stubs.js';
+import { EXECUTORS, readOnlyClaim } from '../../driver/test/fixtures/read-only-executors.js';
 import { createAttemptOfGatewayToken } from '../src/db/attempt-of-gateway-token.js';
 import { ConnectionRefusedError } from '../src/db/connection-bindings.js';
 import { createEnvVarStore } from '../src/db/env-var-store.js';
@@ -698,6 +704,85 @@ describe.skipIf(!enabled)('the start commit of a read-only thread', () => {
             }
         }
     );
+
+    describe.skipIf(!hasGit())('with the real checkout script and driver loop', () => {
+        const fx = setupWorktreeFixture();
+        const headOf = (dir: string) => git(dir, 'rev-parse', 'HEAD');
+        const moveTip = () => fx.pushToOrigin(`${randomUUID()}.md`, 'x\n', 'main moves on');
+
+        /** One claim from its checkout to its end: every answer about its lease and its commit is the store's. */
+        async function run(claim: Claim, { remote = `file://${fx.bare()}`, cutBeforeRecord = false } = {}) {
+            const launched: string[] = [];
+            const { board } = stubBoard([]);
+            board.confirmStartRevision = async (_job, revisions) => {
+                if (cutBeforeRecord) return { state: 'lost' };
+                const answer = await store.recordStartRevision(claim.id, claim.leaseToken, revisions);
+                return answer.startRevision === undefined
+                    ? { state: 'lost' }
+                    : { state: 'stored', revision: answer.startRevision };
+            };
+            board.interrupt = async (_job, { reason, release }) => {
+                await store.interrupt(claim.id, claim.leaseToken, { reason, release });
+                return 'held';
+            };
+            const runner = stubRunner(async () => {
+                launched.push(headOf(fx.checkout()));
+                return ok();
+            });
+            const place = { CHECKOUT: fx.checkout(), REMOTE: remote };
+            runner.syncCheckout = async (job) => {
+                const answer = (step: StepRequest) => JSON.stringify(runScript({ ...step.env, ...place }));
+                const synced = await EXECUTORS[1][1](job, { volumes: [1], answer });
+                if (synced.value) return synced.value;
+                throw synced.error;
+            };
+            const { leaseToken, claimSeq, startRevision } = claim;
+            const job = readOnlyClaim({ leaseToken, claimSeq, ...(startRevision ? { startRevision } : {}) });
+            await runJob(stubRuntime(board, runner), job);
+            return launched;
+        }
+        const losses = again.flatMap(([name, next]) =>
+            [true, false].flatMap((recorded) => [true, false].map((kept) => ({ name, next, recorded, kept })))
+        );
+
+        it.each(losses)(
+            'survives a loss (recorded: $recorded, volume kept: $kept) followed by $name',
+            async ({ next, recorded, kept }) => {
+                const root = await agentTask();
+                const start = headOf(fx.work());
+                const first = await claimOf();
+                // The driver is lost on either side of the record, with the tree made and nothing reported.
+                await run(first, { cutBeforeRecord: !recorded });
+                expect(await storedOn(root.id)).toBe(recorded ? start : null);
+                moveTip();
+                if (!kept) rmSync(fx.checkout(), { recursive: true });
+                const second = await next(root.id, first);
+                // Only a commit nobody recorded, whose tree is gone too, is chosen again.
+                const expected = recorded || kept ? start : headOf(fx.work());
+                expect([await run(second), await storedOn(root.id)]).toEqual([[expected], expected]);
+                moveTip();
+                rmSync(fx.checkout(), { recursive: true });
+                await expireLease(sql, second.id);
+                expect(await run(await claimOf())).toEqual([expected]);
+            }
+        );
+
+        it.each([true, false])('is reached by the claim after a fetch that failed (recorded: %s)', async (recorded) => {
+            const root = await agentTask();
+            const start = headOf(fx.work());
+            if (recorded) await sql`update job set start_revision = ${start} where id = ${root.id}`;
+            const first = await claimOf();
+            expect(await run(first, { remote: 'file:///nonexistent/remote.git' })).toEqual([]);
+            const [row] = await sql<{ status: string; attempts: number; interruptions: { reason: string }[] }[]>`
+                select status, attempts, interruptions from job where id = ${root.id}`;
+            expect(row).toMatchObject({ status: 'queued', attempts: 0 });
+            expect(row?.interruptions).toHaveLength(1);
+            expect(row?.interruptions[0]?.reason).toMatch(/checkout.*nonexistent/s);
+            if (recorded) moveTip();
+            expect(await run(await claimOf())).toEqual([start]);
+            expect(await storedOn(root.id)).toBe(start);
+        });
+    });
 
     it('cannot be recorded twice by two claims, nor under a lease that was superseded', async () => {
         const root = await agentTask();

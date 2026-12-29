@@ -17,7 +17,9 @@
 //                 (fetched by sha when the clone lacks it); a present tree is left exactly as it is: no fetch, no
 //                 rebase, no branch switch. A malformed value, or a commit the remote confirms it lacks, is the
 //                 named refusal `missing_start_revision`; any other fetch failure is an ordinary retried failure.
-//   KEEP_TREE   — set to `1`, STARTING claims only: a read-only thread none of whose agents started. An absent tree is
+//   KEEP_TREE   — set to `1`, STARTING claims only: a read-only thread. Every verdict without a `kind` is then no answer
+//                 about its commit, and the driver hands the attempt back. With START_REVISION it is that; without,
+//                 none of the thread's agents started: an absent tree is
 //                 created as for any starting claim; a present one is left exactly as it is, like a replay's. Either way
 //                 the verdict names the commit the thread starts from (`head`): the one git path `factory-start` holds,
 //                 else the tree's, written there. One it cannot read is a failure, never taken for a missing one. A
@@ -73,7 +75,8 @@ const branch = /** @type {string} */ (process.env.BRANCH);
 const restore = process.env.RESTORE === '1';
 const baseBranch = process.env.BASE_BRANCH || '';
 const startRevision = process.env.START_REVISION || '';
-const keepTree = process.env.KEEP_TREE === '1';
+const readOnly = process.env.KEEP_TREE === '1';
+const keepTree = readOnly && !startRevision;
 const FULL_SHA = /^[0-9a-f]{40}$/;
 const GIT_ERROR_MAX_LENGTH = 200;
 const SYNC_ERROR_MAX_LENGTH = 300;
@@ -344,14 +347,20 @@ const hasRemoteRef = (name) => {
     }
 };
 
-/** Whether `probe` succeeds; only git's exit 1 is "no", any other failure is not an answer and throws. */
-/** @param {() => unknown} probe */
-const yesNo = (probe) => {
+/**
+ * Whether `probe` succeeds; only git's exit `no` is "no" (1, or the 2 of an `ls-remote --exit-code` that matched
+ * nothing), any other failure is not an answer and throws.
+ */
+/**
+ * @param {() => unknown} probe
+ * @param {number} [no]
+ */
+const yesNo = (probe, no = 1) => {
     try {
         probe();
         return true;
     } catch (e) {
-        if (e && /** @type {{status?: number}} */ (e).status === 1) return false;
+        if (e && /** @type {{status?: number}} */ (e).status === no) return false;
         throw e;
     }
 };
@@ -520,13 +529,9 @@ const trackingSpec = (name) => '+refs/heads/' + name + ':refs/remotes/origin/' +
  */
 /** @param {string} name */
 const remoteHasBranch = (name) => {
-    let out;
-    try {
-        out = git('ls-remote', '--exit-code', '--heads', 'origin', 'refs/heads/' + name);
-    } catch (e) {
-        if (e && /** @type {{status?: number}} */ (e).status === 2) return false;
-        throw e;
-    }
+    let out = '';
+    const ask = () => (out = git('ls-remote', '--exit-code', '--heads', 'origin', 'refs/heads/' + name));
+    if (!yesNo(ask, 2)) return false;
     const exact = out.split('\n').some((line) => {
         const fields = line.split('\t');
         return (
@@ -636,7 +641,9 @@ const resolveBase = () => {
 };
 
 // What the remote answers for a commit it does not have: the only answers that are a verdict, never a network fault.
-const ABSENT_OBJECT = /not our ref|couldn't find remote ref|unadvertised object|did not match any|bad object/i;
+// A read-only thread's commit is final only in the remote's own words, never in what git says of the local objects.
+const REMOTE_LACKS = /not our ref|couldn't find remote ref|unadvertised object/i;
+const ABSENT_OBJECT = readOnly ? REMOTE_LACKS : new RegExp(REMOTE_LACKS.source + '|did not match any|bad object', 'i');
 
 /** @param {string} sha */
 const hasCommit = (sha) => yesNo(() => git('rev-parse', '--verify', '--quiet', sha + '^{commit}'));
@@ -652,22 +659,26 @@ const ensureStartCommit = () => {
     if (hasCommit(startRevision)) return;
     try {
         inwFetching('fetch', '--no-tags', '--depth=' + CLONE_DEPTH, 'origin', startRevision);
+        // Said to have worked: were the commit still missing, the checkout below fails without a `kind`.
+        if (readOnly) return;
     } catch (e) {
         if (!ABSENT_OBJECT.test(detail(e, SYNC_ERROR_MAX_LENGTH))) throw e;
     }
-    if (!hasCommit(startRevision)) {
-        refuse('the start revision ' + startRevision + ' is not on the remote', KIND_MISSING_START_REVISION);
-    }
+    if (hasCommit(startRevision)) return;
+    refuse('the start revision ' + startRevision + ' is not on the remote', KIND_MISSING_START_REVISION);
 };
 
-const refuseEmpty = () =>
+/** Refused only where the remote confirms it has no ref at all; a default branch that is merely unborn or unread is a failure. */
+const refuseEmpty = () => {
+    if (yesNo(() => git('ls-remote', '--exit-code', 'origin'), 2))
+        throw new Error("the remote's default branch has no commit that could be read");
     refuse('the repository has no commit, so a read-only task has nothing to start from', KIND_EMPTY_REPOSITORY);
+};
 
 /** A tree that is the thread's own start or work: nothing is fetched, rebased or switched, whatever the remote did since. */
 const keepStartTree = () => {
     excludeFactoryState();
-    if (keepTree && !commitOf('HEAD')) refuseEmpty();
-    if (keepTree) resolveBase();
+    if (keepTree) resolvedBase = baseBranch || defaultBranch();
     if (rebaseInProgress() || unmergedPaths().length) return handOver();
     synced();
 };

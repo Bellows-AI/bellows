@@ -14,7 +14,7 @@ import { armLeaseClock } from './loop-lease.js';
 import { drainTranscriptExport, uploadRunTail } from './loop-export.js';
 import { openChain, replayGates, runClaimSeqOf } from './loop-phase-checkpoints.js';
 import { runPostHelpersAndPublish } from './loop-post-run.js';
-import { settleStartCommit } from './loop-start-commit.js';
+import { failedSyncHalt, settleStartCommit } from './loop-start-commit.js';
 import { lostOf, logRefusal, recordEnding, transition, transitionLine } from './loop-phase.js';
 import {
     applyHeartbeatVerdict,
@@ -31,7 +31,6 @@ import type { GateRunNote } from '../timeout-note.js';
 import {
     faultHalt,
     gateLossReason,
-    syncFailureHalt,
     handBackFence,
     handOverConflict,
     interruptDecision,
@@ -140,7 +139,7 @@ async function syncCheckoutStep(ctx: AttemptCtx): Promise<SetupConclusion | null
         handOverConflict(job, synced);
         return null;
     }
-    return syncFailureHalt(synced);
+    return failedSyncHalt(job, synced);
 }
 
 /**

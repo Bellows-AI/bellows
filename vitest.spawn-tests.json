@@ -60,6 +60,7 @@
         "driver/test/publish-checkout.test.ts",
         "driver/test/publish-hooks.test.ts",
         "driver/test/read-only-checkout.test.ts",
+        "driver/test/read-only-handback.test.ts",
         "driver/test/reaper-export.test.ts",
         "driver/test/repo-skills.test.ts",
         "driver/test/review-collect-script.test.ts",

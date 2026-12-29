@@ -130,10 +130,11 @@ describe('the start commit of a read-only run', () => {
         expect(run.board.startRevisionsWritten).toHaveLength(1);
     });
 
-    it('that a sync does not name ends the run instead of starting unpinned', async () => {
+    it('that a sync does not name hands the run back instead of starting unpinned', async () => {
         const run = await attempt({}, { sync: { ok: true, reason: null, fingerprint: 'h:before' } });
         expect(run.events).toEqual(['released']);
-        expect(run.board.completed[0]?.output).toContain('no start commit');
+        expect(run.board.completed).toEqual([]);
+        expect(run.board.interrupted[0]?.reason).toContain('no start commit');
         expect(run.board.startRevisionsWritten).toEqual([]);
     });
 
@@ -170,7 +171,7 @@ describe('the start commit of a read-only run', () => {
 describe('the bound on the wait for the start commit', () => {
     const read = { ...job(1), access: 'read', publish: false } as BoardJob;
 
-    it('hands the run back outside the budget once one deadline over every request and pause has passed', async () => {
+    it('hands the run back once one deadline over every request and pause has passed', async () => {
         const { board } = stubBoard([], {});
         // A request that never answers is cut by the deadline too.
         board.confirmStartRevision = (_job, _revisions, signal) =>
@@ -190,7 +191,9 @@ describe('the bound on the wait for the start commit', () => {
         const started = Date.now();
         const halt = await settleStartCommit(ctx, { ok: true, reason: null, head: HEAD, base: BASE }, 80);
         expect(Date.now() - started).toBeLessThan(2_000);
-        expect(halt).toMatchObject({ halt: 'interrupt', blocked: true, refused: true });
+        expect(halt).toMatchObject({ halt: 'interrupt', refused: true });
+        // Inside the budget: a board that never confirms ends the task with the reason, not never.
+        expect(halt).not.toHaveProperty('blocked');
         expect((halt as { reason: string }).reason).toContain('timed out');
     });
 });

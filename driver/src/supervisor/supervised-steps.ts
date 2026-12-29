@@ -281,8 +281,8 @@ export async function runSyncStep(host: StepHost, job: BoardJob): Promise<SyncRe
                 // Restore mode: the script's "keep the tree as the task left it, remote untouched" switch.
                 ...(restore ? { RESTORE: '1' } : {}),
                 ...(!restore && pin ? { START_REVISION: pin } : {}),
-                // No agent of the thread ran yet: a tree an interrupted attempt left is the one to record.
-                ...(!restore && !pin && isReadOnly(job) ? { KEEP_TREE: '1' } : {}),
+                // A tree an interrupted attempt left stays; with no commit recorded, its commit is the one to record.
+                ...(!restore && isReadOnly(job) ? { KEEP_TREE: '1' } : {}),
                 ...(base ? { BASE_BRANCH: base } : {}),
             },
             timeoutMs: SYNC_DEADLINE_MS,
