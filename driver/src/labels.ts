@@ -11,6 +11,12 @@ export const SERVICE_LABEL = 'factory.service';
  * of its task volume by (`thread-fence.ts`). Not `factory.task-root`, which names task volumes alone.
  */
 export const THREAD_LABEL = 'factory.thread';
+/**
+ * Kubernetes only: set on the pod template of a subtask to the root of the thread whose volume it mounts read-only,
+ * which is what the admission policy lets a second task volume claim ride on. Never `factory.thread`: the fence of
+ * either thread then never waits for the other.
+ */
+export const SOURCE_THREAD_LABEL = 'factory.source-thread';
 export const threadOf = (job: { id: string; rootJobId?: string | null }): string => job.rootJobId ?? job.id;
 /**
  * Kubernetes only: the runner class a pod was specced from (`runner-classes.ts`), on every pod

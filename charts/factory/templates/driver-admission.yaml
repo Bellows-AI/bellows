@@ -19,6 +19,9 @@ service sidecars, every aux Job — because `create jobs` would otherwise be `re
     but the agent's launch pair, and nothing privileged but, in a docker class under its
     RuntimeClass (a microVM: the driver refuses to boot unless its handler is Kata), the `dockerd`
     sidecar — the one container that also keeps no `drop: ALL` and sets no escalation field.
+  - a subtask's source: a second task volume claim that is read-only as a claim, at most one, of the thread
+    its pod template's `factory.source-thread` label names and never the run's own, mounted whole, read-only, by the
+    `agent` container alone; a pod holds one writable task volume claim and no more.
   - the runner class (runner.classes): the pod template's `factory.runner-class` label names a
     declared class, and the pod's RuntimeClass is that class's — none when the class names none.
   - the executor hardening is REQUIRED, not merely permitted (#382): the RuntimeDefault seccomp
@@ -99,6 +102,22 @@ spec:
               has(variables.spec.volumes) ? variables.spec.volumes.filter(v,
                 has(v.persistentVolumeClaim) && v.persistentVolumeClaim.claimName.matches({{ squote $taskClaim }})
               ).map(v, v.name) : []
+        # A subtask's source: the task volume claims a pod holds read-only AS CLAIMS (`readOnly` on the claim, which no
+        # run's own volume ever has), and the thread its pod template's `factory.source-thread` label names.
+        - name: sourceVolumes
+          expression: >-
+              has(variables.spec.volumes) ? variables.spec.volumes.filter(v,
+                has(v.persistentVolumeClaim) && v.persistentVolumeClaim.claimName.matches({{ squote $taskClaim }}) &&
+                has(v.persistentVolumeClaim.readOnly) && v.persistentVolumeClaim.readOnly == true
+              ).map(v, v.name) : []
+        - name: templateLabels
+          expression: >-
+              has(object.spec.template.metadata) && has(object.spec.template.metadata.labels) ?
+              object.spec.template.metadata.labels : {}
+        - name: sourceThread
+          expression: "'factory.source-thread' in variables.templateLabels ? variables.templateLabels['factory.source-thread'] : ''"
+        - name: ownThread
+          expression: "'factory.thread' in variables.templateLabels ? variables.templateLabels['factory.thread'] : ''"
         # Each runner class's RuntimeClass by name ('' for none), and the class the pod template's
         # label names ('' when it carries none, which no class is).
         - name: runnerClasses
@@ -160,6 +179,24 @@ spec:
                 !(m.name in variables.taskVolumes) ||
                 (!has(m.subPathExpr) && (!has(m.subPath) || m.subPath in ['', '.factory/reviewer']))))
           message: 'a driver-specced pod may mount a task volume only whole or at the reviewer home'
+        # A subtask's source (a second task volume claim): at most one, of the thread the pod's label names and not of
+        # its own, never a second writable claim, and mounted only read-only, whole, by the agent container.
+        - expression: >-
+              size(variables.taskVolumes.filter(n, !(n in variables.sourceVolumes))) <= 1 && size(variables.sourceVolumes) <= 1
+          message: 'a driver-specced pod may hold one writable task volume and at most one read-only source volume'
+        - expression: >-
+              size(variables.sourceVolumes) == 0 || (
+                variables.sourceThread.matches('^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$') &&
+                variables.sourceThread != variables.ownThread &&
+                variables.spec.volumes.all(v,
+                  !(v.name in variables.sourceVolumes) ||
+                  v.persistentVolumeClaim.claimName.startsWith('factory-task-' + variables.sourceThread + '-')))
+          message: 'a driver-specced pod may mount as its source only the task volume of the thread its factory.source-thread label names, never its own'
+        - expression: >-
+              variables.containers.all(c, !has(c.volumeMounts) || c.volumeMounts.all(m,
+                !(m.name in variables.sourceVolumes) ||
+                (c.name == 'agent' && has(m.readOnly) && m.readOnly == true && !has(m.subPath) && !has(m.subPathExpr))))
+          message: 'a driver-specced pod mounts its source volume read-only, whole, in the agent container only'
         - expression: >-
               !has(variables.spec.imagePullSecrets) ||
               variables.spec.imagePullSecrets.all(p, has(p.name) && p.name in variables.pullSecrets)

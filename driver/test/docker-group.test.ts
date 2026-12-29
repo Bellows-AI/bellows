@@ -278,6 +278,33 @@ describe('the agent container', () => {
         expect(mounted.some((mount) => mount.includes(volumeOf('supervisor')))).toBe(false);
     });
 
+    // A subtask's source is the agent's alone: the supervisor, exporter, gate and reviewer never mount it.
+    it('mounts a subtask’s source read-only at /source, in the agent container and no other', () => {
+        const SOURCE = 'factory-task-99999999-9999-4999-8999-999999999999-1';
+        const subtask: BoardJob = {
+            ...gated,
+            reviewerProfiles: ['reviewer'],
+            sourceVolume: { rootJobId: '99999999-9999-4999-8999-999999999999', volume: SOURCE },
+        };
+        const withSource = (argv: string[]) => mounts(argv).filter((mount) => mount.includes(SOURCE));
+        expect(withSource(dockerArgs(config, subtask, SESSION, { envFile: '/tmp/e' }))).toEqual([
+            `type=volume,src=${SOURCE},target=/source,readonly`,
+        ]);
+        expect(withSource(dockerArgs(config, gated, SESSION, { envFile: '/tmp/e' }))).toEqual([]);
+        const others = [
+            supervisorCreateArgs(
+                config,
+                subtask,
+                { exporting: true, agentless: false, gated: true, reviewing: true },
+                null
+            ),
+            exporterCreateArgs(config, subtask),
+            gateCreateArgs(config, subtask, 'node:24'),
+            reviewerCreateArgs(config, subtask),
+        ];
+        for (const argv of others) expect(withSource(argv)).toEqual([]);
+    });
+
     // Issue #814: the agent's own owner-only directories inside the two mailboxes it mounts.
     it('is told two mailbox paths and no control credential', () => {
         expect(argv).toEqual(
