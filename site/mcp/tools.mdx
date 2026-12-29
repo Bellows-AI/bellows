@@ -54,7 +54,7 @@ All of these act as you. Tools that create runs accept an `idempotencyKey` (8-12
 | `retry_task` | Queues a retry of a failed run | `jobId`, `idempotencyKey` |
 | `edit_task` | Replaces the command of a task still queued that you queued. Refused once claimed | `jobId`, `command` |
 | `answer_question` | Answers an agent's question, one answer per prompt, in order. Give an option label or free text | `jobId`, `questionId`, `answers` |
-| `stop_task` | Stops a queued or running task. Destructive | `jobId`, `confirm` |
+| `stop_task` | Stops a queued or running task and every unfinished task and review below it. Runs started later are not touched. Destructive | `jobId`, `confirm` |
 | `mark_task_done` | Marks a finished task done. Refused while it runs | `jobId` |
 | `reopen_task` | Clears the done mark so the task takes a follow-up again | `jobId` |
 | `archive_task` | Archives a task: it leaves the active list and stays readable. A queued or running task is stopped first. Destructive | `jobId`, `confirm` |

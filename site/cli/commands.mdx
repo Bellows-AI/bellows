@@ -148,7 +148,7 @@ A replay is a task of its own: `bellows job activity <id>`, `job streams`, `job 
 | `bellows job edit <id> (<command...> \| --file <path> \| --stdin)` | Replace the command of a queued run you created. Refused once the run is claimed. |
 | `bellows job questions <id>` | List the agent's open questions. |
 | `bellows job answer <id> <question-id> --answer <text>...` | Answer a question. An answer that came late, lost to an earlier one, or whose run is no longer waiting is refused and not retried. |
-| `bellows job stop <id>` | Stop the run. |
+| `bellows job stop <id>` | Stop the run, and every unfinished task and review below it. A run started after the stop is not touched. |
 | `bellows job done <id>` | Mark the task done. |
 | `bellows job reopen <id>` | Undo done. |
 | `bellows job archive <id>` | Archive the task: it leaves the active list and stays readable. A running task is stopped first. |
