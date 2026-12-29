@@ -22,6 +22,7 @@ import { captureLogs } from '../test/helpers-log.js';
 import { startFakeGitHub, type FakeGitHub } from '../test/fake-github-comments.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
 import { insertAgent, insertInvocation } from './fixtures-agent-replies.js';
+import { linkBelow, stopFence, uncommittedStop } from './fixtures-stop.js';
 import { jobSlices } from './job-slices.js';
 import { useTestDb } from './harness.js';
 
@@ -574,7 +575,6 @@ describe.skipIf(!enabled)('orchestration wakes — database', () => {
             sql,
             orgId: ORG,
             stopBelow: (child, by) => jobs.stopBelow(child, by),
-            cancelWaits: async () => 0,
         }).run();
     };
     const runningCoordinator = async () => {
@@ -633,6 +633,59 @@ describe.skipIf(!enabled)('orchestration wakes — database', () => {
 
         expect(await wakes.deliver(25)).toMatchObject({ dropped: 2 });
         expect(await wakeRows(mid)).toMatchObject([{ state: 'dropped', reason: 'task_stopped' }]);
+    });
+
+    /** A running top, a settled coordinator below it, and a child of the coordinator that settles after `before`. */
+    const belowTop = async () => {
+        const top = await runningCoordinator();
+        const mid = await create(top);
+        await settle(mid, 'succeeded');
+        // The coordinator's own settle woke the top; that wake is not what these cases are about.
+        await sql`update orchestration_wake set state = 'delivered' where org_id = ${ORG} and parent_root_job_id = ${top}`;
+        const settledChild = async () => {
+            const leaf = await create();
+            await linkBelow(sql, ORG, leaf, mid);
+            await settle(leaf, 'succeeded');
+            return leaf;
+        };
+        return { top, mid, settledChild };
+    };
+
+    it('leaves a wake pending while the stop above is not committed, then drops it', async () => {
+        const { top, mid, settledChild } = await belowTop();
+        await settledChild();
+        // The stop above has not committed: a read of the fence alone would miss it.
+        const stopping = await uncommittedStop(sql, ORG, top);
+
+        expect(await wakes.deliver(25)).toEqual({ delivered: 0, waiting: 1, dropped: 0 });
+        expect(await followUpsOf(mid)).toHaveLength(0);
+
+        await stopping.commit();
+        expect(await wakes.deliver(25)).toEqual({ delivered: 0, waiting: 0, dropped: 1 });
+        expect(await wakeRows(mid)).toMatchObject([{ state: 'dropped', reason: 'task_stopped' }]);
+    });
+
+    it('drops the wake of a coordinator a committed stop covers, though its child started after the stop', async () => {
+        const { top, mid, settledChild } = await belowTop();
+        await stopFence(sql, ORG, top);
+        await settledChild();
+
+        expect(await wakes.deliver(25)).toEqual({ delivered: 0, waiting: 0, dropped: 1 });
+        expect(await wakeRows(mid)).toMatchObject([{ state: 'dropped', reason: 'task_stopped' }]);
+        expect(await followUpsOf(mid)).toHaveLength(0);
+    });
+
+    it('still wakes a coordinator the person followed up after the stop', async () => {
+        const { top, mid, settledChild } = await belowTop();
+        await stopFence(sql, ORG, top);
+        const again = await jobs.createFollowUp(mid, 'carry on', USER.id);
+        if (typeof again === 'string') throw new Error(again);
+        await settle(again.id, 'succeeded');
+        await settledChild();
+
+        // The settled follow-up woke the running top as well, which is busy: it waits.
+        expect(await wakes.deliver(25)).toEqual({ delivered: 1, waiting: 1, dropped: 0 });
+        expect(await wakeRows(mid)).toMatchObject([{ state: 'delivered' }]);
     });
 
     it('never queues two follow-ups for one wake when two passes race', async () => {

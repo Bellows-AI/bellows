@@ -1,5 +1,6 @@
 import type { Sql, TransactionSql } from 'postgres';
 import { lockThreadRootInTx } from '../db/connection-bindings.js';
+import { derivedFromStopped, nullOnBusy } from '../db/jobs/caller-claim.js';
 import { followUpInTx } from '../db/jobs/job-store-thread-actions.js';
 import { renderWakeCommand, type SettledChild } from './wake-command.js';
 
@@ -86,6 +87,12 @@ async function deliverParent(
             `;
         }
     };
+    // A coordinator a stop above covers, or that was asked to stop, starts nothing: the follow-up would derive from it.
+    // The roots above are held first, so a stop not yet committed is a busy root and the wakes wait for the next pass.
+    if (await derivedFromStopped(tx, orgId, parent.head_id)) {
+        await settle(wakes, 'dropped', { reason: 'task_stopped' });
+        return 'dropped';
+    }
     const { command, count } = renderWakeCommand(wakes);
     const carried = wakes.slice(0, count);
     const created = await followUpInTx(tx, {
@@ -139,8 +146,11 @@ export function createOrchestrationWakeStore({
             `;
             const tally = { delivered: 0, waiting: 0, dropped: 0 };
             for (const { parent_root_job_id: parentRootId } of parents) {
-                const outcome = await sql.begin((tx) => deliverParent(tx, { orgId, parentRootId, githubApp }));
-                tally[outcome] += 1;
+                // A root above is busy (a stop in flight): nothing was written, the next pass asks again.
+                const outcome = await sql
+                    .begin((tx) => deliverParent(tx, { orgId, parentRootId, githubApp }))
+                    .catch(nullOnBusy);
+                tally[outcome ?? 'waiting'] += 1;
             }
             return tally;
         },

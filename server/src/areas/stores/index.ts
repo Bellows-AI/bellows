@@ -68,7 +68,7 @@ export function buildOrgStores(
         ...providerSetupStores(ctx),
         ...notificationStores(ctx),
         ...agentReplyStores(ctx),
-        ...orchestrationStores(ctx, { jobs, prs }),
+        ...orchestrationStores(ctx, { jobs }),
         prs,
         jobs,
         modelRequired,

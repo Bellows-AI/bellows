@@ -13,6 +13,9 @@ create table if not exists task_stop (
     stopped_by   uuid,
     revision     bigint not null default 1,
     cascaded_at  timestamptz,
+    -- The last pass that worked this fence, failed or not: passes take the least recently tried first, so fences that
+    -- keep failing never hold every place of a pass.
+    tried_at     timestamptz,
 
     constraint task_stop_pk primary key (org_id, root_job_id),
     constraint task_stop_org_fk foreign key (org_id)

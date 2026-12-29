@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { claimMethods } from '../src/db/jobs/job-store-claim.js';
 import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
 import { readMethods } from '../src/db/jobs/job-store-reads.js';
 import { runControlMethods } from '../src/db/jobs/job-store-run-control.js';
@@ -9,7 +8,7 @@ import { craftJob } from './fixtures-jobs.js';
 import { useTestDb } from './harness.js';
 import { jobSlices } from './job-slices.js';
 
-const jobStoreOf = (deps: CreateJobStoreDeps) => jobSlices(deps, claimMethods, readMethods, runControlMethods);
+const jobStoreOf = (deps: CreateJobStoreDeps) => jobSlices(deps, readMethods, runControlMethods);
 
 const ORG = testOrg();
 const USER = testUser('stop-below');
@@ -60,42 +59,5 @@ describe.skipIf(!process.env.DATABASE_URL)('the fence a stop records — databas
         const second = (await fenceOf(running))!;
         expect(second.stopped_at.getTime()).toBeGreaterThan(first.stopped_at.getTime());
         expect(second).toMatchObject({ revision: '2', cascaded_at: null, stopped_by: USER.id });
-    });
-
-    describe('the claim', () => {
-        /** A stopped top, and a task below it created before the stop (`before`) or after it. */
-        async function below(shape: Parameters<typeof craftJob>[1], when: 'before' | 'after' = 'before') {
-            const top = await craft({ status: 'running', lease: 'live' });
-            const make = async () => {
-                const id = await craft(shape);
-                await db.sql`update job set orchestrator_root_job_id = ${top} where org_id = ${ORG} and id = ${id}`;
-                return id;
-            };
-            const early = when === 'before' ? await make() : null;
-            await store().stop(top, USER.id);
-            return { top, child: early ?? (await make()) };
-        }
-        const statusOf = async (id: string) =>
-            (
-                await db.sql<{ status: string; attempts: number }[]>`
-                select status, attempts from job where org_id = ${ORG} and id = ${id}`
-            )[0];
-
-        it('settles a queued run below a stopped task at the claim, never handing it out', async () => {
-            const { child } = await below({});
-            expect(await store().claim('worker', 60)).toBeNull();
-            expect(await statusOf(child)).toEqual({ status: 'stopped', attempts: 0 });
-        });
-
-        it('does not take over an expired run below', async () => {
-            const { child } = await below({ status: 'running', lease: 'expired' });
-            expect(await store().claim('worker', 60)).toBeNull();
-            expect((await statusOf(child))?.status).toBe('stopped');
-        });
-
-        it('claims a run started after the stop', async () => {
-            const { child } = await below({}, 'after');
-            expect(await store().claim('worker', 60)).toMatchObject({ id: child });
-        });
     });
 });

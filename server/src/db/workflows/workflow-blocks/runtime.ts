@@ -15,6 +15,7 @@
 import type { Sql, TransactionSql } from 'postgres';
 import { USER_SCOPE, type ExecutorScope } from '@factory-ai/core/contract';
 import { lockThreadRootInTx } from '../../connection-bindings.js';
+import { derivedFromStopped, nullOnBusy } from '../../jobs/caller-claim.js';
 import type { JobStorePrs } from '../../jobs/job-store-context.js';
 import { insertAdminActionEvent } from '../../jobs/job-store-admin-event.js';
 import { insertWorkflowSuccessor } from '../../jobs/job-store-rows.js';
@@ -156,27 +157,28 @@ export async function wakeOneRound(
     requirePending: boolean
 ): Promise<string | null> {
     const { sql, orgId, prs, actor } = ctx;
-    return sql.begin(async (tx) => {
-        // The root row, then the thread lock: a merge close holds the wait rows below after taking the root
-        // row, so waiting on them while holding only the advisory lock is the inverted order. A removed root is not woken.
-        if (!(await lockThreadRootInTx(tx, orgId, rootJobId))) return null;
+    return sql
+        .begin(async (tx) => {
+            // The root row, then the thread lock: a merge close holds the wait rows below after taking the root
+            // row, so waiting on them while holding only the advisory lock is the inverted order. A removed root is not woken.
+            if (!(await lockThreadRootInTx(tx, orgId, rootJobId))) return null;
 
-        // Re-checked under the lock: the caller's candidate list ran unlocked, so a follow-up
-        // queued or the thread marked done between that read and this lock grant would
-        // otherwise slip past it. Best-effort, not a hard guarantee — neither writer takes
-        // this same advisory lock, so a write landing in the narrow window between this check
-        // and the insert below is still possible; `sameThreadRunning` (job-store-claim.ts) is
-        // what actually keeps two rows of one thread from running at once regardless.
-        const [active] = await tx<{ any: boolean }[]>`
+            // Re-checked under the lock: the caller's candidate list ran unlocked, so a follow-up
+            // queued or the thread marked done between that read and this lock grant would
+            // otherwise slip past it. Best-effort, not a hard guarantee — neither writer takes
+            // this same advisory lock, so a write landing in the narrow window between this check
+            // and the insert below is still possible; `sameThreadRunning` (job-store-claim.ts) is
+            // what actually keeps two rows of one thread from running at once regardless.
+            const [active] = await tx<{ any: boolean }[]>`
             select exists (
                 select 1 from job m
                 where m.org_id = ${orgId} and m.root_job_id = ${rootJobId}
                   and (m.status in ('queued', 'running') or m.done_at is not null)
             ) as any
         `;
-        if (active?.any) return null;
+            if (active?.any) return null;
 
-        const [round] = await tx<RoundRow[]>`
+            const [round] = await tx<RoundRow[]>`
             select workflow_node, command, session_id, job_repo, executor, executor_scope, agent_model,
                    parent_job_id
             from workflow_round
@@ -184,26 +186,51 @@ export async function wakeOneRound(
               and workflow_node = ${workflowNode} and woken_at is null
             for update
         `;
-        if (!round) return null;
+            if (!round) return null;
 
-        if (requirePending) {
-            const claimed = await prs.claimReview(rootJobId, workflowNode, tx);
-            if (claimed.pending === 0) return null;
-            return insertWakeContinuation(tx, { orgId, rootJobId, workflowNode, actor }, round, claimed);
-        }
+            if (await cancelIfStopped(tx, { orgId, rootJobId, prs })) return null;
 
-        // The poke's gate instead: the wait must still be OPEN under this lock — a cancel or a
-        // completion landing after the route's unlocked pre-read leaves a terminal wait, and
-        // claimReview would answer its {pending: 0} shape for it exactly like an empty one.
-        const [open] = await tx<{ one: number }[]>`
+            if (requirePending) {
+                const claimed = await prs.claimReview(rootJobId, workflowNode, tx);
+                if (claimed.pending === 0) return null;
+                return insertWakeContinuation(tx, { orgId, rootJobId, workflowNode, actor }, round, claimed);
+            }
+
+            // The poke's gate instead: the wait must still be OPEN under this lock — a cancel or a
+            // completion landing after the route's unlocked pre-read leaves a terminal wait, and
+            // claimReview would answer its {pending: 0} shape for it exactly like an empty one.
+            const [open] = await tx<{ one: number }[]>`
             select 1 as one from workflow_wait
             where org_id = ${orgId} and root_job_id = ${rootJobId} and reason = ${workflowNode}
               and completed_at is null and cancelled_at is null
         `;
-        if (!open) return null;
-        const claimed = await prs.claimReview(rootJobId, workflowNode, tx);
-        return insertWakeContinuation(tx, { orgId, rootJobId, workflowNode, actor }, round, claimed);
-    });
+            if (!open) return null;
+            const claimed = await prs.claimReview(rootJobId, workflowNode, tx);
+            return insertWakeContinuation(tx, { orgId, rootJobId, workflowNode, actor }, round, claimed);
+        })
+        .catch(nullOnBusy);
+}
+
+/**
+ * A thread whose newest run a stop above covers (or that was asked to stop) wakes nothing: the continuation would
+ * derive from it, so its wait is cancelled here, not left for the cascade, which may not have reached it. The roots
+ * above are held first, so a stop not yet committed is a busy root: not woken now, asked again by the next sweep.
+ * True when nothing may be inserted.
+ */
+async function cancelIfStopped(
+    tx: TransactionSql,
+    ctx: { orgId: string; rootJobId: string; prs: JobStorePrs }
+): Promise<boolean> {
+    const { orgId, rootJobId, prs } = ctx;
+    const [newest] = await tx<{ id: string }[]>`
+        select id from job
+        where org_id = ${orgId} and root_job_id = ${rootJobId} and review_of is null
+        order by created_at desc, id desc limit 1
+    `;
+    if (!newest) return true;
+    if (!(await derivedFromStopped(tx, orgId, newest.id))) return false;
+    await prs.cancelWaitsForRoot(rootJobId, 'task stopped', tx);
+    return true;
 }
 
 /** The wake's insert half: the continuation job, then the round's audit stamps. */

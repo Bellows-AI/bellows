@@ -74,6 +74,7 @@ export function staticRegistry(
         /** Present when the org's board applies the model setup command. */
         providerSetup?: OrgRuntime['providerSetup'];
         skills?: OrgRuntime['skills'];
+        stopCascade?: OrgRuntime['stopCascade'];
         /** When set, `for()` answers null for every id not in it. */
         orgsFor?: readonly string[];
     } = {}
@@ -104,6 +105,7 @@ export function staticRegistry(
         userExecutors: parts.userExecutors,
         providerSetup: parts.providerSetup,
         skills: parts.skills,
+        stopCascade: parts.stopCascade,
     };
     return {
         for: async (orgId) => {

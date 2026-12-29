@@ -14,7 +14,7 @@ import { titleMethods } from '../src/db/jobs/job-store-title.js';
 import { workerMethods } from '../src/db/jobs/job-store-worker.js';
 import { waitAdvisoryXactLock } from '../src/db/pool.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
-import { expireLease } from './fixtures-jobs.js';
+import { craftJob, expireLease } from './fixtures-jobs.js';
 import { useTestDb } from './harness.js';
 import { jobSlices } from './job-slices.js';
 
@@ -428,6 +428,46 @@ describe.skipIf(!enabled)('a task caller’s write holds its own claim — datab
             await untilBlocked(db.sql);
             return { gate, creating };
         }
+    });
+
+    describe('the claim below a stopped task', () => {
+        /** A stopped top, and a task below it created before the stop (`before`) or after it. */
+        async function below(shape: Parameters<typeof craftJob>[1], when: 'before' | 'after' = 'before') {
+            const top = await craftJob(
+                { sql: db.sql, org: ORG, author: USER.id },
+                { status: 'running', lease: 'live' }
+            );
+            const make = async () => {
+                const id = await craftJob({ sql: db.sql, org: ORG, author: USER.id }, shape);
+                await db.sql`update job set orchestrator_root_job_id = ${top} where org_id = ${ORG} and id = ${id}`;
+                return id;
+            };
+            const early = when === 'before' ? await make() : null;
+            await store.stop(top, USER.id);
+            return { top, child: early ?? (await make()) };
+        }
+        const claimStatusOf = async (id: string) =>
+            (
+                await db.sql<{ status: string; attempts: number }[]>`
+                select status, attempts from job where org_id = ${ORG} and id = ${id}`
+            )[0];
+
+        it('settles a queued run below a stopped task at the claim, never handing it out', async () => {
+            const { child } = await below({});
+            expect(await store.claim('worker', 60)).toBeNull();
+            expect(await claimStatusOf(child)).toEqual({ status: 'stopped', attempts: 0 });
+        });
+
+        it('does not take over an expired run below', async () => {
+            const { child } = await below({ status: 'running', lease: 'expired' });
+            expect(await store.claim('worker', 60)).toBeNull();
+            expect((await claimStatusOf(child))?.status).toBe('stopped');
+        });
+
+        it('claims a run started after the stop', async () => {
+            const { child } = await below({}, 'after');
+            expect(await store.claim('worker', 60)).toMatchObject({ id: child });
+        });
     });
 
     describe('with a key', () => {

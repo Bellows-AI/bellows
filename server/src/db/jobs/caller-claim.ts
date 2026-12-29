@@ -1,6 +1,6 @@
 import { setTimeout } from 'node:timers/promises';
 import type { Sql, TransactionSql } from 'postgres';
-import { isCovered } from './task-stop-fence.js';
+import { coveredRun, isCovered } from './task-stop-fence.js';
 
 /** The claim a task caller's token was minted for. A person's call has none. */
 export interface TaskClaim {
@@ -82,6 +82,26 @@ export async function holdRootsAbove(tx: TransactionSql, orgId: string, runId: s
     return above;
 }
 
+/**
+ * The one rule for a run the board derives from an earlier run on its own (a wake, a PR wait's continuation, a
+ * workflow successor, a review): it inherits whether that run is covered by a stop above or has been asked to stop.
+ * Asked in the transaction that inserts it: every root above is held `for share nowait` first, as `holdCallerClaim`
+ * does, so a stop not yet committed makes this throw its raw `55P03` (retried later by the caller) and a committed
+ * one is read. True: do not insert. A read that is not a boolean throws; it is never "not covered". Only a person's
+ * follow-up, or a write by a caller that is not covered itself, starts something new.
+ */
+export async function derivedFromStopped(tx: TransactionSql, orgId: string, runId: string): Promise<boolean> {
+    await holdRootsAbove(tx, orgId, runId);
+    const rows = await tx<{ barred: boolean }[]>`
+        select (${coveredRun(tx, 'c')} or c.cancel_requested_at is not null) as barred
+        from job c where c.org_id = ${orgId} and c.id = ${runId}
+    `.catch((e: unknown) => {
+        throw new CallerClaimError(true, e);
+    });
+    if (typeof rows[0]?.barred !== 'boolean') throw new CallerClaimError(true);
+    return rows[0].barred;
+}
+
 async function refuseCovered(tx: TransactionSql, orgId: string, runId: string): Promise<void> {
     await holdRootsAbove(tx, orgId, runId);
     const covered = await isCovered(tx, orgId, runId).catch((e: unknown) => {
@@ -129,7 +149,36 @@ const TARGET_RETRY_MS = 50;
 /** A person's stop waits about two seconds for a busy row before the retryable 503. */
 const PERSON_TRIES = 40;
 
-const isBusy = (e: unknown): boolean => (e as { code?: unknown }).code === LOCK_NOT_AVAILABLE;
+/**
+ * Whether a verdict's workflow walk ends here: the thread is archived, which stopped what it could and must not
+ * surface in an active bucket by queueing a successor, or the run is covered by a stop above or was asked to stop, and
+ * a successor would derive from it (`derivedFromStopped`: a stop not yet committed is a busy root above and the
+ * verdict's transaction rolls back whole).
+ */
+export async function threadRests(
+    tx: TransactionSql,
+    run: { orgId: string; rootJobId: string; completedId: string }
+): Promise<boolean> {
+    const { orgId, rootJobId, completedId } = run;
+    const [archived] = await tx`
+        select 1 from job where org_id = ${orgId} and root_job_id = ${rootJobId} and archived_at is not null limit 1
+    `;
+    return archived !== undefined || (await derivedFromStopped(tx, orgId, completedId));
+}
+
+/** A busy row (`55P03`): the insert of a derived run waits for the next pass, never reads it as "not covered". */
+export const isBusy = (e: unknown): boolean => (e as { code?: unknown }).code === LOCK_NOT_AVAILABLE;
+
+/** `sql.begin`, run again while a row it needs `nowait` is busy (`retryOnBusy`). */
+export function beginRetrying<T>(sql: Sql, work: (tx: TransactionSql) => Promise<T>): Promise<T> {
+    return retryOnBusy(() => sql.begin(work) as Promise<T>);
+}
+
+/** A `catch` handler for a write that waits for the next pass when a root is busy: null, never an answer; any other failure is thrown. */
+export function nullOnBusy(e: unknown): null {
+    if (isBusy(e)) return null;
+    throw e;
+}
 
 /**
  * Runs `attempt` again while it fails with a busy row (`55P03`), `tries` times at most, then throws the retryable

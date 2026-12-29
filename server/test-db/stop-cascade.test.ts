@@ -1,18 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { claimMethods } from '../src/db/jobs/job-store-claim.js';
 import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
 import { readMethods } from '../src/db/jobs/job-store-reads.js';
 import { runControlMethods } from '../src/db/jobs/job-store-run-control.js';
 import { workerMethods } from '../src/db/jobs/job-store-worker.js';
-import { createPrLifecycleStore } from '../src/db/pr-lifecycle-store.js';
 import { createStopCascadeStore } from '../src/orchestration/stop-cascade.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
 import { craftJob, expireLease } from './fixtures-jobs.js';
 import { useTestDb } from './harness.js';
 import { jobSlices } from './job-slices.js';
 
-const jobStoreOf = (deps: CreateJobStoreDeps) =>
-    jobSlices(deps, claimMethods, readMethods, runControlMethods, workerMethods);
+const jobStoreOf = (deps: CreateJobStoreDeps) => jobSlices(deps, readMethods, runControlMethods, workerMethods);
 
 const ORG = testOrg();
 const USER = testUser('stop-cascade');
@@ -34,12 +31,10 @@ describe.skipIf(!process.env.DATABASE_URL)('the stop cascade — database', () =
         options: { sql?: typeof db.sql; stopBelow?: (id: string, by: string | null) => Promise<unknown> } = {}
     ) => {
         const jobs = store();
-        const prs = createPrLifecycleStore({ sql: db.sql, orgId: ORG });
         return createStopCascadeStore({
             sql: options.sql ?? db.sql,
             orgId: ORG,
             stopBelow: options.stopBelow ?? ((id, by) => jobs.stopBelow(id, by)),
-            cancelWaits: (root, reason, by) => prs.cancelWaitsForRoot(root, reason, undefined, by),
         });
     };
     const statusOf = async (id: string) =>
@@ -96,12 +91,14 @@ describe.skipIf(!process.env.DATABASE_URL)('the stop cascade — database', () =
             ['loses its lease', (id) => expireLease(db.sql, id)],
         ];
         it.each(ENDINGS)('when it %s', async (_, end) => {
-            const top = await craft();
-            const claimed = (await store().claim('worker', 60))!;
-            expect(claimed.id).toBe(top);
+            const top = await runningTop();
+            const [issued] = await db.sql<{ lease_token: string }[]>`
+                update job set lease_token = gen_random_uuid() where org_id = ${ORG} and id = ${top}
+                returning lease_token`;
+            const lease = issued!.lease_token;
             const child = await childOf(top);
             const grandchild = await childOf(child, { status: 'running', lease: 'live' });
-            await end(top, claimed.leaseToken);
+            await end(top, lease);
 
             expect(await cascadeOf().run()).toEqual({ stopped: 0, closed: 0, open: 0 });
             expect((await statusOf(child)).status).toBe('queued');
@@ -218,5 +215,84 @@ describe.skipIf(!process.env.DATABASE_URL)('the stop cascade — database', () =
         expect((await statusOf(childReview)).status).toBe('stopped');
         expect((await statusOf(ownReview)).status).toBe('stopped');
         expect((await fenceOf(top)).cascaded_at).not.toBeNull();
+    });
+
+    it('keeps the new wait of a thread a person followed up while the old stop was working', async () => {
+        const top = await runningTop();
+        const thread = await childOf(top, { status: 'succeeded', finishedMinutesAgo: 1 });
+        await db.sql`
+            insert into workflow_wait (org_id, root_job_id, reason, repo, pr_number)
+            values (${ORG}, ${thread}, 'review', 'acme/widgets', 1)`;
+        await store().stop(top, USER.id);
+        // A transaction holds the thread's root, as a follow-up in flight does; the cascade has to wait for it.
+        let release!: () => void;
+        const held = new Promise<void>((resolve) => {
+            release = resolve;
+        });
+        let begun!: () => void;
+        const started = new Promise<void>((resolve) => {
+            begun = resolve;
+        });
+        const person = db.sql.begin(async (tx) => {
+            await tx`select id from job where org_id = ${ORG} and id = ${thread} for no key update`;
+            begun();
+            await held;
+            // The person's follow-up: a run created after the stop, now the newest of the thread.
+            await craftJob({ sql: tx, org: ORG, author: USER.id }, { parent: thread, status: 'queued' });
+        });
+        await started;
+
+        const pass = cascadeOf().run();
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        release();
+        await person;
+        await pass;
+
+        const [wait] = await db.sql<{ cancelled_at: Date | null }[]>`
+            select cancelled_at from workflow_wait where org_id = ${ORG} and root_job_id = ${thread}`;
+        expect(wait!.cancelled_at).toBeNull();
+    });
+
+    it('tries a newer fence though older ones keep failing', async () => {
+        const failing: string[] = [];
+        for (let i = 0; i < 3; i += 1) {
+            const top = await runningTop();
+            failing.push(await childOf(top));
+            await store().stop(top, USER.id);
+        }
+        const newer = await runningTop();
+        const child = await childOf(newer);
+        await store().stop(newer, USER.id);
+        const jobs = store();
+        const cascade = createStopCascadeStore({
+            sql: db.sql,
+            orgId: ORG,
+            fencesPerPass: 2,
+            stopBelow: async (id, by) => {
+                if (failing.includes(id)) throw new Error('this one keeps failing');
+                return jobs.stopBelow(id, by);
+            },
+        });
+
+        await cascade.run();
+        await cascade.run();
+
+        expect((await statusOf(child)).status).toBe('stopped');
+        expect((await fenceOf(newer)).cascaded_at).not.toBeNull();
+        for (const id of failing) expect((await statusOf(id)).status).toBe('queued');
+    });
+
+    it('runFor works the fence of the run alone', async () => {
+        const mine = await runningTop();
+        const mineChild = await childOf(mine);
+        const other = await runningTop();
+        const otherChild = await childOf(other);
+        await store().stop(mine, USER.id);
+        await store().stop(other, USER.id);
+
+        expect(await cascadeOf().runFor(mine)).toMatchObject({ stopped: 1, closed: 1 });
+
+        expect((await statusOf(mineChild)).status).toBe('stopped');
+        expect((await statusOf(otherChild)).status).toBe('queued');
     });
 });
