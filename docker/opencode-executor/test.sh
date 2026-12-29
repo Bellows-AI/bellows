@@ -12,6 +12,8 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$HERE/../.." && pwd)"
 cd "$HERE" || exit 1
 
+# An image the caller named is the caller's to remove.
+[ -n "${IMAGE:-}" ] || trap 'docker image rm -f opencode-executor-test >/dev/null 2>&1' EXIT
 IMAGE="${IMAGE:-opencode-executor-test}"
 VERSION="$(sed -n 's/^ARG OPENCODE_VERSION=//p' Dockerfile | sed -n 1p)"
 
