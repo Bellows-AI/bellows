@@ -10,7 +10,7 @@ const isOrgDelegation = (body: unknown): body is OrgDelegation =>
 
 export type OrgDelegationResult =
     | { ok: true; enabled: boolean }
-    | { ok: false; error: string; aborted?: true; unauthenticated?: true };
+    | { ok: false; error: string; status?: number; aborted?: true; unauthenticated?: true };
 
 async function answered(
     path: string,
@@ -22,6 +22,7 @@ async function answered(
     return {
         ok: false,
         error: result.error,
+        ...(result.status === undefined ? {} : { status: result.status }),
         ...(result.aborted ? { aborted: true as const } : {}),
         ...(result.unauthenticated ? { unauthenticated: true as const } : {}),
     };

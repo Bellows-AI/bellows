@@ -5,6 +5,9 @@ import type { Session } from '../api/useSession.js';
 import { Skeleton } from '../components/Skeleton.js';
 import { StateNote } from '../components/StateNote.js';
 
+const HTTP_CLIENT_ERROR = 400;
+const HTTP_SERVER_ERROR = 500;
+
 export const DELEGATION_NOTE =
     'A change applies to the next call: one already admitted may still finish, and tasks already running go on.';
 
@@ -20,25 +23,44 @@ export function DelegationSection({ session }: { session: Session | null }) {
     const [busy, setBusy] = useState(false);
     const isAdmin = session?.role === ADMIN_ROLE;
 
+    /** Reads the setting. A failure leaves the value unknown; `keepError` keeps the sentence of the write that led here. */
+    const read = async (signal?: AbortSignal, keepError = false) => {
+        const result = await readOrgDelegation(signal);
+        if (result.ok) {
+            setEnabled(result.enabled);
+            if (!keepError) setError(null);
+        } else if (!result.aborted) {
+            setEnabled(null);
+            setError(result.error);
+        }
+    };
+
     useEffect(() => {
         const controller = new AbortController();
-        void readOrgDelegation(controller.signal).then((result) => {
-            if (result.ok) setEnabled(result.enabled);
-            else if (!result.aborted) setError(result.error);
-        });
+        void read(controller.signal);
         return () => controller.abort();
     }, []);
 
     const change = async (next: boolean) => {
         setBusy(true);
         const result = await writeOrgDelegation(next);
-        setBusy(false);
         if (result.ok) {
             setEnabled(result.enabled);
             setError(null);
         } else if (!result.unauthenticated) {
             setError(result.error);
+            // A refusal the board sent (4xx) leaves the confirmed value. Any other failure may have been saved without
+            // an answer: show neither value until the setting is read again.
+            if (
+                result.status === undefined ||
+                result.status < HTTP_CLIENT_ERROR ||
+                result.status >= HTTP_SERVER_ERROR
+            ) {
+                setEnabled(null);
+                await read(undefined, true);
+            }
         }
+        setBusy(false);
     };
 
     return (
@@ -46,7 +68,11 @@ export function DelegationSection({ session }: { session: Session | null }) {
             <h2 id={`${ids}-title`}>Task delegation</h2>
             {error ? <StateNote state="error">{error}</StateNote> : null}
             {enabled === null ? (
-                error ? null : (
+                error ? (
+                    <button type="button" className="tertiary" onClick={() => void read()}>
+                        Try again
+                    </button>
+                ) : (
                     <Skeleton shape="rows" rows={1} label="Loading…" />
                 )
             ) : (

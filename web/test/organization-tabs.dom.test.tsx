@@ -102,13 +102,28 @@ describe('the organization tabs', () => {
 
 const ADDRESS = '/api/org/delegation';
 
-/** The board over the Variables tab: the setting is `state.enabled`, or its read fails. */
-function stubDelegationBoard(state: { enabled: boolean; readFails?: boolean }, role?: typeof MEMBER_ROLE): FetchCall[] {
+/**
+ * The board over the Variables tab: the setting is `state.enabled`. `readFails` fails the reads; a PUT answers as
+ * `writeAnswer` says: `lost` saves the value and answers 502, a status refuses and saves nothing.
+ */
+interface DelegationState {
+    enabled: boolean;
+    readFails?: boolean;
+    writeAnswer?: 'lost' | { status: number; body?: unknown };
+}
+
+function stubDelegationBoard(state: DelegationState, role?: typeof MEMBER_ROLE): FetchCall[] {
     return stubFetch(
         boardHandler(settingsBoard(role ? { role } : {}), (call) => {
             if (call.url !== ADDRESS) return;
             if (call.method === 'PUT') {
-                state.enabled = (call.body as { enabled: boolean }).enabled;
+                const wanted = (call.body as { enabled: boolean }).enabled;
+                if (state.writeAnswer === 'lost') {
+                    state.enabled = wanted;
+                    return { status: 502, body: { error: 'bad gateway' } };
+                }
+                if (state.writeAnswer) return state.writeAnswer;
+                state.enabled = wanted;
                 return { enabled: state.enabled };
             }
             return state.readFails ? { status: 503, body: { error: 'database down' } } : { enabled: state.enabled };
@@ -146,5 +161,40 @@ describe('task delegation on the Organization page', () => {
         expect(alert.getAttribute('role')).toBe('alert');
         expect(screen.queryByRole('switch', { name: /may start other tasks/ })).toBeNull();
         expect(screen.queryByText(/Repository-free tasks may/)).toBeNull();
+    });
+
+    it('reads the setting again when a change is saved but its answer is lost, and shows the stored value', async () => {
+        const state: DelegationState = { enabled: true, writeAnswer: 'lost' };
+        stubDelegationBoard(state);
+        open();
+        const toggle = await screen.findByRole('switch', { name: /may start other tasks/ });
+        fireEvent.click(toggle);
+        await waitFor(() => expect((screen.getByRole('switch') as HTMLInputElement).checked).toBe(false));
+        expect(screen.getByRole('alert').textContent).toMatch(/bad gateway/);
+    });
+
+    it('shows neither value while the read after a lost answer fails, and a retry reads it', async () => {
+        const state: DelegationState = { enabled: true, writeAnswer: 'lost' };
+        stubDelegationBoard(state);
+        open();
+        const toggle = await screen.findByRole('switch', { name: /may start other tasks/ });
+        state.readFails = true;
+        fireEvent.click(toggle);
+        // The re-read after the lost answer fails: no switch, no value, a way to try again.
+        await waitFor(() => expect(screen.queryByRole('switch')).toBeNull());
+        const retry = await screen.findByRole('button', { name: 'Try again' });
+        expect(screen.queryByText(/Repository-free tasks may/)).toBeNull();
+        state.readFails = false;
+        fireEvent.click(retry);
+        const back = await screen.findByRole('switch', { name: /may start other tasks/ });
+        expect((back as HTMLInputElement).checked).toBe(false);
+    });
+
+    it('keeps the confirmed value after a refusal the board sent', async () => {
+        stubDelegationBoard({ enabled: true, writeAnswer: { status: 403, body: { error: 'Admins only' } } });
+        open();
+        fireEvent.click(await screen.findByRole('switch', { name: /may start other tasks/ }));
+        expect(await screen.findByText(/Admins only/)).toBeTruthy();
+        expect((screen.getByRole('switch') as HTMLInputElement).checked).toBe(true);
     });
 });
