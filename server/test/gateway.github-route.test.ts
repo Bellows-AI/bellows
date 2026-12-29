@@ -116,23 +116,32 @@ describe('gateway github route', () => {
         expect(mint).not.toHaveBeenCalled();
     });
 
-    it.each(READ_ONLY)('refuses GraphQL to a %s', async (_name, attempt) => {
-        const { gateway, upstream } = await setup({ attempt });
-        const response = await call(gateway, '/api/graphql', {
-            method: 'POST',
-            body: '{"query":"{ viewer { login } }"}',
-        });
-        expect(response.status).toBe(HTTP_FORBIDDEN);
-        expect(await codeOf(response)).toBe('FORBIDDEN');
-        expect(upstream.requests).toEqual([]);
-    });
+    it.each(READ_ONLY)(
+        'refuses GraphQL to a %s, however the path is spelled, and never asks for a token',
+        async (_name, attempt) => {
+            const { gateway, upstream, mint } = await setup({ attempt });
+            const body = '{"query":"{ viewer { login } }"}';
+            const canonical = await call(gateway, '/api/graphql', { method: 'POST', body });
+            expect(canonical.status).toBe(HTTP_FORBIDDEN);
+            expect(await codeOf(canonical)).toBe('FORBIDDEN');
+            for (const path of ['/api/graphql', '/api/graphql/', '/api/%67raphql', '/api/v3/graphql']) {
+                for (const init of [{ method: 'GET' }, { method: 'POST', body }]) {
+                    expect((await call(gateway, path, init)).status, `${init.method} ${path}`).toBe(HTTP_FORBIDDEN);
+                }
+            }
+            expect(upstream.requests).toEqual([]);
+            expect(mint).not.toHaveBeenCalled();
+        }
+    );
 
     it.each(READ_ONLY)('serves a REST read to a %s', async (_name, attempt) => {
         const { gateway, upstream } = await setup({ attempt });
-        const response = await call(gateway, '/api/v3/repos/acme/widgets/pulls');
-        expect(response.status).toBe(HTTP_OK);
-        expect(upstream.requests).toHaveLength(1);
-        expect(upstream.requests[0]?.headers.authorization).toBe(`Bearer ${INSTALLATION_TOKEN}`);
+        for (const method of ['GET', 'HEAD']) {
+            const response = await call(gateway, '/api/v3/repos/acme/widgets/pulls', { method });
+            expect(response.status, method).toBe(HTTP_OK);
+        }
+        expect(upstream.requests.map((r) => r.method)).toEqual(['GET', 'HEAD']);
+        for (const seen of upstream.requests) expect(seen.headers.authorization).toBe(`Bearer ${INSTALLATION_TOKEN}`);
     });
 
     it('serves GraphQL and the meta probe', async () => {
