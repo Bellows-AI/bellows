@@ -1214,3 +1214,177 @@ describe('the objects policy, evaluated', () => {
         ]);
     });
 });
+
+/*
+ * A subtask's source: its Job holds a second task volume claim, read-only as a claim and as a mount, in the agent
+ * container alone, on the node of a pod of the source's thread. The shape the driver builds is admitted, and the
+ * policy refuses what widens it.
+ */
+describe('a subtask’s source volume', () => {
+    const SOURCE_ROOT = '99999999-9999-4999-8999-999999999999';
+    const config = loadDriverConfig({
+        EXECUTOR: 'kubernetes',
+        K8S_NAMESPACE: 'factory',
+        RUNNER_CREDENTIALS_SECRET: RENDERED_CREDENTIALS,
+        RUNNER_CLASSES: JSON.stringify({ standard: {} }),
+        RUNNER_DEFAULT_CLASS: 'standard',
+    });
+    const pods = renderedPods({ standard: '' }, []);
+    const subtask = (): BoardJob =>
+        ({
+            ...job,
+            ...SUPERVISED,
+            masterPrompt: 'Factory execution contract',
+            sourceVolume: { rootJobId: SOURCE_ROOT, volume: `factory-task-${SOURCE_ROOT}-3` },
+        }) as BoardJob;
+    type Mount = { name: string; mountPath?: string; readOnly?: boolean; subPath?: string };
+    type SentJob = {
+        spec: {
+            template: {
+                metadata: { labels: Record<string, string> };
+                spec: {
+                    affinity?: { podAffinity?: { requiredDuringSchedulingIgnoredDuringExecution: unknown[] } };
+                    volumes: { name: string; persistentVolumeClaim?: { claimName: string; readOnly?: boolean } }[];
+                    containers: { name: string; volumeMounts: Mount[] }[];
+                    initContainers?: { name: string; volumeMounts?: Mount[] }[];
+                };
+            };
+        };
+    };
+    const build = (edit: (pod: SentJob['spec']['template']) => void = () => {}): SentJob => {
+        const spec = JSON.parse(
+            JSON.stringify(runnerJobSpec(config, subtask(), { id: SESSION, resume: false }))
+        ) as SentJob;
+        edit(spec.spec.template);
+        return spec;
+    };
+    const refusedOf = (spec: SentJob) => refusals(pods, spec, { kind: { kind: 'Job' } });
+    const agentOf = (t: SentJob['spec']['template']) => t.spec.containers.find((c) => c.name === AGENT_CONTAINER)!;
+    const SHAPE = 'a driver-specced pod may hold one writable task volume and at most one read-only source volume';
+    const WHICH =
+        'a driver-specced pod may mount as its source only the task volume of the thread its factory.source-thread label names, never its own';
+    const HOW = 'a driver-specced pod mounts its source volume read-only, whole, in the agent container only';
+
+    it('is built as a read-only claim, a read-only mount in the agent alone, and a required placement beside the source', () => {
+        const { template } = build().spec;
+        expect(template.spec.volumes).toContainEqual({
+            name: 'source',
+            persistentVolumeClaim: { claimName: `factory-task-${SOURCE_ROOT}-3`, readOnly: true },
+        });
+        const holders = [...template.spec.containers, ...(template.spec.initContainers ?? [])].filter((c) =>
+            c.volumeMounts?.some((m) => m.name === 'source')
+        );
+        expect(holders.map((c) => c.name)).toEqual([AGENT_CONTAINER]);
+        expect(agentOf(template).volumeMounts).toContainEqual({ name: 'source', mountPath: '/source', readOnly: true });
+        expect(template.metadata.labels['factory.source-thread']).toBe(SOURCE_ROOT);
+        // Its own thread label stays its own: neither thread's fence waits for the other.
+        expect(template.metadata.labels['factory.thread']).toBe(job.id);
+        expect(template.spec.affinity?.podAffinity?.requiredDuringSchedulingIgnoredDuringExecution).toEqual([
+            {
+                labelSelector: { matchLabels: { 'factory.thread': SOURCE_ROOT } },
+                topologyKey: 'kubernetes.io/hostname',
+            },
+        ]);
+    });
+
+    it('keeps the runner class’s own pod affinity terms beside the placement', () => {
+        const own = { podAffinity: { requiredDuringSchedulingIgnoredDuringExecution: [{ topologyKey: 'zone' }] } };
+        const classed = loadDriverConfig({
+            EXECUTOR: 'kubernetes',
+            K8S_NAMESPACE: 'factory',
+            RUNNER_CREDENTIALS_SECRET: RENDERED_CREDENTIALS,
+            RUNNER_CLASSES: JSON.stringify({ standard: { affinity: own } }),
+            RUNNER_DEFAULT_CLASS: 'standard',
+        });
+        const spec = JSON.parse(
+            JSON.stringify(runnerJobSpec(classed, subtask(), { id: SESSION, resume: false }))
+        ) as SentJob;
+        expect(
+            spec.spec.template.spec.affinity?.podAffinity?.requiredDuringSchedulingIgnoredDuringExecution
+        ).toHaveLength(2);
+    });
+
+    it('is the shape of a run with no source, but for the source: nothing else changes', () => {
+        const plain = JSON.parse(
+            JSON.stringify(
+                runnerJobSpec(config, { ...subtask(), sourceVolume: undefined } as BoardJob, {
+                    id: SESSION,
+                    resume: false,
+                })
+            )
+        ) as SentJob;
+        expect(plain.spec.template.spec.volumes.some((v) => v.name === 'source')).toBe(false);
+        expect(plain.spec.template.spec.affinity).toBeUndefined();
+        expect('factory.source-thread' in plain.spec.template.metadata.labels).toBe(false);
+    });
+
+    it('is admitted as the driver builds it, and a run without one is admitted as before', () => {
+        expect(refusedOf(build())).toEqual([]);
+    });
+
+    it('is never specced before the driver resolved its volume', () => {
+        const unresolved = { ...subtask(), sourceVolume: { rootJobId: SOURCE_ROOT } } as BoardJob;
+        expect(() => runnerJobSpec(config, unresolved, null)).toThrow(/no volume resolved/);
+    });
+
+    it('is refused when a second claim is not read-only as a claim', () => {
+        const writable = build((t) => {
+            t.spec.volumes.find((v) => v.name === 'source')!.persistentVolumeClaim!.readOnly = false;
+        });
+        expect(refusedOf(writable)).toEqual([SHAPE]);
+    });
+
+    it('is refused when it is mounted by a container other than the agent, or whole but writable, or at a subpath', () => {
+        for (const edit of [
+            (t: SentJob['spec']['template']) =>
+                t.spec.containers
+                    .find((c) => c.name !== AGENT_CONTAINER)!
+                    .volumeMounts.push({ name: 'source', mountPath: '/source', readOnly: true }),
+            (t: SentJob['spec']['template']) => {
+                agentOf(t).volumeMounts.find((m) => m.name === 'source')!.readOnly = false;
+            },
+            (t: SentJob['spec']['template']) => {
+                agentOf(t).volumeMounts.find((m) => m.name === 'source')!.subPath = 'x';
+            },
+        ]) {
+            expect(refusedOf(build(edit))).toContain(HOW);
+        }
+    });
+
+    it('is refused when the label names another thread, none, or the run’s own', () => {
+        const other = build((t) => {
+            t.metadata.labels['factory.source-thread'] = '88888888-8888-4888-8888-888888888888';
+        });
+        expect(refusedOf(other)).toEqual([WHICH]);
+        const none = build((t) => {
+            delete t.metadata.labels['factory.source-thread'];
+        });
+        expect(refusedOf(none)).toEqual([WHICH]);
+        const own = build((t) => {
+            t.metadata.labels['factory.source-thread'] = job.id;
+            t.spec.volumes.find((v) => v.name === 'source')!.persistentVolumeClaim!.claimName = taskVolumeName(job);
+        });
+        expect(refusedOf(own)).toEqual([WHICH]);
+    });
+
+    it('is refused as a second source, or as a second writable claim', () => {
+        const two = build((t) => {
+            t.spec.volumes.push({
+                name: 'source-2',
+                persistentVolumeClaim: { claimName: `factory-task-${SOURCE_ROOT}-4`, readOnly: true },
+            });
+        });
+        expect(refusedOf(two)).toEqual([SHAPE]);
+        const writableToo = build((t) => {
+            t.spec.volumes.push({
+                name: 'extra',
+                persistentVolumeClaim: { claimName: `factory-task-${SOURCE_ROOT}-4` },
+            });
+        });
+        expect(refusedOf(writableToo)).toEqual([SHAPE]);
+    });
+
+    it('leaves affinity unconstrained by the policy, as the scheduling knobs always were', () => {
+        expect(template).not.toContain('variables.spec.affinity');
+    });
+});
