@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { claimMethods } from '../src/db/jobs/job-store-claim.js';
 import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
@@ -46,7 +47,7 @@ describe.skipIf(!process.env.DATABASE_URL)('the fence a stop records — databas
     it('records none when the run had already ended', async () => {
         const ended = await craft({ status: 'succeeded', finishedMinutesAgo: 1 });
         expect(await store().stop(ended, USER.id)).toEqual({ result: 'conflict', status: 'succeeded' });
-        expect(await store().stop('00000000-0000-4000-8000-000000000000', USER.id)).toBe('missing');
+        expect(await store().stop(randomUUID(), USER.id)).toBe('missing');
         expect(await fenceOf(ended)).toBeNull();
     });
 
