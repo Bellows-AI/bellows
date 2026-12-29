@@ -117,6 +117,7 @@ export const RULES = [
     [/^server\/src\/(integrations\/|db\/(connection-grants|connection-revocation|background-lease)\.ts$|skills\/skill-collector\.ts$|commerce\/commerce-loop\.ts$)/, FULL, 'a loop every board starts at boot, and what it reads'],
     [/^server\/src\/(provider-keys\/|net\/pinned-request\.ts$)/, FULL, 'the provider key check server/src/main.ts builds on every board'],
     [/^server\/src\/oauth\/(rate-limit|special-use-address)\.ts$/, FULL, 'the rate limiter every request passes'],
+    [/^server\/src\/db\/artifact-(version|grant)-store\.ts$/, ['driver', 'pinned-skills'], 'published artifact versions: the claim lists them and the driver fetches them as input files, the way task input is delivered; pinned by server/test-db/artifact-version-store.test.ts, server/test-db/artifact-grant.test.ts and server/test-db/job-store.attachment-manifest.test.ts'],
     [/^server\/src\/attachments\/(attachment-collector|attachment-store|attachment-rows)\.ts$/, FULL, 'the attachment sweep every board runs over the shared object store'],
     [/^server\/src\/routes\/(auth|auth-onboarding|auth-shared|health|executor-fields|executor-names|helpers|route-guards|plan-limit|env|workspace|org-executors|operation-receipts|ingest|stats|connections|onboarding-setup|provider-setup)\.ts$/, FULL, 'routes the lane fixture, the driver or a runner calls in every phase; the provider setup writes the default executor every launch resolves'],
     // Registration runs at boot: a route file whose plugin body calls something besides declaring routes (pinned by the test).

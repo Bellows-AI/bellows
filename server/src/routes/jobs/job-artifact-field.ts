@@ -1,4 +1,5 @@
 import { MAX_ARTIFACTS_PER_REQUEST } from '@factory-ai/core/contract';
+import { versionIdOf } from '../../db/artifact-version-store.js';
 import { UUID } from '../../identifiers.js';
 
 /**
@@ -13,6 +14,8 @@ export function validateArtifactsField(raw: unknown): { ok: true; value: string[
     if (raw.length > MAX_ARTIFACTS_PER_REQUEST) {
         return { ok: false, message: `artifacts takes at most ${MAX_ARTIFACTS_PER_REQUEST} ids` };
     }
-    if (new Set(raw).size !== raw.length) return { ok: false, message: 'artifacts must not repeat an id' };
-    return { ok: true, value: raw as string[] };
+    // Ids are compared and counted as PostgreSQL answers them: lowercase.
+    if (new Set(raw.map(versionIdOf)).size !== raw.length)
+        return { ok: false, message: 'artifacts must not repeat an id' };
+    return { ok: true, value: (raw as string[]).map(versionIdOf) };
 }

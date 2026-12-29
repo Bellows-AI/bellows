@@ -1,6 +1,6 @@
 import { MAX_FILES_PER_REQUEST, MAX_REQUEST_BYTES, type AttachmentMeta } from '@factory-ai/core/contract';
 import type { Sql, TransactionSql } from 'postgres';
-import { effectiveArtifacts } from '../artifact-version-store.js';
+import { effectiveArtifacts } from '../artifact-grant-store.js';
 
 /**
  * The files a task carries (116): bound to a job in the transaction that inserts it, read back per thread, revoked

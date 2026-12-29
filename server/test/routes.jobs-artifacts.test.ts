@@ -1,6 +1,6 @@
 import { MAX_ARTIFACTS_PER_REQUEST } from '@factory-ai/core/contract';
 import { describe, expect, it } from 'vitest';
-import { ArtifactGrantRefusedError } from '../src/db/artifact-version-store.js';
+import { ArtifactGrantRefusedError } from '../src/db/artifact-grant-store.js';
 import type { JobActionStore } from '../src/db/jobs/job-store-action-types.js';
 import type { JobReadStore } from '../src/db/jobs/job-store-reads.js';
 import { staticRepoSource } from '../src/github/repo-source.js';

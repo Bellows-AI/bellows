@@ -5,8 +5,6 @@ import {
     JSON_CONTENT_TYPE,
     ARTIFACT_NAME_PATTERN,
     MAX_ARTIFACT_BYTES,
-    MAX_ARTIFACT_REQUEST_BYTES,
-    MAX_ARTIFACTS_PER_REQUEST,
     MAX_ARTIFACT_SCHEMA_CHARS,
     MAX_ARTIFACT_SOURCE_REVISIONS,
     type ArtifactMediaType,
@@ -17,7 +15,6 @@ import {
 import type { Sql, TransactionSql } from 'postgres';
 import { holdCallerClaim, CallerClaimError, type TaskClaim } from './jobs/caller-claim.js';
 import { lockThreadInTx } from './connection-bindings.js';
-import type { ClaimAttachment } from './jobs/job-store-attachments.js';
 
 /**
  * Published artifact versions (202): immutable documents a task hands to another by version. A version is written once,
@@ -60,6 +57,9 @@ export interface PublishInput {
     sourceRevisions?: readonly ArtifactSourceRevision[] | undefined;
     predecessorId?: string | null | undefined;
 }
+
+/** A version id as PostgreSQL answers it: lowercase. Applied where an id comes in, before it is compared or counted. */
+export const versionIdOf = (id: string): string => id.toLowerCase();
 
 const LOCK_NOT_AVAILABLE = '55P03';
 const PUBLISH_DEADLINE_MS = 5_000;
@@ -144,7 +144,7 @@ export async function readableVersionIds(
     ids: readonly string[]
 ): Promise<Set<string>> {
     if (ids.length === 0) return new Set();
-    const wanted = sql.array([...ids]);
+    const wanted = sql.array(ids.map(versionIdOf));
     if (reader.person === true) {
         const rows = await sql<{ id: string }[]>`
             select id from artifact_version where org_id = ${orgId} and id = any(${wanted}::uuid[])
@@ -201,7 +201,7 @@ export async function publishInTx(tx: TransactionSql, input: PublishInput): Prom
     await lockThreadInTx(tx, rootJobId);
     const [expiring] = await tx`select 1 from thread_expiry where org_id = ${orgId} and root_job_id = ${rootJobId}`;
     if (expiring) throw new ArtifactRefusedError('producer-gone');
-    const predecessorId = input.predecessorId ?? null;
+    const predecessorId = input.predecessorId == null ? null : versionIdOf(input.predecessorId);
     if (predecessorId !== null) {
         const readable = await readableVersionIds(tx, orgId, { rootJobId }, [predecessorId]);
         if (!readable.has(predecessorId)) throw new ArtifactRefusedError('predecessor-unreadable');
@@ -264,6 +264,7 @@ export async function readArtifactVersion(
     id: string,
     reader: ArtifactReader
 ): Promise<ArtifactRead> {
+    id = versionIdOf(id);
     const [known] = await sql<{ id: string }[]>`select id from artifact_version where org_id = ${orgId} and id = ${id}`;
     if (!known) return { result: 'missing' };
     if (!(await readableVersionIds(sql, orgId, reader, [id])).has(id)) return { result: 'forbidden' };
@@ -274,101 +275,6 @@ export async function readArtifactVersion(
     return { result: 'ok', version: { ...metaOf(row), body: row.body } };
 }
 
-export type ArtifactGrantRefusal = 'not-authorized' | 'duplicate' | 'too-many' | 'too-large';
-
-/** The versions a create or follow-up named cannot all be granted; the whole request is refused and nothing is written. */
-export class ArtifactGrantRefusedError extends Error {
-    constructor(readonly reason: ArtifactGrantRefusal) {
-        super(`artifacts refused: ${reason}`);
-        this.name = 'ArtifactGrantRefusedError';
-    }
-}
-
-/**
- * Grants `ids` to thread `rootJobId`, named by the request whose first run is `jobId`, in the transaction that inserts the
- * run. The asker is `askedBy` (the thread root of the task that asks) or, for a person, null; it may grant only what it
- * may read, and one version it cannot read refuses the whole request. A grant takes no lock on the producer's thread.
- */
-export async function bindArtifactsInTx(
-    tx: TransactionSql,
-    args: {
-        orgId: string;
-        jobId: string;
-        rootJobId: string;
-        askedBy: string | null;
-        ids: readonly string[] | undefined;
-    }
-): Promise<void> {
-    const { orgId, jobId, rootJobId, askedBy, ids = [] } = args;
-    if (ids.length === 0) return;
-    if (ids.length > MAX_ARTIFACTS_PER_REQUEST) throw new ArtifactGrantRefusedError('too-many');
-    if (new Set(ids).size !== ids.length) throw new ArtifactGrantRefusedError('duplicate');
-    const reader: ArtifactReader = askedBy === null ? { person: true } : { rootJobId: askedBy };
-    const readable = await readableVersionIds(tx, orgId, reader, ids);
-    if (ids.some((id) => !readable.has(id))) throw new ArtifactGrantRefusedError('not-authorized');
-    const [total] = await tx<{ bytes: number }[]>`
-        select coalesce(sum(size_bytes), 0)::float8 as bytes from artifact_version
-        where org_id = ${orgId} and id = any(${tx.array([...ids])}::uuid[])
-    `;
-    if (total!.bytes > MAX_ARTIFACT_REQUEST_BYTES) throw new ArtifactGrantRefusedError('too-large');
-    await tx`
-        insert into artifact_grant (org_id, version_id, root_job_id, job_id)
-        select ${orgId}, id, ${rootJobId}, ${jobId} from unnest(${tx.array([...ids])}::uuid[]) as t(id)
-    `;
-}
-
-/**
- * The versions the job's run carries, as the claim lists files: the ones granted by the run's own REQUEST (the first run
- * of a create or follow-up, which a wake or workflow step of it continues), so a second review gets v2 and not v1
- * beside it. A review reads the row it reviews; a replay reads its source root's. The file is named `<name> v<version>`.
- * An unknown job, or a review whose reviewed row is gone, throws: an unconfirmed read is never "no versions".
- */
-export async function effectiveArtifacts(
-    sql: Sql | TransactionSql,
-    orgId: string,
-    jobId: string
-): Promise<ClaimAttachment[]> {
-    const [target] = await sql<{ root_job_id: string | null; request_id: string | null; reviewed_missing: boolean }[]>`
-        select x.root_job_id, coalesce(x.request_job_id, x.id) as request_id,
-               (j.review_of is not null and r.id is null) as reviewed_missing
-        from job j
-        left join job r on r.org_id = j.org_id and r.id = j.review_of
-        cross join lateral (select coalesce(r.id, j.id) as id, coalesce(r.root_job_id, j.root_job_id) as root_job_id) b
-        left join job t on t.org_id = j.org_id and t.id = b.root_job_id
-        left join job x on x.org_id = j.org_id and x.id = coalesce(t.replay_of, b.id)
-        where j.org_id = ${orgId} and j.id = ${jobId}
-    `;
-    if (!target) throw new Error(`artifact scope: no such job ${jobId}`);
-    if (target.reviewed_missing || target.root_job_id === null) {
-        throw new Error(`artifact scope: the job ${jobId} reads a row that is gone`);
-    }
-    const rows = await sql<
-        {
-            id: string;
-            name: string;
-            version: number;
-            media_type: string;
-            size_bytes: number;
-            sha256: string;
-            job_id: string;
-        }[]
-    >`
-        select v.id, v.name, v.version, v.media_type, v.size_bytes, v.sha256, g.job_id
-        from artifact_grant g
-        join artifact_version v on v.org_id = g.org_id and v.id = g.version_id
-        where g.org_id = ${orgId} and g.root_job_id = ${target.root_job_id} and g.job_id = ${target.request_id}
-        order by g.created_at, v.id
-    `;
-    return rows.map((row) => ({
-        id: row.id,
-        name: `${row.name} v${row.version}`,
-        mediaType: row.media_type,
-        size: row.size_bytes,
-        sha256: row.sha256,
-        originJobId: row.job_id,
-    }));
-}
-
 /** One version's body and digest for the worker content route, which has already judged that the claim lists it. */
 export async function artifactContentOf(
     sql: Sql | TransactionSql,
@@ -376,22 +282,7 @@ export async function artifactContentOf(
     id: string
 ): Promise<{ body: string; sha256: string } | null> {
     const [row] = await sql<{ body: string; sha256: string }[]>`
-        select body, sha256 from artifact_version where org_id = ${orgId} and id = ${id}
+        select body, sha256 from artifact_version where org_id = ${orgId} and id = ${versionIdOf(id)}
     `;
     return row ?? null;
-}
-
-/**
- * The retention step of a removed thread, run at the end of its removal in the same transaction: deletes the
- * organization's versions whose producer thread is gone AND that no grant holds any more. Grants went with the grantee's
- * root row, so this covers both orders: the producer expiring first (its versions wait for the last grant), and the last
- * grantee going first (the version goes with it). No foreign key points at a version but its grants.
- */
-export async function deleteUnreferencedVersionsInTx(tx: TransactionSql, orgId: string): Promise<void> {
-    await tx`
-        delete from artifact_version v
-        where v.org_id = ${orgId}
-          and not exists (select 1 from job p where p.org_id = v.org_id and p.id = v.producer_root_job_id)
-          and not exists (select 1 from artifact_grant g where g.org_id = v.org_id and g.version_id = v.id)
-    `;
 }

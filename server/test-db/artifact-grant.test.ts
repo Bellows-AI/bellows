@@ -1,20 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { beforeAll, describe, expect, it } from 'vitest';
-import {
-    ArtifactGrantRefusedError,
-    effectiveArtifacts,
-    publishArtifactVersion,
-    readArtifactVersion,
-} from '../src/db/artifact-version-store.js';
-import { claimMethods } from '../src/db/jobs/job-store-claim.js';
+import { publishArtifactVersion, readArtifactVersion } from '../src/db/artifact-version-store.js';
+import { ArtifactGrantRefusedError, effectiveArtifacts } from '../src/db/artifact-grant-store.js';
 import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
 import { IdempotencyKeyReusedError } from '../src/db/jobs/job-store-idempotency.js';
-import { readMethods } from '../src/db/jobs/job-store-reads.js';
-import { runControlMethods } from '../src/db/jobs/job-store-run-control.js';
-import { threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js';
+import { removeLockedThreadInTx, threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js';
+import { lockThreadRootInTx } from '../src/db/connection-bindings.js';
 import { titleMethods } from '../src/db/jobs/job-store-title.js';
-import { workerMethods } from '../src/db/jobs/job-store-worker.js';
-import { followUpInTx } from '../src/db/jobs/job-store-thread-actions.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
 import { withoutTransitionGuard } from './fixtures-jobs.js';
 import { useTestDb } from './harness.js';
@@ -24,11 +16,8 @@ import { jobSlices } from './job-slices.js';
 const enabled = Boolean(process.env.DATABASE_URL);
 const ORG = testOrg();
 const USER = testUser('artifact-grantor');
-const LEASE_SECONDS = 60;
-const OK = { status: 'succeeded', exitCode: 0, output: 'ok' } as const;
 
-const jobStoreOf = (deps: CreateJobStoreDeps) =>
-    jobSlices(deps, claimMethods, readMethods, runControlMethods, threadActionMethods, titleMethods, workerMethods);
+const jobStoreOf = (deps: CreateJobStoreDeps) => jobSlices(deps, threadActionMethods, titleMethods);
 
 describe.skipIf(!enabled)('artifact grants on create and follow-up', () => {
     const db = useTestDb({ orgs: [ORG], users: [USER] });
@@ -56,13 +45,16 @@ describe.skipIf(!enabled)('artifact grants on create and follow-up', () => {
         await db.sql`update job set status = 'running', lease_expires_at = now() + interval '5 minutes' where org_id = ${ORG} and id = ${id}`;
         return { id, version: await publish(id) };
     };
+    /** Moves a row to a terminal state, as a run that finished would. */
+    const settle = (id: string, status: 'succeeded' | 'failed') =>
+        withoutTransitionGuard(
+            db.sql,
+            (tx) => tx`update job set status = ${status}, finished_at = now() where org_id = ${ORG} and id = ${id}`
+        );
     /** A finished task whose thread can be followed up. */
     const finishedTask = async () => {
         const id = await make();
-        const run = (await store.claim('worker', LEASE_SECONDS))!;
-        expect(run.id).toBe(id);
-        await store.session(id, run.leaseToken, randomUUID());
-        await store.complete(id, run.leaseToken, OK);
+        await settle(id, 'succeeded');
         return id;
     };
 
@@ -207,35 +199,25 @@ describe.skipIf(!enabled)('artifact grants on create and follow-up', () => {
         });
     });
 
-    describe('delivery in the claim', () => {
-        const emptyQueue = () =>
-            withoutTransitionGuard(
-                db.sql,
-                (tx) =>
-                    tx`update job set status = 'stopped', finished_at = now() where org_id = ${ORG} and status = 'queued'`
-            );
-        const claimNext = async () => {
-            const claim = (await store.claim('worker', LEASE_SECONDS))!;
-            await store.session(claim.id, claim.leaseToken, randomUUID());
-            return claim;
-        };
-        const listed = (claim: { attachments: { id: string; name: string; mediaType: string }[] }) =>
-            claim.attachments.map((file) => file.name);
+    const idsOf = async (jobId: string) => (await effectiveArtifacts(db.sql, ORG, jobId)).map((file) => file.id);
 
-        it('a claim lists only its own request’s versions', async () => {
-            await emptyQueue();
-            const author = await publisher();
-            const second = await publish(author.id, '# plan, revised');
-            const first = await make({ artifactIds: [author.version.id] });
-            const run = await claimNext();
-            expect(run.id).toBe(first);
-            expect(run.attachments).toMatchObject([
-                { id: author.version.id, name: 'plan v1', mediaType: 'text/markdown', sha256: author.version.sha256 },
-            ]);
-            await store.complete(first, run.leaseToken, OK);
-            const again = await store.createFollowUp(
-                first,
-                'second look',
+    it('an unknown job fails the read instead of listing nothing', async () => {
+        await expect(effectiveArtifacts(db.sql, ORG, randomUUID())).rejects.toThrow(/no such job/);
+    });
+
+    describe('every request holds its own grants', () => {
+        it('a retry copies the grants of the request it repeats, after a create and after a follow-up', async () => {
+            const [a, b] = [(await publisher()).version, (await publisher()).version];
+            const root = await make({ artifactIds: [a.id] });
+            await settle(root, 'failed');
+            const retry = await store.createRetry(root, USER.id);
+            if (typeof retry === 'string') throw new Error(retry);
+            expect(await idsOf(retry.id)).toEqual([a.id]);
+            await settle(retry.id, 'succeeded');
+
+            const next = await store.createFollowUp(
+                retry.id,
+                'again',
                 USER.id,
                 undefined,
                 undefined,
@@ -243,43 +225,129 @@ describe.skipIf(!enabled)('artifact grants on create and follow-up', () => {
                 undefined,
                 null,
                 undefined,
-                [second.id]
+                [b.id]
             );
-            if (typeof again === 'string') throw new Error(again);
-            const next = await claimNext();
-            expect(next.id).toBe(again.id);
-            expect(listed(next)).toEqual(['plan v2']);
+            if (typeof next === 'string') throw new Error(next);
+            expect(await idsOf(next.id)).toEqual([b.id]);
+            await settle(next.id, 'failed');
+            const second = await store.createRetry(next.id, USER.id);
+            if (typeof second === 'string') throw new Error(second);
+            expect(await idsOf(second.id)).toEqual([b.id]);
         });
 
-        it('a wake or workflow step keeps them', async () => {
-            await emptyQueue();
-            const author = await publisher();
-            const first = await make({ artifactIds: [author.version.id] });
-            const run = await claimNext();
-            await store.complete(first, run.leaseToken, OK);
-            const woken = await db.sql.begin((tx) =>
-                followUpInTx(tx, {
-                    orgId: ORG,
-                    parentId: first,
-                    command: 'carry on',
-                    createdBy: USER.id,
-                    continuation: true,
-                })
+        it('a follow-up holds exactly what it names, whatever the thread was given before', async () => {
+            const [a, b] = [(await publisher()).version, (await publisher()).version];
+            const root = await make({ artifactIds: [a.id] });
+            await settle(root, 'succeeded');
+            const bare = await store.createFollowUp(root, 'plain', USER.id);
+            if (typeof bare === 'string') throw new Error(bare);
+            expect(await idsOf(bare.id)).toEqual([]);
+            await settle(bare.id, 'succeeded');
+            const named = await store.createFollowUp(
+                bare.id,
+                'named',
+                USER.id,
+                undefined,
+                undefined,
+                false,
+                undefined,
+                null,
+                undefined,
+                [b.id]
             );
-            if (typeof woken === 'string') throw new Error(woken);
-            const next = await claimNext();
-            expect(next.id).toBe(woken.id);
-            expect(listed(next)).toEqual(['plan v1']);
+            if (typeof named === 'string') throw new Error(named);
+            expect(await idsOf(named.id)).toEqual([b.id]);
+            expect(await idsOf(root)).toEqual([a.id]);
         });
 
-        it('an unknown job fails the read instead of listing nothing', async () => {
-            await emptyQueue();
-            const author = await publisher();
-            const first = await make({ artifactIds: [author.version.id] });
-            const run = await claimNext();
-            expect(await effectiveArtifacts(db.sql, ORG, first)).toHaveLength(1);
-            await expect(effectiveArtifacts(db.sql, ORG, randomUUID())).rejects.toThrow(/no such job/);
-            await store.complete(first, run.leaseToken, OK);
+        it('a retry whose copy fails leaves no run behind', async () => {
+            const { version } = await publisher();
+            const root = await make({ artifactIds: [version.id] });
+            await settle(root, 'failed');
+            await db.sql`
+                create or replace function artifact_grant_copy_fails() returns trigger language plpgsql as
+                $$ begin raise exception 'copy refused'; end; $$
+            `;
+            await db.sql`
+                create trigger artifact_grant_copy_fails before insert on artifact_grant
+                for each row execute function artifact_grant_copy_fails()
+            `;
+            try {
+                const before = await jobCount();
+                await expect(store.createRetry(root, USER.id)).rejects.toThrow(/copy refused/);
+                expect(await jobCount()).toBe(before);
+            } finally {
+                await db.sql`drop trigger artifact_grant_copy_fails on artifact_grant`;
+            }
+        });
+    });
+
+    describe('version ids are compared as PostgreSQL writes them', () => {
+        it('grants and reads an uppercase id, and counts it as a repeat of the lowercase one', async () => {
+            const { version } = await publisher();
+            const upper = version.id.toUpperCase();
+            const id = await make({ artifactIds: [upper] });
+            expect(await idsOf(id)).toEqual([version.id]);
+            await expect(make({ artifactIds: [version.id, upper] })).rejects.toMatchObject({ reason: 'duplicate' });
+            expect((await readArtifactVersion(db.sql, ORG, upper, { rootJobId: id })).result).toBe('ok');
+            const producer = await publisher();
+            const next = await publishArtifactVersion(db.sql, {
+                orgId: ORG,
+                producerJobId: producer.id,
+                name: 'plan',
+                mediaType: 'text/markdown',
+                body: 'x',
+                predecessorId: producer.version.id.toUpperCase(),
+            });
+            expect(next.predecessorId).toBe(producer.version.id);
+        });
+    });
+
+    describe('a version nobody can reach does not stay', () => {
+        /** The thread's removal, held open after its work until `release`. */
+        const removing = (root: string) => {
+            let release!: () => void;
+            const gate = new Promise<void>((resolve) => {
+                release = resolve;
+            });
+            let worked!: () => void;
+            const done = new Promise<void>((resolve) => {
+                worked = resolve;
+            });
+            const result = db.sql.begin(async (tx) => {
+                await lockThreadRootInTx(tx, ORG, root);
+                const removed = await removeLockedThreadInTx(tx, { orgId: ORG, prs: undefined }, root, null);
+                worked();
+                await gate;
+                return removed;
+            });
+            return { done, release, result };
+        };
+        const left = async (id: string) =>
+            (await db.sql`select id from artifact_version where org_id = ${ORG} and id = ${id}`).length;
+
+        it.each([
+            ['the producer first', true],
+            ['the last grantee first', false],
+        ])('removes the producer and the last grantee at the same moment: %s', async (_name, producerFirst) => {
+            const producer = await make();
+            await settle(producer, 'succeeded');
+            const version = await publish(producer);
+            const grantee = await make({ artifactIds: [version.id] });
+            await settle(grantee, 'succeeded');
+            const [first, second] = producerFirst ? [producer, grantee] : [grantee, producer];
+
+            const one = removing(first);
+            await one.done;
+            const two = removing(second);
+            // The second removal must not decide on what the first has not committed; it waits for it.
+            await Promise.race([two.done, new Promise((resolve) => setTimeout(resolve, 300))]);
+            one.release();
+            await one.result;
+            two.release();
+            await two.result;
+
+            expect(await left(version.id)).toBe(0);
         });
     });
 });

@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { ERROR_CODES } from '@factory-ai/core/contract';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { ConnectionRefusedError } from '../../db/connection-bindings.js';
-import { ArtifactGrantRefusedError } from '../../db/artifact-version-store.js';
+import { ArtifactGrantRefusedError } from '../../db/artifact-grant-store.js';
 import { AttachmentRefusedError } from '../../db/jobs/job-store-attachments.js';
 import { canonical, IdempotencyKeyReusedError } from '../../db/jobs/job-store-idempotency.js';
 import type { IdempotentOperation } from '../../db/jobs/job-store-idempotency.js';
