@@ -12,6 +12,7 @@ import { followUpInTx, threadActionMethods } from '../src/db/jobs/job-store-thre
 import { titleMethods } from '../src/db/jobs/job-store-title.js';
 import { workerMethods } from '../src/db/jobs/job-store-worker.js';
 import { startOrchestrationWakes } from '../src/orchestration/wake-loop.js';
+import { createStopCascadeStore } from '../src/orchestration/stop-cascade.js';
 import { createOrchestrationWakeStore } from '../src/orchestration/wake-store.js';
 import { createIssueCommentClient, type IssueCommentClient } from '../src/github/issue-comment.js';
 import type { ServerMetrics } from '../src/metrics.js';
@@ -564,6 +565,74 @@ describe.skipIf(!enabled)('orchestration wakes — database', () => {
         await wakes.deliver(25);
         expect(await wakeRows(p)).toMatchObject([{ state: 'dropped', reason: 'task_done' }]);
         expect(await followUpsOf(p)).toHaveLength(0);
+    });
+
+    /** The stop of a running coordinator, and the cascade that stops what runs below it. */
+    const stopWithCascade = async (id: string) => {
+        await jobs.stop(id, USER.id);
+        await createStopCascadeStore({
+            sql,
+            orgId: ORG,
+            stopBelow: (child, by) => jobs.stopBelow(child, by),
+            cancelWaits: async () => 0,
+        }).run();
+    };
+    const runningCoordinator = async () => {
+        const p = await create();
+        expect((await jobs.claim('worker-1', 60))!.id).toBe(p);
+        return p;
+    };
+
+    it('a stopped coordinator is not woken by the children the stop ended', async () => {
+        const p = await runningCoordinator();
+        const done = await create(p);
+        await settle(done, 'succeeded');
+        const queued = await create(p);
+        await stopWithCascade(p);
+        expect(
+            (await sql`select 1 from job where org_id = ${ORG} and id = ${queued} and status = 'stopped'`).length
+        ).toBe(1);
+
+        expect(await wakes.deliver(25)).toEqual({ delivered: 0, waiting: 0, dropped: 1 });
+
+        expect(await wakeRows(p)).toMatchObject([
+            { state: 'dropped', reason: 'task_stopped' },
+            { state: 'dropped', reason: 'task_stopped' },
+        ]);
+        expect(await followUpsOf(p)).toHaveLength(0);
+    });
+
+    it('a child the person started afterwards still wakes it', async () => {
+        const p = await runningCoordinator();
+        await stopWithCascade(p);
+        const lease = (await sql<{ lease_token: string }[]>`select lease_token from job where id = ${p}`)[0]!;
+        await jobs.suspend(p, lease.lease_token);
+        const later = await create(p);
+        await settle(later, 'succeeded');
+
+        expect(await wakes.deliver(25)).toEqual({ delivered: 1, waiting: 0, dropped: 0 });
+        expect(await wakeRows(p)).toMatchObject([{ state: 'delivered', reason: null }]);
+    });
+
+    it('stopping only a child still wakes its coordinator', async () => {
+        const { p, c } = await parentAndChild();
+        await stopWithCascade(c);
+
+        expect(await wakes.deliver(25)).toEqual({ delivered: 1, waiting: 0, dropped: 0 });
+        expect(await wakeRows(p)).toMatchObject([{ state: 'delivered' }]);
+    });
+
+    it('drops the wakes of a coordinator whose own parent was stopped', async () => {
+        const top = await runningCoordinator();
+        const mid = await create(top);
+        const leaf = await create();
+        await sql`update job set orchestrator_root_job_id = ${mid} where org_id = ${ORG} and id = ${leaf}`;
+        await settle(mid, 'succeeded');
+        await settle(leaf, 'succeeded');
+        await jobs.stop(top, USER.id);
+
+        expect(await wakes.deliver(25)).toMatchObject({ dropped: 2 });
+        expect(await wakeRows(mid)).toMatchObject([{ state: 'dropped', reason: 'task_stopped' }]);
     });
 
     it('never queues two follow-ups for one wake when two passes race', async () => {

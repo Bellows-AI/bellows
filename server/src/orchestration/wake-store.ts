@@ -10,6 +10,37 @@ export interface OrchestrationWakeStore {
 
 type WakeRow = SettledChild & { childJobId: string; claimSeq: string };
 
+/**
+ * Drops, as `task_stopped`, each pending wake whose child run was created at or before a stop of the parent's thread or
+ * of a thread above it (`task_stop`, 200): the children a stop ended must not restart the coordinator the person
+ * stopped, a child that finished before the stop included. A child started afterwards still wakes it. Under the
+ * parent's root lock, before any follow-up is made. Answers how many it dropped.
+ */
+async function dropStoppedWakes(
+    tx: TransactionSql,
+    { orgId, parentRootId }: { orgId: string; parentRootId: string }
+): Promise<number> {
+    const dropped = await tx`
+        with recursive chain(id) as (
+            select ${parentRootId}::uuid
+            union
+            select j.orchestrator_root_job_id
+            from chain join job j on j.org_id = ${orgId} and j.id = chain.id
+            where j.orchestrator_root_job_id is not null
+        )
+        update orchestration_wake w set state = 'dropped', reason = 'task_stopped', settled_at = now()
+        from job c
+        where w.org_id = ${orgId} and w.parent_root_job_id = ${parentRootId} and w.state = 'pending'
+          and c.org_id = w.org_id and c.id = w.child_job_id
+          and exists (
+              select 1 from chain join task_stop s on s.org_id = w.org_id and s.root_job_id = chain.id
+              where s.stopped_at >= c.created_at
+          )
+        returning w.child_job_id
+    `;
+    return dropped.length;
+}
+
 async function deliverParent(
     tx: TransactionSql,
     { orgId, parentRootId, githubApp }: { orgId: string; parentRootId: string; githubApp: boolean }
@@ -17,6 +48,7 @@ async function deliverParent(
     // Lock order root → thread → wakes, the order a thread removal takes (root, then the cascade to its wakes), so the
     // newest run read below cannot move under us. False: the root is gone, and its wakes went with it (FK cascade).
     if (!(await lockThreadRootInTx(tx, orgId, parentRootId))) return 'waiting';
+    const stopped = await dropStoppedWakes(tx, { orgId, parentRootId });
     const wakes = await tx<WakeRow[]>`
         select w.child_job_id as "childJobId", w.claim_seq::text as "claimSeq", w.child_root_job_id as "rootJobId",
                w.status, r.repo, p.pr_url as "prUrl"
@@ -27,7 +59,7 @@ async function deliverParent(
         order by w.created_at, w.child_job_id
         for update of w skip locked
     `;
-    if (wakes.length === 0) return 'waiting';
+    if (wakes.length === 0) return stopped > 0 ? 'dropped' : 'waiting';
     const [parent] = await tx<{ head_id: string; owner: string | null }[]>`
         select h.id as head_id, root.execution_user_id as owner
         from job root
