@@ -132,7 +132,7 @@ export async function insertJobInTx(
     // named workflow is objective, and the thread inherits it.
     const mode = target.workflow ? WORKFLOW_MODE : OBJECTIVE_MODE;
     const replayValues = replayColumns(replayInsert);
-    const rows = await tx<{ id: string }[]>`
+    const rows = await tx<{ id: string; access: string }[]>`
             insert into job (
                 org_id, command, created_by, repo, executor, executor_scope, id, root_job_id,
                 workflow_id, workflow_name, workflow_node, workflow_snapshot, workflow_params, mode,
@@ -163,9 +163,12 @@ export async function insertJobInTx(
                    ${replayValues.startRevision}::text,
                    ${replayValues.startExact}::boolean
             from (select gen_random_uuid() as x) s
-            returning id
+            returning id, access
         `;
-    if (replayInsert === undefined) await bindOnCreate(tx, { orgId, rootJobId: rows[0]!.id, executionUser, target });
+    // The insert's own answer: the database decides the access (199). A read-only run uses no connection.
+    if (replayInsert === undefined && rows[0]!.access === 'write') {
+        await bindOnCreate(tx, { orgId, rootJobId: rows[0]!.id, executionUser, target });
+    }
     const jobId = rows[0]!.id;
     // Pin and hide the row's skills after its bindings, in this transaction.
     await recordCreateDecisionInTx(tx, { orgId, jobId, createdBy: executionUser, target, githubApp: ctx.githubApp });

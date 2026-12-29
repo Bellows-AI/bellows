@@ -186,6 +186,8 @@ export interface JobInterruption {
     claimSeq: number;
     /** A hand-back that waited on a leftover still terminating: outside the interruption budget. */
     blocked?: true;
+    /** A read-only run's hand-back before its start, its commit unanswered for: the retry waited, inside the interruption budget. */
+    deferred?: true;
     /** A hand-back that waited on a connection the task asked for: outside the interruption budget. */
     requirement?: true;
     /** The platform took the attempt away: outside the interruption budget, bounded by `NODE_LOSS_BUDGET`. */

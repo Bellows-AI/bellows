@@ -389,9 +389,13 @@ export const foreignCredentialNames = (job: Pick<BoardJob, 'executorType'>): rea
 /**
  * The driver's own credential names (`RUNNER_ENV`) this job's executor can use in a container it starts: what docker
  * `-e` and the kubernetes Secret reference carry. The model names are the gateway's (docs/gateway-model.md), for the agent
- * and the reviewer alike.
+ * and the reviewer alike. A read-only run gets none: the driver cannot tell what an operator's name opens.
  */
-export const passEnvFor = (config: Pick<DriverConfig, 'passEnv'>, job: Pick<BoardJob, 'executorType'>): string[] => {
+export const passEnvFor = (
+    config: Pick<DriverConfig, 'passEnv'>,
+    job: Pick<BoardJob, 'executorType' | 'access'>
+): string[] => {
+    if (job.access === 'read') return [];
     const foreign = foreignCredentialNames(job);
     return config.passEnv.filter((name) => !foreign.includes(name));
 };

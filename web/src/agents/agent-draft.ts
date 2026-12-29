@@ -15,6 +15,7 @@ import {
     ERROR_CODES,
     type AgentParam,
     type AgentParamType,
+    type AgentAccess,
     type AgentView,
     type AgentWrite,
     agentParamNamesOf,
@@ -55,6 +56,8 @@ export interface AgentDraft {
     /** '' = the executor's own model. */
     model: string;
     enabled: boolean;
+    /** `read`: its runs can write nothing outside their checkout, and it has no workflow. */
+    access: AgentAccess;
 }
 
 /** The field a problem or a server refusal is shown under; `form` is the top of the form. */
@@ -104,6 +107,7 @@ export const emptyDraft = (): AgentDraft => ({
     skills: [],
     model: '',
     enabled: true,
+    access: 'write',
 });
 
 export const draftOf = (view: AgentView): AgentDraft => ({
@@ -132,6 +136,7 @@ export const draftOf = (view: AgentView): AgentDraft => ({
     skills: [...view.skills],
     model: view.model ?? '',
     enabled: view.enabled,
+    access: view.access,
 });
 
 const paramOf = (draft: ParamDraft): AgentParam => {
@@ -160,7 +165,7 @@ const paramOf = (draft: ParamDraft): AgentParam => {
 /** The declared parameters of a draft, in the shape the API and the preview read. */
 export const paramsOf = (draft: AgentDraft): AgentParam[] => draft.params.map(paramOf);
 
-/** The body of a create or a replacement. Empty optional text becomes null or is left out; `enabled` is always sent. */
+/** The body of a create or a replacement. Empty optional text becomes null or is left out; `enabled` and `access` are always sent. */
 export const writeOf = (draft: AgentDraft): AgentWrite => {
     const workflowId = draft.workflowId === '' ? null : draft.workflowId;
     return {
@@ -178,6 +183,7 @@ export const writeOf = (draft: AgentDraft): AgentWrite => {
         skills: [...draft.skills],
         model: draft.model === '' ? null : draft.model,
         enabled: draft.enabled,
+        access: draft.access,
     };
 };
 

@@ -16,6 +16,15 @@ esac
 case "$*" in
 *factory-stub-gateway-call*) FACTORY_CONTROL_SOCKET="$FACTORY_CTL_OUT/control.sock" node /usr/local/bin/lane-model-call.cjs || exit 1 ;;
 esac
+# `factory-stub-read-only`: one line of what a read-only agent may do with what it was given, and where its checkout
+# stands (scripts/lane-read-only-probe.cjs); a replacement pod on the same volume prints its own.
+case "$*" in
+*factory-stub-read-only*)
+    cd "$WORKDIR" || exit 1 # the checkout, where the real images' entrypoint starts the agent
+    printf 'read-only probe: '
+    FACTORY_CONTROL_SOCKET="$FACTORY_CTL_OUT/control.sock" node /usr/local/bin/lane-read-only-probe.cjs || exit 1
+    ;;
+esac
 # `factory-stub-opencode-gateway`: an OpenCode agent's model call, through the real relay. The relay is the runner module the
 # OpenCode image starts (a process of its own, on 127.0.0.1:18788); the client posts to the provider block's baseURL the claim
 # wrote, retrying what a lost gateway looks like. A failed call fails the run; the relay is stopped on both paths.

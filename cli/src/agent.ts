@@ -24,6 +24,8 @@ export interface AgentView {
     name: string;
     description: string;
     enabled: boolean;
+    /** `read`: its tasks write nothing outside their checkout. Absent from a board that does not know it. */
+    access?: 'write' | 'read';
     repo: string;
     repos: string[];
     baseBranch: string | null;

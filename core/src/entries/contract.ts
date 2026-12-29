@@ -67,6 +67,7 @@ export {
     isModelProvider,
     missingProviderSecretMessage,
     MODEL_PROVIDERS,
+    OPENCODE_PREFIX,
     modelFitsProvider,
     modelKeyRequired,
     NO_MODEL_MESSAGE,
@@ -103,6 +104,20 @@ export {
     routeOpenCodeClaim,
 } from '../gateway-model-route.js';
 export type { PlatformModelProvider } from '../gateway-model-route.js';
+export type { ReadOnlyConfig, ReadOnlyConfigInput } from '../read-only-config.js';
+export {
+    READ_ONLY_MODEL_INVALID_MESSAGE,
+    READ_ONLY_NO_CONNECTION_MESSAGE,
+    READ_ONLY_NO_MODEL_MESSAGE,
+    READ_ONLY_PROVIDER_REFUSED_MESSAGE,
+    readOnlyExecutorConfig,
+} from '../read-only-config.js';
+export type { ModelOperation } from '../read-only-model-operations.js';
+export {
+    hasReadOnlyModelOperations,
+    isReadOnlyModelOperation,
+    READ_ONLY_MODEL_OPERATIONS,
+} from '../read-only-model-operations.js';
 export type {
     ConnectionRefusalReason,
     CantRun,
@@ -171,6 +186,7 @@ export type {
 } from '../gate-result.js';
 export { describeGateResult, parseGateResult } from '../gate-result.js';
 export {
+    AGENT_ACCESSES,
     AGENT_DESCRIPTION_LIMIT,
     AGENT_ENUM_MAX_VALUES,
     AGENT_ENUM_VALUE_LIMIT,
@@ -189,8 +205,17 @@ export {
     AGENT_SLUG,
     agentParamNamesOf,
     agentPlaceholdersOf,
+    isAgentAccess,
+    READ_ONLY_WORKFLOW_MESSAGE,
 } from '../agents.js';
-export type { AgentInvocationSource, AgentParam, AgentParamType, AgentView, AgentWrite } from '../agents.js';
+export type {
+    AgentAccess,
+    AgentInvocationSource,
+    AgentParam,
+    AgentParamType,
+    AgentView,
+    AgentWrite,
+} from '../agents.js';
 export {
     AGENT_INPUT_MAX_KEYS,
     AGENT_TRUNCATION_MARKER,

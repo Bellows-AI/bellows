@@ -200,6 +200,8 @@ function stubStore(
     options: {
         fail?: boolean;
         claim?: Claim | null;
+        /** Every claim call the store received, its arguments whole. */
+        claimed?: unknown[][];
         verdict?: LeaseResult;
         interruptExhausted?: boolean;
         /** The terminality answer the store computes at the verdict moment, on the 'ok' path. */
@@ -366,8 +368,9 @@ function stubStore(
             stub.markedDone.push({ id, doneBy: doneBy ?? null });
             return options.done ?? { status: 'succeeded', doneAt: '2026-08-21T12:10:00.000Z' };
         },
-        async claim() {
+        async claim(...args: unknown[]) {
             boom();
+            options.claimed?.push(args);
             return options.claim ?? null;
         },
         async demand() {
@@ -1438,6 +1441,21 @@ describe('POST /api/jobs/claim', () => {
     // The claim's env is the board's business, resolved in the store, and the route must not
     // reshape it — the driver forwards exactly what it is handed. The route reshapes only a Claude Code claim that
     // carries a gateway token (`withoutModelRoute`).
+    it('tells the store whether the driver knows a read-only run: only an explicit true does', async () => {
+        for (const [said, told] of [
+            [{ readOnlyRuns: true }, true],
+            [{}, false],
+            [{ readOnlyRuns: false }, false],
+            [{ readOnlyRuns: 'true' }, false],
+            [{ readOnlyRuns: 1 }, false],
+        ] as const) {
+            const claimed: unknown[][] = [];
+            const instance = await harnessWith(stubStore({ claim, claimed }));
+            await post(instance, '/api/jobs/claim', { worker: 'w1', leaseSeconds: 300, ...said });
+            expect(claimed).toEqual([['w1', 300, expect.objectContaining({ readOnlyRuns: told })]]);
+        }
+    });
+
     it('passes a resolved environment through verbatim', async () => {
         const withEnv: Claim = { ...claim, env: { CORE: 'value', SECRET: 'value' } };
         const instance = await harnessWith(stubStore({ claim: withEnv }));
@@ -2616,6 +2634,17 @@ describe('POST /api/jobs/:id/interrupt', () => {
         });
     });
 
+    it('passes a deferred hand-back through on a release', async () => {
+        const store = stubStore({ verdict: 'ok' });
+        const interruption = { reason: 'the checkout got no answer', release: true, refused: true, deferred: true };
+        const response = await post(await harnessWith(store), `/api/jobs/${ID}/interrupt`, {
+            leaseToken: TOKEN,
+            ...interruption,
+        });
+        expect(response.statusCode).toBe(200);
+        expect(store.interrupted[0]!.interruption).toEqual({ ...interruption, claimSeq: null });
+    });
+
     it('passes a blocked hand-back through on a release', async () => {
         const store = stubStore({ verdict: 'ok' });
         const instance = await harnessWith(store);
@@ -2662,6 +2691,8 @@ describe('POST /api/jobs/:id/interrupt', () => {
         ['a refused adoption', { reason: 'adopted', release: false, claimSeq: 2, refused: true }],
         ['a blocked flag that is not a boolean', { reason: 'blocked', release: true, blocked: 'yes' }],
         ['a blocked adoption', { reason: 'adopted', release: false, claimSeq: 2, blocked: true }],
+        ['a deferred flag that is not a boolean', { reason: 'no answer', release: true, deferred: 'yes' }],
+        ['a deferred adoption', { reason: 'adopted', release: false, claimSeq: 2, deferred: true }],
         ['a nodeLoss flag that is not a boolean', { reason: 'evicted', release: true, nodeLoss: 'yes' }],
         ['a nodeLoss adoption', { reason: 'adopted', release: false, claimSeq: 2, nodeLoss: true }],
         ['a daemonLoss flag that is not a boolean', { reason: 'lost', release: true, daemonLoss: 'yes' }],

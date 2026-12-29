@@ -26,6 +26,8 @@ let root: string;
 let bare: string;
 let backend: GitBackend;
 let gateway: GatewayHarness;
+/** The attempt the gateway token resolves to. */
+let attempt = ATTEMPT;
 
 /** Runs the stock git client; `authenticated` adds a credential helper that prints the gateway token. */
 function git(args: string[], cwd: string, authenticated = true): Promise<GitResult> {
@@ -80,7 +82,7 @@ beforeAll(async () => {
     backend = await startGitBackend(root, `Basic ${Buffer.from(`x-access-token:${MINTED}`).toString('base64')}`);
     gateway = await startGatewayApp({
         routes: [gitRoute],
-        attemptOfGatewayToken: attemptsFor({ [GATEWAY_TEST_TOKEN]: ATTEMPT }),
+        attemptOfGatewayToken: (token) => attemptsFor({ [GATEWAY_TEST_TOKEN]: attempt })(token),
         routeDeps: {
             github: {
                 gitBaseUrl: backend.url,
@@ -121,6 +123,29 @@ describe('gateway git route with a stock git client', () => {
             const head = await commitIn(dir, 'b.txt');
             await git(['push', 'origin', 'HEAD:refs/heads/factory/abc'], dir);
             expect((await git(['-C', bare, 'rev-parse', 'refs/heads/factory/abc'], root)).stdout.trim()).toBe(head);
+        },
+        GIT_TEST_TIMEOUT_MS
+    );
+
+    it(
+        'refuses the push of a read-only run and leaves the remote ref unchanged',
+        async () => {
+            const dir = await clone('clone-ro');
+            await commitIn(dir, 'ro.txt');
+            const refs = () => git(['-C', bare, 'for-each-ref'], root).then((r) => r.stdout);
+            const before = await refs();
+            attempt = { ...ATTEMPT, readOnlyRun: true };
+            try {
+                await git(['fetch', 'origin'], dir);
+                for (const ref of ['refs/heads/main', 'refs/heads/factory/ro']) {
+                    await expect(git(['push', 'origin', `HEAD:${ref}`], dir)).rejects.toMatchObject({
+                        stderr: expect.stringMatching(/403/),
+                    });
+                }
+            } finally {
+                attempt = ATTEMPT;
+            }
+            expect(await refs()).toBe(before);
         },
         GIT_TEST_TIMEOUT_MS
     );

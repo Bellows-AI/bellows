@@ -114,6 +114,14 @@
         "docker/executor-common/*",
         "driver/test/fixtures/repo-files.ts"
     ],
+    "driver/test/base-branch-executors.test.ts": [
+        ".claude/skills/",
+        "docker/",
+        "driver/src/",
+        "driver/test/fixtures/",
+        "driver/test/k8s-sync-step.ts",
+        "scripts/"
+    ],
     "driver/test/branch-reporter.test.ts": [
         "docker/executor-common/",
         "driver/test/fixtures/repo-files.ts"
@@ -323,6 +331,10 @@
         "driver/test/fixtures/repo-files.ts",
         "driver/test/fixtures/run-async.ts",
         "scripts/*"
+    ],
+    "driver/test/lane-read-only-probe.test.ts": [
+        "driver/test/fixtures/repo-files.ts",
+        "scripts/"
     ],
     "driver/test/lane-stubs.test.ts": [
         "docker/executor-common/ctl-agent.cjs",

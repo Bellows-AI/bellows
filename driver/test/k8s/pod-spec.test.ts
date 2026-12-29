@@ -20,7 +20,7 @@ import { readVerdict } from '../../src/k8s/k8s-poll.js';
 import { finishRelayBoundMs, heartbeatPeriodMs, takeoverBoundMs } from '../../src/supervisor/supervisor-plan.js';
 import { readerJobSpec, runnerJobName, runnerJobSpec, secretName } from '../../src/k8s/k8s-podspec.js';
 import { jobPath } from '../../src/k8s/k8s-auxspec.js';
-import { envFileBody, foreignCredentialNames, GATE_GID } from '../../src/claim.js';
+import { envFileBody, foreignCredentialNames, GATE_GID, runnerClaimEnv } from '../../src/claim.js';
 import { dockerArgs } from '../../src/docker/docker.js';
 import { reviewerCreateArgs } from '../../src/docker/docker-group.js';
 import { reviewStepEnv } from '../../src/runner-plan/review-step.js';
@@ -1344,6 +1344,33 @@ describe.each(FOREIGN_EXECUTORS)('a $label run', ({ job: base, session }) => {
         EXECUTOR: 'kubernetes',
         RUNNER_CREDENTIALS_SECRET: 'model-credentials',
         RUNNER_ENV: [...foreign.filter((name) => !MODEL_NAMES.includes(name)), 'MY_OWN'].join(','),
+    });
+
+    it('gives no operator name to a read-only runner, on docker or on kubernetes', () => {
+        const readOnly = { ...reviewing, access: 'read' as const, publish: false, env: { FROM_CLAIM: 'x' } };
+        const names = [...foreign, 'MY_OWN'];
+        const argv = dockerArgs(configured, readOnly, session, { envFile: '/tmp/env-file' });
+        const reviewer = reviewerCreateArgs(configured, readOnly);
+        for (const arg of [...argv, ...reviewer]) {
+            expect(names.filter((name) => arg === name || arg.startsWith(`${name}=`))).toEqual([]);
+        }
+        const body = envFileBody(readOnly, configured);
+        expect(names.filter((name) => body.includes(name))).toEqual([]);
+        expect(body).toContain('FROM_CLAIM=x');
+        const pod = runnerJobSpec(k8s, readOnly, session).spec.template.spec;
+        for (const container of [...pod.containers, ...(pod.initContainers ?? [])]) {
+            const env = container.env ?? [];
+            expect(names.filter((name) => env.some((entry) => entry.name === name))).toEqual([]);
+            // The Secret the operator names is not referenced at all.
+            expect(JSON.stringify(container)).not.toContain('model-credentials');
+        }
+        const secret = Object.keys(runnerClaimEnv(readOnly));
+        expect(secret).toContain('FROM_CLAIM');
+        expect(names.filter((name) => secret.includes(name))).toEqual([]);
+        // The same runner of a writable task gets it, so the list above is a real one.
+        expect(dockerArgs(configured, { ...readOnly, access: 'write' }, session, { envFile: '/tmp/e' })).toContain(
+            'MY_OWN'
+        );
     });
 
     it('has a foreign list to test', () => {

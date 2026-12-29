@@ -4,7 +4,8 @@ import { abortableSleep } from '../abortable-sleep.js';
 const SCHEMA_RETRY_MS = 1000;
 
 /**
- * Resolves once `gateway_token` exists (the board's migrations created it); the gateway never migrates. Every
+ * Resolves once `gateway_token` and `job.access`, which every token check reads, exist (the board's migrations created
+ * them); the gateway never migrates. Every
  * failure is retried every `retryMs` until `stop()`, which rejects `ready` so a waiting consumer ends.
  */
 export function awaitSchema(
@@ -15,7 +16,7 @@ export function awaitSchema(
     const ready = (async () => {
         while (!abort.signal.aborted) {
             try {
-                await sql`select 1 from gateway_token limit 0`;
+                await sql`select (select access from job limit 1) from gateway_token limit 0`;
                 return;
             } catch (error) {
                 onRetry(error);

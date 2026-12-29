@@ -7,6 +7,8 @@ export interface Interruption {
     refused?: boolean;
     /** A claim held back by a leftover that will not go away: released outside the interruption budget, its retry deferred. */
     blocked?: boolean;
+    /** A read-only run whose commit nobody answered for: its retry deferred like `blocked`, inside the interruption budget. */
+    deferred?: boolean;
     /**
      * The agent's helper asked for a connection the task lacks: released outside the interruption
      * budget with no retry deferral, and held by the board's claim gate until the requirement closes.

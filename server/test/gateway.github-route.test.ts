@@ -85,6 +85,7 @@ const codeOf = async (response: Response) => ((await response.json()) as { code?
 const READ_ONLY = [
     ['replay', { ...ATTEMPT, isReplay: true }],
     ['review', { ...ATTEMPT, review: true }],
+    ['read-only run', { ...ATTEMPT, readOnlyRun: true }],
 ] as const;
 
 describe('gateway github route', () => {

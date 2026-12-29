@@ -34,3 +34,4 @@ A replay is a root job row that re-runs a source task's root turn from the same 
 - Delivery is at-least-once; `eventId` (header `x-factory-delivery`) is the receiver's dedupe key (`server/test-db/notification-outbox.test.ts`).
 - Machine events reach organization `webhook` subscriptions only: the fan-out SQL, `parseSubscriptionFields` and the personal list's `connectorKinds` each enforce it (`server/test-db/notification-subscriptions.routes.test.ts`).
 - Private, loopback and link-local destinations are refused at validation and at send (`server/src/net/pinned-request.ts`, `server/test/notifications.discord.test.ts`).
+- A replay of a read-only run is read-only, whatever its agent is now: the insert trigger reads the source's access (`server/migrations/199_read_only_runs.sql`, `server/test-db/job-store.read-only.test.ts`).

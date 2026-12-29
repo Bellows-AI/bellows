@@ -8,6 +8,7 @@ export interface InvokeBody {
     dedupeKey: string | null;
     reply: unknown;
     sourceUrl: string | null;
+    revision: string | null;
 }
 export type ParsedInvokeBody = { ok: true; value: InvokeBody } | { ok: false; code: string; message: string };
 
@@ -16,6 +17,7 @@ const CONTROL = /[\u0000-\u001f\u007f]/;
 const LONE_SURROGATE = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/;
 const REPO_LIMIT = 200;
 const SOURCE_URL_LIMIT = 300;
+const FULL_SHA = /^[0-9a-f]{40}$/;
 const fail = (code: string, message: string): ParsedInvokeBody => ({ ok: false, code, message });
 
 const isBoundedText = (value: unknown, limit: number): value is string =>
@@ -28,7 +30,13 @@ const isDedupeKey = (key: unknown): key is string =>
     !CONTROL.test(key) &&
     !LONE_SURROGATE.test(key);
 
-/** The six fields an invoke body may carry; every other key (source, actor, executor, workflow, ...) is ignored. */
+const isFullSha = (value: unknown): value is string => typeof value === 'string' && FULL_SHA.test(value);
+
+/** An optional field: null when absent, undefined when it is not valid. */
+const optional = (raw: unknown, valid: (value: unknown) => value is string): string | null | undefined =>
+    raw === undefined || raw === null ? null : valid(raw) ? raw : undefined;
+
+/** The seven fields an invoke body may carry; every other key (source, actor, executor, workflow, access, ...) is ignored. */
 export function parseInvokeBody(fields: Record<string, unknown>): ParsedInvokeBody {
     const { input } = fields;
     if (input !== undefined && input !== null && (typeof input !== 'object' || Array.isArray(input))) {
@@ -47,9 +55,16 @@ export function parseInvokeBody(fields: Record<string, unknown>): ParsedInvokeBo
             `dedupe_key must be 1 to ${AGENT_DEDUPE_KEY_LIMIT} printable characters`
         );
     }
-    const sourceUrl = fields.source_url ?? null;
-    if (sourceUrl !== null && !isBoundedText(sourceUrl, SOURCE_URL_LIMIT)) {
+    const sourceUrl = optional(fields.source_url, (url) => isBoundedText(url, SOURCE_URL_LIMIT));
+    if (sourceUrl === undefined) {
         return fail(ERROR_CODES.BAD_SOURCE_URL, `source_url must be a URL of at most ${SOURCE_URL_LIMIT} characters`);
+    }
+    const revision = optional(fields.revision, isFullSha);
+    if (revision === undefined) {
+        return fail(
+            ERROR_CODES.BAD_REVISION,
+            'revision must be a full commit SHA: 40 lowercase hexadecimal characters'
+        );
     }
     return {
         ok: true,
@@ -60,6 +75,7 @@ export function parseInvokeBody(fields: Record<string, unknown>): ParsedInvokeBo
             dedupeKey: key,
             reply: fields.reply ?? null,
             sourceUrl,
+            revision,
         },
     };
 }

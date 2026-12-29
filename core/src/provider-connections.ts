@@ -81,6 +81,8 @@ export const providerHoldOf = (provider: string, reason: ProviderCantRunReason):
 /** The longest provider message a rejection keeps. */
 export const KEY_REJECTED_MESSAGE_MAX = 200;
 const REDACTED = '[redacted]';
+/** A run of text that opens with a known key prefix (`sk-`, `ghp_`, …). */
+export const KEY_PREFIXED_RUN = /\b(?:sk|pk|rk|key|tok|gh[pousr]|xox[a-z])[-_][^\s"',;)]{3,}/i;
 /** The sentence a refusal falls back to when the provider's own message holds nothing safe to show. */
 export const KEY_REJECTED_FALLBACK_MESSAGE = 'The provider refused the key.';
 
@@ -94,7 +96,7 @@ export function keyRejectedMessageOf(raw: string): string {
         .replace(/\s+/g, ' ')
         .replace(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, REDACTED)
         .replace(/\b(?:org|proj|user|acct)[-_][\w-]+/gi, REDACTED)
-        .replace(/\b(?:sk|pk|rk|key|tok|gh[pousr]|xox[a-z])[-_][^\s"',;)]{3,}/gi, REDACTED)
+        .replace(new RegExp(KEY_PREFIXED_RUN, 'gi'), REDACTED)
         .replace(/[A-Za-z0-9_-]{24,}/g, REDACTED)
         .trim();
     if (cleaned === '' || cleaned === REDACTED) return KEY_REJECTED_FALLBACK_MESSAGE;

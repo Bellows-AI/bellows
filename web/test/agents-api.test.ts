@@ -19,6 +19,7 @@ const view = {
     skills: [],
     model: null,
     botUserId: null,
+    access: 'write',
     enabled: true,
     createdBy: null,
     createdAt: '2026-12-01T00:00:00.000Z',

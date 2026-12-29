@@ -36,6 +36,7 @@ const agent = (over: Partial<AgentView> = {}): AgentView => ({
     skills: [],
     model: null,
     botUserId: null,
+    access: 'write',
     enabled: true,
     createdBy: null,
     createdAt: AT,

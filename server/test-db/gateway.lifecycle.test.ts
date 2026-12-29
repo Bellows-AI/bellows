@@ -1,9 +1,11 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { createServer } from 'node:net';
-import { beforeAll, describe, expect, it } from 'vitest';
+import postgres from 'postgres';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { claimMethods } from '../src/db/jobs/job-store-claim.js';
 import { workerMethods } from '../src/db/jobs/job-store-worker.js';
 import { startGateway } from '../src/gateway/gateway-main.js';
+import { awaitSchema } from '../src/gateway/gateway-ready.js';
 import { startUpstream, testRoute } from '../test/helpers-gateway.js';
 import { account, randomGithubId, testOrg } from './fixtures-accounts.js';
 import { useTestDb } from './harness.js';
@@ -90,6 +92,29 @@ describe.skipIf(!enabled)('gateway process', () => {
         } finally {
             await close();
             await upstream.close();
+        }
+    });
+});
+
+describe.skipIf(!enabled)('gateway readiness', () => {
+    it('stays unready until job.access exists', async () => {
+        const schema = `gw_ready_${randomUUID().replaceAll('-', '')}`;
+        await db.sql.unsafe(`create schema ${schema}`);
+        const old = postgres(db.url as string, { max: 1, connection: { search_path: schema }, onnotice: () => {} });
+        const retries: unknown[] = [];
+        try {
+            await old.unsafe('create table gateway_token (token_hash text); create table job (id uuid)');
+            let ready = false;
+            const waiting = awaitSchema(old, { retryMs: 5, onRetry: (error) => retries.push(error) });
+            const landed = waiting.ready.then(() => (ready = true));
+            await vi.waitFor(() => expect(retries.length).toBeGreaterThan(1));
+            expect(ready).toBe(false);
+            expect(String(retries[0])).toContain('access');
+            await old.unsafe("alter table job add column access text not null default 'write'");
+            await landed;
+        } finally {
+            await old.end();
+            await db.sql.unsafe(`drop schema ${schema} cascade`);
         }
     });
 });

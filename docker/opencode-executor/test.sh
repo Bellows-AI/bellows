@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build the image as opencode-executor-test and smoke-test it.
+# Build the image as opencode-executor-test (or $IMAGE) and smoke-test it.
 #
 #   docker/opencode-executor/test.sh
 #
@@ -12,7 +12,9 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$HERE/../.." && pwd)"
 cd "$HERE" || exit 1
 
-IMAGE="opencode-executor-test"
+# An image the caller named is the caller's to remove.
+[ -n "${IMAGE:-}" ] || trap 'docker image rm -f opencode-executor-test >/dev/null 2>&1' EXIT
+IMAGE="${IMAGE:-opencode-executor-test}"
 VERSION="$(sed -n 's/^ARG OPENCODE_VERSION=//p' Dockerfile | sed -n 1p)"
 
 pass=0
@@ -27,11 +29,6 @@ bad() {
     printf 'FAIL %s\n     %s\n' "$1" "${2:0:400}"
     fail=$((fail + 1))
 }
-
-cleanup() {
-    docker image rm -f "$IMAGE" >/dev/null 2>&1
-}
-trap cleanup EXIT
 
 echo "building $IMAGE"
 docker build -q --build-context skills=../skills --build-context toolkit=../../plugins/dev-toolkit --build-context common=../executor-common -t "$IMAGE" . >/dev/null || {
@@ -640,6 +637,15 @@ else
 fi
 rm -rf "$ws_repo"
 rm -rf "$task_vol"
+
+# A read-only run of each provider, on a model OpenCode's catalogue does not list.
+# shellcheck source=../read-only-run-checks.sh
+. "$HERE/../read-only-run-checks.sh"
+for provider in anthropic litellm openai openrouter openai-compatible; do
+    check_read_only_run "a read-only run of $provider needs only its listed model operations" \
+        opencode "$provider" "$ABSENT_MODEL"
+    check_undeclared_run_fails "a run of $provider fails without the model's declaration" "$provider" "$ABSENT_MODEL"
+done
 
 # The agent's tool isolation, the same checks in both images.
 # shellcheck source=../tool-isolation-checks.sh

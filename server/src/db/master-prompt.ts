@@ -11,7 +11,7 @@
  * node's own prompt text, prior output, env values, or credentials — the whole point is that a
  * workflow or task author cannot supply, append, or interpolate a single byte of this text.
  */
-import { OBJECTIVE_MODE, WORKFLOW_MODE, type JobMode } from '@factory-ai/core/contract';
+import { type AgentAccess, OBJECTIVE_MODE, WORKFLOW_MODE, type JobMode } from '@factory-ai/core/contract';
 import type { ClaimHelperPlan } from './jobs/job-store-claim-types.js';
 import { COLLECT_HELPER_ID, REPLY_HELPER_ID } from './workflows/workflow-blocks/github-review-reconcile.js';
 import { PROBE_HELPER_ID } from './workflows/workflow-blocks/merge-conflict-autofix.js';
@@ -95,6 +95,14 @@ const REPLAY_RULES = `${RULES_HEAD}
 ${EXEC_RULE}
 ${RULES_TAIL}`;
 
+/** A read-only turn: a saved agent whose runs hold nothing that can write outside their own checkout. */
+const READ_ONLY_RULES = `${RULES_HEAD}
+- This is a read-only run. Nothing you do reaches the remote, a pull request, GitHub, Jira, Linear or another task: Factory publishes nothing and runs no gates. Your final message is the result.
+- Do not push, open, update, merge or close a pull request, comment on GitHub, or use a connection; the attempt is refused.
+- To read GitHub, call its REST API: gh api repos/<owner>/<repo>/pulls/<number>. GraphQL is refused, so gh pr, gh issue and most other gh commands fail; do not retry them.
+- You may edit files, run tests and other local verification, and commit, in this checkout only.
+${RULES_TAIL}`;
+
 /** A repository-free turn: nothing is checked out, gated or published, so push/PR/exec permissions do not apply. */
 const REPOLESS_RULES = `${RULES_HEAD}
 - This task has no repository: you work in an empty scratch directory, no gates are declared, and Factory publishes nothing — no branch, commit or pull request leaves this run.
@@ -127,6 +135,8 @@ export interface MasterPromptClaimInput {
     command: string;
     /** A replay claim: the board disables publishing and no person answers a question. */
     isReplay?: boolean;
+    /** The thread's access is not `write`: no publish, gates, helpers or connection. */
+    readOnly?: boolean;
     /**
      * The thread has no repository (the root row's repo is null): no checkout, gates or publication.
      * Absent is a repository-backed claim.
@@ -144,6 +154,7 @@ export function claimPromptInput(
         command: string;
         replay_start_revision?: string | null;
         repo: string | null;
+        access?: AgentAccess;
     },
     snapshot: WorkflowDefinition | null,
     helperPlans: ClaimHelperPlan[] | undefined
@@ -157,6 +168,7 @@ export function claimPromptInput(
         skills: row.skills,
         command: row.command,
         ...(row.replay_start_revision ? { isReplay: true } : {}),
+        ...(row.access === undefined || row.access === 'write' ? {} : { readOnly: true }),
         repoless: row.repo === null,
     };
 }
@@ -169,6 +181,7 @@ interface RenderContext {
     workflowNode: string | null;
     capabilities: readonly CapabilityLabel[];
     isReplay: boolean;
+    readOnly: boolean;
     repoless: boolean;
 }
 
@@ -273,10 +286,19 @@ function renderContext(input: MasterPromptClaimInput): RenderContext | null {
         slashSkill: SLASH_SKILL_TOKEN.test(input.command),
         workflowName,
         workflowNode,
-        capabilities: claimCapabilities(input, node),
+        capabilities: input.readOnly === true ? [] : claimCapabilities(input, node),
         isReplay: input.isReplay === true,
+        readOnly: input.readOnly === true,
         repoless: input.repoless === true,
     };
+}
+
+function rulesOf(ctx: RenderContext): string {
+    // Before the replay's: a replay of a read-only run has no gates either.
+    if (ctx.readOnly) return READ_ONLY_RULES;
+    if (ctx.isReplay) return REPLAY_RULES;
+    if (ctx.repoless) return REPOLESS_RULES;
+    return ctx.mode === OBJECTIVE_MODE ? OBJECTIVE_RULES : WORKFLOW_RULES;
 }
 
 /** claim()'s thread-invariant system prompt text, or null (see `renderContext`). */
@@ -284,7 +306,7 @@ export function resolveMasterPrompt(input: MasterPromptClaimInput): string | nul
     const ctx = renderContext(input);
     if (ctx === null) return null;
     return bounded(
-        `Factory execution contract (${MASTER_PROMPT_VERSION})\n\n${renderContextBlock(ctx)}\n\n${ctx.isReplay ? REPLAY_RULES : ctx.repoless ? REPOLESS_RULES : ctx.mode === OBJECTIVE_MODE ? OBJECTIVE_RULES : WORKFLOW_RULES}`
+        `Factory execution contract (${MASTER_PROMPT_VERSION})\n\n${renderContextBlock(ctx)}\n\n${rulesOf(ctx)}`
     );
 }
 

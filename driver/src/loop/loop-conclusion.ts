@@ -300,11 +300,12 @@ async function interrupt(
     after: Promise<void>
 ): Promise<LeaseState | null> {
     const { rt, job, state } = ctx;
-    const { reason, exitCode, refused, blocked, requirement, nodeLoss, daemonLoss, orgSuspended, beforeInterrupt } =
-        decision;
-    await beforeInterrupt?.().catch((e: Error) =>
-        rt.log(`job ${job.id}: the work before the hand-back failed, handing back anyway: ${describeError(e)}`)
-    );
+    const { reason, exitCode, refused, blocked, deferred, requirement, nodeLoss, daemonLoss, orgSuspended } = decision;
+    await decision
+        .beforeInterrupt?.()
+        .catch((e: Error) =>
+            rt.log(`job ${job.id}: the work before the hand-back failed, handing back anyway: ${describeError(e)}`)
+        );
     // The reason is the board's record and may name a repository or a path: the log keeps the closed kind.
     const interruptionKind = interruptionKindOf(decision);
     const recorded =
@@ -318,6 +319,7 @@ async function interrupt(
                 release: true,
                 ...(refused ? { refused } : {}),
                 ...(blocked ? { blocked } : {}),
+                ...(deferred ? { deferred } : {}),
                 ...(requirement ? { requirement } : {}),
                 ...(nodeLoss ? { nodeLoss } : {}),
                 ...(daemonLoss ? { daemonLoss } : {}),

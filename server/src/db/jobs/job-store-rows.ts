@@ -393,9 +393,9 @@ export async function lockRunningAttempt(
     orgId: string,
     id: string,
     leaseToken: string
-): Promise<{ claim_seq: string } | { result: 'lost' | 'missing' }> {
-    const [row] = await tx<{ claim_seq: string }[]>`
-        select claim_seq from job
+): Promise<{ claim_seq: string; root_job_id: string } | { result: 'lost' | 'missing' }> {
+    const [row] = await tx<{ claim_seq: string; root_job_id: string }[]>`
+        select claim_seq, root_job_id from job
         where org_id = ${orgId} and id = ${id} and status = 'running' and lease_token = ${leaseToken}
         for update
     `;

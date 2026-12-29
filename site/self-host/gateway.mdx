@@ -60,7 +60,7 @@ The driver refuses to pass any model credential name to a runner (`runner.env`),
 
 | Property | Behavior |
 | --- | --- |
-| Shape | `gwt_` followed by 43 base64url characters, so a scanner or log scrubber can recognize it |
+| Shape | `gwt_` followed by 43 base64url characters, or `gwt_ro_` and 43 characters for a [read-only run](/guides/agents), so a scanner or log scrubber can recognize it |
 | Derivation | An HMAC keyed by the attempt's lease token. Asking for the same claim again yields the same token |
 | Storage | Only its SHA-256 is stored. The database cannot give a token back |
 | Scope | One attempt of one task, or one review. It carries the attempt's organization, repository and bound connections |
@@ -95,7 +95,7 @@ The git route reads each push's command list before GitHub sees it, and refuses 
 - carries a push certificate,
 - has a compressed or malformed command list.
 
-A review may fetch but never push. It may read the GitHub API of its repository, but not write to it or use GraphQL.
+A review and a [read-only run](/guides/agents) may fetch but never push. They may read the GitHub API of the repository, but not write to it or use GraphQL.
 
 <Warning>
 The gateway allows a push to **any** branch of the task's repository, including a force push and a push to the default branch. Protect your default branch and release branches in GitHub (branch protection or rulesets) so a pull request and review are required to change them.
@@ -189,6 +189,8 @@ Bellows tests the same claims itself: a canary test plants a distinct value for 
 ## Limits
 
 - **Environment secrets are outside the gateway.** A secret saved in an environment scope is delivered to the task, and its code and the agent can read it. Give tasks only the secrets they need. See [Environment variables and secrets](/guides/env-and-secrets).
+- **A read-only run can still reach the internet.** What Bellows hands a read-only run cannot write: not its gateway token, its lease, its environment or its executor configuration. A credential that someone puts into an attachment, the repository or a custom image is outside this guarantee, because the run can still reach the internet directly.
+- **An allowed model call can leave a record at the provider.** A read-only run may only call the model for inference and token counting, but the provider may store that exchange, or append it to a stored conversation the call names.
 - **Access is still access.** During an attempt, the agent can make any call the gateway allows: model calls on your key, pushes to any branch of the task's repository, and the Jira or Linear operations its connection's scopes allow.
 - **The runner can reach the upstream hosts directly.** The network does not block a runner from calling the model providers, GitHub, Jira or Linear with a credential it brought itself. It holds no Bellows-managed one. Bellows ships no destination allowlist.
 - **The gateway's own egress is not restricted** by the chart's network policies.

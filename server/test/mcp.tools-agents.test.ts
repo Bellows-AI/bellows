@@ -119,6 +119,7 @@ const agent = (slug: string) => ({
     name: `Agent ${slug}`,
     description: 'd',
     enabled: true,
+    access: 'read',
     repo: 'acme/web',
     repos: ['acme/web'],
     baseBranch: null,
@@ -187,6 +188,7 @@ describe('the agent tools over POST /api/mcp', () => {
                 'baseBranch',
                 'description',
                 'enabled',
+                'access',
                 'executor',
                 'id',
                 'model',
@@ -226,6 +228,7 @@ describe('the agent tools over POST /api/mcp', () => {
             input: { issue: 'a', n: 2, flag: true },
             repo: 'acme/web',
             baseBranch: 'main',
+            revision: 'a'.repeat(40),
             dedupeKey: 'run-0001',
         });
         expect(calls[0]).toEqual({
@@ -235,12 +238,22 @@ describe('the agent tools over POST /api/mcp', () => {
                 input: { issue: 'a', n: 2, flag: true },
                 repo: 'acme/web',
                 base_branch: 'main',
+                revision: 'a'.repeat(40),
                 dedupe_key: 'run-0001',
             },
         });
         expect(result.data).toEqual(ACCEPTED);
         await call(url, 'dave', 'invoke_agent', { agent: 'triage' });
         expect(calls[1]?.body).toEqual({});
+    });
+
+    it('invoke_agent passes on no workflow, executor or access', async () => {
+        const { url, calls } = await boot({ invoke: () => ({ status: 202, body: ACCEPTED }) });
+        const extra = { workflow: 'w', workflowId: 'w', executor: 'other', access: 'write' };
+        await call(url, 'dave', 'invoke_agent', { agent: 'triage', ...extra });
+        for (const { body } of calls) {
+            for (const key of Object.keys(extra)) expect(Object.keys((body ?? {}) as object)).not.toContain(key);
+        }
     });
 
     it('invoke_agent marks a replayed invocation', async () => {

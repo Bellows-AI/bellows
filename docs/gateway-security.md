@@ -25,6 +25,8 @@ The credential gateway's threat model: each threat a task's code poses to an ups
 | A cloud task runs on the platform credential or an unlisted subscription | No executor is refused; a subscription token needs a listed org | `server/src/gateway/model-credential.ts`, `server/src/gateway/routes/anthropic.ts` | `server/test-db/gateway.org-model-key.test.ts`, `server/test/gateway.anthropic.test.ts` |
 | A non-runner pod dials the gateway | Ingress policy admits runner pods on the gateway port only | `charts/factory/templates/gateway-networkpolicy.yaml` | `scripts/test-k8s.sh` |
 | A runner Deployment spec exposes the platform credentials | The gateway reads them by `secretKeyRef` from a Secret no runner references | `charts/factory/templates/gateway-deployment.yaml` | `scripts/test-k8s.sh` |
+| A read-only run writes anything outside its checkout | Push, GitHub writes and GraphQL, every connection operation and every board call are refused; a model call must be in the operation table | `server/src/db/attempt-of-gateway-token.ts` (`sealedRunOf`) | `server/test/gateway.model-operations.test.ts`, `server/test/gateway.git-real.test.ts` |
+| A gateway of an older release serves a read-only run as an ordinary one | Its token opens with `gwt_ro_`, which the older shape does not match | `server/src/db/gateway-token.ts` | `server/test/gateway-token.test.ts` |
 
 ## Invariants
 
@@ -34,6 +36,8 @@ The credential gateway's threat model: each threat a task's code poses to an ups
 
 ## Stated limits
 
+- **Read-only runs.** What Bellows hands a read-only run cannot write: not its gateway token, its lease, its environment or its executor configuration. A credential that someone puts into an attachment, the repository or a custom image is outside this guarantee, because the run can still reach the internet directly. `server/src/db/jobs/job-store-read-only.ts`, `server/test-db/job-store.read-only.test.ts`.
+- An allowed inference call may make the provider keep a record of that exchange (a stored response, or its messages appended to a stored conversation the call names); the gateway does not inspect request bodies for it — `core/src/read-only-model-operations.ts`.
 - The gateway allows a push to any branch of the task's own repository, force and default branch included; branch protection lives in GitHub — `server/src/gateway/git-pkt.ts`.
 - No rate or spend limit, and no egress NetworkPolicy on the gateway pod itself — `charts/factory/templates/gateway-networkpolicy.yaml`.
 - Runners can dial the upstream hosts directly with a credential they bring; no destination allowlist ships ([kubernetes-limits.md](kubernetes-limits.md)).

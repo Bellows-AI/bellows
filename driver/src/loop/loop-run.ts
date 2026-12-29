@@ -14,6 +14,7 @@ import { armLeaseClock } from './loop-lease.js';
 import { drainTranscriptExport, uploadRunTail } from './loop-export.js';
 import { openChain, replayGates, runClaimSeqOf } from './loop-phase-checkpoints.js';
 import { runPostHelpersAndPublish } from './loop-post-run.js';
+import { settleStartCommit, startFaultHalt } from './loop-start-commit.js';
 import { lostOf, logRefusal, recordEnding, transition, transitionLine } from './loop-phase.js';
 import {
     applyHeartbeatVerdict,
@@ -30,14 +31,12 @@ import type { GateRunNote } from '../timeout-note.js';
 import {
     faultHalt,
     gateLossReason,
-    syncFailureHalt,
     handBackFence,
     handOverConflict,
     interruptDecision,
     releaseAbandonedSync,
     setupDecision,
     supervisorLossFlag,
-    syncThrewHalt,
     thrownRunDecision,
     unreportedDecision,
 } from './loop-fence.js';
@@ -118,7 +117,7 @@ async function syncCheckoutStep(ctx: AttemptCtx): Promise<SetupConclusion | null
     try {
         syncedOut = await raceStep(state.signal, syncing);
     } catch (e) {
-        return syncThrewHalt(e);
+        return startFaultHalt(job, { threw: e });
     }
     if (syncedOut === null) {
         // The abandoned sync owns the claim until it answers, and nothing this attempt settles can
@@ -133,15 +132,13 @@ async function syncCheckoutStep(ctx: AttemptCtx): Promise<SetupConclusion | null
     if (synced.ok) {
         ctx.fenced = true;
         ctx.treeBefore = synced.fingerprint ?? null;
-        // The first starting claim's sync names the commit the task starts from; the board keeps the first answer
-        // only, and a refused write never stops the run.
-        if (typeof synced.head === 'string' && typeof synced.base === 'string') {
-            await rt.board.startRevision(job, { head: synced.head, base: synced.base }, state.signal);
-        }
+        // The first starting claim's sync names the commit the task starts from; a read-only run waits for the record.
+        const unsettled = await settleStartCommit(ctx, synced);
+        if (unsettled !== null) return unsettled;
         handOverConflict(job, synced);
         return null;
     }
-    return syncFailureHalt(synced);
+    return startFaultHalt(job, { synced });
 }
 
 /**

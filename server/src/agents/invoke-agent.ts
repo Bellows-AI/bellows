@@ -75,6 +75,8 @@ export interface InvokeRequest {
     baseBranch: string | null;
     reply: unknown;
     link?: AgentLinkInput | undefined;
+    /** A full commit SHA, checked by the channel; a read-only agent only. */
+    revision?: string | null | undefined;
 }
 
 export type Prepared =
@@ -100,13 +102,17 @@ export function canonicalJson(value: unknown): string {
     return JSON.stringify(value) ?? 'null';
 }
 
-/** Hash (sha256) of what the caller asked for: an absent field equals null, key order and the dedupe key do not count. */
+/**
+ * Hash (sha256) of what the caller asked for: an absent field equals null, key order and the dedupe key do not count.
+ * The revision counts only when one is named, so a call stored before it existed still repeats.
+ */
 export function fingerprintOf(asked: {
     input?: unknown;
     repo?: unknown;
     baseBranch?: unknown;
     reply?: unknown;
     link?: unknown;
+    revision?: unknown;
 }): string {
     const body = {
         input: asked.input ?? null,
@@ -114,6 +120,7 @@ export function fingerprintOf(asked: {
         base_branch: asked.baseBranch ?? null,
         reply: asked.reply ?? null,
         link: asked.link ?? null,
+        revision: asked.revision ?? undefined,
     };
     return createHash('sha256').update(canonicalJson(body)).digest('hex');
 }
@@ -157,6 +164,12 @@ function refusedAsBadSourceUrl(req: InvokeRequest): Refusal | null {
         ERROR_CODES.BAD_SOURCE_URL,
         "source_url must be a GitHub Actions run URL of one of the agent's repositories"
     );
+}
+
+/** A revision is taken for a read-only agent only: a writable task follows its branch. */
+function refusedAsBadRevision({ agent, revision }: InvokeRequest): Refusal | null {
+    if (!revision || agent.access === 'read') return null;
+    return refused(HTTP_BAD_REQUEST, ERROR_CODES.BAD_REVISION, 'revision applies to a read-only agent only');
 }
 
 /** The reply target, parsed and held to the allowlist and to what the installation can reach. */
@@ -263,8 +276,8 @@ export async function prepareInvocation(deps: InvokeDeps, req: InvokeRequest): P
             `"${wanted}" is not one of the agent's repositories`
         );
     }
-    const badUrl = refusedAsBadSourceUrl(req);
-    if (badUrl) return badUrl;
+    const badField = refusedAsBadSourceUrl(req) ?? refusedAsBadRevision(req);
+    if (badField) return badField;
     const reply = await replyTargetOf(deps, agent, req.reply);
     if ('kind' in reply) return reply;
     const rendered = renderAgentPrompt(agent, req.input);
@@ -295,6 +308,7 @@ export async function prepareInvocation(deps: InvokeDeps, req: InvokeRequest): P
             baseBranch: req.baseBranch ?? agent.baseBranch,
             workflow: flow.workflow,
             link: req.link ? { ...req.link, repo: req.link.repo.toLowerCase() } : null,
+            revision: req.revision ?? null,
         },
     };
 }

@@ -70,6 +70,11 @@
 // for N ms after its first server-sent event (and counts it in `streamsHeld`): a lane loses a process mid-stream, and
 // `streamsCut` counts the held streams whose connection closed before the endpoint finished them.
 //
+// `GET /operations` lists every model request received, in order: `{method, path, query, model, tools, status}`, the path
+// raw, `tools` whether it carried any. Each wire is also served under the path the gateway gives it (`/anthropic/v1/…`,
+// `/openai/<provider id>/…`). `--allow-only '<json list>'` answers 403 to every model request whose `METHOD /raw/path`
+// is not in the list: a CLI that still finishes needed nothing else. `--openai` serves chat completions and responses.
+//
 // In every mode it plays the driver's step channel too (driver/src/step-control.ts), as much as a
 // lane group needs: `GET /step` hands out `go` on the first poll and `finish` once `POST /report`
 // arrives, and holds any other poll up to its `wait`; `POST /step/<id>` is acknowledged.
@@ -80,7 +85,9 @@ const MESSAGES_PATH = '/v1/messages';
 /** The prefix Claude Code's gateway-wired base URL adds (docker/claude-executor/entrypoint.sh): `<gateway>/anthropic`. */
 const GATEWAY_PREFIX = '/anthropic';
 /** The OpenAI-wire paths the `--openai` mode serves beside the Anthropic one . */
+const OPENAI_GATEWAY_PREFIX = /^\/openai\/[^/]+\//;
 const OPENAI_CHAT_PATH = '/v1/chat/completions';
+const OPENAI_RESPONSES_PATH = '/v1/responses';
 const OPENAI_MODELS_PATH = '/v1/models';
 const LANE_OPENAI_MODEL = 'fake-model';
 const COUNT_TOKENS_PATH = '/v1/messages/count_tokens';
@@ -97,6 +104,7 @@ const SKILLS_SEEN_PATH = '/skills-seen';
 const TOOL_OK = 'FACTORY_TOOL_OK';
 const STEP_PATH = '/step';
 const REPORT_PATH = '/report';
+const OPERATIONS_PATH = '/operations';
 /** The longest a step poll is held, whatever `wait` it asks for. */
 const STEP_HOLD_MAX_MS = 30_000;
 const orderOf = (kind) => ({ step: { id: `lane-${kind}`, invocation: 'lane-1', kind, argv: [], env: {}, timeoutMs: 10_000 } });
@@ -113,6 +121,25 @@ const STOP_HOOK_BLOCK = {
 };
 
 const FINISH_PATH = '/finish-gate';
+/** The endpoint's own paths by first segment; any other path is a model request. */
+const OWN_PATHS = new Set([
+    REQUESTS_PATH,
+    CONTROL_PATH,
+    QUESTION_PATH,
+    QUESTIONS_PATH,
+    HOOKS_PATH,
+    ASKS_PATH,
+    TOOL_RESULTS_PATH,
+    STEPS_PATH,
+    SKILLS_SEEN_PATH,
+    STEP_PATH,
+    REPORT_PATH,
+    FINISH_PATH,
+    OPERATIONS_PATH,
+]);
+/** What a request without tools is answered: a title, a quota probe. */
+const toollessAnswer = () => message('msg_aux', [{ type: 'text', text: 'ok' }], 'end_turn');
+const isModelPath = (path) => !OWN_PATHS.has(`/${path.split('/')[1] ?? ''}`);
 const FINISH_WORK_ID = 'toolu_finish_work';
 const FINISH_FIX_ID = 'toolu_finish_fix_';
 /** The factory tool calls the finish-gate mode opens with, once each: `[toolResults key, tool call id, command]`. */
@@ -178,6 +205,53 @@ function streamOf(reply) {
     return out + sse('message_stop', { type: 'message_stop' });
 }
 
+/** One answer as a Responses API item: a function call, or an assistant message. */
+function responsesItemOf(answer) {
+    const call = answer.content.find((block) => block.type === 'tool_use');
+    if (call) {
+        return {
+            type: 'function_call',
+            id: `fc_${call.id}`,
+            call_id: call.id,
+            name: call.name,
+            arguments: JSON.stringify(call.input ?? {}),
+            status: 'completed',
+        };
+    }
+    const text = answer.content.find((block) => block.type === 'text')?.text ?? '';
+    return {
+        type: 'message',
+        id: `item_${answer.id}`,
+        role: 'assistant',
+        status: 'completed',
+        content: [{ type: 'output_text', text, annotations: [] }],
+    };
+}
+
+/** The streaming form of one Responses API answer that holds one item. */
+function responsesStreamOf(response) {
+    const [item] = response.output;
+    let sequence = 0;
+    const event = (type, data) => sse(type, { type, sequence_number: sequence++, ...data });
+    const at = { item_id: item.id, output_index: 0 };
+    let out = event('response.created', { response: { ...response, status: 'in_progress', output: [], usage: null } });
+    if (item.type === 'function_call') {
+        out += event('response.output_item.added', { output_index: 0, item: { ...item, arguments: '', status: 'in_progress' } });
+        out += event('response.function_call_arguments.delta', { ...at, delta: item.arguments });
+        out += event('response.function_call_arguments.done', { ...at, arguments: item.arguments });
+    } else {
+        const [part] = item.content;
+        const where = { ...at, content_index: 0 };
+        out += event('response.output_item.added', { output_index: 0, item: { ...item, content: [], status: 'in_progress' } });
+        out += event('response.content_part.added', { ...where, part: { ...part, text: '' } });
+        out += event('response.output_text.delta', { ...where, delta: part.text });
+        out += event('response.output_text.done', { ...where, text: part.text });
+        out += event('response.content_part.done', { ...where, part });
+    }
+    out += event('response.output_item.done', { output_index: 0, item });
+    return out + event('response.completed', { response });
+}
+
 /** One shell line that probes each path with `cat` and prints its outcome. */
 export function probeCommand(paths) {
     const quoted = paths.map((path) => `'${path.replaceAll("'", "'\\''")}'`).join(' ');
@@ -195,10 +269,12 @@ const textOf = (content) =>
           ? content.map((block) => block.text).join('\n')
           : JSON.stringify(content ?? '');
 
-export function createFakeModelEndpoint({ firstDelayMs = 0, toolSteps = 3, ask = false, askProse = false, killTools = false, probeFiles = [], steps = [], skillSentinels = [], finishGate = false, openai = false, holdFirstStreamMs = 0 } = {}) {
+export function createFakeModelEndpoint({ firstDelayMs = 0, toolSteps = 3, ask = false, askProse = false, killTools = false, probeFiles = [], steps = [], skillSentinels = [], finishGate = false, openai = false, holdFirstStreamMs = 0, allowOnly = null } = {}) {
     let agentRequests = 0;
     /** The distinct upstream credentials every request carried, in first-seen order. */
     const authSeen = [];
+    /** Every model request received; the status is read from its reply when asked. */
+    const operations = [];
     let streamsHeld = 0;
     let streamsAnswered = 0;
     let streamsCut = 0;
@@ -371,7 +447,9 @@ export function createFakeModelEndpoint({ firstDelayMs = 0, toolSteps = 3, ask =
         request.on('data', (chunk) => chunks.push(chunk));
         request.on('end', async () => {
             const path = (request.url ?? '').split('?')[0];
-            const url = path.startsWith(`${GATEWAY_PREFIX}/`) ? path.slice(GATEWAY_PREFIX.length) : path;
+            const url = path.startsWith(`${GATEWAY_PREFIX}/`)
+                ? path.slice(GATEWAY_PREFIX.length)
+                : path.replace(OPENAI_GATEWAY_PREFIX, '/v1/');
             for (const name of ['x-api-key', 'authorization']) {
                 const value = request.headers[name];
                 if (typeof value === 'string' && value !== '' && !authSeen.includes(value)) authSeen.push(value);
@@ -388,6 +466,31 @@ export function createFakeModelEndpoint({ firstDelayMs = 0, toolSteps = 3, ask =
                 }
                 reply.setHeader('content-type', 'application/json');
                 return reply.end(JSON.stringify({ ok: true }));
+            }
+            if (url === OPERATIONS_PATH) {
+                reply.setHeader('content-type', 'application/json');
+                const list = operations.map(({ reply: answered, ...entry }) => ({ ...entry, status: answered.statusCode }));
+                return reply.end(JSON.stringify({ operations: list }));
+            }
+            if (isModelPath(path)) {
+                let sent = {};
+                try {
+                    sent = JSON.parse(Buffer.concat(chunks).toString('utf8')) ?? {};
+                } catch {
+                    // A request with no JSON body names no model.
+                }
+                operations.push({
+                    method: request.method,
+                    path,
+                    query: (request.url ?? '').slice(path.length),
+                    model: typeof sent.model === 'string' ? sent.model : null,
+                    tools: Array.isArray(sent.tools) && sent.tools.length > 0,
+                    reply,
+                });
+                if (allowOnly !== null && !allowOnly.includes(`${request.method} ${path}`)) {
+                    reply.statusCode = 403;
+                    return reply.end('refused: outside the allowed operations');
+                }
             }
             if (url === REQUESTS_PATH) {
                 reply.setHeader('content-type', 'application/json');
@@ -474,7 +577,7 @@ export function createFakeModelEndpoint({ firstDelayMs = 0, toolSteps = 3, ask =
                         ? { role: 'user', content: [{ type: 'tool_result', tool_use_id: entry.tool_call_id, content: entry.content ?? '' }] }
                         : entry
                 );
-                const answer = agentReply(functions.map((name) => ({ name })), anthropic);
+                const answer = functions.length > 0 ? agentReply(functions.map((name) => ({ name })), anthropic) : toollessAnswer();
                 const text = answer.content.find((block) => block.type === 'text')?.text ?? '';
                 const call = answer.content.find((block) => block.type === 'tool_use');
                 const finish = call ? 'tool_calls' : 'stop';
@@ -509,6 +612,33 @@ export function createFakeModelEndpoint({ firstDelayMs = 0, toolSteps = 3, ask =
                 }
                 reply.setHeader('content-type', 'application/json');
                 return reply.end(JSON.stringify({ ...base, object: 'chat.completion', choices, usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } }));
+            }
+            if (openai && request.method === 'POST' && url === OPENAI_RESPONSES_PATH) {
+                let asked = {};
+                try {
+                    asked = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+                } catch {
+                    // An unparseable body is answered like a tool-less request.
+                }
+                const functions = (Array.isArray(asked.tools) ? asked.tools : []).filter((tool) => typeof tool?.name === 'string');
+                // A Responses history carries a tool result as an item of its own.
+                const messages = (Array.isArray(asked.input) ? asked.input : []).map((item) =>
+                    item?.type === 'function_call_output'
+                        ? { role: 'user', content: [{ type: 'tool_result', tool_use_id: item.call_id, content: item.output ?? '' }] }
+                        : item
+                );
+                const answer = functions.length > 0 ? agentReply(functions, messages) : toollessAnswer();
+                const response = {
+                    id: `resp_${answer.id}`,
+                    object: 'response',
+                    created_at: 1,
+                    status: 'completed',
+                    model: asked.model ?? LANE_OPENAI_MODEL,
+                    output: [responsesItemOf(answer)],
+                    usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 },
+                };
+                reply.setHeader('content-type', asked.stream ? 'text/event-stream' : 'application/json');
+                return reply.end(asked.stream ? responsesStreamOf(response) : JSON.stringify(response));
             }
             if (request.method !== 'POST' || url !== MESSAGES_PATH) {
                 reply.statusCode = 404;
@@ -545,7 +675,7 @@ export function createFakeModelEndpoint({ firstDelayMs = 0, toolSteps = 3, ask =
                 const verdict = askProse && hookRequests === 1 ? STOP_HOOK_BLOCK : { ok: true };
                 return message('msg_hook', [{ type: 'text', text: JSON.stringify(verdict) }], 'end_turn');
             };
-            const answer = isHookRequest ? hookAnswer() : isAgentStep ? agentReply(tools, Array.isArray(body.messages) ? body.messages : []) : message('msg_aux', [{ type: 'text', text: 'ok' }], 'end_turn');
+            const answer = isHookRequest ? hookAnswer() : isAgentStep ? agentReply(tools, Array.isArray(body.messages) ? body.messages : []) : toollessAnswer();
             if (body.stream) {
                 reply.setHeader('content-type', 'text/event-stream');
                 if (holdFirstStreamMs > 0 && ++streamsAnswered === 1) {
@@ -598,6 +728,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
         steps: process.argv.includes('--steps') ? JSON.parse(process.argv[process.argv.indexOf('--steps') + 1]) : [],
         finishGate: process.argv.includes('--finish-gate'),
         openai: process.argv.includes('--openai'),
+        allowOnly: process.argv.includes('--allow-only') ? JSON.parse(process.argv[process.argv.indexOf('--allow-only') + 1]) : null,
         holdFirstStreamMs: flag('--hold-first-stream-ms', 0),
     });
     const port = await endpoint.listen(flag('--port', 0));

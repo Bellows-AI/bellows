@@ -144,6 +144,21 @@ describe('gateway git push policy', () => {
         expect(fetched.status).toBe(HTTP_OK);
     });
 
+    it('lets a read-only run fetch and never push', async () => {
+        const { gateway, upstream } = await setup({ ...ATTEMPT, readOnlyRun: true });
+        const refs = await fetch(`${gateway.url}/git/github.com/octo/repo.git/info/refs?service=git-receive-pack`, {
+            headers: TOKEN_HEADER,
+        });
+        expect([refs.status, await codeOf(refs)]).toEqual([HTTP_FORBIDDEN, 'FORBIDDEN']);
+        const pushed = await post(gateway, push(command('refs/heads/factory/abc')));
+        expect([pushed.status, await codeOf(pushed)]).toEqual([HTTP_FORBIDDEN, 'FORBIDDEN']);
+        expect(upstream.requests).toEqual([]);
+        const fetched = await fetch(`${gateway.url}/git/github.com/octo/repo.git/info/refs?service=git-upload-pack`, {
+            headers: TOKEN_HEADER,
+        });
+        expect(fetched.status).toBe(HTTP_OK);
+    });
+
     it('refuses a malformed, compressed or oversize command list', async () => {
         const { gateway, upstream } = await setup();
         const valid = push(command('refs/heads/factory/abc'));

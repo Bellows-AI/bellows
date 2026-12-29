@@ -3,6 +3,7 @@ import {
     type DeploymentMode,
     ERROR_CODES,
     isPlatformModelProvider,
+    isReadOnlyModelOperation,
     MODEL_RELAY_API_KEY,
     MODEL_ROUTE_SLUG,
     NO_MODEL_MESSAGE,
@@ -18,6 +19,7 @@ import { resolveAttemptExecutor } from '../model-credential.js';
 import {
     cloudEndpointAllowed,
     MODEL_ERROR,
+    MODEL_OPERATION_REFUSED_MESSAGE,
     MODEL_SOURCE,
     type ModelSource,
     type ModelUpstream,
@@ -170,6 +172,12 @@ export function createOpenAiRoute(options: OpenAiRouteOptions = {}): GatewayRout
         id: 'openai',
         async resolve(request, attempt, deps) {
             const parts = openAiSlugOf(request.path);
+            // First, so a refused call reads no executor, secret or key. A review may name a pasted provider with any id,
+            // which the table does not list, so it is not checked here.
+            const route = parts === null ? '' : `openai/${parts.slug}`;
+            if (attempt.readOnlyRun && !isReadOnlyModelOperation(route, request.method, parts?.rest ?? '')) {
+                return refuse(MODEL_ERROR.operationRefused, MODEL_OPERATION_REFUSED_MESSAGE);
+            }
             if (parts === null) return unknownRoute();
             const executor = await resolveExecutor(deps, attempt);
             if (executor.executorRefusal !== null) return refuse(MODEL_ERROR.refused, executor.executorRefusal);

@@ -43,6 +43,8 @@ async function start(
         askProse?: boolean;
         killTools?: boolean;
         probeFiles?: string[];
+        steps?: { tool: string; input: object }[];
+        allowOnly?: string[];
         finishGate?: boolean;
         openai?: boolean;
         holdFirstStreamMs?: number;
@@ -776,5 +778,115 @@ describe('the scripted model endpoint in OpenAI-wire mode ', () => {
             })
         ).json()) as { content: { type: string }[] };
         expect(reply.content[0]!.type).toBe('tool_use');
+    });
+});
+
+describe('the scripted model endpoint as the recorder of a read-only run', () => {
+    const post = (url: string, body: object) => fetch(url, { method: 'POST', body: JSON.stringify(body) });
+    const operations = async (url: string) =>
+        ((await (await fetch(`${url}/operations`)).json()) as { operations: object[] }).operations;
+
+    it('serves each wire under the gateway path the runner calls', async () => {
+        const { url } = await start({ openai: true, toolSteps: 0 });
+        for (const path of [
+            '/anthropic/v1/messages',
+            '/openai/anthropic/messages',
+            '/openai/custom/chat/completions',
+            '/openai/openai/responses',
+        ]) {
+            const answer = await post(`${url}${path}`, { model: 'm', messages: [], input: [] });
+            expect([path, answer.status]).toEqual([path, 200]);
+        }
+    });
+
+    it('records each model request with its method, raw path, query, model and whether it carried tools', async () => {
+        const { url } = await start({ toolSteps: 0 });
+        await fetch(`${url}/anthropic/v1/models`);
+        await post(`${url}/anthropic/v1/messages?beta=true`, { model: 'probe-model', tools: [{ name: 'Bash' }] });
+        await fetch(`${url}/requests`);
+
+        expect(await operations(url)).toEqual([
+            { method: 'GET', path: '/anthropic/v1/models', query: '', model: null, tools: false, status: 404 },
+            {
+                method: 'POST',
+                path: '/anthropic/v1/messages',
+                query: '?beta=true',
+                model: 'probe-model',
+                tools: true,
+                status: 200,
+            },
+        ]);
+    });
+
+    it('refuses every model operation outside the given list, and records the refusal', async () => {
+        const { endpoint, url } = await start({
+            openai: true,
+            toolSteps: 0,
+            allowOnly: ['POST /openai/custom/chat/completions'],
+        });
+        expect((await post(`${url}/openai/custom/chat/completions`, { model: 'm' })).status).toBe(200);
+        expect((await post(`${url}/openai/custom/chat/completions/`, { model: 'm' })).status).toBe(403);
+        expect((await fetch(`${url}/openai/custom/chat/completions`)).status).toBe(403);
+        expect((await post(`${url}/openai/custom/files`, {})).status).toBe(403);
+        expect((await fetch(`${url}/v1/models`)).status).toBe(403);
+        expect((await fetch(`${url}/requests`)).status).toBe(200);
+        expect((await operations(url)).map((entry) => (entry as { status: number }).status)).toEqual([
+            200, 403, 403, 403, 403,
+        ]);
+        expect(endpoint.agentRequests).toBe(0);
+    });
+
+    it('answers the Responses API with the same scripted steps, as function calls', async () => {
+        const { endpoint, url } = await start({ openai: true, toolSteps: 1 });
+        const request = { model: 'm', tools: [{ type: 'function', name: 'bash' }], input: [] };
+        type Item = { type: string; name?: string; arguments?: string; content?: { text: string }[] };
+        const first = (await (await post(`${url}/v1/responses`, request)).json()) as { output: Item[] };
+        expect(first.output[0]).toMatchObject({
+            type: 'function_call',
+            name: 'bash',
+            arguments: JSON.stringify({ command: 'touch step-1', description: 'touch a marker' }),
+        });
+        const second = (await (await post(`${url}/v1/responses`, request)).json()) as { output: Item[] };
+        expect(second.output[0]).toMatchObject({ type: 'message', content: [{ text: 'done' }] });
+        expect(endpoint.agentRequests).toBe(2);
+    });
+
+    it('maps a function_call_output item to the tool_result the scripted steps read', async () => {
+        const { url } = await start({ openai: true, steps: [{ tool: 'bash', input: { command: 'pwd' } }] });
+        const tools = [{ type: 'function', name: 'bash' }];
+        await post(`${url}/v1/responses`, { tools, input: [] });
+        await post(`${url}/v1/responses`, {
+            tools,
+            input: [{ type: 'function_call_output', call_id: 'toolu_1', output: 'the output' }],
+        });
+        const steps = JSON.stringify(await (await fetch(`${url}/steps`)).json());
+        expect(steps).toContain('the output');
+    });
+
+    it('streams a Responses answer from response.created to response.completed', async () => {
+        const { url } = await start({ openai: true, toolSteps: 1 });
+        const request = { model: 'm', stream: true, tools: [{ type: 'function', name: 'bash' }], input: [] };
+        const eventsOf = async () =>
+            [...(await (await post(`${url}/v1/responses`, request)).text()).matchAll(/^event: (.+)$/gm)].map(
+                (match) => match[1]
+            );
+        expect(await eventsOf()).toEqual([
+            'response.created',
+            'response.output_item.added',
+            'response.function_call_arguments.delta',
+            'response.function_call_arguments.done',
+            'response.output_item.done',
+            'response.completed',
+        ]);
+        expect(await eventsOf()).toEqual([
+            'response.created',
+            'response.output_item.added',
+            'response.content_part.added',
+            'response.output_text.delta',
+            'response.output_text.done',
+            'response.content_part.done',
+            'response.output_item.done',
+            'response.completed',
+        ]);
     });
 });

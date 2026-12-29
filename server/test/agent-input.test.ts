@@ -23,6 +23,23 @@ function expectRefusal(result: { ok: boolean; code?: string; message?: string },
 }
 
 describe('agent write-body parser', () => {
+    it('takes read or write access, and leaves an absent one to the stored value', () => {
+        for (const access of ['read', 'write'] as const) {
+            expect(parseAgentBody({ ...validBody, access })).toMatchObject({ ok: true, value: { access } });
+        }
+        const absent = parseAgentBody(validBody);
+        expect(absent.ok && absent.value.access).toBeUndefined();
+        for (const access of ['admin', 'READ', '', null, true, 1]) {
+            expectRefusal(parseAgentBody({ ...validBody, access }), 'BAD_AGENT_ACCESS');
+        }
+    });
+
+    it('refuses a read-only agent with a workflow, whose steps publish', () => {
+        const workflowId = '11111111-1111-4111-8111-111111111111';
+        expectRefusal(parseAgentBody({ ...validBody, access: 'read', workflowId }), 'BAD_WORKFLOW');
+        expect(parseAgentBody({ ...validBody, access: 'write', workflowId }).ok).toBe(true);
+    });
+
     it('refuses a slug that is not lowercase, is too long, or looks like a uuid', () => {
         for (const slug of ['Triage', '-x', 'a'.repeat(64), '0b8f5b0e-7c4d-4b1a-9f8e-2d3c4b5a6f70']) {
             expectRefusal(parseAgentBody({ ...validBody, slug }), 'BAD_AGENT_SLUG');
@@ -107,6 +124,7 @@ describe('agent write-body parser', () => {
                 skills: [],
                 model: null,
                 enabled: undefined,
+                access: undefined,
             },
         });
     });

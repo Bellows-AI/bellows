@@ -60,6 +60,7 @@ export const RULES = [
     ...PHASES.map((phase) => [new RegExp(`^scripts/lanes/jobs/${phase}\\.sh$`), [phase], 'its own phase file']),
     [/^scripts\/lanes\/k8s\/[a-z-]+\.sh$/, NONE, 'kubernetes lane phases, covered by test:k8s'],
     [/^scripts\/lane-model-call\.cjs$/, NONE, 'the kind lane stub client of the gateway call, covered by test:k8s'],
+    [/^scripts\/lane-read-only-probe\.cjs$/, ['driver'], 'what a read-only agent tries; the kind workspace phase runs it too'],
     [/^scripts\/lane-opencode-call\.cjs$/, NONE, 'the kind lane stub client of the OpenCode gateway case, covered by test:k8s'],
     [/^scripts\/secrets-init\.mjs$/, NONE, 'writes secrets.env for a development checkout; pinned by server/test/secrets.environment.test.ts'],
     [/^scripts\/org-erasure\.mjs$/, NONE, 'an operator script over the board API; pinned by server/test-db/org-erasure-script.test.ts'],
@@ -137,7 +138,7 @@ export const RULES = [
     [/^server\/src\/seed\//, NONE, 'synthetic data command line, not called by any jobs phase'],
 
     // --- docker executor, specific concerns ------------------------------------------------------
-    [/^driver\/src\/(drain|loop\/loop-adopt|loop\/loop-reclaim|loop\/loop-fence|loop\/loop-lease|loop\/loop-race|adopt-skeleton|task-restore|board\/reclaim-calls|kill-ledger|kill-report|loop\/loop-ledger|cause-names|operation-ledger)\.ts$/, RECOVERY, 'adoption and takeover'],
+    [/^driver\/src\/(drain|loop\/loop-adopt|loop\/loop-reclaim|loop\/loop-fence|loop\/loop-lease|loop\/loop-race|loop\/loop-start-commit|start-pin|adopt-skeleton|task-restore|board\/reclaim-calls|kill-ledger|kill-report|loop\/loop-ledger|cause-names|operation-ledger)\.ts$/, RECOVERY, 'adoption and takeover'],
     [/^driver\/src\/scripts\/(checkpoint\.cjs|checkpoint-restore\.cjs|binding-write\.sh|operation-ledger\.cjs)$/, [...RECOVERY, 'driver'], 'checkpoints and the ledger'],
     [/^driver\/src\/(supervisor-contract|supervisor\/supervisor-plan|supervisor\/supervised-steps|step-control|control-channel|docker\/docker-mailbox|docker\/docker-group|docker\/docker-group-probe|group-watch|termination|startup-cause)\.ts$/, ['driver', ...RECOVERY], 'task supervisor protocol'],
     [/^driver\/src\/(run-deadline|docker\/docker-run-timers|timeout-note)\.ts$/, ['run-deadline'], 'run deadline'],
@@ -175,6 +176,7 @@ export const RULES = [
     [/^docker\/opencode-executor\/(Dockerfile|entrypoint\.sh|rate-limit-watch\.cjs|auth-refusal-tail\.cjs|otel-credential\.cjs|otel\.json|opencode-home\/.*)$/, ['cooperative-stop', 'tool-isolation', 'credential-canary', 'image-checks', 'repo-skills', 'pinned-skills', 'finish-gate'], 'opencode-executor image'],
     [/^docker\/executor-common\//, [...REAL, 'image-checks'], 'files both executor images copy in'],
     [/^docker\/tool-isolation-checks\.sh$/, ['tool-isolation'], 'tool isolation'],
+    [/^docker\/read-only-run-checks\.sh$/, ['image-checks'], 'the read-only run checks both executor image checks source'],
     [/^docker\/skills\/factory-task-title\//, ['tool-isolation', 'question-round-trip'], 'task title helper and skill'],
     [/^docker\/skills\/factory-(jira|linear)\//, ['tool-isolation', 'question-round-trip', 'credential-canary'], 'tracker helpers the connection round trip runs, and the canary probes'],
     [/^docker\/skills\//, ['tool-isolation'], 'skill helper scripts'],

@@ -19,6 +19,8 @@ The gateway routes that carry a model call (Anthropic and the OpenAI-wire provid
 | The platform credentials and the deployment mode in the gateway's config | `server/src/gateway/gateway-config.ts` | `server/test/gateway.config.test.ts` |
 | The platform credentials reach the gateway from its own environment: compose passes them from `.env`, the chart reads them by `secretKeyRef` from a Secret the runner never references | `docker-compose.yml`, `charts/factory/values.yaml` › `credentialsExistingSecret`, `charts/factory/templates/gateway-deployment.yaml` | `driver/test/compose.test.ts`, `scripts/test-k8s.sh` |
 | Claude Code through the gateway across a gateway restart (docker), and an OpenCode call across a deleted gateway pod (kind) | `scripts/lanes/jobs/claude-gateway.sh`, `scripts/lanes/k8s/opencode-gateway.sh` | `server/test/test-jobs.changed.test.ts`, `driver/test/fake-model-endpoint.test.ts` |
+| A read-only run's executor configuration, built from the model id, the provider and two limits | `core/src/read-only-config.ts` | `core/test/read-only-config.test.ts` |
+| The model operations of a read-only run, per route, and the recorded runs of the pinned CLIs behind each row | `core/src/read-only-model-operations.ts`, `docker/read-only-run-checks.sh` | `core/test/read-only-model-operations.test.ts`, `docker/claude-executor/test.sh`, `docker/opencode-executor/test.sh` |
 
 ## Invariants
 
@@ -38,3 +40,6 @@ The gateway routes that carry a model call (Anthropic and the OpenAI-wire provid
 - A self-hosted subscription token is forwarded as a bearer with the `oauth-2025-04-20` beta flag; cloud refuses it unless the organization is listed — `server/src/gateway/routes/anthropic.ts:anthropicUpstreamOf`, guarded by `server/test/gateway.anthropic.test.ts`.
 - The platform credential never fills a name the claim carries empty — `server/src/gateway/routes/anthropic.ts:anthropicUpstreamOf`, guarded by `server/test/gateway.anthropic.test.ts`.
 - A model route resolves its credential from the secret store on every request and keeps none between requests.
+- A row of the operation table is a recording: a CLI version that needs another operation fails its image test, and the row changes there, on evidence. The token count is the one unrecorded entry — `core/src/read-only-model-operations.ts`, `docker/read-only-run-checks.sh`.
+- OpenCode may ask a small model of its own catalogue for the title instead of the declared one; only the agent's requests carry the declared model — `docker/read-only-run-checks.sh:check_read_only_run`.
+- The operation check runs before the executor is resolved, so a refused call reads no secret (`MODEL_OPERATION_REFUSED`). It holds a read-only run on both routes and a declared review on `/anthropic` only: a review's pasted OpenCode provider may have any id — `server/src/gateway/routes/anthropic.ts`, `server/src/gateway/routes/openai.ts`, guarded by `server/test/gateway.model-operations.test.ts`.

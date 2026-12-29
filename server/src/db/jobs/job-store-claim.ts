@@ -4,7 +4,7 @@
  * claim/ack pair. See docs/jobs.md for the lease protocol and docs/workflows.md for the publish flag.
  */
 
-import { OBJECTIVE_MODE, type JobMode } from '@factory-ai/core/contract';
+import { type AgentAccess, OBJECTIVE_MODE, type JobMode } from '@factory-ai/core/contract';
 import { type ClaimConnections, claimConnectionsInTx, heldByProvider, rowHeld } from './job-store-connections.js';
 import type { Fragment, TransactionSql } from 'postgres';
 import type { BellowsConfig } from '../../workspace/bellows.js';
@@ -17,12 +17,12 @@ import {
     admitInTx,
     awaitingTakeover,
     type ClaimOptions,
-    type ClaimRefusal,
     fullScope,
     orgAdmission,
     repoRoom,
 } from './job-store-admission.js';
-import { type ResolvedClaimExecutor, recordClaimedExecutor, routedClaimExecutor } from './job-store-claim-executor.js';
+import { type ResolvedClaimExecutor, recordClaimedExecutor } from './job-store-claim-executor.js';
+import { announceReadOnlyClaim, claimedExecutorOf, offeredAccess } from './job-store-read-only.js';
 import { readReviewEvidence } from './job-store-evidence.js';
 import { stopReviewsOf, threadBaseBranchFragment, workspacePathFor } from './job-store-rows.js';
 import { commitStagedConclusions } from './job-store-conclusions.js';
@@ -38,6 +38,7 @@ import type { JobStore } from './job-store-types.js';
 import type { ReviewerSpec } from './job-store-reviews.js';
 import { type ClaimCandidateRow, rootRowClaimFields, withClaimAttachments } from './job-store-claim-row.js';
 import type { ClaimWorkflowRow } from './job-store-claim-row.js';
+import { settleCancelledContinuation } from './job-store-claim-fence.js';
 import { lockCandidate } from './job-store-claim-lock.js';
 import { claimCommandAndReports } from '../follow-up-recap.js';
 import { claimPromptInput, resolveMasterPrompt, resolveTurnContext } from '../master-prompt.js';
@@ -109,38 +110,6 @@ async function retireExhaustedAttempts(ctx: JobStoreContext, tx: TransactionSql)
 }
 
 /**
- * The cancellation fence: a block-wait continuation the wake sweep just made
- * claimable, whose wait was cancelled (PR close, task stop/remove) after the wake committed but
- * before this claim reached it, is settled here rather than handed out — PR-close/thread-stop
- * cancellation must win the race against a wake. Every other candidate (a workflow-less job, a
- * plain agent node, a still-open continuation) pays one indexed lookup keyed off nothing but this
- * row's own id. True when the row was settled and the claim must move to the next candidate.
- */
-async function settleCancelledContinuation(
-    ctx: JobStoreContext,
-    tx: TransactionSql,
-    row: { id: string; workflow_node: string | null },
-    rootJobId: string
-): Promise<boolean> {
-    const { orgId } = ctx;
-    if (row.workflow_node === null || !(await isCancelledContinuation(tx, orgId, row.id))) return false;
-    await tx`
-        update job set status = 'stopped', finished_at = now(),
-                       lease_token = null, lease_expires_at = now(),
-                       -- The claim update above already burned an attempt and banked a
-                       -- segment for a run that never actually launched — handed back,
-                       -- the same "a settle here is not a failed try" rule stop/suspend
-                       -- already follow for a park.
-                       attempts = greatest(attempts - 1, 0)
-        where org_id = ${orgId} and id = ${row.id}
-    `;
-    // The settled continuation may have been a merge-closed thread's last moving member (issue
-    // #390) — the shared conditional settle, on the already-held lock.
-    await settleIfMergeClosed(ctx, rootJobId, tx);
-    return true;
-}
-
-/**
  * How long a claim reserves its candidate while it prepares it: above the plan read's
  * worst case — two GitHub requests of up to 20 s each, each behind an installation-token mint of up
  * to 5 s (`server/src/github/app-client.ts`, `app-token.ts`). Only an optimization: the acquisition
@@ -160,6 +129,7 @@ interface ReservedCandidate {
     base_branch: string | null;
     /** The deferral the reservation overwrote, restored when a budget refuses the candidate. */
     prior_deferral: Date | null;
+    access: AgentAccess;
 }
 
 /** The answer an acquisition that lost its candidate gives: move to the next one. */
@@ -239,8 +209,7 @@ function claimRules({ sql, orgId }: JobStoreContext) {
 async function reserveCandidate(
     ctx: JobStoreContext,
     refused: readonly string[],
-    refusal: ClaimRefusal,
-    takeoverOnly: boolean
+    { refusal, takeoverOnly, readOnlyRuns }: ClaimGate
 ): Promise<ReservedCandidate | null> {
     const { sql, orgId, admission, deploymentMode } = ctx;
     const { sameThreadRunning, recovering, baseBranch } = claimRules(ctx);
@@ -271,6 +240,7 @@ async function reserveCandidate(
               -- Only an active org's rows (cloud; a missing org row is not active), a takeover included: a suspended
               -- org's attempts are handed back resumably (the heartbeat's release) and wait for its reactivation.
               and ${activeOrgOf(sql, deploymentMode, 'j')}
+              and ${offeredAccess(sql, 'j', readOnlyRuns)}
               and (j.status = 'running' or (${room}::boolean and ${repoRoom(sql, admission)}))
             order by ${awaitingTakeover(sql, 'j')} desc, coalesce(j.claim_deferred_until, j.created_at), j.created_at, j.id
             limit 1
@@ -283,6 +253,7 @@ async function reserveCandidate(
         where job.org_id = ${orgId} and job.id = picked.id
         returning job.id, job.root_job_id, job.claim_seq, job.repo, job.workflow_node,
                   (select r.execution_user_id from job r where r.org_id = job.org_id and r.id = job.root_job_id) as run_as,
+                  (select r.access from job r where r.org_id = job.org_id and r.id = job.root_job_id) as access,
                   ${baseBranch} as base_branch, picked.prior_deferral
     `;
     return reserved ?? null;
@@ -296,12 +267,15 @@ async function reserveCandidate(
  */
 async function prepareCandidate(ctx: JobStoreContext, reserved: ReservedCandidate): Promise<ResolvedClaimGates> {
     const { sql, orgId, planReader } = ctx;
-    const skip = reserved.workflow_node !== null && (await isCancelledContinuation(sql, orgId, reserved.id));
+    // A read-only run has no gates, services, policy or reviewers: nothing of the plan reaches it.
+    const skip =
+        reserved.access !== 'write' ||
+        (reserved.workflow_node !== null && (await isCancelledContinuation(sql, orgId, reserved.id)));
     return resolveClaimGates(skip ? undefined : planReader, { orgId, rootJobId: reserved.root_job_id }, reserved);
 }
 
-/** What a poll's earlier boards told this claim: where to report a global refusal, and whether it may admit new work. */
-type ClaimGate = { refusal: ClaimRefusal; takeoverOnly: boolean };
+/** What this claim may take, and where it reports a global refusal. */
+type ClaimGate = Required<ClaimOptions>;
 
 /**
  * New work takes a slot in every budget; a takeover keeps the slots its row holds. A queued row is
@@ -388,6 +362,7 @@ async function acquireCandidate(
         if (admission === REFUSED) return REFUSED;
         const { slots } = admission;
 
+        await announceReadOnlyClaim(tx, reserved);
         const rows = await tx<
             (ClaimCandidateRow & {
                 executor_scope: string | null;
@@ -453,6 +428,7 @@ async function acquireCandidate(
               and (attempts < max_attempts or ${recovering})
               and ${sameThreadRunning(reserved.id, rootJobId)}
               and not ${stagedUnderLease(tx, 'job')}
+              and ${offeredAccess(tx, 'job', lease.readOnlyRuns)}
             -- parent_job_id and command_delivered_at are not written above, so RETURNING reads
             -- their pre-update values: delivered-so-far is exactly "this row was suspended at
             -- least once with its command in the transcript". A fresh or crashed follow-up has
@@ -485,6 +461,7 @@ async function acquireCandidate(
                       (select r.gate_fix_rounds from job r where r.org_id = job.org_id and r.id = job.root_job_id) as finish_rounds,
                       (select r.replay_start_revision from job r where r.org_id = job.org_id and r.id = job.root_job_id) as replay_start_revision,
                       (select r.start_revision from job r where r.org_id = job.org_id and r.id = job.root_job_id) as start_revision,
+                      (select r.access from job r where r.org_id = job.org_id and r.id = job.root_job_id) as access,
                       (interruptions -> -1 ->> 'refunded')::boolean as takeover_refunded, ${locked.status === 'running'} as takeover
         `;
         const row = rows[0];
@@ -525,7 +502,7 @@ async function claimNextCandidate(
     // The org budget is the plan's running limit where that is lower, read once for the poll.
     const budgeted = { ...ctx, admission: await orgAdmission(ctx.sql, ctx.admission, ctx.orgId, ctx.planDefaults) };
     for (;;) {
-        const reserved = await reserveCandidate(budgeted, refused, options.refusal, options.takeoverOnly);
+        const reserved = await reserveCandidate(budgeted, refused, options);
         if (!reserved) return null;
         const gates = await prepareCandidate(budgeted, reserved);
         const claim = await acquireCandidate(budgeted, { worker, leaseSeconds, ...options }, reserved, gates);
@@ -560,14 +537,18 @@ async function assembleClaim(
 ): Promise<Omit<Claim, 'attachments' | 'gatewayToken'>> {
     const { orgId, githubApp, prs } = ctx;
     const { rootJobId, connections } = prepared;
-    const executor = await recordClaimedExecutor(tx, orgId, row, await routedClaimExecutor(tx, ctx, row));
+    const executor = await recordClaimedExecutor(tx, orgId, row, await claimedExecutorOf(tx, ctx, row));
     const gates = { ...prepared.gates, claimPath: workspacePathFor(orgId, row.run_as) };
     const workflow = await resolveClaimWorkflow(tx, { orgId, rootJobId, prs }, row, gates);
     const evidence = await resolveClaimEvidence(tx, { orgId, rootJobId }, row, gates);
     const { command, lastGateReports } = await claimCommandAndReports(tx, orgId, rootJobId, row);
     // The thread root's selection checked against what this claim's env authorizes: names
     // only, so selecting a skill never adds to the env and the sentence never carries a value.
-    const managed = [...row.live_providers, ...connections.dismissed, ...(githubApp ? ['github'] : [])];
+    const managed = [
+        ...(row.access === 'write' ? row.live_providers : []),
+        ...connections.dismissed,
+        ...(githubApp ? ['github'] : []),
+    ];
     const skillRefusal = resolveClaimSkills(row.skills, executor.claimEnv, {
         managed,
         repo: row.repo,
@@ -681,6 +662,7 @@ export async function claimJob(
     return claimNextCandidate(ctx, worker, leaseSeconds, {
         refusal: options.refusal ?? { global: false },
         takeoverOnly: options.takeoverOnly ?? false,
+        readOnlyRuns: options.readOnlyRuns ?? false,
     });
 }
 
@@ -881,10 +863,11 @@ async function resolveClaimWorkflow(
     const snapshot = row.mode === OBJECTIVE_MODE ? null : await readSnapshot(tx, orgId, rootJobId);
     const resolved = resolveClaimPublish(snapshot, row.workflow_node, gates);
     // A replay never publishes and runs no helper steps: the gates and the agent turn stay.
-    const isReplay = row.replay_start_revision !== null;
-    const published = isReplay ? { ...resolved, publish: false } : resolved;
+    // Nor does a read-only run, whose gates are already absent (`prepareCandidate`).
+    const sealed = row.replay_start_revision !== null || row.access !== 'write';
+    const published = sealed ? { ...resolved, publish: false } : resolved;
     const planInput = { rootJobId, workflowNode: row.workflow_node, snapshot, prs };
-    const helperPlans = isReplay ? undefined : await resolveClaimHelperPlans(tx, planInput);
+    const helperPlans = sealed ? undefined : await resolveClaimHelperPlans(tx, planInput);
     const promptInput = claimPromptInput(row, snapshot, helperPlans);
     return {
         ...published,

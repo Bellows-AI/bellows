@@ -91,9 +91,9 @@ An agent is a saved prompt with its own repositories and executor. `invoke_agent
 
 | Tool | What it does | Key inputs |
 | --- | --- | --- |
-| `list_agents` | Lists the saved agents with their repositories, executor and the `params` each declares. Never the prompt template | `limit`, `cursor` |
+| `list_agents` | Lists the saved agents with their repositories, executor, `access` and the `params` each declares. Never the prompt template | `limit`, `cursor` |
 | `get_agent_invocation` | Reads one invocation: `status` (`queued`, `running`, `succeeded`, `failed`, `blocked`, `question` or `canceled`), the task, summary, pull request and reply state | `agent`, `invocationId` |
-| `invoke_agent` | Starts a task from an agent and returns `invocation_id` and `task_id`. Retry a lost answer with the same `dedupeKey` to get the same invocation (`replayed: true`) | `agent` (uuid or slug) required; `input`, `repo`, `baseBranch`, `dedupeKey` |
+| `invoke_agent` | Starts a task from an agent and returns `invocation_id` and `task_id`. Retry a lost answer with the same `dedupeKey` to get the same invocation (`replayed: true`) | `agent` (uuid or slug) required; `input`, `repo`, `baseBranch`, `revision` (a read-only agent only), `dedupeKey` |
 
 ## Example conversations
 

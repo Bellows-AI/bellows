@@ -242,6 +242,12 @@ describe('the publish relay: what an attempt may publish', () => {
         expect(calls.published).toEqual([]);
     });
 
+    it('is forbidden to a read-only run and runs no step', async () => {
+        const { relay, calls } = relayFor({ job: { access: 'read', publish: false } });
+        await expect(relay.publish()).resolves.toBe('forbidden');
+        expect(calls.published).toEqual([]);
+    });
+
     it.each(['stopped', 'lost', 'removed', 'draining', 'finished'] as const)(
         'publishes nothing once the attempt is %s',
         async (flag) => {

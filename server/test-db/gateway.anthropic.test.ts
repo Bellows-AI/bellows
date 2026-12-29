@@ -16,9 +16,10 @@ import { createUserExecutorStore } from '../src/db/user-executor-store.js';
 import type { GatewayConfig } from '../src/gateway/gateway-config.js';
 import { isRefusal } from '../src/gateway/gateway-route.js';
 import { createAnthropicRoute } from '../src/gateway/routes/anthropic.js';
+import { withoutModelRoute } from '../src/routes/jobs/claim-model-route.js';
 import type { SecretStore } from '../src/secrets/secret-store.js';
 import { GATEWAY_TEST_CONFIG, GATEWAY_TEST_INTEGRATIONS, GATEWAY_TEST_TOKEN } from '../test/helpers-gateway.js';
-import { faultySecrets, testSecretStore } from './env-secrets-harness.js';
+import { faultySecrets, testSecretDeps, testSecretStore } from './env-secrets-harness.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
 import { mustCreate } from './fixtures-jobs.js';
 import { TEST_CONNECTION_KEY, testConnection } from './fixtures-provider-connections.js';
@@ -105,6 +106,7 @@ async function attemptOf(claim: Claim, review = false): Promise<GatewayAttempt> 
         claimSeq: Number(row.claim_seq),
         review,
         isReplay: false,
+        readOnlyRun: false,
         agent: false,
     };
 }
@@ -224,5 +226,27 @@ describe.skipIf(!enabled)('the anthropic route over the claim stores', () => {
             code: 'unavailable',
             reason: 'provider-unavailable',
         });
+    });
+});
+
+/**
+ * A claim whose executor type is null (no profile, or one removed) still runs the default Claude image, so the claim
+ * the driver receives must carry no model credential even when a stored env row names one.
+ */
+describe.skipIf(!enabled)('a claim with no executor type', () => {
+    it('reaches the driver with no model credential from the stored env', async () => {
+        const env = createEnvVarStore({ sql: db.sql, orgId: ORG, ...testSecretDeps(db.sql) });
+        await env.replaceOrg(ALICE, [
+            { name: 'ANTHROPIC_API_KEY', value: 'sk-stored', isSecret: true },
+            { name: 'MEMBER_VAR', value: 'v', isSecret: false },
+        ]);
+        const jobs = jobStoreOf({ sql: db.sql, orgId: ORG, env });
+        await mustCreate(jobs.create('echo hi', ALICE, { repo: null, executor: null }));
+
+        const claim = await jobs.claim('w1', LEASE_SECONDS);
+
+        expect(claim?.executorType).toBeNull();
+        expect(claim?.gatewayToken).toBeTruthy();
+        expect(withoutModelRoute(claim!).env).toEqual({ MEMBER_VAR: 'v' });
     });
 });

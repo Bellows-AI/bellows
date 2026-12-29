@@ -3,6 +3,7 @@ import type { Sql } from 'postgres';
 import { createAttemptOfGatewayToken } from '../src/db/attempt-of-gateway-token.js';
 
 const TOKEN = `gwt_${'A'.repeat(43)}`;
+const READ_ONLY_TOKEN = `gwt_ro_${'A'.repeat(43)}`;
 
 const stubOf = (rows: unknown[]) => {
     const counter = { calls: 0 };
@@ -38,6 +39,7 @@ describe('attempt of gateway token', () => {
             claim_seq: '1',
             review: false,
             agent: false,
+            read_only_run: false,
             replay_scope: false,
             current: 't',
             running: true,
@@ -48,7 +50,15 @@ describe('attempt of gateway token', () => {
     });
 
     it('rejects a row that does not say whether an agent started the thread', async () => {
-        const row = { claim_seq: '1', review: false, replay_scope: false, current: true, running: true, live: true };
+        const row = {
+            claim_seq: '1',
+            review: false,
+            replay_scope: false,
+            read_only_run: false,
+            current: true,
+            running: true,
+            live: true,
+        };
         await expect(createAttemptOfGatewayToken({ sql: stubOf([row]).sql })(TOKEN)).rejects.toThrow('non-boolean');
     });
 
@@ -63,6 +73,7 @@ describe('attempt of gateway token', () => {
             claim_seq: '1',
             review: false,
             agent: false,
+            read_only_run: false,
             current: true,
             running: true,
             live: true,
@@ -79,5 +90,24 @@ describe('attempt of gateway token', () => {
         });
         const malformed = stubOf([{ ...liveRow, replay_scope: 't' }]);
         await expect(createAttemptOfGatewayToken({ sql: malformed.sql })(TOKEN)).rejects.toThrow('non-boolean');
+    });
+
+    it('answers readOnlyRun from the thread root, and throws on a missing or non-boolean flag', async () => {
+        const row = {
+            claim_seq: '1',
+            review: false,
+            agent: true,
+            replay_scope: false,
+            current: true,
+            running: true,
+            live: true,
+        };
+        const answer = (over: object) =>
+            createAttemptOfGatewayToken({ sql: stubOf([{ ...row, ...over }]).sql })(READ_ONLY_TOKEN);
+        await expect(answer({ read_only_run: true })).resolves.toMatchObject({ ok: true, readOnlyRun: true });
+        await expect(answer({ read_only_run: false })).resolves.toMatchObject({ ok: true, readOnlyRun: false });
+        for (const over of [{}, { read_only_run: null }, { read_only_run: 'read' }]) {
+            await expect(answer(over)).rejects.toThrow('non-boolean');
+        }
     });
 });

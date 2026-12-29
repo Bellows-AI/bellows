@@ -6,6 +6,7 @@ import { onTarget, type TaskClaim } from './caller-claim.js';
 import type { JobActionStore } from './job-store-action-types.js';
 import type { Fragment, TransactionSql } from 'postgres';
 import { stopReviewsOf, stopRows } from './job-store-rows.js';
+import { isReadOnlyRow } from './job-store-read-only.js';
 import { keyRejectionTarget, markBudgetExhausted, markKeyRejected } from './job-store-key-rejected.js';
 import { interruptionsSpent, releaseOpen } from './job-store-interruption-budget.js';
 import { settleIfMergeClosed } from './job-store-merge.js';
@@ -136,6 +137,7 @@ export async function suspendJob(
 /**
  * How long a blocked hand-back defers the next claim: the claim could not start because a
  * leftover of an earlier claim is still terminating, so an immediate re-claim would only meet it again.
+ * A deferred one waits alike, for the remote or the board that did not answer for a read-only run's commit.
  */
 export const BLOCKED_RETRY_SECONDS = 60;
 
@@ -161,6 +163,7 @@ export async function interruptJob(
         claimSeq = null,
         refused = false,
         blocked = false,
+        deferred = false,
         requirement = false,
         nodeLoss = false,
         daemonLoss = false,
@@ -179,12 +182,13 @@ export async function interruptJob(
     // and this one keeps its lease. A Stop already stamped wins over a release, as over a suspend.
     // An attempt already recorded (handed over, or expired and recorded by the claim that took it
     // over, then adopted) is one disruption: refunded once.
-    const entryOf = (keyRejected: boolean) =>
+    const entryOf = (keyRejected: boolean, waits: boolean) =>
         sql.json({
             reason,
             at: new Date().toISOString(),
             ...(keyRejected ? { [refusalFlag]: true } : {}),
             ...(blocked ? { blocked: true } : {}),
+            ...(waits ? { deferred: true } : {}),
             ...(requirement ? { requirement: true } : {}),
             ...(nodeLoss ? { nodeLoss: true } : {}),
             ...(daemonLoss ? { daemonLoss: true } : {}),
@@ -194,8 +198,8 @@ export async function interruptJob(
     // A dockerd loss after two in a row is recorded as an ordinary interruption, unrefunded (`REPEATED_DAEMON_LOSS_NOTE`).
     const repeated = sql`(${release && daemonLoss} and coalesce(interruptions -> -1 ->> 'daemonLoss' = 'true'
         and interruptions -> -2 ->> 'daemonLoss' = 'true', false))`;
-    const recordedEntryOf = (keyRejected: boolean) => {
-        const entry = entryOf(keyRejected);
+    const recordedEntryOf = (keyRejected: boolean, waits: boolean) => {
+        const entry = entryOf(keyRejected, waits);
         return sql`case when ${repeated} then (${entry}::jsonb - 'nodeLoss') || jsonb_build_object(
         'refunded', false, 'reason', ${reason + REPEATED_DAEMON_LOSS_NOTE}::text) else ${entry}::jsonb end`;
     };
@@ -221,6 +225,7 @@ export async function interruptJob(
             release,
             claimSeq,
             blocked,
+            ...(deferred ? { deferred } : {}),
             requirement,
             nodeLoss,
             daemonLoss,
@@ -239,7 +244,9 @@ export async function interruptJob(
         });
         const keyRejected = rejection.attributed;
         const open = openOf(keyRejected);
-        const recordedEntry = recordedEntryOf(keyRejected);
+        // Only a read-only run waits for its commit; of any other the flag says nothing, and the release is an ordinary one.
+        const waits = release && deferred && (await isReadOnlyRow(tx, orgId, id));
+        const recordedEntry = recordedEntryOf(keyRejected, waits);
         const cause = interruptionCause({
             release,
             nodeLoss,
@@ -266,7 +273,7 @@ export async function interruptJob(
                                                else superseded_lease_tokens end,
                 lease_token      = case when ${release} then null else lease_token end,
                 lease_expires_at = case when ${release} then now() else lease_expires_at end,
-                claim_deferred_until = case when ${release && blocked}
+                claim_deferred_until = case when ${(release && blocked) || waits}
                     then now() + make_interval(secs => ${BLOCKED_RETRY_SECONDS}::int) else claim_deferred_until end,
                 cancel_requested_at = case when ${release} then null else cancel_requested_at end,
                 attempts         = case when ${repeated} then attempts else greatest(attempts - 1, 0) end,

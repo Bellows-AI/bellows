@@ -1,4 +1,5 @@
 import { ERROR_CODES } from '@factory-ai/core/contract';
+import { sealedRunOf } from '../../db/attempt-of-gateway-token.js';
 import { type GatewayRefusal, type GatewayRequest, type GatewayRoute, upstreamUrl } from '../gateway-route.js';
 
 const DEFAULT_API_URL = 'https://api.github.com';
@@ -12,8 +13,6 @@ const REPO_NOT_ALLOWED = 'This task may use GitHub for its own repository only. 
 const PATH_NOT_ALLOWED = 'This GitHub API path is not served to a task. Do not retry.';
 const NO_APP = 'This gateway holds no GitHub installation for the task, so it serves no GitHub API.';
 
-const REPLAY_READ_ONLY = 'A replay may read GitHub but not write to it. Do not retry.';
-const REVIEW_READ_ONLY = 'A review may read GitHub but not write to it. Do not retry.';
 const READ_METHODS = new Set(['GET', 'HEAD']);
 
 const refuse = (status: number, code: string, message: string): GatewayRefusal => ({
@@ -52,9 +51,9 @@ function apiPathOf({ method, path }: GatewayRequest, repo: string): string | Gat
 export const githubRoute: GatewayRoute = {
     id: 'github',
     resolve: async (request, attempt, deps) => {
-        const readOnly = attempt.review || attempt.isReplay;
-        if (readOnly && (request.path === GRAPHQL_PATH || !READ_METHODS.has(request.method))) {
-            const message = attempt.review ? REVIEW_READ_ONLY : REPLAY_READ_ONLY;
+        const sealed = sealedRunOf(attempt);
+        if (sealed !== null && (request.path === GRAPHQL_PATH || !READ_METHODS.has(request.method))) {
+            const message = `A ${sealed} may read GitHub but not write to it. Do not retry.`;
             return refuse(HTTP_FORBIDDEN, ERROR_CODES.FORBIDDEN, message);
         }
         if (attempt.repo === null) return refuse(HTTP_FORBIDDEN, 'NO_REPO', NO_REPO);

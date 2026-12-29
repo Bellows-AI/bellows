@@ -349,6 +349,13 @@ export function leaseLost(reply: FastifyReply) {
     return reply.code(HTTP_CONFLICT).send({ error: 'Lease lost', code: ERROR_CODES.LEASE_LOST });
 }
 
+/** A write a read-only run may not make, asked for under its own lease. */
+export function refuseReadOnlyRun(reply: FastifyReply) {
+    return reply
+        .code(HTTP_FORBIDDEN)
+        .send({ error: 'A read-only run may not do this. Do not retry.', code: ERROR_CODES.FORBIDDEN });
+}
+
 /** A settle under a lease whose attempt staged another conclusion: that one is its outcome. */
 export function conclusionConflict(reply: FastifyReply) {
     return reply

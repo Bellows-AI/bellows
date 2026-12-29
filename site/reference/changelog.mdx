@@ -5,6 +5,11 @@ description: "What changed in each Bellows release, in plain words."
 
 User-facing changes only. Self-hosting upgrade notes live in the release notes on [GitHub](https://github.com/Bellows-AI/bellows/releases).
 
+<Update label="Unreleased">
+  **New**
+  - **Read-only agents.** Set an agent to read-only and its tasks can look but publish nothing: no push, pull request, connection or environment variable. See [Read-only agents](/guides/agents#read-only-agents). Self-hosted: upgrade every driver first, those on separate hosts included. Until then the tasks of a read-only agent stay queued.
+</Update>
+
 <Update label="v0.1.19" description="2026-12-28">
   **Improved**
   - **A quieter dashboard.** Colour and badges are left for what needs you, page texts are shorter, and in the task and agent lists the whole row opens the detail page.

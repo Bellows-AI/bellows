@@ -6,6 +6,7 @@
 
 import { lockRunningAttempt } from './job-store-rows.js';
 import type { JobStoreContext } from './job-store-context.js';
+import { threadAccess } from './job-store-read-only.js';
 
 export const PR_OPERATIONS = ['created', 'reused'] as const;
 export type PrOperationKind = (typeof PR_OPERATIONS)[number];
@@ -24,13 +25,13 @@ export interface PrOperationWrite {
 export interface PrOperationStore {
     /**
      * Records one operation under the attempt's lease. Idempotent on `operationId`: the first write
-     * wins and a replay changes nothing.
+     * wins and a replay changes nothing. `read_only`: the run may publish nothing, so there is none to record.
      */
     writePrOperation(
         id: string,
         leaseToken: string,
         operation: PrOperationWrite
-    ): Promise<{ result: 'ok' | 'lost' | 'missing' }>;
+    ): Promise<{ result: 'ok' | 'lost' | 'missing' | 'read_only' }>;
 }
 
 export async function writePrOperation(
@@ -43,6 +44,7 @@ export async function writePrOperation(
     return sql.begin(async (tx) => {
         const row = await lockRunningAttempt(tx, orgId, id, leaseToken);
         if ('result' in row) return row;
+        if ((await threadAccess(tx, orgId, row.root_job_id)) !== 'write') return { result: 'read_only' };
         await tx`
             insert into job_pr_operation (org_id, job_id, operation_id, claim_seq, operation, repo, pr_number, pr_url, branch)
             values (

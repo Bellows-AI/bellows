@@ -1,4 +1,4 @@
-import type { JobMode } from '@factory-ai/core/contract';
+import type { AgentAccess, JobMode } from '@factory-ai/core/contract';
 import type { TransactionSql } from 'postgres';
 import { effectiveAttachments } from './job-store-attachments.js';
 import type { HiddenSkill, PinnedSkill } from './job-store-skill-pin.js';
@@ -46,6 +46,8 @@ export interface ClaimCandidateRow {
     replay_start_revision: string | null;
     /** The thread root's recorded start commit (190); null until the first starting sync reports it. */
     start_revision: string | null;
+    /** The thread root's access (199), read in the same RETURNING: `read` is a run that may write nothing outside. */
+    access: AgentAccess;
     /** Whether this attempt's loss retires the job: attempts and interruption budget spent. */
     last_attempt: boolean;
     /** Whether this claim continues, in its session, the interrupted attempt it supersedes. */
@@ -58,15 +60,17 @@ export interface ClaimCandidateRow {
 /** What `resolveClaimWorkflow` reads of the claimed row. */
 export type ClaimWorkflowRow = Pick<
     ClaimCandidateRow,
-    'workflow_node' | 'workflow_name' | 'mode' | 'skills' | 'command' | 'repo' | 'replay_start_revision'
+    'workflow_node' | 'workflow_name' | 'mode' | 'skills' | 'command' | 'repo' | 'replay_start_revision' | 'access'
 >;
 
 export const rootRowClaimFields = (
     row: ClaimCandidateRow
-): Pick<Claim, 'finishRounds' | 'replayStartRevision' | 'startRevision'> => ({
+): Pick<Claim, 'finishRounds' | 'replayStartRevision' | 'startRevision' | 'access'> => ({
     ...(row.finish_rounds !== null ? { finishRounds: row.finish_rounds } : {}),
     ...(row.replay_start_revision !== null ? { replayStartRevision: row.replay_start_revision } : {}),
     ...(row.start_revision !== null ? { startRevision: row.start_revision } : {}),
+    // A read-only claim always says which commit, an explicit null while none is recorded.
+    ...(row.access === 'write' ? {} : { access: row.access, startRevision: row.start_revision }),
 });
 
 /**

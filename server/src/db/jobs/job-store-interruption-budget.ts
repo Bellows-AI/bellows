@@ -27,7 +27,8 @@ export const NODE_LOSS_WINDOW_MS = 21_600_000;
  * person, so it is too, as is a hand-back of a suspended organization's attempt and one attributed to a provider
  * refusal (a rejected key, a used-up budget: the held queue bounds it, and a replaced key makes the task runnable); a node loss or an expired lease is
  * the platform's, so it has its own bound. Only interruptions inside
- * `INTERRUPTION_WINDOW_MS` count; an `at` that does not parse counts as spent.
+ * `INTERRUPTION_WINDOW_MS` count; an `at` that does not parse counts as spent. A deferred hand-back counts over
+ * `NODE_LOSS_WINDOW_MS`: tries that each wait out the sync's deadline would never fill the shorter window.
  * The cutoff is bound per call from the process clock that wrote each `at`, never DB now().
  */
 const poisonSpent = (q: Sql | TransactionSql): Fragment => q`(
@@ -38,7 +39,9 @@ const poisonSpent = (q: Sql | TransactionSql): Fragment => q`(
       and spent ->> 'providerKeyRejected' is distinct from 'true'
       and spent ->> 'providerBudgetExhausted' is distinct from 'true'
       and case when spent ->> 'at' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+(Z|[+-][0-9]{2}(:?[0-9]{2})?)$'
-          then (spent ->> 'at')::timestamptz > ${new Date(Date.now() - INTERRUPTION_WINDOW_MS)} else true end
+          then (spent ->> 'at')::timestamptz > case when spent ->> 'deferred' = 'true'
+              then ${new Date(Date.now() - NODE_LOSS_WINDOW_MS)}::timestamptz
+              else ${new Date(Date.now() - INTERRUPTION_WINDOW_MS)}::timestamptz end else true end
 ) >= ${INTERRUPTION_BUDGET}`;
 
 /**

@@ -186,6 +186,7 @@ const attempt = (over: Partial<GatewayAttempt>): Awaited<ReturnType<AttemptOfGat
     claimSeq: 1,
     review: false,
     isReplay: false,
+    readOnlyRun: false,
     agent: false,
     ...over,
 });
@@ -198,6 +199,7 @@ const RUNS: Record<string, Awaited<ReturnType<AttemptOfGatewayToken>>> = {
     review: attempt({ review: true }),
     replay_review: attempt({ review: true, isReplay: true }),
     agent: attempt({ agent: true }),
+    read_only: attempt({ readOnlyRun: true }),
     agent_replay: attempt({ agent: true, isReplay: true }),
     agent_with_repo: attempt({ agent: true, repo: 'acme/web', rootRepo: 'acme/web' }),
     task: attempt({ repo: 'acme/web', rootRepo: 'acme/web' }),
@@ -261,6 +263,7 @@ describe('which run may use the board, through the gateway and the board', () =>
         ['agent', HTTP_FORBIDDEN],
         ['agent_replay', HTTP_FORBIDDEN],
         ['agent_with_repo', HTTP_FORBIDDEN],
+        ['read_only', HTTP_FORBIDDEN],
         ['task', HTTP_FORBIDDEN],
         ['ended', HTTP_UNAUTHORIZED],
         ['moving', HTTP_SERVICE_UNAVAILABLE],

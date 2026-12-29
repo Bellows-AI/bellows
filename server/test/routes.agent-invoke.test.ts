@@ -158,6 +158,45 @@ describe('POST /api/agents/:id/invoke', () => {
         expect(changed.json().code).toBe(ERROR_CODES.DEDUPE_KEY_REUSED);
     });
 
+    it('takes a revision for a read-only agent, and refuses it for any other', async () => {
+        const revision = 'a'.repeat(40);
+        const readOnly = await boot({ agents: [agentViewOf({ access: 'read' })] });
+        const post = (on: Awaited<ReturnType<typeof boot>>, payload: object) =>
+            on.app.inject({
+                method: 'POST',
+                url: invokePath(on.agent),
+                payload: { input: { issue: 'x' }, ...payload },
+                headers: { cookie: on.cookie },
+            });
+        const first = await post(readOnly, { revision, dedupe_key: 'k1' });
+        expect(first.statusCode).toBe(HTTP_ACCEPTED);
+        expect(readOnly.jobs.invoked[0]).toMatchObject({ revision });
+        expect((await post(readOnly, { revision, dedupe_key: 'k1' })).json()).toMatchObject({ replayed: true });
+        const other = await post(readOnly, { revision: 'b'.repeat(40), dedupe_key: 'k1' });
+        expect([other.statusCode, other.json().code]).toEqual([HTTP_CONFLICT, ERROR_CODES.DEDUPE_KEY_REUSED]);
+        expect((await post(readOnly, { revision: 'main' })).json().code).toBe('BAD_REVISION');
+
+        const writable = await boot();
+        const refused = await post(writable, { revision });
+        expect([refused.statusCode, refused.json().code]).toEqual([400, 'BAD_REVISION']);
+        expect(writable.jobs.invoked).toHaveLength(0);
+        expect((await post(writable, {})).statusCode).toBe(HTTP_ACCEPTED);
+        expect(writable.jobs.invoked[0]).toMatchObject({ revision: null });
+    });
+
+    it('changes neither the workflow, the executor nor the access an invocation names', async () => {
+        const on = await boot({ agents: [agentViewOf({ access: 'read' })] });
+        const response = await on.app.inject({
+            method: 'POST',
+            url: invokePath(on.agent),
+            payload: { input: { issue: 'x' }, access: 'write', executor: 'other', workflow: 'w', workflowId: 'w' },
+            headers: { cookie: on.cookie },
+        });
+        expect(response.statusCode).toBe(HTTP_ACCEPTED);
+        expect(on.jobs.invoked[0]).toMatchObject({ workflow: null, snapshot: { executor: 'default', workflow: null } });
+        expect(JSON.stringify(on.jobs.invoked[0])).not.toContain('other');
+    });
+
     it('maps every refusal to its status and code', async () => {
         const disabled = agentViewOf({ slug: 'off', enabled: false });
         const first = agentViewOf();
