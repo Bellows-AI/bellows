@@ -1,5 +1,5 @@
 import { ADMIN_ROLE } from '@factory-ai/core/contract';
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { readOrgDelegation, writeOrgDelegation } from '../api/orgDelegation.js';
 import type { Session } from '../api/useSession.js';
 import { Skeleton } from '../components/Skeleton.js';
@@ -23,9 +23,17 @@ export function DelegationSection({ session }: { session: Session | null }) {
     const [busy, setBusy] = useState(false);
     const isAdmin = session?.role === ADMIN_ROLE;
 
+    // One read at a time, and a write supersedes the reads that began before it: a late answer never resets the switch.
+    const reading = useRef(false);
+    const epoch = useRef(0);
+
     /** Reads the setting. A failure leaves the value unknown; `keepError` keeps the sentence of the write that led here. */
-    const read = async (signal?: AbortSignal, keepError = false) => {
+    const read = async ({ signal, keepError = false }: { signal?: AbortSignal; keepError?: boolean } = {}) => {
+        const began = epoch.current;
+        reading.current = true;
         const result = await readOrgDelegation(signal);
+        reading.current = false;
+        if (began !== epoch.current) return;
         if (result.ok) {
             setEnabled(result.enabled);
             if (!keepError) setError(null);
@@ -37,13 +45,15 @@ export function DelegationSection({ session }: { session: Session | null }) {
 
     useEffect(() => {
         const controller = new AbortController();
-        void read(controller.signal);
+        void read({ signal: controller.signal });
         return () => controller.abort();
     }, []);
 
     const change = async (next: boolean) => {
         setBusy(true);
+        epoch.current += 1;
         const result = await writeOrgDelegation(next);
+        epoch.current += 1;
         if (result.ok) {
             setEnabled(result.enabled);
             setError(null);
@@ -57,10 +67,14 @@ export function DelegationSection({ session }: { session: Session | null }) {
                 result.status >= HTTP_SERVER_ERROR
             ) {
                 setEnabled(null);
-                await read(undefined, true);
+                await read({ keepError: true });
             }
         }
         setBusy(false);
+    };
+
+    const retry = () => {
+        if (!reading.current) void read();
     };
 
     return (
@@ -69,7 +83,7 @@ export function DelegationSection({ session }: { session: Session | null }) {
             {error ? <StateNote state="error">{error}</StateNote> : null}
             {enabled === null ? (
                 error ? (
-                    <button type="button" className="tertiary" onClick={() => void read()}>
+                    <button type="button" className="tertiary" onClick={retry}>
                         Try again
                     </button>
                 ) : (

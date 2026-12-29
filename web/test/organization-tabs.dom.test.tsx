@@ -110,6 +110,8 @@ interface DelegationState {
     enabled: boolean;
     readFails?: boolean;
     writeAnswer?: 'lost' | { status: number; body?: unknown };
+    /** Holds the next read until this settles, then answers it with the setting as it was asked. */
+    hold?: Promise<unknown> | undefined;
 }
 
 function stubDelegationBoard(state: DelegationState, role?: typeof MEMBER_ROLE): FetchCall[] {
@@ -125,6 +127,11 @@ function stubDelegationBoard(state: DelegationState, role?: typeof MEMBER_ROLE):
                 if (state.writeAnswer) return state.writeAnswer;
                 state.enabled = wanted;
                 return { enabled: state.enabled };
+            }
+            if (state.hold) {
+                const held = state.hold;
+                state.hold = undefined;
+                return held;
             }
             return state.readFails ? { status: 503, body: { error: 'database down' } } : { enabled: state.enabled };
         })
@@ -196,5 +203,27 @@ describe('task delegation on the Organization page', () => {
         fireEvent.click(await screen.findByRole('switch', { name: /may start other tasks/ }));
         expect(await screen.findByText(/Admins only/)).toBeTruthy();
         expect((screen.getByRole('switch') as HTMLInputElement).checked).toBe(true);
+    });
+
+    it('allows one read at a time: clicking Try again twice sends one read, and its answer is shown', async () => {
+        const state: DelegationState = { enabled: false, readFails: true };
+        const calls = stubDelegationBoard(state);
+        let answer: (reply: unknown) => void = () => undefined;
+        const held = new Promise((resolve) => {
+            answer = resolve;
+        });
+        open();
+        const retry = await screen.findByRole('button', { name: 'Try again' });
+        const reads = () => calls.filter((call) => call.url === ADDRESS && call.method === 'GET').length;
+        const before = reads();
+        state.readFails = false;
+        state.hold = held;
+        fireEvent.click(retry);
+        fireEvent.click(retry);
+        await waitFor(() => expect(reads()).toBe(before + 1));
+        answer({ enabled: false });
+        const toggle = await screen.findByRole('switch', { name: /may start other tasks/ });
+        expect((toggle as HTMLInputElement).checked).toBe(false);
+        expect(reads()).toBe(before + 1);
     });
 });

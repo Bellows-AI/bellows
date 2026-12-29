@@ -1596,3 +1596,38 @@ describe('a bridged caller carries scopes the route class is checked against', (
         expect(response.statusCode).toBe(HTTP_CREATED);
     });
 });
+
+describe('PUT /api/org/delegation: class none, role admin, as every other write under /api/org', () => {
+    const URL = '/api/org/delegation';
+    const REACHED = [HTTP_UNAUTHORIZED, HTTP_FORBIDDEN];
+
+    it("reaches the handler with an administrator's personal token and full-access API token", async () => {
+        const store = memoryAuthStore();
+        const admin = store.seedMember(ORG, 'octocat', 'admin');
+        const mat = 'mat_api-audience-delegation';
+        const server = await build(githubAuth(), store, undefined, {
+            oauth: oauthFor(admin, mat, API_RESOURCE, ['factory:full']),
+        });
+        const fat = store.seedAccessToken(ORG, 'personal', { userId: admin.user.id });
+        for (const token of [fat, mat]) {
+            const response = await inject(server, 'PUT', URL, { headers: { authorization: `Bearer ${token}` } });
+            expect(REACHED, token.slice(0, 4)).not.toContain(response.statusCode);
+        }
+    });
+
+    it("refuses a member's personal token, a token with fewer scopes and a task's token", async () => {
+        const store = memoryAuthStore();
+        const member = store.seedMember(ORG, 'member');
+        const fat = store.seedAccessToken(ORG, 'personal', { userId: member.user.id });
+        const server = await build(githubAuth(), store);
+        const asMember = await inject(server, 'PUT', URL, { headers: { authorization: `Bearer ${fat}` } });
+        expect(asMember.statusCode).toBe(HTTP_FORBIDDEN);
+        for (const scopes of [['factory:read'], ['factory:read', 'factory:write']] as const) {
+            const admin = { ...store.seedMember(ORG, `scoped-${scopes.length}`, 'admin'), scopes };
+            const scoped = await inject(server, 'PUT', URL, { Request: bridgedRequestClass(admin) });
+            expect(scoped.statusCode, scopes.join(' ')).toBe(HTTP_FORBIDDEN);
+        }
+        const task = await inject(server, 'PUT', URL, { headers: { authorization: `Bearer gwt_${'a'.repeat(43)}` } });
+        expect(task.statusCode).toBe(HTTP_UNAUTHORIZED);
+    });
+});
