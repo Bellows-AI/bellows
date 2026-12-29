@@ -358,6 +358,98 @@ describe.skipIf(!enabled)('a task and everything below it', () => {
     });
 });
 
+/** A tree of three settled tasks, the middle one below the first and the last below the middle. */
+const tree = async (): Promise<[string, string, string]> => {
+    const top = await thread(org, 30 * DAY);
+    const mid = await childOf(org, top, 30 * DAY);
+    const leaf = await childOf(org, mid, 30 * DAY);
+    return [top, mid, leaf];
+};
+const stamps = async () => (await db.sql`select 1 from thread_expiry where rows_deleted_at is null`).length;
+
+describe.skipIf(!enabled)('the deletion of a tree', () => {
+    it('a missing, null or malformed answer at the deletion start deletes nothing', async () => {
+        await settle(org, 7);
+        const answers: unknown[][] = [[], [{ n: 3, ok: null }], [{}]];
+        for (const answer of answers) {
+            const all = await tree();
+            const garbled = new Proxy(db.sql, {
+                get(target, prop, receiver) {
+                    if (prop !== 'begin') return Reflect.get(target, prop, receiver) as unknown;
+                    return (run: (tx: unknown) => Promise<unknown>) =>
+                        target.begin((tx) =>
+                            run(
+                                new Proxy(tx, {
+                                    apply(inner, self, args: unknown[]) {
+                                        const text = ((args[0] as readonly string[] | undefined) ?? []).join('');
+                                        if (text.includes('bool_and') && text.includes('review_of is null')) {
+                                            return Promise.resolve(answer);
+                                        }
+                                        return Reflect.apply(inner, self, args) as unknown;
+                                    },
+                                })
+                            )
+                    );
+                },
+            });
+            await pass({ sql: garbled as typeof db.sql });
+            for (const id of all) expect(await present(id), JSON.stringify(answer)).toBe(true);
+            await db.sql`delete from thread_expiry`;
+            await db.sql`delete from job where id = any(${all}::uuid[])`;
+        }
+    });
+
+    it('a unit whose rows are already gone is finished', async () => {
+        await settle(org, 7);
+        const all = await tree();
+        await pass({ writeDrainMs: 60_000 });
+        expect(await stamps()).toBe(3);
+        await db.sql`update job set orchestrator_root_job_id = null where id = any(${all}::uuid[])`;
+        await db.sql`delete from job where id = any(${all}::uuid[])`;
+        await pass({ writeDrainMs: 0 });
+        expect(await stamps()).toBe(0);
+        expect(lines.at(-1)).toContain('"expired":1');
+    });
+
+    it('an upgrade between stamp and deletion revives the whole tree', async () => {
+        await settle(org, 7);
+        const all = await tree();
+        await pass({ writeDrainMs: 60_000 });
+        expect(await stamps()).toBe(3);
+        await settle(org, 400);
+        await pass({ writeDrainMs: 0 });
+        expect(await stamps()).toBe(0);
+        for (const id of all) expect(await present(id)).toBe(true);
+    });
+
+    it('a task that appeared below the unit after its stamp revives it, and goes on its own', async () => {
+        await settle(org, 7);
+        const [top, mid, leaf] = await tree();
+        await pass({ writeDrainMs: 60_000 });
+        const late = await childOf(org, leaf, 30 * DAY);
+        await pass({ writeDrainMs: 0 });
+        // The unit no longer holds everything below its roots: it is revived, never deleted around the late task.
+        for (const id of [top, mid, leaf]) expect(await present(id)).toBe(true);
+        expect(await stamps()).toBe(0);
+        expect(await present(late)).toBe(false);
+        await pass();
+        for (const id of [top, mid, leaf]) expect(await present(id)).toBe(false);
+    });
+
+    it('one failed object delete keeps every row of the tree, and the next pass finishes', async () => {
+        await settle(org, 7);
+        const all = await tree();
+        await chunkOf(org, all[0]);
+        await chunkOf(org, all[2]);
+        await pass({ objects: { ...objects, delete: () => Promise.reject(new Error('store down')) } });
+        for (const id of all) expect(await present(id)).toBe(true);
+        expect(await stamps()).toBe(3);
+        await pass();
+        for (const id of all) expect(await present(id)).toBe(false);
+        expect(await objectsUnder(org)).toEqual([]);
+    });
+});
+
 describe.skipIf(!enabled)('what is deleted and what is kept', () => {
     it('deletes the thread’s objects, index rows and PR links, queues its volume reclaim, and keeps audit and usage', async () => {
         await settle(org, 7);

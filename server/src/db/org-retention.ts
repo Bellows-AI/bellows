@@ -388,14 +388,32 @@ async function expireObjects(pass: OrgPass, unit: Unit, jobIds: readonly string[
     return null;
 }
 
-/** Every thread root of the unit (not its reviews) is settled before `cutoff`; false when one is not. */
+/**
+ * The unit still stands as judged: every thread root of it (not its reviews) is settled before `cutoff`, and no task
+ * below one of them is outside the unit. False revives it. Only a confirmed answer decides: no row, a null verdict or
+ * a malformed count throws and destroys nothing; no root left at all (a row step that committed before its stamp was
+ * marked) is nothing to keep.
+ */
 async function unitSettled(sql: Sql | TransactionSql, orgId: string, unit: Unit, cutoff: Fragment): Promise<boolean> {
-    const [row] = await sql<{ ok: boolean | null }[]>`
-        select bool_and(${settledBefore(sql, orgId, sql`r.id`, cutoff)}) as ok
+    const [row] = await sql<{ n: number | null; ok: boolean | null }[]>`
+        select count(*)::int as n, bool_and(${settledBefore(sql, orgId, sql`r.id`, cutoff)}) as ok
         from job r where r.org_id = ${orgId} and r.id = any(${unit.roots}::uuid[]) and r.review_of is null
     `;
-    // No thread root left (a row step that committed before its stamp was marked) is nothing to keep.
-    return row?.ok !== false;
+    if (typeof row?.n !== 'number') throw new Error('unconfirmed unit read');
+    if (row.n === 0) return true;
+    if (typeof row.ok !== 'boolean') throw new Error('unconfirmed unit read');
+    if (!row.ok) return false;
+    const [outside] = await sql<{ n: number }[]>`
+        with recursive below (id) as (
+            select id from job where org_id = ${orgId} and id = any(${unit.roots}::uuid[]) and review_of is null
+            union
+            select j.id from below b join job j on j.org_id = ${orgId} and j.orchestrator_root_job_id = b.id
+            where j.id = j.root_job_id
+        )
+        select count(*)::int as n from below where id <> all(${unit.roots}::uuid[])
+    `;
+    if (typeof outside?.n !== 'number') throw new Error('unconfirmed unit read');
+    return outside.n === 0;
 }
 
 /**
@@ -427,7 +445,24 @@ async function lockUnitThreads(tx: TransactionSql, orgId: string, unit: Unit): P
         `;
         if (still?.ok !== true) throw new ThreadRefusedError();
     }
-    return roots;
+    return deepestFirst(tx, orgId, unit, roots);
+}
+
+/** `roots` ordered by depth in the unit's tree, the deepest first, so no row is removed while a task below it stays. */
+async function deepestFirst(tx: TransactionSql, orgId: string, unit: Unit, roots: readonly string[]): Promise<string[]> {
+    const rows = await tx<{ id: string }[]>`
+        with recursive tree (id, depth) as (
+            select id, 0 from job
+            where org_id = ${orgId} and id = any(${unit.roots}::uuid[]) and review_of is null
+              and (orchestrator_root_job_id is null or orchestrator_root_job_id <> all(${unit.roots}::uuid[]))
+            union
+            select j.id, t.depth + 1 from tree t join job j on j.org_id = ${orgId} and j.orchestrator_root_job_id = t.id
+            where j.id = j.root_job_id and j.id = any(${unit.roots}::uuid[])
+        )
+        select id::text as id from tree order by depth desc, id
+    `;
+    const ordered = rows.map((row) => row.id).filter((id) => roots.includes(id));
+    return [...ordered, ...roots.filter((id) => !ordered.includes(id))];
 }
 
 /** The Remove path refused a stamped thread, or one is no longer settled: the whole row step rolls back. */
