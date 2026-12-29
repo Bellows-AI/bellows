@@ -653,3 +653,56 @@ describe('prepare and launch around the Job POST', () => {
         expect(await endsSoon(pending)).toBe(true);
     });
 });
+
+/*
+ * Task volumes may be ReadWriteOnce, which lets a second pod mount a claim: the thread fence is then the only guard
+ * against two writers. A subtask carries its own thread label and the source's only as `factory.source-thread`, so
+ * neither thread's fence ever waits on, or is released by, the other's pods.
+ */
+describe('the thread fence beside a subtask, on ReadWriteOnce task volumes', () => {
+    const SOURCE = '99999999-9999-4999-8999-999999999999';
+    const rwo = loadDriverConfig({
+        EXECUTOR: 'kubernetes',
+        K8S_NAMESPACE: NS,
+        TASK_VOLUME_ACCESS_MODE: 'ReadWriteOnce',
+    });
+    const listed = (...jobs: string[]) => ({
+        items: jobs.map((id) => ({ metadata: { name: `pod-${id}` }, status: { phase: 'Running' } })),
+    });
+
+    it('lists the thread’s own pods only: no selector names a source thread, and a source thread’s pod is not its own', async () => {
+        const selectors: string[] = [];
+        const { deps } = world(
+            (method, path) => {
+                if (method !== 'GET' || !decodeURIComponent(path).includes('factory.thread=')) return undefined;
+                selectors.push(decodeURIComponent(path));
+                return answer(200, { items: [] });
+            },
+            { config: rwo }
+        );
+        const subtask = { ...job, sourceVolume: { rootJobId: SOURCE, volume: `factory-task-${SOURCE}-1` } } as BoardJob;
+        const { awaitVolumeFree } = await import('../src/k8s/k8s-thread-fence.js');
+        await awaitVolumeFree(deps, subtask, new AbortController().signal);
+        expect(selectors.length).toBeGreaterThan(0);
+        for (const selector of selectors) {
+            expect(selector).toContain(`factory.thread=${subtask.rootJobId ?? subtask.id}`);
+            expect(selector).not.toContain(SOURCE);
+        }
+        expect(rwo.taskVolume.accessMode).toBe('ReadWriteOnce');
+    });
+
+    it('still waits for another runner of its own thread to end, whatever the access mode', async () => {
+        let reads = 0;
+        const { deps } = world(
+            (method, path) => {
+                if (method !== 'GET' || !decodeURIComponent(path).includes('factory.thread=')) return undefined;
+                reads += 1;
+                return answer(200, path.includes('/pods') && reads <= 2 ? listed('other') : { items: [] });
+            },
+            { config: rwo }
+        );
+        const { awaitVolumeFree } = await import('../src/k8s/k8s-thread-fence.js');
+        await awaitVolumeFree(deps, job, new AbortController().signal);
+        expect(reads).toBeGreaterThan(2);
+    });
+});

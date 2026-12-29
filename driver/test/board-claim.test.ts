@@ -44,7 +44,7 @@ describe('parseClaim: the source volume', () => {
         ['an array', [SOURCE]],
         ['no root', {}],
         ['a root that is no string', { rootJobId: 7 }],
-        ['a root that is no uuid', { rootJobId: '../etc' }],
+        ['an empty root', { rootJobId: '' }],
     ])('a source with %s is kept as a fault, never as a source', (_, sourceVolume) => {
         const claim = claimOf({ ...WIRE, sourceVolume });
         expect('sourceVolume' in claim).toBe(false);

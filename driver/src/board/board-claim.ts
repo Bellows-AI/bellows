@@ -3,7 +3,6 @@ import type { ServiceSpec } from '../services/services.js';
 import { connectionOutcomesOf } from './board-connection.js';
 import { skillHiddenFields, skillPinFields } from './board-skills.js';
 import { isExecutorType } from '../executors.js';
-import { UUID } from '../task-volume.js';
 
 /** The claim off the wire: every optional field read defensively, defaulted or dropped (reviewer profiles, the plan, the skill pin). */
 
@@ -127,7 +126,7 @@ export interface ClaimAccess {
 
 /**
  * The claim's source volume, fields of `BoardJob`: the thread whose volume a subtask reads at `/source`. Absent is a
- * run that is no subtask. A field that is present and not an object with a `rootJobId` uuid is no source and says so
+ * run that is no subtask. A field that is present and not an object with a non-empty string `rootJobId` is no source and says so
  * (`sourceVolumeFault`): the run is handed back, never started without it.
  */
 export interface ClaimSource {
@@ -140,7 +139,8 @@ export interface ClaimSource {
 function sourceVolumeOf(value: unknown): ClaimSource {
     if (value === undefined) return {};
     const root = isRecord(value) && !Array.isArray(value) ? value.rootJobId : undefined;
-    return typeof root === 'string' && UUID.test(root)
+    // Whether it is a uuid is the first setup step's to say (`sourceVolumeStep`): this file loads none of the task volume's code.
+    return typeof root === 'string' && root !== ''
         ? { sourceVolume: { rootJobId: root.toLowerCase() } }
         : { sourceVolumeFault: true };
 }
