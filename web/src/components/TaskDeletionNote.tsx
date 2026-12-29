@@ -33,8 +33,8 @@ export function TaskDeletionNote({ jobs }: { jobs: readonly Job[] | null }) {
     if (!day) return null;
     return (
         <p className="muted">
-            Deleted on {commitDate(day.toISOString())}, when the organization’s retention window ends, unless the task
-            runs again.
+            Deleted on {commitDate(day.toISOString())}, when the organization’s retention window ends and every task it
+            started has reached the same age, unless the task runs again.
         </p>
     );
 }
