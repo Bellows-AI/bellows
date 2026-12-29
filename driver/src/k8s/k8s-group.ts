@@ -157,9 +157,10 @@ async function awaitSupervisor(deps: K8sDeps, job: BoardJob, jobName: string): P
         last: PodStartState;
         unproven: string | null;
         affinity: string | null;
+        unscheduled: string | null;
         looping: string | null;
         pod: boolean;
-    } = { last: 'unread', pod: false, unproven: null, affinity: null, looping: null };
+    } = { last: 'unread', pod: false, unproven: null, affinity: null, unscheduled: null, looping: null };
     const contacted = await awaitFirstContact(stepHostOf(deps), job, {
         sleep: deps.sleep,
         signal: ledgerOf(deps).signal(job),
@@ -183,6 +184,7 @@ async function awaitSupervisor(deps: K8sDeps, job: BoardJob, jobName: string): P
                 seen.last = pull.podState;
                 // The latest word only: a pod that got scheduled after all has nothing to say about its volume.
                 seen.affinity = pull.volumeAffinity;
+                seen.unscheduled = pull.unscheduled;
                 // A sidecar crash-looping (a docker class's dockerd) holds the start: the bound names it.
                 seen.looping = pull.crashLooping;
             }
@@ -190,6 +192,13 @@ async function awaitSupervisor(deps: K8sDeps, job: BoardJob, jobName: string): P
     });
     if (contacted) return;
     if (seen.unproven) throw new Error(seen.unproven);
+    // A subtask's pod no node could take within the bound: required beside its source, so no autoscaler helps. A clear
+    // result for the caller (`config`, ended as a failure), never an interruption that would only repeat.
+    if (job.sourceVolume && seen.unscheduled)
+        throw new StartupRefused(
+            `no_room: the subtask could not be placed beside its source within ${GROUP_UP_WAIT_MS}ms: ${seen.unscheduled}`,
+            'config'
+        );
     const looping = seen.looping ? `: ${seen.looping}` : '';
     const why = `the task supervisor of ${jobName} never came up within ${GROUP_UP_WAIT_MS}ms${looping}`;
     if (seen.affinity) {

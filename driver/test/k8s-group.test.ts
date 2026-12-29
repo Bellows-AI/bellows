@@ -6,7 +6,7 @@ import { holderGroupsOf } from '../src/k8s/k8s-group.js';
 import { createKubernetesRunner } from '../src/k8s/k8s-runner.js';
 import type { K8sMethod, K8sRequest, K8sResponse } from '../src/k8s/k8s-transport.js';
 import { StartupRefused } from '../src/startup-cause.js';
-import { TASK_UNSCHEDULABLE_LABEL } from '../src/task-volume.js';
+import { TASK_BOARD_LABEL, TASK_ROOT_LABEL, TASK_UNSCHEDULABLE_LABEL, boardIdentity } from '../src/task-volume.js';
 import { taskVolumeServer } from './fixtures/k8s-apiserver.js';
 import {
     createStepBroker,
@@ -560,6 +560,61 @@ describe('the task group of one attempt', () => {
 
             expect(thrown).toBeInstanceOf(StartupRefused);
             expect(thrown).not.toHaveProperty('nodeLoss');
+        });
+    });
+
+    describe('a subtask pod no node can take beside its source', () => {
+        const SOURCE = '99999999-9999-4999-8999-999999999999';
+        const NO_ROOM = '0/3 nodes are available: 3 Insufficient cpu. no new claims to deallocate.';
+        const unschedulable = (message: string) => ({
+            phase: 'Pending',
+            conditions: [{ type: 'PodScheduled', status: 'False', reason: 'Unschedulable', message }],
+        });
+        /** The sync of a subtask whose source claim exists and whose pod stays Pending; the apiserver's other answers are the cluster's. */
+        async function pendingSubtask(podStatus: unknown, subtask: BoardJob) {
+            const api = cluster({ podStatus });
+            const sourceClaim = {
+                items: [
+                    {
+                        metadata: {
+                            name: `factory-task-${SOURCE}-1`,
+                            uid: 'source-uid',
+                            labels: { [TASK_ROOT_LABEL]: SOURCE, [TASK_BOARD_LABEL]: boardIdentity(config) },
+                        },
+                        spec: { accessModes: ['ReadWriteOnce'] },
+                    },
+                ],
+            };
+            const request: K8sRequest = async (method, path, body) =>
+                method === 'GET' && path.includes('persistentvolumeclaims') && path.includes(SOURCE)
+                    ? json(sourceClaim)
+                    : api.request(method, path, body);
+            const thrown = await runner(request, steps(() => ok(), false).sink)
+                .syncCheckout(subtask, undefined, SESSION)
+                .then(
+                    () => null,
+                    (e: unknown) => e
+                );
+            return { thrown, api };
+        }
+        const subtask = { ...job, sourceVolume: { rootJobId: SOURCE } } as BoardJob;
+
+        it('ends as no_room, a result for the caller, not an interruption that repeats', async () => {
+            const { thrown, api } = await pendingSubtask(unschedulable(NO_ROOM), subtask);
+            expect(thrown).toBeInstanceOf(StartupRefused);
+            expect(thrown).toMatchObject({ startupCause: 'config', message: expect.stringContaining('no_room') });
+            expect(thrown).toMatchObject({ message: expect.stringContaining('Insufficient cpu') });
+            expect(api.created.deletedJobs).toEqual([runnerJobName(job)]);
+        });
+
+        it('is the same bound as ever for a run with no source: transient, never no_room', async () => {
+            const { thrown } = await pendingSubtask(unschedulable(NO_ROOM), job);
+            expect(thrown).toMatchObject({ startupCause: 'transient' });
+        });
+
+        it('is no no_room while the pod is merely starting: only the scheduler’s word counts', async () => {
+            const { thrown } = await pendingSubtask({ phase: 'Pending', containerStatuses: [] }, subtask);
+            expect(thrown).toMatchObject({ startupCause: 'transient' });
         });
     });
 

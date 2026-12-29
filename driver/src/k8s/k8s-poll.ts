@@ -281,6 +281,7 @@ export async function readImagePullStatus(deps: K8sDeps, jobName: string): Promi
             agentStarted,
             agentEnded,
             volumeAffinity: null,
+            unscheduled: null,
             disrupted,
             crashLooping,
         };
@@ -297,6 +298,7 @@ export async function readImagePullStatus(deps: K8sDeps, jobName: string): Promi
         agentStarted,
         agentEnded,
         volumeAffinity: volumeAffinityOf(pod),
+        unscheduled: unscheduledOf(pod),
         disrupted,
         crashLooping,
     };
@@ -323,6 +325,8 @@ export interface ImagePullStatus {
     agentEnded: boolean;
     /** The scheduler's words when the pod is held Pending by its volume's node affinity; else null. */
     volumeAffinity: string | null;
+    /** The scheduler's words when no node can take the pod (`Unschedulable`), whatever the reason; else null. */
+    unscheduled: string | null;
     /** The control plane marked the pod a disruption target, or the kubelet evicted it: it is being taken away. */
     disrupted: boolean;
     /** A container held in CrashLoopBackOff, named in words (`crashLoopingOf`); else null. */
@@ -347,6 +351,18 @@ const volumeAffinityOf = (
     return available && conflicts && Number(available[1]) > 0 && conflicts[1] === available[1]
         ? (message ?? null)
         : null;
+};
+
+/** The scheduler's words for a pod it found no node for, else null: `PodScheduled` False with reason `Unschedulable`. */
+const unscheduledOf = (
+    pod:
+        | { status?: { conditions?: { type?: string; status?: string; reason?: string; message?: string }[] } }
+        | undefined
+): string | null => {
+    const held = pod?.status?.conditions?.find(
+        (c) => c.type === 'PodScheduled' && c.status === 'False' && c.reason === 'Unschedulable'
+    );
+    return held ? (held.message ?? 'no node can take the pod') : null;
 };
 
 const PULL_REASONS: ReadonlySet<string> = new Set(['ImagePullBackOff', 'ErrImagePull']);
