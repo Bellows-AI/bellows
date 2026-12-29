@@ -302,6 +302,13 @@ export class AdoptionBlocked extends Error {}
 export class LeftoverTerminating extends Error {}
 
 /**
+ * A subtask's source volume did not become usable within its wait (`SOURCE_WAIT_MS`). Handed back as a blocked
+ * interruption like a leftover: it spends no budget, for the run never started. A source that never returns cannot be
+ * proven gone, so the subtask waits until its asker ends or a person stops it.
+ */
+export class SourceWaitExpired extends LeftoverTerminating {}
+
+/**
  * A read that proves nothing — a transport failure past its retries, an answer that is neither the
  * thing nor its confirmed absence, a body that is not the shape asked for. Never read as
  * empty or gone: whoever decides a delete or a negative verdict on it stands down instead.

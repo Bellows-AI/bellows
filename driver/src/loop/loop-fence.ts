@@ -9,7 +9,13 @@ import { describeError } from '../log.js';
 import { down, type JobState, raceStep } from './loop-attempt.js';
 import { lostOf, ORG_SUSPENDED_REASON } from './loop-phase.js';
 import type { BoardJob } from '../board/board.js';
-import { type GroupTakenAway, LeftoverTerminating, type ProviderAuthRefusal, type RunOutcome } from '../runner.js';
+import {
+    type GroupTakenAway,
+    LeftoverTerminating,
+    type ProviderAuthRefusal,
+    type RunOutcome,
+    SourceWaitExpired,
+} from '../runner.js';
 import { providerAuthRefusalOf, providerBudgetRefusalOf } from './loop-ledger.js';
 import { SYNC_FAILURE_KINDS, withConflictContext, type SyncResult } from '../publish/publish.js';
 import type { AttemptCtx, EndDecision, LoopRuntime, SetupHalt, VerdictBody } from './loop-types.js';
@@ -55,7 +61,7 @@ function startupHalt(cause: StartupCause, detail: string, nodeLoss?: true): Setu
  */
 export const blockedHalt = (e: LeftoverTerminating): Extract<SetupHalt, { halt: 'interrupt' }> => ({
     halt: 'interrupt',
-    reason: `the claim waits for an earlier runner to end: ${e.message}`,
+    reason: `the claim waits for ${e instanceof SourceWaitExpired ? 'its source volume' : 'an earlier runner to end'}: ${e.message}`,
     refused: true,
     blocked: true,
 });

@@ -25,7 +25,7 @@ import { sourceVolumeStep } from '../src/loop/loop-source.js';
 import { StepChannelClosed, StepTimedOut, StepTokenUnanswered } from '../src/step-control.js';
 import { StartupRefused } from '../src/startup-cause.js';
 import type { GroupTakenAway, RunOutcome } from '../src/runner.js';
-import { LeftoverTerminating } from '../src/runner.js';
+import { LeftoverTerminating, SourceWaitExpired } from '../src/runner.js';
 import type { AttemptCtx, LoopRuntime, SetupHalt } from '../src/loop/loop-types.js';
 
 const JOB = { id: 'job-1' } as BoardJob;
@@ -251,6 +251,20 @@ describe('the attempt fences have exactly one owner (issue #472)', () => {
             expect(lines.join('\n')).toContain(halt.log);
         }
     );
+
+    // A source that never became usable within its wait is no failure either: the run never started.
+    describe('a source volume that was not usable within its wait', () => {
+        const expired = new SourceWaitExpired('the source volume of thread t is not there; waited 300000ms');
+        it('hands the claim back blocked and refused, outside the board’s budget, naming the source', () => {
+            expect(syncThrewHalt(expired)).toEqual({
+                halt: 'interrupt',
+                reason: `the claim waits for its source volume: ${expired.message}`,
+                refused: true,
+                blocked: true,
+            });
+            expect(thrownRunDecision(JOB, expired)).toMatchObject({ kind: 'interrupt', blocked: true, refused: true });
+        });
+    });
 
     // a sweep blocked by leftovers still deleting is no failure of the attempt.
     describe('a sweep blocked by a terminating leftover', () => {

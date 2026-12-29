@@ -133,7 +133,8 @@ export interface ClaimSource {
     /**
      * `recorded` is the identity the board holds for the source, null while it holds none: the wire's own, compared with
      * `identity` after the first resolve (`confirmSourceIdentity`). `volume` and `identity` are the driver's own: the name
-     * and identity the source's volume was resolved to, never read off the wire.
+     * and identity the source's volume was resolved to, never read off the wire; so is `beside`, whether a live pod of the
+     * source's thread was confirmed (kubernetes: the subtask stands beside it).
      */
     sourceVolume?: {
         rootJobId: string;
@@ -141,6 +142,7 @@ export interface ClaimSource {
         volume?: string;
         identity?: string;
         stale?: number[];
+        beside?: boolean;
     };
     sourceVolumeFault?: true;
 }

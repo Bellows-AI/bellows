@@ -1235,7 +1235,7 @@ describe('a subtask’s source volume', () => {
             ...job,
             ...SUPERVISED,
             masterPrompt: 'Factory execution contract',
-            sourceVolume: { rootJobId: SOURCE_ROOT, volume: `factory-task-${SOURCE_ROOT}-3` },
+            sourceVolume: { rootJobId: SOURCE_ROOT, volume: `factory-task-${SOURCE_ROOT}-3`, beside: true },
         }) as BoardJob;
     type Mount = { name: string; mountPath?: string; readOnly?: boolean; subPath?: string };
     type SentJob = {
@@ -1302,6 +1302,16 @@ describe('a subtask’s source volume', () => {
         expect(
             spec.spec.template.spec.affinity?.podAffinity?.requiredDuringSchedulingIgnoredDuringExecution
         ).toHaveLength(2);
+    });
+
+    it('requires no affinity when no live pod of the source’s thread was confirmed: it has nothing to stand beside', () => {
+        const alone = { ...subtask(), sourceVolume: { ...subtask().sourceVolume!, beside: false } } as BoardJob;
+        const spec = JSON.parse(
+            JSON.stringify(runnerJobSpec(config, alone, { id: SESSION, resume: false }))
+        ) as SentJob;
+        expect(spec.spec.template.spec.affinity).toBeUndefined();
+        // The mount is the same: only the placement depends on a pod.
+        expect(spec.spec.template.spec.volumes.some((v) => v.name === 'source')).toBe(true);
     });
 
     it('is the shape of a run with no source, but for the source: nothing else changes', () => {

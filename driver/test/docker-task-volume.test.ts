@@ -9,6 +9,7 @@ import { CheckpointUnrestorable } from '../src/task-restore.js';
 import { resolveSourceVolume } from '../src/docker/docker-source-volume.js';
 import { ensureTaskVolume, removeTaskVolumes, taskVolumeIsOurs } from '../src/docker/docker-task-volume.js';
 import { OPENCODE } from '../src/executors.js';
+import { SourceWaitExpired } from '../src/runner.js';
 import { StartupRefused } from '../src/startup-cause.js';
 import type { RunOutcome } from '../src/runner.js';
 import {
@@ -415,7 +416,7 @@ describe('a subtask’s source volume', () => {
             if (inspect instanceof Error) throw inspect;
             return { stdout: inspect };
         };
-        return { calls, deps: { config, execDocker } };
+        return { calls, deps: { config, execDocker, sourceWaitMs: 1000 } };
     };
     const writes = (calls: string[][]) => calls.filter(([, verb]) => verb && !['ls', 'inspect'].includes(verb));
 
@@ -438,6 +439,15 @@ describe('a subtask’s source volume', () => {
     it.each([
         ['a failed inspect', new Error('Cannot connect to the Docker daemon')],
         ['an answer that is not a volume', '<html>proxy</html>'],
+    ])('waits for %s, ends blocked, and changes nothing on the daemon', async (_, inspect) => {
+        const d = sourceDaemon(inspect);
+        const claim = subtask();
+        await expect(resolveSourceVolume(d.deps, claim)).rejects.toBeInstanceOf(SourceWaitExpired);
+        expect(writes(d.calls)).toEqual([]);
+        expect(claim.sourceVolume?.volume).toBeUndefined();
+    });
+
+    it.each([
         [
             'a volume of another thread',
             JSON.stringify({
@@ -455,23 +465,36 @@ describe('a subtask’s source volume', () => {
                 Labels: { ...sourceLabels, [TASK_BOARD_LABEL]: 'other' },
             }),
         ],
-    ])('refuses %s as a transient startup, and changes nothing on the daemon', async (_, inspect) => {
+    ])('refuses %s at once as a transient startup, without waiting', async (_, inspect) => {
         const d = sourceDaemon(inspect);
         const claim = subtask();
-        await expect(resolveSourceVolume(d.deps, claim)).rejects.toMatchObject({
+        await expect(resolveSourceVolume({ ...d.deps, sourceWaitMs: 60_000 }, claim)).rejects.toMatchObject({
             name: 'StartupRefused',
             startupCause: 'transient',
         });
         expect(writes(d.calls)).toEqual([]);
-        expect(claim.sourceVolume?.volume).toBeUndefined();
     });
 
     it('refuses a source that is not there, and one whose listing failed, without creating one', async () => {
         const empty = sourceDaemon(undefined, []);
         await expect(resolveSourceVolume(empty.deps, subtask())).rejects.toThrow(/is not there/);
-        const failing = { config, execDocker: async () => Promise.reject(new Error('boom')) };
+        const failing = { config, sourceWaitMs: 1000, execDocker: async () => Promise.reject(new Error('boom')) };
         await expect(resolveSourceVolume(failing, subtask())).rejects.toThrow(/could not be listed/);
         expect(writes(empty.calls)).toEqual([]);
+    });
+
+    it('the deadline holds while every read hangs: each read is cut at the one bound', async () => {
+        const hanging = {
+            config,
+            sourceWaitMs: 150,
+            execDocker: (_args: string[], options?: { signal?: AbortSignal }) =>
+                new Promise<{ stdout: string }>((_, reject) => {
+                    options?.signal?.addEventListener('abort', () => reject(new Error('aborted')));
+                }),
+        };
+        const started = Date.now();
+        await expect(resolveSourceVolume(hanging, subtask())).rejects.toBeInstanceOf(SourceWaitExpired);
+        expect(Date.now() - started).toBeLessThan(5_000);
     });
 
     it('never falls back to an older generation: a newest one that is not a labelled volume is refused', async () => {
@@ -484,9 +507,9 @@ describe('a subtask’s source volume', () => {
             }
             return d.deps.execDocker(args);
         };
-        await expect(resolveSourceVolume({ config, execDocker }, claim)).rejects.toMatchObject({
-            startupCause: 'transient',
-        });
+        await expect(resolveSourceVolume({ config, execDocker, sourceWaitMs: 1000 }, claim)).rejects.toBeInstanceOf(
+            SourceWaitExpired
+        );
         expect(claim.sourceVolume?.volume).toBeUndefined();
         expect(writes(d.calls)).toEqual([]);
     });

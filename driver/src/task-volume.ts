@@ -185,6 +185,7 @@ export interface SourceVolumeJob {
         volume?: string;
         identity?: string;
         stale?: number[];
+        beside?: boolean;
     };
 }
 

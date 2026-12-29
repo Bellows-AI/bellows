@@ -11,6 +11,7 @@ import {
     taskVolumesPath,
 } from '../src/k8s/k8s-task-volume.js';
 import type { K8sDeps, K8sMethod, K8sResponse } from '../src/k8s/k8s-transport.js';
+import { SourceWaitExpired } from '../src/runner.js';
 import { CheckpointUnrestorable } from '../src/task-restore.js';
 import {
     TASK_ADOPTED_BY_ANNOTATION,
@@ -65,12 +66,15 @@ function server({
     remove = { status: 200, body: '{}' } as K8sResponse,
     checkpoint = CHECKPOINT as CheckpointRead,
     patch,
+    pods = { items: [] } as unknown,
 }: {
     listing?: unknown;
     create?: K8sResponse;
     remove?: K8sResponse;
     checkpoint?: CheckpointRead;
     patch?: K8sResponse;
+    /** The pods of the source's thread. */
+    pods?: unknown;
 } = {}) {
     const calls: { method: K8sMethod; path: string; body?: unknown }[] = [];
     const checkpoints = { checkpoint: vi.fn(async () => checkpoint) };
@@ -78,8 +82,10 @@ function server({
         config,
         sleep: async () => undefined,
         checkpoints,
+        sourceWaitMs: 1000,
         request: async (method, path, body) => {
             calls.push({ method, path, body });
+            if (method === 'GET' && path.includes('/pods?')) return { status: 200, body: JSON.stringify(pods) };
             if (method === 'GET') {
                 return isResponse(listing) ? listing : { status: 200, body: JSON.stringify(listing) };
             }
@@ -341,8 +347,58 @@ describe('a subtask’s source volume', () => {
             rootJobId: SOURCE,
             volume: `factory-task-${SOURCE}-3`,
             identity: `${SOURCE}@uid-3`,
+            beside: false,
         });
         expect(reads(calls)).toEqual([]);
+    });
+
+    const livePod = (over: Record<string, unknown> = {}, status: Record<string, unknown> = { phase: 'Running' }) => ({
+        metadata: { name: 'source-pod', ...over },
+        spec: { nodeName: 'node-1' },
+        status,
+    });
+
+    it('stands beside a live pod of the source’s thread, and beside none that ended or is ending', async () => {
+        const standing = async (pods: unknown[]) => {
+            const claimed = subtask();
+            await resolveSourceVolume(
+                server({ listing: { items: [sourceClaim(1)] }, pods: { items: pods } }).deps,
+                claimed
+            );
+            return claimed.sourceVolume?.beside;
+        };
+        expect(await standing([livePod()])).toBe(true);
+        expect(await standing([])).toBe(false);
+        expect(await standing([livePod({}, { phase: 'Succeeded' })])).toBe(false);
+        expect(await standing([livePod({ deletionTimestamp: '2026-01-01T00:00:00Z' })])).toBe(false);
+    });
+
+    it.each([
+        ['a refused pod list', { status: 500, body: 'boom' }],
+        ['a body that is no list', { nope: true }],
+        ['a pod that is no pod', { items: [{ nope: true }] }],
+    ])('an unread pod list (%s) waits, ends blocked, and creates nothing', async (_, pods) => {
+        const claimed = subtask();
+        const { deps, calls } = server({ listing: { items: [sourceClaim(1)] }, pods });
+        await expect(resolveSourceVolume(deps, claimed)).rejects.toBeInstanceOf(SourceWaitExpired);
+        expect(reads(calls)).toEqual([]);
+        expect(claimed.sourceVolume?.volume).toBeUndefined();
+        expect(claimed.sourceVolume?.beside).toBeUndefined();
+    });
+
+    it('the deadline holds while every read hangs: the call it gave is cut at the bound', async () => {
+        const hanging: K8sDeps = {
+            config,
+            sleep: async () => undefined,
+            sourceWaitMs: 150,
+            request: (_method, _path, _body, options) =>
+                new Promise((_, reject) => {
+                    setTimeout(() => reject(new Error('timed out')), options?.timeoutMs ?? 60_000);
+                }),
+        };
+        const started = Date.now();
+        await expect(resolveSourceVolume(hanging, subtask())).rejects.toBeInstanceOf(SourceWaitExpired);
+        expect(Date.now() - started).toBeLessThan(5_000);
     });
 
     it('asks the apiserver nothing for a run that is no subtask', async () => {
@@ -351,7 +407,7 @@ describe('a subtask’s source volume', () => {
         expect(calls).toEqual([]);
     });
 
-    it('never falls back to an older generation: the newest unusable one is a transient refusal, nothing mounted', async () => {
+    it('never falls back to an older generation: the newest unusable one ends the wait blocked, nothing mounted', async () => {
         const unschedulableLabels = {
             [TASK_ROOT_LABEL]: SOURCE,
             [TASK_BOARD_LABEL]: boardIdentity(config),
@@ -363,10 +419,7 @@ describe('a subtask’s source volume', () => {
         ]) {
             const claimed = subtask();
             const { deps, calls } = server({ listing: { items: [sourceClaim(1), newest] } });
-            await expect(resolveSourceVolume(deps, claimed)).rejects.toMatchObject({
-                name: 'StartupRefused',
-                startupCause: 'transient',
-            });
+            await expect(resolveSourceVolume(deps, claimed)).rejects.toBeInstanceOf(SourceWaitExpired);
             expect(claimed.sourceVolume?.volume).toBeUndefined();
             expect(reads(calls)).toEqual([]);
         }
@@ -378,13 +431,16 @@ describe('a subtask’s source volume', () => {
         ['a body that is no list', { nope: true }],
         ['a claim with no uid', { items: [sourceClaim(1, { uid: undefined })] }],
         ['a claim with no access modes', { items: [{ ...sourceClaim(1), spec: {} }] }],
-        [
-            'another board’s claim',
-            { items: [sourceClaim(1, { labels: { [TASK_ROOT_LABEL]: SOURCE, [TASK_BOARD_LABEL]: 'other' } })] },
-        ],
-    ])('refuses %s as a transient startup, and creates, patches and deletes nothing', async (_, listing) => {
+    ])('waits for a source that is %s, ends blocked, and creates, patches and deletes nothing', async (_, listing) => {
         const { deps, calls } = server({ listing });
-        await expect(resolveSourceVolume(deps, subtask())).rejects.toMatchObject({
+        await expect(resolveSourceVolume(deps, subtask())).rejects.toBeInstanceOf(SourceWaitExpired);
+        expect(reads(calls)).toEqual([]);
+    });
+
+    it('refuses another board’s claim at once as a transient startup, without waiting', async () => {
+        const other = sourceClaim(1, { labels: { [TASK_ROOT_LABEL]: SOURCE, [TASK_BOARD_LABEL]: 'other' } });
+        const { deps, calls } = server({ listing: { items: [other] } });
+        await expect(resolveSourceVolume({ ...deps, sourceWaitMs: 60_000 }, subtask())).rejects.toMatchObject({
             name: 'StartupRefused',
             startupCause: 'transient',
         });

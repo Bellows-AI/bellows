@@ -635,6 +635,16 @@ describe('the task group of one attempt', () => {
                 );
         }
         const pod = (status: unknown) => ({ metadata: { name: 'pod-1' }, status });
+        const sourceClaimsOf = () => [
+            {
+                metadata: {
+                    name: `factory-task-${SOURCE}-1`,
+                    uid: 'source-uid',
+                    labels: { [TASK_ROOT_LABEL]: SOURCE, [TASK_BOARD_LABEL]: boardIdentity(config) },
+                },
+                spec: { accessModes: ['ReadWriteOnce'] },
+            },
+        ];
 
         it.each([
             ['a failed read', 500],
@@ -647,6 +657,31 @@ describe('the task group of one attempt', () => {
             );
             expect(thrown).not.toMatchObject({ startupCause: 'config' });
             expect(String((thrown as Error).message)).not.toContain('no_room');
+        });
+
+        it('a slow source does not shorten the time to schedule: the pod is read as often as with a ready one', async () => {
+            // The source is not there for its first reads: the wait for it is its own, before any Job exists.
+            const reads = async (notThere: number) => {
+                const api = cluster({ podItems: () => [pod(unschedulable(NO_ROOM))] });
+                let listed = 0;
+                const request: K8sRequest = async (method, path, body) => {
+                    if (method === 'GET' && path.includes('persistentvolumeclaims') && path.includes(SOURCE)) {
+                        return json({ items: listed++ < notThere ? [] : sourceClaimsOf() });
+                    }
+                    if (method === 'GET' && path.includes('/pods?') && path.includes('factory.thread'))
+                        return json({ items: [] });
+                    return api.request(method, path, body);
+                };
+                const thrown = await runner(request, steps(() => ok(), false).sink)
+                    .syncCheckout(subtask, undefined, SESSION)
+                    .then(
+                        () => null,
+                        (e: unknown) => e
+                    );
+                expect(thrown).toMatchObject({ startupCause: 'config', message: expect.stringContaining('no_room') });
+                return api.podReads();
+            };
+            expect(await reads(40)).toBe(await reads(0));
         });
 
         it('is no no_room once the pod was scheduled after it was unschedulable', async () => {

@@ -136,6 +136,8 @@ interface RunnerDeps extends KillReporting {
     /** The board's record of a subtask's source identity (`source-identity.ts`). */
     sources?: Pick<Board, 'recordSourceVolume'>;
     groupWatchMs?: number;
+    /** The wait for a subtask's source, when not `SOURCE_WAIT_MS` (a test compresses it). */
+    sourceWaitMs?: number;
     /** The attempt groups this runner created, by lease token: one per attempt, never shared. */
     groups: Map<string, GroupState>;
     /**
@@ -639,6 +641,7 @@ export function createDockerRunner(
         checkpoints?: Pick<Board, 'checkpoint'>;
         sources?: Pick<Board, 'recordSourceVolume'>;
         groupWatchMs?: number;
+        sourceWaitMs?: number;
     } & KillReporting = {}
 ): Runner {
     const deadlines = createDeadlineRegistry();

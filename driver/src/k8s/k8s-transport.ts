@@ -373,6 +373,8 @@ export interface K8sDeps {
     ledger?: KillLedger;
     /** Test-only: how often a group's end is looked for (`group-watch.ts`); production never sets it. */
     groupWatchMs?: number;
+    /** The wait for a subtask's source, when not `SOURCE_WAIT_MS` (a test compresses it). */
+    sourceWaitMs?: number;
     /** Where a kill whose end could not be confirmed is reported (`kill-report.ts`). */
     log?: KillReporting['log'];
 }
