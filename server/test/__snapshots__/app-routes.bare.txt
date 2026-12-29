@@ -403,6 +403,15 @@
 │       └── /title (PUT)
 │           • (onRequest) ["anonymous()"]
 │           • (onSend) ["anonymous()"]
+├── /api/artifact-versions (POST)
+│   • (onRequest) ["anonymous()"]
+│   • (onSend) ["anonymous()"]
+│   └── /:id (GET)
+│       • (onRequest) ["anonymous()"]
+│       • (onSend) ["anonymous()"]
+│       /:id (HEAD)
+│       • (onRequest) ["anonymous()"]
+│       • (onSend) ["anonymous()","headRouteOnSendHandler()"]
 ├── /api/attachments (POST)
 │   • (onRequest) ["anonymous()","admit()"]
 │   • (onSend) ["anonymous()"]

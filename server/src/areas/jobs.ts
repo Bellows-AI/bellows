@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import type { AppDeps } from '../app.js';
-import { artifactVersionRoutes } from '../routes/artifact-versions.js';
+import { artifactVersionRoutes } from '../routes/jobs/artifact-versions.js';
 import { attachmentRoutes } from '../routes/attachments.js';
 import { registerTitleRoute } from '../routes/jobs/job-handlers-title.js';
 import { preflightRoutes } from '../routes/jobs/job-preflight.js';

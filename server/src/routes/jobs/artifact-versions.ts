@@ -1,14 +1,14 @@
 import { ERROR_CODES, MAX_ARTIFACT_BYTES, MAX_ARTIFACT_REQUEST_BYTES } from '@factory-ai/core/contract';
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
-import { callerOf } from '../auth/plugin.js';
-import { ArtifactRefusedError, type ArtifactRead, type ArtifactReader } from '../db/artifact-version-store.js';
-import { guard } from '../error-handler.js';
-import { UUID } from '../identifiers.js';
-import type { OrgRegistry } from '../orgs.js';
-import { bad, body } from './helpers.js';
+import { callerOf } from '../../auth/plugin.js';
+import { ArtifactRefusedError, type ArtifactRead, type ArtifactReader } from '../../db/artifact-version-store.js';
+import { guard } from '../../error-handler.js';
+import { UUID } from '../../identifiers.js';
+import type { OrgRegistry } from '../../orgs.js';
+import { bad, body } from '../helpers.js';
 import { parsePublishBody } from './artifact-version-input.js';
-import { callerClaimOf } from './jobs/job-handlers-follow-up.js';
-import { storeFor } from './jobs/job-context.js';
+import { callerClaimOf } from './job-handlers-follow-up.js';
+import { storeFor } from './job-context.js';
 
 const HTTP_OK = 200;
 const HTTP_FORBIDDEN = 403;

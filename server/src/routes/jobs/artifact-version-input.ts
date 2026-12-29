@@ -1,5 +1,5 @@
 import type { ArtifactSourceRevision } from '@factory-ai/core/contract';
-import { UUID } from '../identifiers.js';
+import { UUID } from '../../identifiers.js';
 
 /** What a publish carries once its shape is checked; whether it is valid (name, type, size, JSON) is the store's. */
 export interface PublishFields {

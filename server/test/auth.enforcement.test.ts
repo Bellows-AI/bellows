@@ -212,6 +212,9 @@ const ROUTE_TABLE: readonly (readonly [string, string])[] = [
     ['/api/stats', 'user'],
     ['/api/jobs', 'user'],
     ['/api/jobs/preflight', 'user'],
+    // Published artifact versions: a person's read of any version, and a task's own through its principal.
+    ['/api/artifact-versions', 'user'],
+    ['/api/artifact-versions/:id', 'user'],
     ['/api/jobs/:id', 'user'],
     // All three are person's actions on a finished task — a follow-up asks for adjustments,
     // retry re-runs the thread head's command fresh, done declares the task finished by

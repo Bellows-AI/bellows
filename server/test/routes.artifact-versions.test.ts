@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { ArtifactVersion } from '@factory-ai/core/contract';
 import type { ArtifactRead } from '../src/db/artifact-version-store.js';
 import type { JobArtifactStore } from '../src/db/jobs/job-store-artifacts.js';
 import { staticRepoSource } from '../src/github/repo-source.js';
@@ -21,7 +22,7 @@ const VERSION = '22222222-2222-4222-8222-222222222222';
 const HTTP_NOT_FOUND = 404;
 const HTTP_UNAVAILABLE = 503;
 
-const version = {
+const version: ArtifactVersion = {
     id: VERSION,
     name: 'plan',
     version: 2,
@@ -35,7 +36,7 @@ const version = {
     producerRootJobId: ID,
     createdAt: '2026-01-01 00:00:00+00',
     body: '# plan',
-} as const;
+};
 
 async function boot(answer: () => Promise<ArtifactRead>) {
     const auth = memoryAuthStore();
