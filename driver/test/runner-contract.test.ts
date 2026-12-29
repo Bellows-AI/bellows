@@ -46,6 +46,7 @@ const IMPLEMENTED_BY: Record<keyof Runner, 'both' | 'kubernetes'> = {
     rebind: 'both',
     supervisorServing: 'both',
     abandon: 'both',
+    sourceMoved: 'both',
     groupTakenAway: 'both',
     releaseFence: 'kubernetes',
     // The docker executor refuses a docker class at boot: no daemon of its own to read.

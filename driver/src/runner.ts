@@ -583,7 +583,17 @@ export interface Runner {
      * touches nothing of the group itself and is safe to call twice or for a run not in flight.
      */
     abandon(job: BoardJob): void;
+    /**
+     * Whether the source a running subtask reads moved from under it, by confirmed reads only: `moved` when the
+     * source's newest generation has another identity (both executors) or, on kubernetes, a live pod of the source's
+     * thread is assigned to another node than the subtask's own pod. A read that failed, timed out or was malformed
+     * is `unread`, never `moved`; so is a lost pod alone, which looks the same as a parent that finished.
+     */
+    sourceMoved(job: BoardJob, signal: AbortSignal): Promise<SourceWatch>;
 }
+
+/** What `Runner.sourceMoved` answers. */
+export type SourceWatch = 'same' | 'moved' | 'unread';
 
 /**
  * How each Runner member addresses the group: `group` members take the attempt's job through
@@ -624,6 +634,7 @@ const ADDRESSING: Record<keyof Runner, 'group' | 'attempt'> = {
     rebind: 'attempt',
     supervisorServing: 'attempt',
     abandon: 'group',
+    sourceMoved: 'group',
 };
 
 /**

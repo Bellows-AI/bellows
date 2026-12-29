@@ -1,3 +1,4 @@
+import { k8sSourceMoved } from './k8s-source-watch.js';
 import type { Board, BoardJob } from '../board/board.js';
 import type { DriverConfig } from '../config.js';
 import { composeRuntimeSample, onOwnGroup } from '../runner.js';
@@ -615,6 +616,7 @@ export function createKubernetesRunner(
         deadServices: (job: BoardJob) => deadServices(deps, job),
         restartServices: (job: BoardJob, signal: AbortSignal) => restartServiceFleet(deps, job, signal),
         startServices: (job: BoardJob, signal?: AbortSignal) => startServiceFleet(deps, job, signal),
+        sourceMoved: (job: BoardJob, signal: AbortSignal) => k8sSourceMoved(deps, job, signal),
         run: (job: BoardJob, session: RunSession | null, onOutput?: (tail: string) => void) =>
             run(deps, job, session, onOutput),
         adopt: (job: BoardJob, signal?: AbortSignal) => adoptFinishedRunner(deps, job, adoptionReads, signal),

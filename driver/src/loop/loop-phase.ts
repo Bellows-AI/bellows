@@ -6,10 +6,13 @@
 
 export type AttemptPhase = 'setup' | 'launched' | 'concluding' | 'ended';
 
-export type EndingKind = 'stop' | 'lost' | 'removed' | 'handover' | 'requirement' | 'org-suspended';
+export type EndingKind = 'stop' | 'lost' | 'removed' | 'handover' | 'requirement' | 'org-suspended' | 'source-moved';
 
 /** Why an attempt of a suspended organization is handed back (the `org-suspended` ending). */
 export const ORG_SUSPENDED_REASON = 'the organization is suspended';
+
+/** Why a subtask that yielded its source is handed back (the `source-moved` ending). */
+export const SOURCE_MOVED_REASON = 'the source the subtask reads moved; it runs again beside the new one';
 
 /** What ended the attempt where it stands, and when; the first one recorded is the one that counts. */
 export interface Ending {

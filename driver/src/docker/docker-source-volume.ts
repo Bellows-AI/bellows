@@ -1,7 +1,8 @@
 import type { BoardJob } from '../board/board.js';
 import type { DriverConfig } from '../config.js';
 import { abortableSleep, anyOf, pollFor, type Sleep, timeLeft } from '../poll.js';
-import { SourceWaitExpired } from '../runner.js';
+import { GROUP_WATCH_READ_MS } from '../group-watch.js';
+import { type SourceWatch, SourceWaitExpired } from '../runner.js';
 import { StartupRefused } from '../startup-cause.js';
 import { TASK_BOARD_LABEL, TASK_ROOT_LABEL, boardIdentity, sourceIdentityOf, taskVolumeName } from '../task-volume.js';
 import { type ExecDocker, readDocker } from './docker-runner-support.js';
@@ -109,4 +110,27 @@ export async function resolveSourceVolume(
         }
     );
     if (!found) throw new SourceWaitExpired(`${last}; waited ${ms}ms`);
+}
+
+/**
+ * Whether the source a running subtask reads was replaced (`Runner.sourceMoved`): the newest generation's identity (its
+ * creation time and label) differs from the one the run began on, by a confirmed read only. Any read that failed, timed
+ * out or proved nothing answers `unread`, and so does a claim that knows no identity to compare with.
+ */
+export async function dockerSourceMoved(
+    deps: { config: DriverConfig; execDocker: ExecDocker },
+    job: BoardJob,
+    signal: AbortSignal
+): Promise<SourceWatch> {
+    const source = job.sourceVolume;
+    if (source === undefined) return 'same';
+    const began = source.identity ?? source.recorded ?? null;
+    if (began === null) return 'unread';
+    const probe = { id: source.rootJobId, sourceVolume: { rootJobId: source.rootJobId } } as BoardJob;
+    try {
+        await resolveOnce(deps, probe, anyOf(signal, AbortSignal.timeout(GROUP_WATCH_READ_MS)));
+    } catch {
+        return 'unread';
+    }
+    return probe.sourceVolume?.identity === began ? 'same' : 'moved';
 }

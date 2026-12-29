@@ -33,6 +33,8 @@ export interface LoopRuntime {
     gates?: GateStack;
     /** Overrides `STOP_GRACE_MS` — a test seam, never set in production. */
     stopGraceMs?: number;
+    /** Overrides `SOURCE_MOVED_GRACE_MS` — a test seam, never set in production. */
+    sourceMovedGraceMs?: number;
     log: (message: string) => void;
     sleep: (ms: number) => Promise<void>;
     reclaims: Map<string, Promise<void>>;

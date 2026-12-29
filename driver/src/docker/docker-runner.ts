@@ -1,6 +1,6 @@
 import type { KillReporting } from '../kill-report.js';
 import { confirmSourceIdentity } from '../source-identity.js';
-import { resolveSourceVolume } from './docker-source-volume.js';
+import { dockerSourceMoved, resolveSourceVolume } from './docker-source-volume.js';
 import { ensureTaskVolume, removeTaskVolumes } from './docker-task-volume.js';
 import { claimContinuesSession } from '../claim.js';
 import { deliverClaimInputs, hasClaimInputs } from '../skill-inputs.js';
@@ -691,6 +691,7 @@ export function createDockerRunner(
         deadServices: (job) => dockerDeadServices(deps, job),
         restartServices: (job, signal) => restartJobServices(job, deps, anyOf(signal, ledger.signal(job))),
         startServices: (job, signal) => dockerStartServices(deps, job, signal),
+        sourceMoved: (job, signal) => dockerSourceMoved(deps, job, signal),
         run: (job, session, onOutput) => dockerRun(deps, job, session, onOutput),
         adopt: (job, signal) =>
             dockerAdopt({ ...deps, fence: (fenced, stand) => dockerReclaimFence(deps, fenced, stand) }, job, signal),

@@ -40,6 +40,8 @@ export interface LoopDeps {
     sleep?: (ms: number) => Promise<void>;
     /** Test seam for the draining grace (`STOP_GRACE_MS`); production never sets it. */
     stopGraceMs?: number;
+    /** Test seam for the grace of a subtask whose source moved (`SOURCE_MOVED_GRACE_MS`); production never sets it. */
+    sourceMovedGraceMs?: number;
 }
 
 /**
@@ -212,6 +214,7 @@ export function createLoop({
     log = () => {},
     sleep = wait,
     stopGraceMs,
+    sourceMovedGraceMs,
 }: LoopDeps): Loop {
     let running = true;
     const active = new Set<Promise<void>>();
@@ -260,6 +263,7 @@ export function createLoop({
         report,
         ...(gates ? { gates } : {}),
         ...(stopGraceMs === undefined ? {} : { stopGraceMs }),
+        ...(sourceMovedGraceMs === undefined ? {} : { sourceMovedGraceMs }),
     };
     const handoff = handoverOf(rt, () => [...active]);
 

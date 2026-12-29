@@ -54,6 +54,8 @@ import type {
 } from '../../src/runner.js';
 import { failureExcerpt } from '../../src/gates/gate-excerpt.js';
 import { ARTIFACT_LIMIT, REPORT_BYTE_LIMIT, tailKept } from '../../src/runner.js';
+import type { SourceWatch } from '../../src/runner.js';
+import type { KillRecord } from '../../src/termination.js';
 import type { StepResult, SupervisorBinding } from '../../src/supervisor-contract.js';
 
 export const USER = '44444444-4444-4444-8444-444444444444';
@@ -527,6 +529,10 @@ export function stubRunner(
             session: RunSession | null,
             control: ReviewControl
         ) => Promise<StepResult>;
+        /** What the runner reads of the source a subtask reads; every call is recorded in `sourceLooks`. Absent: `same`. */
+        sourceMoved?: (job: BoardJob, signal: AbortSignal) => Promise<SourceWatch>;
+        /** The durable record of why the driver ends a run: absent writes it; a function may throw, a write that fails. */
+        recordKill?: (job: BoardJob, kill: KillRecord) => Promise<void>;
         /** A finished runner of an earlier claim to adopt; absent finds none. */
         adopt?: (job: BoardJob, signal?: AbortSignal) => Promise<AdoptedRun | LiveRun | null>;
     } = {}
@@ -557,6 +563,10 @@ export function stubRunner(
     rebound: { group: BoardJob; binding: SupervisorBinding }[];
     /** Every attempt the loop abandoned to the next holder. */
     abandoned: BoardJob[];
+    /** Every look the loop took at a subtask's source. */
+    sourceLooks: BoardJob[];
+    /** The kill reasons the loop asked to be recorded, in order, written or not. */
+    killRecords: KillRecord[];
 } {
     const { sample = null, publish = null, sync = null, syncError = null, reclaim = null } = options;
     const reclaimQueue = options.reclaimSequence ? [...options.reclaimSequence] : [];
@@ -656,7 +666,16 @@ export function stubRunner(
         adopt: options.adopt ?? (async () => null),
         // A runner with no supervisor to stop through: the stop is the hard kill.
         stopAgent: (stoppedJob: BoardJob) => runner.kill(stoppedJob),
-        async recordKill() {},
+        sourceLooks: [] as BoardJob[],
+        async sourceMoved(looked: BoardJob, signal: AbortSignal): Promise<SourceWatch> {
+            runner.sourceLooks.push(looked);
+            return options.sourceMoved ? options.sourceMoved(looked, signal) : 'same';
+        },
+        killRecords: [] as KillRecord[],
+        async recordKill(recorded: BoardJob, kill: KillRecord) {
+            runner.killRecords.push(kill);
+            await options.recordKill?.(recorded, kill);
+        },
         async finish(finishedJob: BoardJob) {
             runner.finished.push(finishedJob.id);
         },

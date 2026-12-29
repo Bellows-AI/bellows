@@ -10,8 +10,11 @@ import type { FinalReport } from './supervisor-contract.js';
  * reads the same verdict the attached run would have.
  */
 
-/** Why the driver ended a run itself — each one a verdict of its own, never an infrastructure loss. */
-export const KILL_REASONS = ['timeout', 'cache_lost', 'artifact_spool_full'] as const;
+/**
+ * Why the driver ended a run itself — each one a verdict of its own, never an infrastructure loss, except
+ * `source_moved`: a subtask yielded because the source it reads moved or was replaced (`settleEnd`).
+ */
+export const KILL_REASONS = ['timeout', 'cache_lost', 'artifact_spool_full', 'source_moved'] as const;
 export type KillReason = (typeof KILL_REASONS)[number];
 
 export interface KillRecord {
@@ -34,9 +37,11 @@ export function killRecordsOf(marks: Record<string, string> | undefined): KillRe
 /**
  * A reason delivered by the driver's own hard kill of the whole group (the backstop, the cache
  * watch), which therefore explains the supervisor's exit. A full spool rides a supervised stop: the
- * supervisor still decides how its run ended.
+ * supervisor still decides how its run ended. So does a yielded source: the agent was stopped through its supervisor,
+ * and the group's end is no hard kill, or `infraLossOf` would answer "no loss" for it.
  */
-export const killEndsGroup = (reason: KillReason): boolean => reason !== 'artifact_spool_full';
+export const killEndsGroup = (reason: KillReason): boolean =>
+    reason !== 'artifact_spool_full' && reason !== 'source_moved';
 
 /** What an executor saw of a started run's end. */
 export interface TerminationEvidence {
@@ -122,6 +127,10 @@ export interface SettledEnd {
 export const nodeLossField = (end: SettledEnd): { infraNodeLoss?: true } =>
     end.infraNodeLoss ? { infraNodeLoss: true } : {};
 
+/** What a run that yielded its source ends as: an infrastructure loss, whatever the exit code and the report say. */
+const sourceMovedLossOf = (detail: string): string =>
+    `the source the subtask reads moved${detail ? `: ${detail}` : ''}; it runs again beside the new one`;
+
 /** A report of a lost agent is a loss by itself: the supervisor may log it and still exit 0. */
 const LOST_AGENT = 'the supervisor lost the agent before it exited';
 
@@ -152,20 +161,25 @@ const platformTerminated = (e: EndEvidence, timedOut: boolean): boolean =>
 export function settleEnd(e: EndEvidence): SettledEnd {
     const timedOut = e.budgetEnded || e.report?.outcome === 'timed_out' || e.kills.some((k) => k.reason === 'timeout');
     const finalized = reportFinalized(e.report);
+    // A yielded source is a loss whatever the exit code and the report say; a run budget that ran out still wins.
+    const moved = e.kills.find((k) => k.reason === 'source_moved');
+    const movedLoss = !timedOut && moved ? sourceMovedLossOf(moved.detail) : null;
     const infraLoss =
+        movedLoss ??
         infraLossOf({
             killedByDriver: e.driverKilledHard || e.kills.some((k) => killEndsGroup(k.reason)),
             timedOut,
             reported: finalized,
             vanished: e.vanished,
             unfinalized: e.unfinalized ?? (e.report?.agentEnd === 'lost' ? LOST_AGENT : null),
-        }) ?? (platformTerminated(e, timedOut) ? TERMINATED : null);
+        }) ??
+        (platformTerminated(e, timedOut) ? TERMINATED : null);
     return {
         timedOut,
         infraLoss,
         // A platform SIGTERM is the node going down (an eviction, a drain, a spot reclaim) whether or not a
         // pod read still sees the pod, so it never spends the poison budget either.
-        ...(infraLoss !== null && (infraLoss === e.vanished || infraLoss === TERMINATED)
+        ...(infraLoss !== null && (infraLoss === e.vanished || infraLoss === TERMINATED || infraLoss === movedLoss)
             ? { infraNodeLoss: true as const }
             : {}),
         fields: { ...reportVerdictOf(e.report), ...adoptedVerdictOf(e.kills) },

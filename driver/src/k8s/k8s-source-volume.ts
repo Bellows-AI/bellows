@@ -53,6 +53,14 @@ function listedSource(root: string, value: unknown): ListedSource | null {
     };
 }
 
+/** The thread's claims as one confirmed list, or the reason it is no answer. */
+export function listSourceClaims(deps: K8sDeps, root: string) {
+    const path = `${taskVolumesPath(deps.config.k8sNamespace)}?labelSelector=${encodeURIComponent(`${TASK_ROOT_LABEL}=${root}`)}`;
+    return readTypedList(deps, path, `listing the source volumes of thread ${root}`, {
+        entry: (value) => listedSource(root, value),
+    });
+}
+
 /**
  * Resolves the claim a subtask reads and records it on the job: its name and its identity (the claim's uid, which a
  * replacement changes). Run before the Job is made, after every wait. Only a listing the apiserver answered counts,
@@ -70,10 +78,7 @@ async function resolveOnce(deps: K8sDeps, job: BoardJob): Promise<void> {
     const notReady = (why: string): never => {
         throw new SourceNotReady(`the source volume of thread ${root} ${why}`);
     };
-    const path = `${taskVolumesPath(deps.config.k8sNamespace)}?labelSelector=${encodeURIComponent(`${TASK_ROOT_LABEL}=${root}`)}`;
-    const read = await readTypedList(deps, path, `listing the source volumes of thread ${root}`, {
-        entry: (value) => listedSource(root, value),
-    });
+    const read = await listSourceClaims(deps, root);
     if (read.kind !== 'value') return notReady(`could not be listed: ${read.reason}`);
     // The newest generation of every claim listed, usable or not: an older one holds older files, so a newest that
     // cannot be used (being deleted, marked unschedulable) is a refusal to try again, never a fall-back.
@@ -110,7 +115,7 @@ export interface SourcePod {
 
 const NOT_LIVE_PHASES = ['Succeeded', 'Failed'];
 
-const sourcePodOf = (value: unknown): SourcePod | null => {
+export const sourcePodOf = (value: unknown): SourcePod | null => {
     if (!isRecord(value) || !isRecord(value.metadata) || typeof value.metadata.name !== 'string') return null;
     const { deletionTimestamp } = value.metadata;
     const spec = isRecord(value.spec) ? value.spec : {};

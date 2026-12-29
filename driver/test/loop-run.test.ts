@@ -203,6 +203,46 @@ describe('a runner class no longer declared, on a group that survived', () => {
     });
 });
 
+describe('a taken-over subtask whose source moved', () => {
+    it('is watched like the run its first claim launched: one interruption, a node loss', async () => {
+        const prior = { ...job(1), leaseToken: 'lease-prior' };
+        const live = {
+            live: true as const,
+            prior,
+            claimSeq: 4,
+            session: 'ses_live',
+            startedAt: 'then',
+            forget: () => {},
+        };
+        const board = stubBoard([]).board;
+        const { gates, stack } = stubGateStack({}, { control: true, polled: true });
+        const runner = stubRunner(
+            async () => {
+                for (let i = 0; i < 2_000 && stack.stopsRaised.length === 0; i++)
+                    await new Promise((r) => setTimeout(r, 0));
+                return ok();
+            },
+            { adopt: async () => live, sourceMoved: async () => 'moved' }
+        );
+        await runJob(stubRuntime(board, runner, { gates }), {
+            ...job(1),
+            claimSeq: 5,
+            sourceVolume: { rootJobId: '99999999-9999-4999-8999-999999999999', recorded: 'id-1', identity: 'id-1' },
+            supervisorEnv: { [SUPERVISOR_ENV.controlUrl]: 'http://driver:1/', [SUPERVISOR_ENV.controlToken]: 'tok' },
+        });
+        expect(runner.killRecords).toEqual([{ reason: 'source_moved', detail: expect.any(String) }]);
+        expect(stack.stopsRaised).toHaveLength(1);
+        expect(board.completed).toEqual([]);
+        // The takeover reported its own interruption first; the last one is the yield.
+        expect(board.interrupted.at(-1)).toMatchObject({
+            id: job(1).id,
+            nodeLoss: true,
+            release: true,
+            reason: expect.stringContaining('source'),
+        });
+    });
+});
+
 describe('the checkout sync answer', () => {
     const refused = (over: Partial<SyncResult>): SyncResult => ({ ok: false, reason: 'boom', ...over });
 

@@ -12,6 +12,7 @@ import {
 } from '../src/k8s/k8s-task-volume.js';
 import type { K8sDeps, K8sMethod, K8sResponse } from '../src/k8s/k8s-transport.js';
 import { SourceWaitExpired } from '../src/runner.js';
+import { k8sSourceMoved } from '../src/k8s/k8s-source-watch.js';
 import { CheckpointUnrestorable } from '../src/task-restore.js';
 import {
     TASK_ADOPTED_BY_ANNOTATION,
@@ -73,7 +74,7 @@ function server({
     remove?: K8sResponse;
     checkpoint?: CheckpointRead;
     patch?: K8sResponse;
-    /** The pods of the source's thread. */
+    /** The pods listed, by path: a body, or a function of the path (the source thread's pods, or the subtask's own). */
     pods?: unknown;
 } = {}) {
     const calls: { method: K8sMethod; path: string; body?: unknown }[] = [];
@@ -85,7 +86,10 @@ function server({
         sourceWaitMs: 1000,
         request: async (method, path, body) => {
             calls.push({ method, path, body });
-            if (method === 'GET' && path.includes('/pods?')) return { status: 200, body: JSON.stringify(pods) };
+            if (method === 'GET' && path.includes('/pods?')) {
+                const answer = typeof pods === 'function' ? (pods as (path: string) => unknown)(path) : pods;
+                return isResponse(answer) ? answer : { status: 200, body: JSON.stringify(answer) };
+            }
             if (method === 'GET') {
                 return isResponse(listing) ? listing : { status: 200, body: JSON.stringify(listing) };
             }
@@ -524,5 +528,95 @@ describe('a subtask’s source volume', () => {
         expect(posts(calls)).toEqual([]);
         expect(claimed.taskGeneration).toBe(1);
         expect(claimed.sourceVolume?.stale).toBeUndefined();
+    });
+});
+
+describe('whether a running subtask’s source moved (Runner.sourceMoved)', () => {
+    const SOURCE = '99999999-9999-4999-8999-999999999999';
+    const claimOf = (generation: number, uid: string) => ({
+        metadata: {
+            name: `factory-task-${SOURCE}-${generation}`,
+            uid,
+            labels: { [TASK_ROOT_LABEL]: SOURCE, [TASK_BOARD_LABEL]: boardIdentity(config) },
+        },
+        spec: { accessModes: ['ReadWriteOnce'] },
+    });
+    const podOn = (node: string | null, extra: Record<string, unknown> = {}) => ({
+        metadata: { name: `pod-${node}`, ...extra },
+        spec: node === null ? {} : { nodeName: node },
+        status: { phase: 'Running' },
+    });
+    const watched = (over: Record<string, unknown> = {}) =>
+        job({ sourceVolume: { rootJobId: SOURCE, recorded: `${SOURCE}@uid-1`, ...over } });
+    /** The subtask's own pod sits on `own`; the source thread's pods are `beside`. */
+    const cluster = (own: unknown[], beside: unknown[], claims: unknown = { items: [claimOf(1, 'uid-1')] }) =>
+        server({
+            listing: claims,
+            pods: (path: string) => ({ items: path.includes('job-name') ? own : beside }),
+        });
+    const moved = (deps: K8sDeps, claimed: BoardJob) => k8sSourceMoved(deps, claimed, new AbortController().signal);
+
+    it('is the same while the source’s claim and its pods stay as they were', async () => {
+        expect(await moved(cluster([podOn('n1')], [podOn('n1')]).deps, watched())).toBe('same');
+    });
+
+    it('moved: a live pod of the source’s thread is assigned to another node than the subtask’s own', async () => {
+        expect(await moved(cluster([podOn('n1')], [podOn('n2')]).deps, watched())).toBe('moved');
+    });
+
+    it('moved: the newest generation has another identity, with the identity the run resolved taking the place of the board’s', async () => {
+        const replaced = { items: [claimOf(1, 'uid-1'), claimOf(2, 'uid-2')] };
+        expect(await moved(cluster([podOn('n1')], [podOn('n1')], replaced).deps, watched())).toBe('moved');
+        const began = watched({ identity: `${SOURCE}@uid-2`, recorded: `${SOURCE}@uid-1` });
+        expect(await moved(cluster([podOn('n1')], [], replaced).deps, began)).toBe('same');
+    });
+
+    it('a finished parent ends nothing: no pod, an ended pod, one that is ending, or one not assigned yet', async () => {
+        for (const beside of [
+            [],
+            [{ ...podOn('n2'), status: { phase: 'Succeeded' } }],
+            [podOn('n2', { deletionTimestamp: '2026-01-01T00:00:00Z' })],
+            [podOn(null)],
+        ]) {
+            expect(await moved(cluster([podOn('n1')], beside).deps, watched())).toBe('same');
+        }
+    });
+
+    it.each([
+        ['a failed claim list', { status: 500, body: 'boom' }],
+        ['a claim list that is no list', { nope: true }],
+        ['an empty claim list', { items: [] }],
+        [
+            'a claim with no identity',
+            { items: [{ ...claimOf(1, 'x'), metadata: { ...claimOf(1, 'x').metadata, uid: undefined } }] },
+        ],
+    ])('%s is no move: unread', async (_, claims) => {
+        expect(await moved(cluster([podOn('n1')], [podOn('n2')], claims).deps, watched())).toBe('unread');
+    });
+
+    it.each([
+        ['a failed pod list', { status: 500, body: 'boom' }],
+        ['a null body', null],
+        ['a pod that is no pod', { items: [{ nope: true }] }],
+    ])('%s is no move: unread', async (_, answer) => {
+        const fail = server({ listing: { items: [claimOf(1, 'uid-1')] }, pods: () => answer });
+        expect(await moved(fail.deps, watched())).toBe('unread');
+        const ownOnly = server({
+            listing: { items: [claimOf(1, 'uid-1')] },
+            pods: (path: string) => (path.includes('job-name') ? { items: [podOn('n1')] } : answer),
+        });
+        expect(await moved(ownOnly.deps, watched())).toBe('unread');
+    });
+
+    it('is unread while the subtask’s own pod is not assigned yet, and for a claim that knows no identity', async () => {
+        expect(await moved(cluster([podOn(null)], [podOn('n2')]).deps, watched())).toBe('unread');
+        expect(await moved(cluster([], [podOn('n2')]).deps, watched())).toBe('unread');
+        expect(await moved(cluster([podOn('n1')], [podOn('n2')]).deps, watched({ recorded: null }))).toBe('unread');
+    });
+
+    it('answers the same for a run that is no subtask, asking nothing', async () => {
+        const { deps, calls } = cluster([], []);
+        expect(await moved(deps, job())).toBe('same');
+        expect(calls).toEqual([]);
     });
 });

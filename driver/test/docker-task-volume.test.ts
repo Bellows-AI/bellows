@@ -6,7 +6,7 @@ import { GATE_GID, GATE_UID, REVIEWER_TREE_PATH } from '../src/claim.js';
 import { loadDriverConfig } from '../src/config.js';
 import { applyCloseTimeReadout, tickCacheWatch } from '../src/docker/docker-close-read.js';
 import { CheckpointUnrestorable } from '../src/task-restore.js';
-import { resolveSourceVolume } from '../src/docker/docker-source-volume.js';
+import { dockerSourceMoved, resolveSourceVolume } from '../src/docker/docker-source-volume.js';
 import { ensureTaskVolume, removeTaskVolumes, taskVolumeIsOurs } from '../src/docker/docker-task-volume.js';
 import { OPENCODE } from '../src/executors.js';
 import { SourceWaitExpired } from '../src/runner.js';
@@ -630,5 +630,75 @@ describe('the source identity the board holds', () => {
         await confirmSourceIdentity(sources, job);
         await confirmSourceIdentity(sources, { ...job, sourceVolume: { rootJobId: OTHER_ROOT } } as BoardJob);
         expect(sources.recordSourceVolume).not.toHaveBeenCalled();
+    });
+});
+
+describe('whether a running subtask’s source moved (Runner.sourceMoved)', () => {
+    const watched = (over: Record<string, unknown> = {}) =>
+        ({ ...job, sourceVolume: { rootJobId: OTHER_ROOT, recorded: `${OTHER_ROOT}@T1#2`, ...over } }) as BoardJob;
+    const NAME_2 = `factory-task-${OTHER_ROOT}-2`;
+    const labels = {
+        [TASK_ROOT_LABEL]: OTHER_ROOT,
+        [TASK_BOARD_LABEL]: boardIdentity(config),
+        [TASK_GENERATION_LABEL]: '2',
+    };
+    /** A daemon whose newest generation of the source is `listed`, and whose inspect answers `inspect`. */
+    const daemonOf = (inspect: string | Error, listed: string[] = [NAME_2]) => ({
+        config,
+        execDocker: async (args: string[]) => {
+            if (args[1] === 'ls') return { stdout: listed.map((name) => `${name}\n`).join('') };
+            if (inspect instanceof Error) throw inspect;
+            return { stdout: inspect };
+        },
+    });
+    const volume = (createdAt: string) => JSON.stringify({ Name: NAME_2, CreatedAt: createdAt, Labels: labels });
+    const moved = (deps: ReturnType<typeof daemonOf>, claimed: BoardJob) =>
+        dockerSourceMoved(deps, claimed, new AbortController().signal);
+
+    it('is the same while the newest generation is the one the run began on', async () => {
+        expect(await moved(daemonOf(volume('T1')), watched())).toBe('same');
+    });
+
+    it('a new generation, or a replaced volume of the same name, ends the run', async () => {
+        const newer = [NAME_2, `factory-task-${OTHER_ROOT}-3`];
+        const inspectOf = (name: string) =>
+            JSON.stringify({ Name: name, CreatedAt: 'T9', Labels: { ...labels, [TASK_GENERATION_LABEL]: '3' } });
+        expect(await moved(daemonOf(inspectOf(`factory-task-${OTHER_ROOT}-3`), newer), watched())).toBe('moved');
+        expect(await moved(daemonOf(volume('T9')), watched())).toBe('moved');
+        // The identity the run resolved takes the place of the one the board held.
+        expect(await moved(daemonOf(volume('T9')), watched({ identity: `${OTHER_ROOT}@T9#2` }))).toBe('same');
+    });
+
+    it.each([
+        ['a failed inspect', new Error('Cannot connect to the Docker daemon')],
+        ['an answer that is not a volume', '<html>proxy</html>'],
+        [
+            'a volume of another board',
+            JSON.stringify({ Name: NAME_2, CreatedAt: 'T9', Labels: { ...labels, [TASK_BOARD_LABEL]: 'x' } }),
+        ],
+    ])('%s is no move: unread', async (_, inspect) => {
+        expect(await moved(daemonOf(inspect), watched())).toBe('unread');
+    });
+
+    it('a failed listing, an empty one and a read cut off by its bound are no move', async () => {
+        expect(await moved({ config, execDocker: async () => Promise.reject(new Error('boom')) }, watched())).toBe(
+            'unread'
+        );
+        expect(await moved(daemonOf(volume('T9'), []), watched())).toBe('unread');
+        const hanging = {
+            config,
+            execDocker: (_args: string[], options?: { signal?: AbortSignal }) =>
+                new Promise<{ stdout: string }>((_, reject) => {
+                    if (options?.signal?.aborted) reject(new Error('aborted'));
+                    options?.signal?.addEventListener('abort', () => reject(new Error('aborted')));
+                }),
+        };
+        const aborted = AbortSignal.abort();
+        expect(await dockerSourceMoved(hanging, watched(), aborted)).toBe('unread');
+    });
+
+    it('is unread for a claim that knows no identity, and the same for a run that is no subtask', async () => {
+        expect(await moved(daemonOf(volume('T9')), watched({ recorded: null }))).toBe('unread');
+        expect(await moved(daemonOf(volume('T9')), job)).toBe('same');
     });
 });

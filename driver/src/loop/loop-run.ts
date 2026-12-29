@@ -5,6 +5,7 @@ import { evidencePolicyActive, type GatesOutcome } from '../evidence-policy.js';
 import type { DeadService, RunOutcome, RunSession } from '../runner.js';
 import { adoptStep, recordAdopted, runnerClassStep } from './loop-adopt.js';
 import { sourceVolumeStep } from './loop-source.js';
+import { watchSource } from './loop-source-watch.js';
 import { preHelperStep } from './loop-helpers.js';
 import { probeTreeNow, type GateFailure, type GateSession } from './loop-gates.js';
 import { beginGates, mintGateCredentials, probeDeadServices } from './loop-gates.js';
@@ -374,8 +375,11 @@ async function launchRun(
     ctx.fenced = false;
 
     state.running = true;
+    // A subtask is watched from here until its run ends, whether this claim launched the run or took it over.
+    const unwatch = watchSource(ctx);
     const run = rt.runner.run(job, session, onOutput).finally(() => {
         state.running = false;
+        unwatch();
     });
     const outcome = await abandonOnHandover(state, run, () => rt.runner.abandon(job));
     if (outcome === null) await endIfDown(ctx, 'its run');
@@ -400,6 +404,8 @@ async function runAttempt(ctx: AttemptCtx, inputs: RunInputs): Promise<RunPhaseD
     if (state.requirement !== null && !state.draining) recordEnding(state, 'requirement');
     // Its organization was suspended: the attempt stood down to be handed back, resumed on the reactivation.
     if (state.orgSuspended && !state.draining) recordEnding(state, 'org-suspended');
+    // Its source moved: the subtask stood down to run again beside the new one, and a Stop that came meanwhile wins.
+    if (state.sourceMoved && !state.draining) recordEnding(state, 'source-moved');
     stopIfDraining(state);
     const lastWords = () => pump.flush(outcome.output).then(() => reportRunTail(ctx, executorType, outcome));
     if (await endIfDown(ctx, 'its run', lastWords)) return { done: true };

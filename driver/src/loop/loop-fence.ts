@@ -7,7 +7,7 @@
 
 import { describeError } from '../log.js';
 import { down, type JobState, raceStep } from './loop-attempt.js';
-import { lostOf, ORG_SUSPENDED_REASON } from './loop-phase.js';
+import { lostOf, ORG_SUSPENDED_REASON, SOURCE_MOVED_REASON } from './loop-phase.js';
 import type { BoardJob } from '../board/board.js';
 import {
     type GroupTakenAway,
@@ -182,6 +182,16 @@ export function standDown(ctx: AttemptCtx, phase: string, beforePark?: () => Pro
             reason: ORG_SUSPENDED_REASON,
             exitCode: null,
             orgSuspended: true,
+            ...(beforePark ? { beforeInterrupt: beforePark } : {}),
+        };
+    }
+    // A subtask whose source moved is handed back to run again beside it: an infrastructure loss, never a verdict.
+    if (state.ending?.kind === 'source-moved') {
+        return {
+            kind: 'interrupt',
+            reason: SOURCE_MOVED_REASON,
+            exitCode: null,
+            nodeLoss: true,
             ...(beforePark ? { beforeInterrupt: beforePark } : {}),
         };
     }
