@@ -1,0 +1,151 @@
+import { randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
+import { MAX_ARTIFACT_BYTES } from '@factory-ai/core/contract';
+import { describe, expect, it } from 'vitest';
+import { ArtifactRefusedError, publishArtifactVersion, readArtifactVersion } from '../src/db/artifact-version-store.js';
+import { testOrg, testUser } from './fixtures-accounts.js';
+import { craftJob } from './fixtures-jobs.js';
+import { useTestDb } from './harness.js';
+
+/** Published artifact versions (202): written once, numbered in the producer's thread, read by the right callers. */
+const enabled = Boolean(process.env.DATABASE_URL);
+const ORG = testOrg();
+const OTHER_ORG = testOrg();
+const USER = testUser('artifact-owner');
+const db = useTestDb({ max: 8, orgs: [ORG, OTHER_ORG], users: [USER] });
+
+const ctx = () => ({ sql: db.sql, org: ORG, author: USER.id });
+const runningRoot = () => craftJob(ctx(), { status: 'running', lease: 'live' });
+const claimOf = async (jobId: string) => {
+    const [row] = await db.sql<
+        { claim_seq: number }[]
+    >`select claim_seq from job where org_id = ${ORG} and id = ${jobId}`;
+    return { jobId, claimSeq: row!.claim_seq };
+};
+const grant = (versionId: string, rootJobId: string) => db.sql`
+    insert into artifact_grant (org_id, version_id, root_job_id, job_id) values (${ORG}, ${versionId}, ${rootJobId}, ${rootJobId})
+`;
+const publish = (producerJobId: string, over: Record<string, unknown> = {}) =>
+    publishArtifactVersion(db.sql, {
+        orgId: ORG,
+        producerJobId,
+        name: 'plan',
+        mediaType: 'text/markdown',
+        body: '# plan',
+        ...over,
+    });
+
+describe.skipIf(!enabled)('artifact version store', () => {
+    it('a version reads back byte for byte with its hash', async () => {
+        const root = await runningRoot();
+        const body = 'héllo\r\n\t — "quoted" ☃ 😀';
+        const meta = await publish(root, {
+            body,
+            schema: 'plan/v1',
+            sourceRevisions: [{ repo: 'acme/widgets', revision: 'abc123' }],
+        });
+        expect(meta).toMatchObject({ name: 'plan', version: 1, predecessorId: null, schema: 'plan/v1' });
+        const read = await readArtifactVersion(db.sql, ORG, meta.id, { person: true });
+        if (read.result !== 'ok') throw new Error(read.result);
+        expect(read.version.body).toBe(body);
+        expect(read.version.size).toBe(Buffer.byteLength(body));
+        expect(read.version.sha256).toBe(createHash('sha256').update(body).digest('hex'));
+        expect(read.version.sourceRevisions).toEqual([{ repo: 'acme/widgets', revision: 'abc123' }]);
+        expect(read.version.producerRootJobId).toBe(root);
+    });
+
+    it('numbers each name one above the highest of the thread and links the predecessor', async () => {
+        const root = await runningRoot();
+        const first = await publish(root);
+        const second = await publish(root, { predecessorId: first.id });
+        const other = await publish(root, { name: 'notes' });
+        expect([first.version, second.version, other.version]).toEqual([1, 2, 1]);
+        expect(second.predecessorId).toBe(first.id);
+    });
+
+    it('an update is refused by the database', async () => {
+        const meta = await publish(await runningRoot());
+        await expect(
+            db.sql`update artifact_version set body = 'changed' where org_id = ${ORG} and id = ${meta.id}`
+        ).rejects.toThrow(/immutable/);
+    });
+
+    it('two publishes at once by a coordinator’s first run, through the held claim, both finish with different numbers', async () => {
+        const root = await runningRoot();
+        const claim = await claimOf(root);
+        const both = await Promise.all([publish(root, { claim, body: 'a' }), publish(root, { claim, body: 'b' })]);
+        expect(both.map((m) => m.version).sort()).toEqual([1, 2]);
+    });
+
+    it('deleting a predecessor’s thread leaves its successor readable', async () => {
+        const first = await runningRoot();
+        const second = await runningRoot();
+        const v1 = await publish(first);
+        await grant(v1.id, second);
+        const v2 = await publish(second, { predecessorId: v1.id });
+        expect(v2.predecessorId).toBe(v1.id);
+        await db.sql`delete from job where org_id = ${ORG} and id = ${first}`;
+        const read = await readArtifactVersion(db.sql, ORG, v2.id, { person: true });
+        expect(read.result).toBe('ok');
+    });
+
+    it('a predecessor the publisher cannot read is refused', async () => {
+        const v1 = await publish(await runningRoot());
+        await expect(publish(await runningRoot(), { predecessorId: v1.id })).rejects.toMatchObject({
+            reason: 'predecessor-unreadable',
+        });
+    });
+
+    it('another organization reads nothing', async () => {
+        const meta = await publish(await runningRoot());
+        expect(await readArtifactVersion(db.sql, OTHER_ORG, meta.id, { person: true })).toEqual({ result: 'missing' });
+        await expect(
+            publishArtifactVersion(db.sql, {
+                orgId: OTHER_ORG,
+                producerJobId: randomUUID(),
+                name: 'plan',
+                mediaType: 'text/markdown',
+                body: 'x',
+            })
+        ).rejects.toMatchObject({ reason: 'producer-gone' });
+    });
+
+    it('the size limit counts bytes, not characters', async () => {
+        const root = await runningRoot();
+        const characters = '☃'.repeat(Math.ceil(MAX_ARTIFACT_BYTES / 3));
+        expect(characters.length).toBeLessThan(MAX_ARTIFACT_BYTES);
+        await expect(publish(root, { body: characters })).rejects.toMatchObject({ reason: 'too-large' });
+        await expect(publish(root, { body: 'a'.repeat(MAX_ARTIFACT_BYTES) })).resolves.toMatchObject({
+            size: MAX_ARTIFACT_BYTES,
+        });
+        // The table refuses what the route did not.
+        await expect(
+            db.sql`
+                insert into artifact_version (org_id, name, version, media_type, size_bytes, sha256, body,
+                                              producer_job_id, producer_root_job_id)
+                values (${ORG}, 'big', 1, 'text/markdown', ${MAX_ARTIFACT_BYTES + 1}, 'x',
+                        ${'a'.repeat(MAX_ARTIFACT_BYTES + 1)}, ${root}, ${root})
+            `
+        ).rejects.toThrow(/artifact_version_size_ck/);
+    });
+
+    it('invalid JSON is refused', async () => {
+        const root = await runningRoot();
+        const refused = publish(root, { mediaType: 'application/json', body: '{"a":' });
+        await expect(refused).rejects.toBeInstanceOf(ArtifactRefusedError);
+        await expect(refused).rejects.toMatchObject({ reason: 'invalid-json' });
+        await expect(publish(root, { mediaType: 'application/json', body: '{"a":1}' })).resolves.toBeDefined();
+    });
+
+    it('a body with a NUL character is refused by name', async () => {
+        await expect(publish(await runningRoot(), { body: 'a\u0000b' })).rejects.toMatchObject({
+            reason: 'invalid-text',
+        });
+    });
+
+    it('a name outside letters, digits, dot, underscore and dash is refused', async () => {
+        await expect(publish(await runningRoot(), { name: '../etc/passwd' })).rejects.toMatchObject({
+            reason: 'bad-name',
+        });
+    });
+});
