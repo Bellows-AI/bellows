@@ -6,6 +6,7 @@ import type { CommentTriggerGitHub } from './github/trigger-client.js';
 import type { ArtifactStore } from './db/artifact-store.js';
 import type { SkillStore } from './db/skill-store.js';
 import type { OrgExport } from './db/org-export.js';
+import { createOrgDelegation, type OrgDelegation } from './db/org-delegation.js';
 import { orgRetentionView, type RetentionView } from './db/org-retention.js';
 import type { AttachmentStore } from './attachments/attachment-store.js';
 import type { ArtifactBackend } from './artifacts/backend.js';
@@ -98,6 +99,8 @@ export interface OrgRuntime {
     orgExport?: OrgExport | undefined;
     /** The org's retention window and any pending lower one (`GET /api/org/retention`). */
     retention?: (() => Promise<RetentionView>) | undefined;
+    /** Whether repository-free tasks may start other tasks (`GET`/`PUT /api/org/delegation`). */
+    delegation?: OrgDelegation | undefined;
     /** The managed connector connections (054) a task may select; present with the other stores. */
     connections?: ConnectionStore | undefined;
     /** The organization's own Jira connections (196), made by an admin; present with the other stores. */
@@ -229,6 +232,7 @@ export function createOrgRegistry(deps: OrgRegistryDeps): OrgRegistry {
             telemetry,
             service: createStatsService({ config, repos, telemetry }),
             retention: () => orgRetentionView(sql, orgId, config.planDefaults),
+            delegation: createOrgDelegation({ sql, orgId }),
             ...(client
                 ? {
                       branchHead: (repo: string, branch: string) => client.readBranchHead(repo, branch),

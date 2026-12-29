@@ -127,6 +127,7 @@ export const ROUTE_CLASSES: readonly (readonly [
     ['GET', '/api/oauth/grants', 'none', MEMBER_ROLE],
     // The whole organization's data, every member's included: an admin read, never reachable by a scoped grant.
     ['GET', '/api/org/export', 'none', ADMIN_ROLE],
+    ['GET', '/api/org/delegation', 'read', MEMBER_ROLE],
     ['GET', '/api/org/executors', 'read', MEMBER_ROLE],
     ['GET', '/api/org/retention', 'read', MEMBER_ROLE],
     ['GET', '/api/org/skills', 'read', MEMBER_ROLE],
@@ -219,6 +220,7 @@ export const ROUTE_CLASSES: readonly (readonly [
     ['PUT', '/api/agents/:id/triggers/:triggerId', 'write', ADMIN_ROLE],
     ['PUT', '/api/agents/:id/connections/:connectionId', 'write', ADMIN_ROLE],
     ['PUT', '/api/env/org', 'none', ADMIN_ROLE],
+    ['PUT', '/api/org/delegation', 'none', ADMIN_ROLE],
     ['PUT', '/api/env/org/vars', 'none', ADMIN_ROLE],
     ['PUT', '/api/env/org/vars/:name', 'none', ADMIN_ROLE],
     ['PUT', '/api/env/repo', 'none', ADMIN_ROLE],

@@ -449,6 +449,7 @@ const ROUTE_TABLE: readonly (readonly [string, string])[] = [
         '/api/org/members/invitations',
         '/api/org/export',
         '/api/org/retention',
+        '/api/org/delegation',
         '/api/audit',
         '/api/operator/orgs',
         '/api/operator/orgs/:id',
