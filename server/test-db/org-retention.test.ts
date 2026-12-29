@@ -248,6 +248,116 @@ describe.skipIf(!enabled)('what never expires', () => {
     });
 });
 
+/** A settled thread started by `parent`'s task (the orchestrator link sits on the child's root row). */
+const childOf = async (orgId: string, parent: string, finishedMinutesAgo: number, shape: CraftShape = {}) => {
+    const id = await thread(orgId, finishedMinutesAgo, shape);
+    await db.sql`update job set orchestrator_root_job_id = ${parent} where id = ${id}`;
+    return id;
+};
+const unitOf = async (root: string) =>
+    (await db.sql<{ unit: string }[]>`select unit from thread_expiry where root_job_id = ${root}`)[0]?.unit;
+
+describe.skipIf(!enabled)('a task and everything below it', () => {
+    it('expires a coordinator with everything two levels below in one unit', async () => {
+        await settle(org, 7);
+        const top = await thread(org, 30 * DAY);
+        const mid = await childOf(org, top, 30 * DAY);
+        const leaf = await childOf(org, mid, 30 * DAY);
+        await chunkOf(org, leaf);
+        await pass({ writeDrainMs: 60_000 });
+        expect(await unitOf(top)).toBe(`thread:${top}`);
+        expect(await unitOf(mid)).toBe(`thread:${top}`);
+        expect(await unitOf(leaf)).toBe(`thread:${top}`);
+        await db.sql`update thread_expiry set stamped_at = now() - interval '1 day'`;
+        await pass({ writeDrainMs: 60_000 });
+        for (const id of [top, mid, leaf]) expect(await present(id)).toBe(false);
+        expect(await objectsUnder(org)).toEqual([]);
+    });
+
+    it('keeps all of them while one below runs, waits, or is inside the window', async () => {
+        await settle(org, 7);
+        const shapes: CraftShape[] = [
+            { status: 'running', createdMinutesAgo: 30 * DAY, startedMinutesAgo: 30 * DAY },
+            { status: 'queued', createdMinutesAgo: 30 * DAY },
+            { status: 'succeeded', createdMinutesAgo: 2 * DAY, finishedMinutesAgo: DAY },
+        ];
+        for (const shape of shapes) {
+            const top = await thread(org, 30 * DAY);
+            const child = await childOf(org, top, 30 * DAY);
+            const grandchild = await childOf(org, child, 30 * DAY, shape);
+            await pass();
+            for (const id of [top, child, grandchild]) expect(await present(id), JSON.stringify(shape)).toBe(true);
+            expect(await unitOf(top)).toBeUndefined();
+        }
+        const waiting = await thread(org, 30 * DAY);
+        const below = await childOf(org, waiting, 30 * DAY);
+        await db.sql`
+            insert into workflow_wait (org_id, root_job_id, reason, repo, pr_number)
+            values (${org}, ${below}, 'review', 'acme/widgets', 7)
+        `;
+        await pass();
+        for (const id of [waiting, below]) expect(await present(id), 'wait').toBe(true);
+    });
+
+    it('an archived task keeps everything above it, and a settled sibling subtree still goes', async () => {
+        await settle(org, 7);
+        const top = await thread(org, 30 * DAY);
+        const archived = await childOf(org, top, 30 * DAY);
+        await db.sql`update job set archived_at = now() where id = ${archived}`;
+        const sibling = await childOf(org, top, 30 * DAY);
+        const siblingLeaf = await childOf(org, sibling, 30 * DAY);
+        await pass();
+        expect(await present(top)).toBe(true);
+        expect(await present(archived)).toBe(true);
+        expect(await present(sibling)).toBe(false);
+        expect(await present(siblingLeaf)).toBe(false);
+        // The kept parent keeps its link to the archived child.
+        const [row] = await db.sql`select orchestrator_root_job_id as parent from job where id = ${archived}`;
+        expect(row?.parent).toBe(top);
+    });
+
+    it('a failed subtree read stamps nothing', async () => {
+        await settle(org, 7);
+        const top = await thread(org, 30 * DAY);
+        const child = await childOf(org, top, 30 * DAY);
+        const failing = new Proxy(db.sql, {
+            get(target, prop, receiver) {
+                if (prop !== 'begin') return Reflect.get(target, prop, receiver) as unknown;
+                return (run: (tx: unknown) => Promise<unknown>) =>
+                    target.begin((tx) =>
+                        run(
+                            new Proxy(tx, {
+                                apply(inner, self, args: unknown[]) {
+                                    const strings = args[0] as readonly string[] | undefined;
+                                    if (Array.isArray(strings) && strings.join('').includes('recursive subtree')) {
+                                        return Promise.reject(new Error('read failed'));
+                                    }
+                                    return Reflect.apply(inner, self, args) as unknown;
+                                },
+                            })
+                        )
+                    );
+            },
+        });
+        await pass({ sql: failing as typeof db.sql });
+        expect(await db.sql`select 1 from thread_expiry`).toHaveLength(0);
+        for (const id of [top, child]) expect(await present(id)).toBe(true);
+    });
+
+    it('a child already stamped on its own is finished before its parent is judged', async () => {
+        await settle(org, 7);
+        const top = await thread(org, 30 * DAY);
+        const child = await childOf(org, top, 30 * DAY);
+        await db.sql`insert into thread_expiry (org_id, root_job_id, unit) values (${org}, ${child}, ${`thread:${child}`})`;
+        await pass();
+        // The child's own unit is finished; the parent was refused in this pass, as its subtree held a foreign stamp.
+        expect(await present(child)).toBe(false);
+        expect(await present(top)).toBe(true);
+        await pass();
+        expect(await present(top)).toBe(false);
+    });
+});
+
 describe.skipIf(!enabled)('what is deleted and what is kept', () => {
     it('deletes the thread’s objects, index rows and PR links, queues its volume reclaim, and keeps audit and usage', async () => {
         await settle(org, 7);

@@ -256,17 +256,49 @@ async function stampEligible(pass: OrgPass, days: number): Promise<void> {
     `;
     for (const { id } of roots) {
         if (pass.expired()) return;
-        const stamped = await fencedStep(pass, async (ftx, window) => {
-            if ((await lockStampedRoots(ftx, orgId, [id])).length !== 1) return false;
-            const [still] = await ftx<{ ok: boolean }[]>`
-                select ${settledBefore(ftx, orgId, ftx`${id}::uuid`, window.cutoff)} as ok
-            `;
-            if (still?.ok !== true) return false;
-            await stampInTx(ftx, orgId, [id], `thread:${id}`);
-            return true;
-        });
+        const stamped = await fencedStep(pass, (ftx, window) => stampSubtree(ftx, orgId, id, window.cutoff));
         if (stamped) counts.stamped += 1;
     }
+}
+
+/** The thread roots of `top` and every task below it (`orchestrator_root_job_id`), ascending; a list without `top` is a broken read. */
+async function subtreeOf(tx: TransactionSql, orgId: string, top: string): Promise<string[]> {
+    const rows = await tx<{ id: string }[]>`
+        with recursive subtree (id) as (
+            select id from job where org_id = ${orgId} and id = ${top} and id = root_job_id
+            union
+            select j.id from subtree s join job j on j.org_id = ${orgId} and j.orchestrator_root_job_id = s.id
+            where j.id = j.root_job_id
+        )
+        select id::text as id from subtree order by id
+    `;
+    if (!rows.some((row) => row.id === top)) throw new Error('subtree read without its root');
+    return rows.map((row) => row.id);
+}
+
+/**
+ * A unit is a root and everything below it, judged and stamped in this one transaction, before any object is touched.
+ * The subtree is listed, every root locked in ascending order, and listed again: a changed set stamps nothing. Every
+ * root must be settled before `cutoff` (an archived, running, waiting or recent one keeps the whole unit) and none may
+ * carry a stamp of another unit: that one is finished first. Every root of the unit gets the unit `thread:<top>`.
+ */
+async function stampSubtree(ftx: FencedTx, orgId: string, top: string, cutoff: Fragment): Promise<boolean> {
+    const listed = await subtreeOf(ftx, orgId, top);
+    const locked = await lockStampedRoots(ftx, orgId, listed);
+    if (locked.length !== listed.length) return false;
+    const again = await subtreeOf(ftx, orgId, top);
+    if (again.length !== listed.length || again.some((id, at) => id !== listed[at])) return false;
+    const [judged] = await ftx<{ n: number; ok: boolean | null }[]>`
+        select count(*)::int as n, bool_and(${settledBefore(ftx, orgId, ftx`r.id`, cutoff)}) as ok
+        from job r where r.org_id = ${orgId} and r.id = any(${listed}::uuid[])
+    `;
+    if (judged?.n !== listed.length || judged.ok !== true) return false;
+    const [foreign] = await ftx`
+        select 1 from thread_expiry e where e.org_id = ${orgId} and e.root_job_id = any(${listed}::uuid[]) limit 1
+    `;
+    if (foreign) return false;
+    await stampInTx(ftx, orgId, listed, `thread:${top}`);
+    return true;
 }
 
 interface Unit {
