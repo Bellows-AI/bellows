@@ -13,6 +13,7 @@ TLA+ models of the board/driver protocols, checked in-process by the `tla` packa
 | Requirements contract for task delegation: which running task the board admits, what a coordinator or a task may start, steer and read, what a subtask may not, and what a stop, an archive or a removal takes with it | `specs/task-delegation/requirements.yaml`, checked by `scripts/spec-requirements.mjs` | `core/test/spec-requirements.test.ts` |
 | The decision table of every contract, asked of Z3: no input without a row, no two rows that disagree, no row out of reach, no row against a guarantee or a scenario | `scripts/spec-solve.mjs` | `core/test/spec-solve.test.ts` |
 | The task volume contract's `eventually` (R7) as a game against the environment: which assumptions the deletion needs, and a play that avoids it without each | `scripts/spec-realize.mjs` | `core/test/spec-realize.test.ts` |
+| Durable wait (a design, not built code): one continuation per wait, no early wake of "all", no claim after a stop, a due wait eventually resolved under fair reconcile | `specs/durable-wait/DurableWait.tla` models `server/src/orchestration/wake-store.ts`, `wake-loop.ts`, `server/src/db/jobs/caller-claim.ts`, `job-store-claim.ts`, `job-store-run-control.ts` | `core/test/tla-specs.test.ts` |
 | Spec registry: every `specs/<name>/` directory, its mutants and the code it models | `core/test/tla-specs.test.ts` (`SPECS`) | `core/test/tla-specs.test.ts` |
 
 ## Invariants
@@ -49,3 +50,6 @@ TLA+ models of the board/driver protocols, checked in-process by the `tla` packa
   root `overrides` pins it to the repo's TypeScript — `package.json`.
 - A passing check covers only the bounds in its config (`MaxT`, `MaxClaims`, two drivers): bigger bounds are a
   manual run, `npx tla specs/<name>/<Module>.tla -config <cfg> -workers auto`.
+- `specs/durable-wait` is the one spec that checks a temporal property: `Fair.cfg` (`PROPERTY Eventually`) holds under weak
+  fairness of reconcile, and `DropsEarlyFair.cfg` must end in a `liveness-violation`. Fairness is an assumption of the
+  model, never checked against the code; `NotStuck` is the same condition as an invariant — `core/test/tla-specs.test.ts`.
