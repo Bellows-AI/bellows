@@ -68,6 +68,7 @@ export const ORG_TABLES = [
     'skill',
     'task_reclaim',
     'task_reclaim_ack',
+    'task_stop',
     'telemetry_session_owner',
     'thread_expiry',
     'tracked_repo',

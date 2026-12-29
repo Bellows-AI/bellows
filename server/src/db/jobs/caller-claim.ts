@@ -76,36 +76,64 @@ export async function callerRootOf(
 const LOCK_NOT_AVAILABLE = '55P03';
 const TARGET_TRIES = 5;
 const TARGET_RETRY_MS = 50;
+/** A person's stop waits about two seconds for a busy row before the retryable 503. */
+const PERSON_TRIES = 40;
+
+const isBusy = (e: unknown): boolean => (e as { code?: unknown }).code === LOCK_NOT_AVAILABLE;
+
+/**
+ * Runs `attempt` again while it fails with a busy row (`55P03`), `tries` times at most, then throws the retryable
+ * `CallerClaimError`. Any other failure is thrown as it is. The one retry loop of every write that takes `nowait` locks.
+ */
+export async function retryOnBusy<T>(attempt: () => Promise<T>, tries: number = TARGET_TRIES): Promise<T> {
+    for (let tried = 1; ; tried += 1) {
+        try {
+            return await attempt();
+        } catch (e) {
+            if (!isBusy(e)) throw e;
+            if (tried >= tries) throw new CallerClaimError(true, e);
+        }
+        await setTimeout(TARGET_RETRY_MS);
+    }
+}
 
 /**
  * A task caller's write on an existing task, in one transaction: its own claim, then the target's root and row, then
  * `write`. It waits for its own row alone, holding nothing; the target is taken `nowait`, and one in use rolls
- * everything back and is tried again. So no order of these locks can deadlock with a settle (its row, then its root)
- * or a disconnect (many roots, ascending). A person's write goes straight to `write`.
+ * everything back and is tried again. So no order of these locks can deadlock with a settle (its row, then its root) or
+ * a disconnect (many roots, ascending). A person's write goes straight to `write`, unless `holdTarget`: then the root
+ * is waited for and the row taken `nowait`, the same order, retried for about two seconds.
  */
 export async function onTarget<T>(
     sql: Sql,
-    target: { orgId: string; id: string; claim: TaskClaim | undefined },
+    target: { orgId: string; id: string; claim: TaskClaim | undefined; holdTarget?: boolean },
     write: (tx: TransactionSql) => Promise<T>
 ): Promise<T> {
-    const { orgId, id, claim } = target;
-    if (claim === undefined) return sql.begin(write) as Promise<T>;
-    for (let tries = 1; ; tries += 1) {
-        try {
-            return (await sql.begin(async (tx) => {
+    const { orgId, id, claim, holdTarget } = target;
+    if (claim === undefined && holdTarget !== true) return sql.begin(write) as Promise<T>;
+    const tries = claim === undefined ? PERSON_TRIES : TARGET_TRIES;
+    return retryOnBusy(
+        () =>
+            sql.begin(async (tx) => {
                 await holdCallerClaim(tx, orgId, claim);
-                await tx`
-                    select id from job
-                    where org_id = ${orgId} and id = (select root_job_id from job where org_id = ${orgId} and id = ${id})
-                    for no key update nowait
-                `;
+                if (claim === undefined) {
+                    await tx`
+                        select id from job
+                        where org_id = ${orgId}
+                          and id = (select root_job_id from job where org_id = ${orgId} and id = ${id})
+                        for no key update
+                    `;
+                } else {
+                    await tx`
+                        select id from job
+                        where org_id = ${orgId}
+                          and id = (select root_job_id from job where org_id = ${orgId} and id = ${id})
+                        for no key update nowait
+                    `;
+                }
                 await tx`select id from job where org_id = ${orgId} and id = ${id} for update nowait`;
                 return write(tx);
-            })) as T;
-        } catch (e) {
-            if ((e as { code?: unknown }).code !== LOCK_NOT_AVAILABLE) throw e;
-            if (tries === TARGET_TRIES) throw new CallerClaimError(true, e);
-        }
-        await setTimeout(TARGET_RETRY_MS);
-    }
+            }) as Promise<T>,
+        tries
+    );
 }

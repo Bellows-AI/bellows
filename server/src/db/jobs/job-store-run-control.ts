@@ -19,6 +19,24 @@ import type { JobStoreContext } from './job-store-context.js';
 import { recordLaunchOutcome } from './job-store-provenance.js';
 import { createTally, type InterruptionCause } from './job-store-outcome-tally.js';
 
+/**
+ * The stop fence of a thread root (`task_stop`, 200): a later stop of the same root moves it forward and reopens its
+ * cascade. `clock_timestamp()`, read after the locks are held, not `now()`, the transaction's start.
+ */
+async function recordStopFence(
+    tx: TransactionSql,
+    fence: { orgId: string; rootJobId: string; stoppedBy: string | null }
+): Promise<void> {
+    const { orgId, rootJobId, stoppedBy } = fence;
+    await tx`
+        insert into task_stop (org_id, root_job_id, stopped_at, stopped_by)
+        values (${orgId}, ${rootJobId}, clock_timestamp(), ${stoppedBy})
+        on conflict (org_id, root_job_id) do update set
+            stopped_at = clock_timestamp(), stopped_by = excluded.stopped_by,
+            revision = task_stop.revision + 1, cascaded_at = null
+    `;
+}
+
 export type StopJobResult = Awaited<ReturnType<JobStore['stop']>>;
 
 export async function stopJob(
@@ -47,10 +65,12 @@ export async function stopJob(
     // conclusion is committed first, its Stop stamped with it: the verdict stands, and
     // the row the statement then finds terminal answers the conflict below with the committed status.
     const tally = createTally();
-    const rows = await onTarget(sql, { orgId, id, claim: callerClaim }, async (tx) => {
-        await tx`select id from job where org_id = ${orgId} and id = ${id} for update`;
+    const rows = await onTarget(sql, { orgId, id, claim: callerClaim, holdTarget: true }, async (tx) => {
         await commitStagedForStop(ctx, tx, { id, stoppedBy }, tally);
-        return stopRows(tx, { orgId, wallTick, stoppedBy, where: tx`id = ${id}` });
+        const stopped = await stopRows(tx, { orgId, wallTick, stoppedBy, where: tx`id = ${id}` });
+        // The fence is written under the locks above, in the transaction that stops the run, and only when it did.
+        if (stopped[0]) await recordStopFence(tx, { orgId, rootJobId: stopped[0].root_job_id, stoppedBy });
+        return stopped;
     });
     tally.report(ctx.metrics);
     const row = rows[0];
