@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ArtifactRead } from '../src/db/artifact-version-store.js';
-import type { JobReadStore } from '../src/db/jobs/job-store-reads.js';
+import type { JobArtifactStore } from '../src/db/jobs/job-store-artifacts.js';
 import { staticRepoSource } from '../src/github/repo-source.js';
 import { buildJobsApp } from './harness-area.js';
 import { memoryAuthStore } from './helpers-auth-store-credentials.js';
@@ -40,7 +40,7 @@ const version = {
 async function boot(answer: () => Promise<ArtifactRead>) {
     const auth = memoryAuthStore();
     const member = auth.seedMember('test-org', 'octocat');
-    const jobs = jobStoreSlice<JobReadStore>({ artifactVersion: answer });
+    const jobs = jobStoreSlice<JobArtifactStore>({ artifactVersion: answer });
     const config = testConfig({ auth: githubAuth() });
     const app = await buildJobsApp({
         config,

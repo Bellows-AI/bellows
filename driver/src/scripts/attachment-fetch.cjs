@@ -86,8 +86,13 @@ const EXTENSIONS = {
     'text/markdown': '.md',
     'text/csv': '.csv',
 };
+/**
+ * A published artifact version (JSON) is delivered beside the uploads; every other type keeps the table's extension.
+ * @param {string} mediaType
+ */
+const extensionOf = (mediaType) => EXTENSIONS[mediaType] || (mediaType.endsWith('/json') ? '.json' : '');
 /** @param {Entry} entry */
-const pathOf = (entry) => entry.id + (EXTENSIONS[/** @type {string} */ (entry.mediaType)] || '');
+const pathOf = (entry) => entry.id + extensionOf(/** @type {string} */ (entry.mediaType));
 
 /**
  * @param {string | undefined} raw

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
     ArtifactGrantRefusedError,
+    effectiveArtifacts,
     publishArtifactVersion,
     readArtifactVersion,
 } from '../src/db/artifact-version-store.js';
@@ -13,7 +14,9 @@ import { runControlMethods } from '../src/db/jobs/job-store-run-control.js';
 import { threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js';
 import { titleMethods } from '../src/db/jobs/job-store-title.js';
 import { workerMethods } from '../src/db/jobs/job-store-worker.js';
+import { followUpInTx } from '../src/db/jobs/job-store-thread-actions.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
+import { withoutTransitionGuard } from './fixtures-jobs.js';
 import { useTestDb } from './harness.js';
 import { jobSlices } from './job-slices.js';
 
@@ -201,6 +204,82 @@ describe.skipIf(!enabled)('artifact grants on create and follow-up', () => {
                 return readArtifactVersion(tx, ORG, version.id, { person: true });
             });
             await expect(failing).rejects.toThrow();
+        });
+    });
+
+    describe('delivery in the claim', () => {
+        const emptyQueue = () =>
+            withoutTransitionGuard(
+                db.sql,
+                (tx) =>
+                    tx`update job set status = 'stopped', finished_at = now() where org_id = ${ORG} and status = 'queued'`
+            );
+        const claimNext = async () => {
+            const claim = (await store.claim('worker', LEASE_SECONDS))!;
+            await store.session(claim.id, claim.leaseToken, randomUUID());
+            return claim;
+        };
+        const listed = (claim: { attachments: { id: string; name: string; mediaType: string }[] }) =>
+            claim.attachments.map((file) => file.name);
+
+        it('a claim lists only its own request’s versions', async () => {
+            await emptyQueue();
+            const author = await publisher();
+            const second = await publish(author.id, '# plan, revised');
+            const first = await make({ artifactIds: [author.version.id] });
+            const run = await claimNext();
+            expect(run.id).toBe(first);
+            expect(run.attachments).toMatchObject([
+                { id: author.version.id, name: 'plan v1', mediaType: 'text/markdown', sha256: author.version.sha256 },
+            ]);
+            await store.complete(first, run.leaseToken, OK);
+            const again = await store.createFollowUp(
+                first,
+                'second look',
+                USER.id,
+                undefined,
+                undefined,
+                false,
+                undefined,
+                null,
+                undefined,
+                [second.id]
+            );
+            if (typeof again === 'string') throw new Error(again);
+            const next = await claimNext();
+            expect(next.id).toBe(again.id);
+            expect(listed(next)).toEqual(['plan v2']);
+        });
+
+        it('a wake or workflow step keeps them', async () => {
+            await emptyQueue();
+            const author = await publisher();
+            const first = await make({ artifactIds: [author.version.id] });
+            const run = await claimNext();
+            await store.complete(first, run.leaseToken, OK);
+            const woken = await db.sql.begin((tx) =>
+                followUpInTx(tx, {
+                    orgId: ORG,
+                    parentId: first,
+                    command: 'carry on',
+                    createdBy: USER.id,
+                    continuation: true,
+                })
+            );
+            if (typeof woken === 'string') throw new Error(woken);
+            const next = await claimNext();
+            expect(next.id).toBe(woken.id);
+            expect(listed(next)).toEqual(['plan v1']);
+        });
+
+        it('an unknown job fails the read instead of listing nothing', async () => {
+            await emptyQueue();
+            const author = await publisher();
+            const first = await make({ artifactIds: [author.version.id] });
+            const run = await claimNext();
+            expect(await effectiveArtifacts(db.sql, ORG, first)).toHaveLength(1);
+            await expect(effectiveArtifacts(db.sql, ORG, randomUUID())).rejects.toThrow(/no such job/);
+            await store.complete(first, run.leaseToken, OK);
         });
     });
 });

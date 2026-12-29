@@ -2,6 +2,7 @@ import { CONTENT_TYPE_HEADER, ERROR_CODES, OCTET_STREAM_CONTENT_TYPE } from '@fa
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { AttachmentGoneError, AttachmentIntegrityError } from '../../attachments/attachment-store.js';
 import { UUID } from '../../identifiers.js';
+import type { JobArtifactStore } from '../../db/jobs/job-store-artifacts.js';
 import type { JobReadStore } from '../../db/jobs/job-store-reads.js';
 import type { OrgRegistry } from '../../orgs.js';
 import { orgOf } from '../../auth/plugin.js';
@@ -25,7 +26,7 @@ const notFound = (reply: FastifyReply) =>
     bad(reply, ERROR_CODES.ATTACHMENT_NOT_FOUND, 'No such attachment', HTTP_NOT_FOUND);
 
 async function handleAttachmentContent(orgs: OrgRegistry, request: FastifyRequest, reply: FastifyReply) {
-    const route = await resolveJobRoute<keyof JobReadStore>(orgs, request, reply);
+    const route = await resolveJobRoute<keyof JobReadStore | keyof JobArtifactStore>(orgs, request, reply);
     if (!route) return reply;
     const { attachmentId } = request.params as { attachmentId: string };
     const { leaseToken } = body(request.body);
@@ -42,6 +43,20 @@ async function handleAttachmentContent(orgs: OrgRegistry, request: FastifyReques
     if (set.value.result === 'missing') return notFoundJob(reply);
     if (set.value.result === 'lost') return leaseLost(reply);
     if (!set.value.attachments.some((file) => file.id === attachmentId)) return notFound(reply);
+    // A published artifact version the claim lists is served from its row; the claim's own set was the access check.
+    const version = await guard(
+        reply,
+        (e) => request.log.error({ err: e }, 'artifact content read failed'),
+        () => route.store.artifactContent(attachmentId)
+    );
+    if (!version.ok) return reply;
+    if (version.value) {
+        return reply
+            .code(HTTP_OK)
+            .header(CONTENT_TYPE_HEADER, OCTET_STREAM_CONTENT_TYPE)
+            .header(SHA256_HEADER, version.value.sha256)
+            .send(Buffer.from(version.value.body, 'utf8'));
+    }
     const attachments = (await orgs.for(orgOf(request)))?.attachments;
     if (!attachments) {
         return bad(reply, ERROR_CODES.ATTACHMENTS_UNAVAILABLE, 'No attachment storage is configured', HTTP_UNAVAILABLE);

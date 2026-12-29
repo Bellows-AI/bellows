@@ -131,6 +131,18 @@ describe('the attached files block', () => {
         expect(text).toMatch(/\/bbbbbbbb-3333-4333-8333-333333333333\.txt$/);
     });
 
+    it('names a published version as "<name> v<version>" beside its .json or .md path', () => {
+        const json = { ...file('plan v2', 'cccccccc-3333-4333-8333-333333333333'), mediaType: 'application/json' };
+        const markdown = { ...file('notes v1', 'dddddddd-3333-4333-8333-333333333333'), mediaType: 'text/markdown' };
+        const text = agentPrompt(job({ attachments: [json, markdown] }));
+
+        expect(text).toContain('- "plan v2" (application/json, 12 bytes): ');
+        expect(text).toContain('/cccccccc-3333-4333-8333-333333333333.json\n');
+        expect(text).toMatch(
+            /- "notes v1" \(text\/markdown, 12 bytes\): .*\/dddddddd-3333-4333-8333-333333333333\.md$/
+        );
+    });
+
     it('follows the continuation framing, and is nothing without attachments', () => {
         const text = agentPrompt(job({ continuesInterrupted: true, attachments: [file('a.md')] }));
         expect(text.startsWith('Your previous run of this task was interrupted')).toBe(true);

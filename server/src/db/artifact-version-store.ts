@@ -17,6 +17,7 @@ import {
 import type { Sql, TransactionSql } from 'postgres';
 import { holdCallerClaim, CallerClaimError, type TaskClaim } from './jobs/caller-claim.js';
 import { lockThreadInTx } from './connection-bindings.js';
+import type { ClaimAttachment } from './jobs/job-store-attachments.js';
 
 /**
  * Published artifact versions (202): immutable documents a task hands to another by version. A version is written once,
@@ -311,4 +312,68 @@ export async function bindArtifactsInTx(
         insert into artifact_grant (org_id, version_id, root_job_id, job_id)
         select ${orgId}, id, ${rootJobId}, ${jobId} from unnest(${tx.array([...ids])}::uuid[]) as t(id)
     `;
+}
+
+/**
+ * The versions the job's run carries, as the claim lists files: the ones granted by the run's own REQUEST (the first run
+ * of a create or follow-up, which a wake or workflow step of it continues), so a second review gets v2 and not v1
+ * beside it. A review reads the row it reviews; a replay reads its source root's. The file is named `<name> v<version>`.
+ * An unknown job, or a review whose reviewed row is gone, throws: an unconfirmed read is never "no versions".
+ */
+export async function effectiveArtifacts(
+    sql: Sql | TransactionSql,
+    orgId: string,
+    jobId: string
+): Promise<ClaimAttachment[]> {
+    const [target] = await sql<{ root_job_id: string | null; request_id: string | null; reviewed_missing: boolean }[]>`
+        select x.root_job_id, coalesce(x.request_job_id, x.id) as request_id,
+               (j.review_of is not null and r.id is null) as reviewed_missing
+        from job j
+        left join job r on r.org_id = j.org_id and r.id = j.review_of
+        cross join lateral (select coalesce(r.id, j.id) as id, coalesce(r.root_job_id, j.root_job_id) as root_job_id) b
+        left join job t on t.org_id = j.org_id and t.id = b.root_job_id
+        left join job x on x.org_id = j.org_id and x.id = coalesce(t.replay_of, b.id)
+        where j.org_id = ${orgId} and j.id = ${jobId}
+    `;
+    if (!target) throw new Error(`artifact scope: no such job ${jobId}`);
+    if (target.reviewed_missing || target.root_job_id === null) {
+        throw new Error(`artifact scope: the job ${jobId} reads a row that is gone`);
+    }
+    const rows = await sql<
+        {
+            id: string;
+            name: string;
+            version: number;
+            media_type: string;
+            size_bytes: number;
+            sha256: string;
+            job_id: string;
+        }[]
+    >`
+        select v.id, v.name, v.version, v.media_type, v.size_bytes, v.sha256, g.job_id
+        from artifact_grant g
+        join artifact_version v on v.org_id = g.org_id and v.id = g.version_id
+        where g.org_id = ${orgId} and g.root_job_id = ${target.root_job_id} and g.job_id = ${target.request_id}
+        order by g.created_at, v.id
+    `;
+    return rows.map((row) => ({
+        id: row.id,
+        name: `${row.name} v${row.version}`,
+        mediaType: row.media_type,
+        size: row.size_bytes,
+        sha256: row.sha256,
+        originJobId: row.job_id,
+    }));
+}
+
+/** One version's body and digest for the worker content route, which has already judged that the claim lists it. */
+export async function artifactContentOf(
+    sql: Sql | TransactionSql,
+    orgId: string,
+    id: string
+): Promise<{ body: string; sha256: string } | null> {
+    const [row] = await sql<{ body: string; sha256: string }[]>`
+        select body, sha256 from artifact_version where org_id = ${orgId} and id = ${id}
+    `;
+    return row ?? null;
 }
