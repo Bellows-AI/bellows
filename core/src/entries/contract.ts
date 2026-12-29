@@ -103,6 +103,20 @@ export {
     routeOpenCodeClaim,
 } from '../gateway-model-route.js';
 export type { PlatformModelProvider } from '../gateway-model-route.js';
+export type { ReadOnlyConfig, ReadOnlyConfigInput } from '../read-only-config.js';
+export {
+    READ_ONLY_MODEL_INVALID_MESSAGE,
+    READ_ONLY_NO_CONNECTION_MESSAGE,
+    READ_ONLY_NO_MODEL_MESSAGE,
+    READ_ONLY_PROVIDER_REFUSED_MESSAGE,
+    readOnlyExecutorConfig,
+} from '../read-only-config.js';
+export type { ModelOperation } from '../read-only-model-operations.js';
+export {
+    hasReadOnlyModelOperations,
+    isReadOnlyModelOperation,
+    READ_ONLY_MODEL_OPERATIONS,
+} from '../read-only-model-operations.js';
 export type {
     ConnectionRefusalReason,
     CantRun,

@@ -490,6 +490,12 @@ else
 fi
 rm -rf "$hook_ws" "$hook_log" "$hook_out"
 
+# A read-only run: the model alone, or none and the CLI's own default.
+# shellcheck source=../read-only-run-checks.sh
+. "$HERE/../read-only-run-checks.sh"
+check_read_only_run 'a read-only run needs only its listed model operations' claude-code '' "$ABSENT_MODEL"
+check_read_only_run 'a read-only run with no model names a default one' claude-code '' ''
+
 # The agent's tool isolation, the same checks in both images.
 # shellcheck source=../tool-isolation-checks.sh
 . "$HERE/../tool-isolation-checks.sh"
