@@ -31,7 +31,6 @@ import { terminalFragment, doneFragment } from './job-store-sql-fragments.js';
 import { subtreeRelation, subtreeRoots, type SubtreeRelation } from './job-store-orchestration.js';
 import type { ExecutorScope, TaskTitleOrigin, UserRef } from '@factory-ai/core/contract';
 import type { JobStatus } from './job-store-job-types.js';
-import { type ArtifactRead, type ArtifactReader, readArtifactVersion } from '../artifact-version-store.js';
 
 /** The reads: a job, a thread, the task list, the settle wait, and the scopes artifacts and restore resolve against. */
 export interface JobReadStore {
@@ -87,13 +86,6 @@ export interface JobReadStore {
      * organization has no such task. A read that fails throws — never `other`, never null.
      */
     relationToTask(callerRootId: string, id: string): Promise<SubtreeRelation | null>;
-
-    /**
-     * One published artifact version (202) by id, for a person (any version of the organization) or a task's thread (one
-     * made in its thread or below, or granted to it). `missing` for an id of another organization or none, `forbidden`
-     * for one the reader may not read; judged before the body is read. A read that fails throws.
-     */
-    artifactVersion(id: string, reader: ArtifactReader): Promise<ArtifactRead>;
 
     /**
      * The settle long-poll: holds until the named job's THREAD settles — the chain
@@ -1078,10 +1070,6 @@ export function readMethods(ctx: JobStoreContext): Omit<JobReadStore, 'taskJobId
 
         async relationToTask(callerRootId, id) {
             return subtreeRelation(ctx.sql, ctx.orgId, callerRootId, id);
-        },
-
-        async artifactVersion(id, reader) {
-            return readArtifactVersion(ctx.sql, ctx.orgId, id, reader);
         },
 
         async waitForSettle(id, timeoutMs, signal) {

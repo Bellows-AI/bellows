@@ -377,3 +377,18 @@ export async function artifactContentOf(
     `;
     return row ?? null;
 }
+
+/**
+ * The retention step of a removed thread, run at the end of its removal in the same transaction: deletes the
+ * organization's versions whose producer thread is gone AND that no grant holds any more. Grants went with the grantee's
+ * root row, so this covers both orders: the producer expiring first (its versions wait for the last grant), and the last
+ * grantee going first (the version goes with it). No foreign key points at a version but its grants.
+ */
+export async function deleteUnreferencedVersionsInTx(tx: TransactionSql, orgId: string): Promise<void> {
+    await tx`
+        delete from artifact_version v
+        where v.org_id = ${orgId}
+          and not exists (select 1 from job p where p.org_id = v.org_id and p.id = v.producer_root_job_id)
+          and not exists (select 1 from artifact_grant g where g.org_id = v.org_id and g.version_id = v.id)
+    `;
+}

@@ -15,7 +15,7 @@ import { ConfiguredDefaultUnusableError, resolveConfiguredDefault } from '../exe
 import { cancelWaitsWithEvent, insertAdminActionEvent } from './job-store-admin-event.js';
 import { addFollowUpBindings, bindOnCreate } from './job-store-connections.js';
 import { bindAttachmentsInTx, revokeThreadAttachmentsInTx } from './job-store-attachments.js';
-import { bindArtifactsInTx } from '../artifact-version-store.js';
+import { bindArtifactsInTx, deleteUnreferencedVersionsInTx } from '../artifact-version-store.js';
 import { exists, hasRunningMember, stopReviewsOf, stopRows, workspacePathFor } from './job-store-rows.js';
 import { stopJob } from './job-store-run-control.js';
 import { queueReclaimIfThreadDone } from './job-store-reclaim-queue.js';
@@ -766,6 +766,10 @@ export async function removeLockedThreadInTx(
             values (${orgId}, ${tree}, ${root.repo}, ${workspacePath}, ${removedBy})
         `;
     }
+
+    // The thread's published versions go with it unless another thread still holds a grant (202); the last grant's
+    // thread removes the rest. Grants of this thread left with its root row above.
+    await deleteUnreferencedVersionsInTx(tx, orgId);
 
     return { result: 'ok', rootJobId, repo: root.repo, workspacePath };
 }
