@@ -17,6 +17,7 @@ Values come from the Bellows code. Where a value is set by whoever runs Bellows,
 | Connections per task | 8 | Refused: `connections takes at most 8 ids` |
 | Attachments per task | 10 | Refused: `attachments takes at most 10 ids` |
 | Tasks started by a task | Nesting depth 1 and 10 tasks per starting task. Set by the operator (`ORCHESTRATION_MAX_DEPTH`, `ORCHESTRATION_MAX_CHILDREN`) | Refused with `409` and the code `ORCHESTRATION_DEPTH` or `ORCHESTRATION_CHILDREN` |
+| Tasks started by a task, switched off for the organization | An administrator turns it off under Settings → Organization → Variables. On by default | Refused with `403` and the code `DELEGATION_DISABLED`. Tasks already running go on |
 | Create, follow-up, retry and stop asked for by a task | The task must still be running when the change is saved | Stopped, finished or taken over: refused with `403`. While the task moves to a new runner: `503`, try again. Nothing is saved either way |
 | Answer to an agent question | 2,000 characters | Refused |
 | Questions in one agent ask | 4, each with up to 4 options | The agent's question is refused |

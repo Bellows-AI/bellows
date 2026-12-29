@@ -17,6 +17,16 @@ To get room again: wait for queued tasks to start, wait for the token period to 
 
 How long finished tasks are kept is part of the plan too: [Data retention](/guides/retention).
 
+## Task delegation
+
+A task without a repository can start and steer other tasks ([MCP tools](/mcp/tools)). It is on by default. An administrator turns it off or on under **Settings → Organization → Variables → Task delegation**; members see the value without the switch.
+
+- **Off.** Every call such a task makes to Bellows is refused for good with `403` and the code `DELEGATION_DISABLED`, whose message names the setting. Children that finish still wake the task, which can report what it has.
+- **Already running.** The switch stops no run. Tasks that are already running go on, and a call admitted just before the change may still finish.
+- **Cannot be read.** If Bellows cannot read the setting, the call is answered `503` and can be sent again. It is never treated as on or off.
+
+Each change is written to the [audit log](/guides/audit-log) as `org.delegation`; the row names the new value. Setting the value it already has writes nothing.
+
 ## Organization status
 
 | Status | Meaning | What you see |
