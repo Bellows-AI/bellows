@@ -199,6 +199,8 @@ if [ -n "$ro_pod" ] && await_blocked "$ro_pod" "$ro_release"; then
     lane_check 'read-only: a write and a commit in its own checkout succeed' "$(ro_json "$ro_first" wrote)" true
     lane_check 'read-only: the pod holds a read-only gateway token' "$(ro_json "$ro_first" pair)" read-only
     lane_check 'read-only: the gateway serves its fetch (control)' "$(ro_json "$ro_first" fetch)" 200
+    # The origin has no such page: its own 404, with no code of the gateway's, says the read went through.
+    lane_check 'read-only: the gateway relays its GitHub read (control)' "$(ro_json "$ro_first" read)" 404
     lane_check 'read-only: a push is refused' "$(ro_json "$ro_first" push)" '403 FORBIDDEN'
     lane_check 'read-only: a stock git push is refused' "$(ro_json "$ro_first" git)" refused
     lane_check 'read-only: a GitHub write is refused' "$(ro_json "$ro_first" github)" '403 FORBIDDEN'

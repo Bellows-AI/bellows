@@ -5,11 +5,13 @@ import type { Sql } from 'postgres';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { AgentWrite } from '@factory-ai/core/contract';
 import { runJob } from '../../driver/src/loop/loop-run.js';
-import type { StepRequest } from '../../driver/src/supervisor-contract.js';
+import type { StepSink } from '../../driver/src/step-control.js';
+import { SUPERVISOR_ENV } from '../../driver/src/supervisor-contract.js';
+import { runSyncStep } from '../../driver/src/supervisor/supervised-steps.js';
 import type { VerdictBody } from '../../driver/src/loop/loop-types.js';
 import { git, hasGit, runScript, setupWorktreeFixture } from '../../driver/test/fixtures/git-worktree-support.js';
 import { config, ok, stubBoard, stubRunner, stubRuntime } from '../../driver/test/fixtures/loop-stubs.js';
-import { EXECUTORS, readOnlyClaim } from '../../driver/test/fixtures/read-only-executors.js';
+import { readOnlyClaim } from '../../driver/test/fixtures/read-only-claim.js';
 import { createAttemptOfGatewayToken } from '../src/db/attempt-of-gateway-token.js';
 import { ConnectionRefusedError } from '../src/db/connection-bindings.js';
 import { createEnvVarStore } from '../src/db/env-var-store.js';
@@ -741,17 +743,19 @@ describe.skipIf(!enabled)('the start commit of a read-only thread', () => {
                 return ok();
             });
             const place = { CHECKOUT: fx.checkout(), REMOTE: remote };
-            runner.syncCheckout = async (job) => {
-                const answer = (step: StepRequest) => JSON.stringify(runScript({ ...step.env, ...place }));
-                const synced = await EXECUTORS[1][1](job, { volumes: [1], answer });
-                if (synced.value) return synced.value;
-                throw synced.error;
-            };
+            const supervisorEnv = { [SUPERVISOR_ENV.controlToken]: 'tok' };
+            const sink = {
+                submit: async (_token, step) => {
+                    const verdict = runScript({ ...step.env, ...place });
+                    return { exitCode: 0, stdout: JSON.stringify(verdict), stderr: '', timedOut: false };
+                },
+            } satisfies Partial<StepSink> as unknown as StepSink;
+            runner.syncCheckout = (job) => runSyncStep({ config: config(), sink }, { ...job, supervisorEnv });
             const { leaseToken, claimSeq, startRevision, attempts, maxAttempts, lastAttempt } = claim;
             const tries = { attempts, maxAttempts, lastAttempt };
             const job = readOnlyClaim({ leaseToken, claimSeq, ...tries, ...(startRevision ? { startRevision } : {}) });
             // A short lease bounds the wait for the board's confirmation.
-            await runJob(stubRuntime(board, runner, { config: { ...config(), leaseSeconds: 2 } }), job);
+            await runJob(stubRuntime(board, runner, { config: { ...config(), leaseSeconds: 6 } }), job);
             return launched;
         }
         /** Every verdict the runs of a case reported. */
@@ -909,6 +913,50 @@ describe.skipIf(!enabled)('the start commit of a read-only thread', () => {
         expect([claim.id, claim.access, claim.replayStartRevision]).toEqual([made.id, 'read', A]);
         const [row] = await sql`select replay_start_exact from job where id = ${made.id}`;
         expect(row).toEqual({ replay_start_exact: true });
+    });
+});
+
+describe.skipIf(!enabled)('a deferred hand-back', () => {
+    const deferred = { reason: 'the checkout got no answer', release: true, refused: true, deferred: true };
+    const rowOf = async (id: string) => {
+        const [row] = await sql<{ status: string; waits: boolean; interruptions: Record<string, unknown>[] }[]>`
+            select status, coalesce(claim_deferred_until > now(), false) as waits, interruptions from job where id = ${id}`;
+        return row!;
+    };
+
+    it('is an ordinary release of a writable run: no pause, no mark, the budget it always had', async () => {
+        const { id } = await agentTask({ access: 'write' });
+        const followUp = async (claim: Claim) => {
+            expect(await store.interrupt(claim.id, claim.leaseToken, deferred)).toMatchObject({ result: 'ok' });
+            const row = await rowOf(id);
+            expect([row.status, row.waits, row.interruptions.at(-1)?.deferred]).toEqual(['queued', false, undefined]);
+        };
+        for (let n = 0; n < INTERRUPTION_BUDGET; n += 1) await followUp(await claimOf());
+        const spent = await claimOf();
+        expect(await store.interrupt(id, spent.leaseToken, deferred)).toEqual({ result: 'exhausted' });
+        // Out of the hour the budget looks at, as any other of its entries: the longer window is a read-only run's.
+        await sql`update job set interruptions = (select jsonb_agg(entry || jsonb_build_object('at', ${new Date(Date.now() - 7_200_000).toISOString()}::text))
+                  from jsonb_array_elements(interruptions) as entry) where id = ${id}`;
+        await followUp(spent);
+    });
+
+    it('of a run whose access could not be read changes nothing', async () => {
+        const { id } = await agentTask();
+        const claim = await claimOf();
+        const blind = <T extends object>(on: T): T =>
+            new Proxy(on, {
+                apply: (target, self, args: unknown[]) =>
+                    Array.isArray(args[0]) && String(args[0][0]).includes('select access from job')
+                        ? Promise.resolve([])
+                        : Reflect.apply(target as never, self, args),
+                get: (target, key) =>
+                    key === 'begin'
+                        ? (work: (tx: object) => unknown) => sql.begin((tx) => work(blind(tx)) as never)
+                        : Reflect.get(target, key),
+            });
+        const before = await rowOf(id);
+        await expect(stores({ sql: blind(sql) }).interrupt(id, claim.leaseToken, deferred)).rejects.toThrow(/access/);
+        expect(await rowOf(id)).toEqual(before);
     });
 });
 

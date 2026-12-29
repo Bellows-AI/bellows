@@ -9,11 +9,21 @@ import { dockerArgs } from '../src/docker/docker.js';
 import { gateCreateArgs, reviewerCreateArgs } from '../src/docker/docker-group.js';
 import { createDockerRunner } from '../src/docker/docker-runner.js';
 import { withTaskVolume } from './fixtures/task-volume-daemon.js';
-import type { StepSink } from '../src/step-control.js';
-import { type StepRequest, SUPERVISOR_ENV } from '../src/supervisor-contract.js';
+import { type StepSink, StepChannelClosed, StepTokenUnanswered } from '../src/step-control.js';
+import { type StepRequest, SUPERVISOR_ENV, type StepResult } from '../src/supervisor-contract.js';
 import { runnerJobSpec } from '../src/k8s/k8s-podspec.js';
 import { REPO_ROOT, readRepoFile } from './fixtures/repo-files.js';
 import { k8sSyncStep } from './k8s-sync-step.js';
+import type { CheckpointRead } from '../src/board/board-checkpoint.js';
+import { taskVolumeName } from '../src/task-volume.js';
+import { EXECUTORS, type Read } from './fixtures/read-only-executors.js';
+import { readOnlyClaim } from './fixtures/read-only-claim.js';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import type { StartConfirmation } from '../src/board/board-start-revision.js';
+import { runJob } from '../src/loop/loop-run.js';
+import { SYNC_FAILURE_KINDS } from '../src/publish/publish.js';
+import { git, hasGit, runScript, setupWorktreeFixture } from './fixtures/git-worktree-support.js';
+import { config, ok, stubBoard, stubRunner, stubRuntime } from './fixtures/loop-stubs.js';
 
 /**
  * A claim that names its base branch on BOTH executors: the startup sync
@@ -279,5 +289,376 @@ describe('the exposures of today, from the driver container builders', () => {
             const names = Object.values(canaryEnvNames(platform, { ...canaryJob, executorType: 'opencode' })).flat();
             expect(names.filter((name) => /^(SECRETS_|ARTIFACTS_)/.test(name))).toEqual([]);
         }
+    });
+});
+
+/**
+ * Which claims of a read-only thread check out and which continue (docs/agents.md), through each executor's real
+ * `syncCheckout`: the thread's recorded start commit (the pin), the session and the volume decide, never the branch.
+ */
+const PIN = 'a'.repeat(40);
+const SESSION = '66666666-6666-4666-8666-666666666666';
+const job = readOnlyClaim;
+
+const checkpoint = (over: object = {}): CheckpointRead => ({
+    state: 'found',
+    checkpoint: {
+        bytes: 4,
+        truncated: false,
+        superseded: false,
+        chunks: [{ offset: 0, length: 4, sha256: 'd'.repeat(64) }],
+        ...over,
+    },
+});
+const NONE: CheckpointRead = { state: 'none' };
+
+/** What the one sync step was told: the pin, `keep`, `restore`, or nothing of the three. */
+const modeOf = (env: Record<string, string> | undefined) => ({
+    ...(env?.START_REVISION === undefined ? {} : { pin: env.START_REVISION }),
+    ...(env?.KEEP_TREE === undefined ? {} : { keep: env.KEEP_TREE }),
+    ...(env?.RESTORE === undefined ? {} : { restore: env.RESTORE }),
+});
+
+const CLAIMS: [string, Partial<BoardJob>][] = [
+    ['a retry', { followUp: false }],
+    ['a follow-up', { followUp: true }],
+];
+
+describe.each(EXECUTORS)('a read-only claim on %s', (_executor, syncOn) => {
+    const sync = (claimed: BoardJob, volumes: readonly number[], read: Read) => syncOn(claimed, { volumes, read });
+    const volume = (generation: number) => taskVolumeName(job(), generation);
+
+    describe.each(CLAIMS)('%s with no recorded commit', (_claim, over) => {
+        it.each([[[1]], [[2]]])('keeps what is on the volume %j and asks for its commit', async (volumes) => {
+            const run = await sync(job(over), volumes, checkpoint());
+            expect(run.value).toMatchObject({ ok: true });
+            expect(run.steps.map(modeOf)).toEqual([{ keep: '1' }]);
+            expect([run.created, run.reads]).toEqual([[], 0]);
+        });
+
+        it('checks out on a new volume where it is lost, and reads no checkpoint', async () => {
+            const run = await sync(job(over), [], checkpoint());
+            expect(run.value).toMatchObject({ ok: true });
+            expect(run.steps.map(modeOf)).toEqual([{ keep: '1' }]);
+            expect([run.created, run.reads]).toEqual([[volume(1)], 0]);
+        });
+
+        it('is refused when it names a session, on either volume', async () => {
+            for (const volumes of [[], [1]]) {
+                const run = await sync(job({ ...over, resumeSessionId: SESSION }), volumes, checkpoint());
+                expect(run.value).toMatchObject({ ok: false, kind: 'checkpoint_unrestorable' });
+                expect(run.value?.reason).toContain('no start commit is recorded');
+                expect([run.steps, run.created]).toEqual([[], []]);
+            }
+        });
+    });
+
+    describe.each(CLAIMS)('%s with a recorded commit and no session', (claim, over) => {
+        const pinned = job({ ...over, startRevision: PIN });
+
+        it.each([[[1]], [[2]]])('is given the commit on the volume %j: kept, or created there', async (volumes) => {
+            const run = await sync({ ...pinned }, volumes, NONE);
+            expect(run.value).toMatchObject({ ok: true });
+            expect(run.steps.map(modeOf)).toEqual([{ pin: PIN, keep: '1' }]);
+            expect(run.created).toEqual([]);
+        });
+
+        it('checks out at the commit where the volume is lost and no checkpoint is stored', async () => {
+            const run = await sync({ ...pinned }, [], NONE);
+            expect(run.value).toMatchObject({ ok: true });
+            expect(run.steps.map(modeOf)).toEqual([{ pin: PIN, keep: '1' }]);
+            expect(run.created).toHaveLength(1);
+        });
+
+        it('restores a stored checkpoint only as a follow-up', async () => {
+            const run = await sync({ ...pinned }, [], checkpoint());
+            expect(run.value).toMatchObject({ ok: true });
+            if (claim === 'a follow-up') {
+                expect(run.steps).toHaveLength(2);
+                expect(run.steps[0]).toMatchObject({ RESTORE_FEED: '1' });
+                expect(modeOf(run.steps[1])).toEqual({ restore: '1' });
+                expect(run.created).toEqual([volume(2)]);
+            } else {
+                expect(run.steps.map(modeOf)).toEqual([{ pin: PIN, keep: '1' }]);
+            }
+        });
+    });
+
+    it.each([
+        ['gone', { state: 'gone' } as CheckpointRead],
+        ['cut', checkpoint({ truncated: true, chunks: [] })],
+    ])('a follow-up whose checkpoint is %s ends with a reason and moves to no other commit', async (_name, read) => {
+        const run = await sync(job({ followUp: true, startRevision: PIN }), [], read);
+        expect(run.value).toMatchObject({ ok: false, kind: 'checkpoint_unrestorable' });
+        expect([run.steps, run.created]).toEqual([[], []]);
+    });
+
+    it.each([
+        ['failed', async () => Promise.reject(new Error('503'))],
+        ['malformed', async () => ({ state: 'unread' }) as unknown as CheckpointRead],
+    ])('a %s checkpoint read starts nothing and creates no volume', async (_name, read) => {
+        const run = await sync(job({ followUp: true, startRevision: PIN }), [], read as () => Promise<CheckpointRead>);
+        expect(run.value?.ok ?? false).toBe(false);
+        expect([run.steps, run.created]).toEqual([[], []]);
+    });
+
+    describe.each(CLAIMS)('%s that resumes a session at a recorded commit', (_claim, over) => {
+        const resumed = () => job({ ...over, startRevision: PIN, resumeSessionId: SESSION });
+
+        it('continues the tree on the volume', async () => {
+            const run = await sync(resumed(), [1], NONE);
+            expect(run.steps.map(modeOf)).toEqual([{ restore: '1' }]);
+        });
+
+        it('restores the checkpoint where the volume is lost, else ends with a reason', async () => {
+            const restored = await sync(resumed(), [], checkpoint());
+            expect(restored.steps.map(modeOf).at(-1)).toEqual({ restore: '1' });
+            const none = await sync(resumed(), [], NONE);
+            expect(none.value).toMatchObject({ ok: false, kind: 'checkpoint_unrestorable' });
+            expect(none.created).toEqual([]);
+        });
+    });
+
+    it('a replay of a read-only run starts at its own commit', async () => {
+        const run = await sync(job({ replayStartRevision: PIN, startRevision: 'b'.repeat(40) }), [], NONE);
+        expect(run.steps.map(modeOf)).toEqual([{ pin: PIN, keep: '1' }]);
+    });
+
+    it('a writable claim is told what it was: a first one nothing, a follow-up to restore', async () => {
+        const writable = (over: Partial<BoardJob>) => job({ access: 'write', startRevision: PIN, ...over });
+        expect((await sync(writable({}), [], NONE)).steps.map(modeOf)).toEqual([{}]);
+        const followUp = await sync(writable({ followUp: true }), [1], NONE);
+        expect(followUp.steps.map(modeOf)).toEqual([{ restore: '1' }]);
+        const lost = await sync(writable({ followUp: true }), [], NONE);
+        expect(lost.value).toMatchObject({ ok: false, kind: 'checkpoint_unrestorable' });
+    });
+});
+
+/**
+ * Everything that may go wrong between a read-only claim and its agent's start, on both executors: the executor's real
+ * `syncCheckout`, the real checkout script against a local origin and the real loop. A fault is handed back and the
+ * next claim runs on the same commit once it clears, wherever the branch went; only a confirmed answer ends the task.
+ */
+const UNREACHABLE = 'file:///nonexistent/remote.git';
+const result = (over: Partial<StepResult>): StepResult => ({
+    exitCode: 0,
+    stdout: '',
+    stderr: '',
+    timedOut: false,
+    ...over,
+});
+
+describe.skipIf(!hasGit()).each(EXECUTORS)('a read-only run that has not started on %s', (_executor, syncOn) => {
+    const fx = setupWorktreeFixture();
+    const tip = () => git(fx.work(), 'rev-parse', 'HEAD');
+    const head = () => git(fx.checkout(), 'rev-parse', 'HEAD');
+    const marker = () => join(fx.checkout(), '.git', 'factory-start');
+    const moveTip = () => fx.pushToOrigin(`N${Date.now()}.md`, 'x\n', 'main moves on');
+
+    /** The commit the board holds for the thread, over every claim of a case. */
+    const thread = () => ({ recorded: undefined as string | undefined });
+    type Thread = ReturnType<typeof thread>;
+    interface Fault {
+        /** Laid over the env of the checkout script. */
+        env?: Record<string, string>;
+        /** The step's answer, in place of the script's. */
+        step?: StepResult | string;
+        /** The step has no answer: its supervisor is gone. */
+        lost?: () => Error;
+        confirmation?: StartConfirmation;
+        over?: Partial<BoardJob>;
+        exhausted?: boolean;
+    }
+
+    /** One claim of the thread, from the claim to its end, by the real loop. */
+    async function claim(held: Thread, { env = {}, step, lost, confirmation, over = {}, exhausted }: Fault = {}) {
+        const { board } = stubBoard([], {
+            ...(exhausted ? { interruptVerdict: 'exhausted' as const } : {}),
+            startConfirmation: () => {
+                if (confirmation) return confirmation;
+                held.recorded ??= head();
+                return { state: 'stored', revision: held.recorded };
+            },
+        });
+        const launched: string[] = [];
+        const runner = stubRunner(async () => {
+            launched.push(head());
+            return ok();
+        });
+        const answer = (asked: StepRequest): StepResult | string => {
+            if (lost !== undefined) throw lost();
+            if (step !== undefined) return step;
+            const local = { CHECKOUT: fx.checkout(), REMOTE: `file://${fx.bare()}` };
+            return JSON.stringify(runScript({ ...asked.env, ...local, ...env }));
+        };
+        runner.syncCheckout = async (job) => {
+            const run = await syncOn(job, { volumes: [1], answer });
+            if (run.value) return run.value;
+            throw run.error;
+        };
+        const job = readOnlyClaim({ ...(held.recorded ? { startRevision: held.recorded } : {}), ...over });
+        // A short lease bounds the wait for the board's confirmation.
+        await runJob(stubRuntime(board, runner, { config: { ...config(), leaseSeconds: 6 } }), job);
+        return { launched, interrupted: board.interrupted, completed: board.completed };
+    }
+
+    /** A claim that met a fault: handed back inside the budget with `reason`, no verdict, nothing launched. */
+    const expectHandedBack = (run: Awaited<ReturnType<typeof claim>>, reason: RegExp) => {
+        expect([run.launched, run.completed]).toEqual([[], []]);
+        expect(run.interrupted).toHaveLength(1);
+        expect(run.interrupted[0]).toMatchObject({
+            release: true,
+            deferred: true,
+            reason: expect.stringMatching(reason),
+        });
+        expect(run.interrupted[0]).not.toHaveProperty('blocked');
+    };
+
+    const TRANSPORT: [string, Fault, RegExp][] = [
+        ['a remote nobody reaches', { env: { REMOTE: UNREACHABLE } }, /checkout.*nonexistent/s],
+        ['a sync past its deadline', { step: result({ exitCode: null, timedOut: true }) }, /checkout.*deadline/s],
+        ['a sync that answers nothing', { step: result({}) }, /checkout/],
+        ['a sync that answers garbage', { step: '<html>502</html>' }, /checkout.*502/s],
+        ['a sync that exits non-zero', { step: result({ exitCode: 137, stderr: 'killed' }) }, /checkout.*killed/s],
+        ['a lost supervisor', { lost: () => new StepChannelClosed('its step was queued') }, /checkout.*its step/s],
+        ['a step nobody answered', { lost: () => new StepTokenUnanswered() }, /checkout.*unanswered/s],
+        ...[null, false, 'not_a_kind_yet', 'constructor'].map((kind): [string, Fault, RegExp] => [
+            `a verdict of the unknown kind ${JSON.stringify(kind)}`,
+            { step: JSON.stringify({ ok: false, reason: 'cut short', kind }) },
+            /checkout.*cut short/s,
+        ]),
+    ];
+
+    it.each(TRANSPORT)(
+        'hands back %s, and the next claim checks out the recorded commit',
+        async (_n, fault, reason) => {
+            const held: Thread = { recorded: tip() };
+            moveTip();
+            expectHandedBack(await claim(held, fault), reason);
+            moveTip();
+            expect((await claim(held)).launched).toEqual([held.recorded]);
+            expect(tip()).not.toBe(held.recorded);
+        }
+    );
+
+    it.each(TRANSPORT)(
+        'hands back %s before any commit is recorded, and records one after',
+        async (_n, fault, reason) => {
+            const held = thread();
+            expectHandedBack(await claim(held, fault), reason);
+            expect(held.recorded).toBeUndefined();
+            const run = await claim(held);
+            expect(run.launched).toEqual([held.recorded]);
+        }
+    );
+
+    it.each<[string, () => () => void]>([
+        [
+            'is malformed',
+            () => {
+                const was = readFileSync(marker(), 'utf8');
+                writeFileSync(marker(), 'main\n');
+                return () => writeFileSync(marker(), was);
+            },
+        ],
+        [
+            'is empty',
+            () => {
+                const was = readFileSync(marker(), 'utf8');
+                writeFileSync(marker(), '');
+                return () => writeFileSync(marker(), was);
+            },
+        ],
+        [
+            'cannot be read',
+            () => {
+                const was = readFileSync(marker(), 'utf8');
+                rmSync(marker());
+                mkdirSync(marker());
+                return () => {
+                    rmSync(marker(), { recursive: true });
+                    writeFileSync(marker(), was);
+                };
+            },
+        ],
+        [
+            'belongs to a tree whose HEAD cannot be read',
+            () => {
+                const path = join(fx.checkout(), '.git', 'HEAD');
+                const was = readFileSync(path, 'utf8');
+                writeFileSync(path, `${'0'.repeat(40)}\n`);
+                return () => writeFileSync(path, was);
+            },
+        ],
+    ])('hands back a written-down commit that %s, and keeps the tree', async (_name, damage) => {
+        const held = thread();
+        const start = tip();
+        // The tree is made, and the record is lost with the attempt.
+        await claim(held, { confirmation: { state: 'unconfirmed', reason: 'the board is down' } });
+        moveTip();
+        const heal = damage();
+        expectHandedBack(await claim(held), /checkout/);
+        heal();
+        const run = await claim(held);
+        expect([run.launched, held.recorded]).toEqual([[start], start]);
+    });
+
+    it('hands back a clean sync that names no commit', async () => {
+        const held = thread();
+        expectHandedBack(await claim(held, { step: '{"ok":true,"reason":null}' }), /no start commit/);
+        expect((await claim(held)).launched).toEqual([held.recorded]);
+    });
+
+    it('hands back a commit the board did not confirm, and starts on it once the board does', async () => {
+        const held = thread();
+        const start = tip();
+        const run = await claim(held, { confirmation: { state: 'unconfirmed', reason: 'HTTP 503' } });
+        expectHandedBack(run, /start commit.*HTTP 503/);
+        moveTip();
+        expect([(await claim(held)).launched, held.recorded]).toEqual([[start], start]);
+    });
+
+    it('ends the task on a commit the remote confirms it does not have, and hands nothing back', async () => {
+        const absent = '0123456789'.repeat(4);
+        const run = await claim({ recorded: absent });
+        expect([run.launched, run.interrupted]).toEqual([[], []]);
+        expect(run.completed).toHaveLength(1);
+        expect(run.completed[0]).toMatchObject({ status: 'failed', failureKind: 'config' });
+        expect(run.completed[0]?.output).toContain(absent);
+    });
+
+    it.each([...SYNC_FAILURE_KINDS, 'checkpoint_unrestorable', 'attachment_unavailable', 'skill_unavailable'])(
+        'ends the task on the refusal %s, and hands nothing back',
+        async (kind) => {
+            const run = await claim(thread(), {
+                step: JSON.stringify({ ok: false, reason: 'refused for good', kind }),
+            });
+            expect([run.launched, run.interrupted]).toEqual([[], []]);
+            expect(run.completed).toMatchObject([
+                { status: 'failed', output: expect.stringContaining('refused for good') },
+            ]);
+        }
+    );
+
+    it('leaves a writable task whose step was lost to its lease', async () => {
+        const lost = () => new StepChannelClosed('its step was queued');
+        const run = await claim(thread(), { lost, over: { access: 'write' } });
+        expect([run.launched, run.interrupted, run.completed]).toEqual([[], [], []]);
+    });
+
+    it('names the checkout, not the agent, once the attempts run out', async () => {
+        const held: Thread = { recorded: tip() };
+        const spent = { exhausted: true, over: { lastAttempt: true, attempts: 3 } };
+        const run = await claim(held, { env: { REMOTE: UNREACHABLE }, ...spent });
+        expect(run.launched).toEqual([]);
+        expect(run.completed).toHaveLength(1);
+        expect(run.completed[0]).toMatchObject({ status: 'failed', failureKind: 'runner_error' });
+        expect(run.completed[0]?.output).toMatch(/checkout.*nonexistent.*attempt 3 of 3/s);
+    });
+
+    it('leaves a writable task as it was: the same fault is its verdict', async () => {
+        const run = await claim(thread(), { env: { REMOTE: UNREACHABLE }, over: { access: 'write' } });
+        expect(run.interrupted).toEqual([]);
+        expect(run.completed[0]).toMatchObject({ status: 'failed', failureKind: 'runner_error' });
     });
 });

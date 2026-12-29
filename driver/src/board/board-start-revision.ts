@@ -6,11 +6,11 @@
  */
 
 import type { BoardJob } from './board.js';
+import { BAD_BODY_CODE } from '../http.js';
 import { describeError } from '../log.js';
 import { leasedWriter, type Post } from './board-lease-write.js';
 
 const HTTP_BAD_REQUEST = 400;
-const HTTP_FORBIDDEN = 403;
 const HTTP_NOT_FOUND = 404;
 const HTTP_CONFLICT = 409;
 const FULL_SHA = /^[0-9a-f]{40}$/;
@@ -39,7 +39,11 @@ export interface StartRevisionBoard {
 async function confirmationOf(response: Response): Promise<StartConfirmation> {
     if (response.status === HTTP_NOT_FOUND || response.status === HTTP_CONFLICT) return { state: 'lost' };
     const body = (await response.json().catch(() => null)) as { startRevision?: unknown; code?: unknown } | null;
-    if (!response.ok) return { state: 'refused', reason: `HTTP ${response.status} ${String(body?.code ?? '')}`.trim() };
+    if (!response.ok) {
+        // Only the board's refusal of the body itself is one of this commit: who the driver is, is not.
+        const state = response.status === HTTP_BAD_REQUEST && body?.code === BAD_BODY_CODE ? 'refused' : 'unconfirmed';
+        return { state, reason: `HTTP ${response.status} ${String(body?.code ?? '')}`.trim() };
+    }
     const revision = body?.startRevision;
     return typeof revision === 'string' && FULL_SHA.test(revision)
         ? { state: 'stored', revision }
@@ -55,7 +59,7 @@ export function startRevisionCalls(post: Post): StartRevisionBoard {
             return leased(path(job), job, revisions, signal);
         },
         async confirmStartRevision(job, revisions, signal) {
-            const allow = [HTTP_BAD_REQUEST, HTTP_FORBIDDEN];
+            const allow = [HTTP_BAD_REQUEST];
             try {
                 const write = { leaseToken: job.leaseToken, ...revisions };
                 return await confirmationOf(await post(path(job), write, true, { signal, allow }));

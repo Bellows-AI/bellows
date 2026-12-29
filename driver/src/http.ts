@@ -18,6 +18,8 @@ export const OCTET_STREAM_CONTENT_TYPE = 'application/octet-stream';
  */
 export const LEASE_LOST_CODE = 'LEASE_LOST';
 export const NOT_FOUND_CODE = 'NOT_FOUND';
+/** A body the board will never take. */
+export const BAD_BODY_CODE = 'BAD_BODY';
 /** A settle under a lease whose attempt staged a different conclusion. */
 export const CONCLUSION_CONFLICT_CODE = 'CONCLUSION_CONFLICT';
 

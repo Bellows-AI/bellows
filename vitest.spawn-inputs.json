@@ -114,6 +114,14 @@
         "docker/executor-common/*",
         "driver/test/fixtures/repo-files.ts"
     ],
+    "driver/test/base-branch-executors.test.ts": [
+        ".claude/skills/",
+        "docker/",
+        "driver/src/",
+        "driver/test/fixtures/",
+        "driver/test/k8s-sync-step.ts",
+        "scripts/"
+    ],
     "driver/test/branch-reporter.test.ts": [
         "docker/executor-common/",
         "driver/test/fixtures/repo-files.ts"
@@ -370,20 +378,6 @@
         ".claude/skills/",
         "driver/src/",
         "driver/test/fixtures/git-worktree-support.ts",
-        "scripts/"
-    ],
-    "driver/test/read-only-checkout.test.ts": [
-        ".claude/skills/",
-        "driver/src/",
-        "driver/test/fixtures/",
-        "driver/test/k8s-sync-step.ts",
-        "scripts/"
-    ],
-    "driver/test/read-only-handback.test.ts": [
-        ".claude/skills/",
-        "driver/src/",
-        "driver/test/fixtures/",
-        "driver/test/k8s-sync-step.ts",
         "scripts/"
     ],
     "driver/test/reaper-export.test.ts": [

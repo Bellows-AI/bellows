@@ -20,6 +20,14 @@ export async function threadAccess(tx: Sql | TransactionSql, orgId: string, root
     return root.access;
 }
 
+/** Whether `id` is a row of a read-only thread, read on `tx`; an access that cannot be read throws. */
+export async function isReadOnlyRow(tx: TransactionSql, orgId: string, id: string): Promise<boolean> {
+    const [row] = await tx<{ root_job_id: string }[]>`
+        select root_job_id from job where org_id = ${orgId} and id = ${id}
+    `;
+    return row !== undefined && (await threadAccess(tx, orgId, row.root_job_id)) === 'read';
+}
+
 /** Whether a claimer may be offered the row `table` names: a read-only thread only when the driver says it knows one. */
 export const offeredAccess = (sql: Sql | TransactionSql, table: string, readOnlyRuns: boolean): Fragment => sql`
     exists (

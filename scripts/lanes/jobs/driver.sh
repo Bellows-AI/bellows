@@ -238,6 +238,8 @@ else
         lane_check 'read-only: a write and a commit in its own checkout succeed' "$(ro_json "$ro_report" wrote)" true
         lane_check 'read-only: the runner holds a read-only gateway token' "$(ro_json "$ro_report" pair)" read-only
         lane_check 'read-only: the gateway serves its fetch (control)' "$(ro_json "$ro_report" fetch)" 200
+        # The origin has no such page: its own 404, with no code of the gateway's, says the read went through.
+        lane_check 'read-only: the gateway relays its GitHub read (control)' "$(ro_json "$ro_report" read)" 404
         lane_check 'read-only: a push is refused' "$(ro_json "$ro_report" push)" '403 FORBIDDEN'
         lane_check 'read-only: a stock git push is refused' "$(ro_json "$ro_report" git)" refused
         lane_check 'read-only: a GitHub write is refused' "$(ro_json "$ro_report" github)" '403 FORBIDDEN'

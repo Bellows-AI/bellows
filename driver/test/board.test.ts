@@ -1242,6 +1242,12 @@ describe('the confirmation of a read-only start commit', () => {
         ['a removed thread', () => Response.json({ code: 'NOT_FOUND' }, { status: 404 }), 'lost'],
         ['a lost lease', () => Response.json({ code: 'LEASE_LOST' }, { status: 409 }), 'lost'],
         ['a refused body', () => Response.json({ code: 'BAD_BODY' }, { status: 400 }), 'refused'],
+        [
+            'a 403 of a driver credential that does not cover the organization',
+            () => Response.json({ code: 'FORBIDDEN' }, { status: 403 }),
+            'unconfirmed',
+        ],
+        ['a 400 of another kind', () => Response.json({ code: 'TOO_LARGE' }, { status: 400 }), 'unconfirmed'],
         ['a 500', () => Response.json({ error: 'down' }, { status: 500 }), 'unconfirmed'],
         ['a 503', () => Response.json({ code: 'UNAVAILABLE' }, { status: 503 }), 'unconfirmed'],
         [
