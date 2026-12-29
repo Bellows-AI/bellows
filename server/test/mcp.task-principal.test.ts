@@ -71,7 +71,8 @@ async function boot(
                 },
             };
         }
-        if (token === 'gwt_REPO') return { ok: false, reason: 'forbidden', message: 'No board for this task' };
+        if (token === 'gwt_REPO')
+            return { ok: false, reason: 'forbidden', message: 'No board for this task', code: 'FORBIDDEN' };
         if (token === 'gwt_WAIT') return { ok: false, reason: 'pending' };
         return TASK_REPLY;
     };

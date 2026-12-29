@@ -106,7 +106,7 @@ const ADDRESS = '/api/org/delegation';
 function stubDelegationBoard(state: { enabled: boolean; readFails?: boolean }, role?: typeof MEMBER_ROLE): FetchCall[] {
     return stubFetch(
         boardHandler(settingsBoard(role ? { role } : {}), (call) => {
-            if (call.url !== ADDRESS) return undefined;
+            if (call.url !== ADDRESS) return;
             if (call.method === 'PUT') {
                 state.enabled = (call.body as { enabled: boolean }).enabled;
                 return { enabled: state.enabled };
