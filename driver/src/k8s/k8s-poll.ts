@@ -5,7 +5,7 @@ import type { Read } from '../runner.js';
 import { jobPath, jobPodsPath, podLogPath } from './k8s-auxspec.js';
 import { anyOf, pollFor } from '../poll.js';
 import { nonEmpty, stringsOnly } from './k8s-shapes.js';
-import { asPod, asStartupPod, validCounters } from './k8s-pod-shapes.js';
+import { asPod, asStartupPod, unscheduledOf, validCounters, volumeAffinityOf } from './k8s-pod-shapes.js';
 import { ledgerOf, RunnerAbandoned, RunnerKilled, vanishedRunner } from './k8s-kill.js';
 import { runnerName } from './k8s-podspec.js';
 import {
@@ -281,6 +281,7 @@ export async function readImagePullStatus(deps: K8sDeps, jobName: string): Promi
             agentStarted,
             agentEnded,
             volumeAffinity: null,
+            unscheduled: null,
             disrupted,
             crashLooping,
         };
@@ -297,6 +298,7 @@ export async function readImagePullStatus(deps: K8sDeps, jobName: string): Promi
         agentStarted,
         agentEnded,
         volumeAffinity: volumeAffinityOf(pod),
+        unscheduled: unscheduledOf(pod),
         disrupted,
         crashLooping,
     };
@@ -323,31 +325,13 @@ export interface ImagePullStatus {
     agentEnded: boolean;
     /** The scheduler's words when the pod is held Pending by its volume's node affinity; else null. */
     volumeAffinity: string | null;
+    /** The scheduler's words when no node can take the pod (`Unschedulable`), whatever the reason; else null. */
+    unscheduled: string | null;
     /** The control plane marked the pod a disruption target, or the kubelet evicted it: it is being taken away. */
     disrupted: boolean;
     /** A container held in CrashLoopBackOff, named in words (`crashLoopingOf`); else null. */
     crashLooping: string | null;
 }
-
-const NODES_AVAILABLE = /^0\/(\d+) nodes are available:([^.]*)/;
-const AFFINITY_COUNT = /(?:^|[\s,])(\d+) node\(s\) had volume node affinity conflict/;
-
-/**
- * The scheduler's words for a pod EVERY node refused because of where its volume lives, else null: the
- * volume is faulted only when the affinity count equals the node count. A mixed message ("2 Insufficient
- * cpu, 3 node(s) had volume node affinity conflict") or one that does not parse proves a healthy volume
- * and is an ordinary transient wait.
- */
-const volumeAffinityOf = (
-    pod: { status?: { conditions?: { type?: string; status?: string; message?: string }[] } } | undefined
-) => {
-    const message = pod?.status?.conditions?.find((c) => c.type === 'PodScheduled' && c.status === 'False')?.message;
-    const available = message ? NODES_AVAILABLE.exec(message) : null;
-    const conflicts = available ? AFFINITY_COUNT.exec(available[2] ?? '') : null;
-    return available && conflicts && Number(available[1]) > 0 && conflicts[1] === available[1]
-        ? (message ?? null)
-        : null;
-};
 
 const PULL_REASONS: ReadonlySet<string> = new Set(['ImagePullBackOff', 'ErrImagePull']);
 const STUCK_REASONS: ReadonlySet<string> = new Set([...PULL_REASONS, 'InvalidImageName', 'CreateContainerConfigError']);

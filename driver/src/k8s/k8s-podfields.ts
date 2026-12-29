@@ -4,7 +4,15 @@ import { cpuQuantityToCores, memoryQuantityToBytes } from '../quantities.js';
 import type { RunnerClass, RunnerResources } from '../runner-classes.js';
 import type { BoardJob } from '../board/board.js';
 import { type Mailbox, mailboxesOf, SUPERVISOR_BINDING } from '../supervisor-contract.js';
-import { TASK_MOUNT, TASK_VOLUME, taskPodVolume } from '../task-volume.js';
+import { SOURCE_THREAD_LABEL, THREAD_LABEL } from '../labels.js';
+import {
+    SOURCE_MOUNT,
+    SOURCE_VOLUME,
+    TASK_MOUNT,
+    TASK_VOLUME,
+    sourceVolumeNameOf,
+    taskPodVolume,
+} from '../task-volume.js';
 import { telemetryConfig, telemetryConfigK8s, type TelemetryConfigVolume } from '../telemetry-config.js';
 
 /**
@@ -182,6 +190,17 @@ export function schedulingField(runnerClass: RunnerClass): SchedulingField {
     return field;
 }
 
+/** The pod template label a subtask carries: its source thread, which admission keys the second claim on. */
+export const sourceThreadLabel = (job: Pick<BoardJob, 'sourceVolume'>): Record<string, string> =>
+    job.sourceVolume ? { [SOURCE_THREAD_LABEL]: job.sourceVolume.rootJobId } : {};
+
+/** `schedulingField` of a runner pod: the class's knobs, and a subtask's required placement beside its source. */
+export function schedulingOf(runnerClass: RunnerClass, job: Pick<BoardJob, 'sourceVolume'>): SchedulingField {
+    const field = schedulingField(runnerClass);
+    const affinity = withSourceAffinity(field.affinity, job.sourceVolume);
+    return affinity ? { ...field, affinity } : field;
+}
+
 /**
  * The voluntary-disruption opt-out, as pod metadata: both keys, because Karpenter
  * consolidation reads `karpenter.sh/do-not-disrupt` while the cluster-autoscaler's scale-down
@@ -299,7 +318,7 @@ export interface RunnerMount {
  * one of the supervisor's mailboxes (an emptyDir — transient control, never finished work).
  */
 export type RunnerVolume =
-    | { name: string; persistentVolumeClaim: { claimName: string } }
+    | { name: string; persistentVolumeClaim: { claimName: string; readOnly?: true } }
     | { name: string; emptyDir: Record<string, never> | { medium: 'Memory'; sizeLimit?: string } }
     | TelemetryConfigVolume
     | BindingVolume;
@@ -355,8 +374,45 @@ export function runnerVolumesField(
     secretName: string
 ): { mounts: RunnerMount[]; volumes: RunnerVolume[] } {
     const telemetry = telemetryConfigK8s(telemetryConfig(job.executorType, config.otelEndpoint), secretName);
+    // A subtask's source: another thread's claim, read-only as a claim and as a mount, in the agent alone.
+    const source = sourceVolumeNameOf(job);
     return {
-        mounts: [{ name: TASK_VOLUME, mountPath: TASK_MOUNT }, telemetry.mount],
-        volumes: [taskPodVolume(job), telemetry.volume],
+        mounts: [
+            { name: TASK_VOLUME, mountPath: TASK_MOUNT },
+            ...(source ? [{ name: SOURCE_VOLUME, mountPath: SOURCE_MOUNT, readOnly: true as const }] : []),
+            telemetry.mount,
+        ],
+        volumes: [
+            taskPodVolume(job),
+            ...(source
+                ? [{ name: SOURCE_VOLUME, persistentVolumeClaim: { claimName: source, readOnly: true as const } }]
+                : []),
+            telemetry.volume,
+        ],
+    };
+}
+
+/**
+ * The pod's affinity with a subtask's placement added: it must run on the node of a pod of its source's thread, the
+ * only node the volume can be attached to for a second pod. Required, so a pod no node can take stays Pending where
+ * the driver's deadline ends it (`no_room`); the class's own affinity terms are kept beside it.
+ */
+export function withSourceAffinity(
+    affinity: Record<string, unknown> | undefined,
+    source: { rootJobId: string } | undefined
+): Record<string, unknown> | undefined {
+    if (source === undefined) return affinity;
+    const podAffinity = (affinity?.podAffinity ?? {}) as Record<string, unknown>;
+    const kept = podAffinity.requiredDuringSchedulingIgnoredDuringExecution;
+    const term = {
+        labelSelector: { matchLabels: { [THREAD_LABEL]: source.rootJobId } },
+        topologyKey: 'kubernetes.io/hostname',
+    };
+    return {
+        ...affinity,
+        podAffinity: {
+            ...podAffinity,
+            requiredDuringSchedulingIgnoredDuringExecution: [...(Array.isArray(kept) ? kept : []), term],
+        },
     };
 }

@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { BoardJob } from '../src/board/board.js';
 import type { CheckpointRead } from '../src/board/board-checkpoint.js';
 import { loadDriverConfig } from '../src/config.js';
+import { ONE_POD_MODE, resolveSourceVolume } from '../src/k8s/k8s-source-volume.js';
 import {
     ensureTaskVolume,
     listTaskVolumes,
@@ -13,7 +14,10 @@ import type { K8sDeps, K8sMethod, K8sResponse } from '../src/k8s/k8s-transport.j
 import { CheckpointUnrestorable } from '../src/task-restore.js';
 import {
     TASK_ADOPTED_BY_ANNOTATION,
+    TASK_BOARD_LABEL,
     TASK_ROOT_LABEL,
+    TASK_SOURCE_LABEL,
+    boardIdentity,
     TASK_UNSCHEDULABLE_LABEL,
     taskVolumeName,
 } from '../src/task-volume.js';
@@ -312,5 +316,116 @@ describe('removeTaskVolumes', () => {
         await expect(
             removeTaskVolumes(server({ remove: { status: 500, body: '{}' } }).deps, job(), [1])
         ).rejects.toThrow();
+    });
+});
+
+describe('a subtask’s source volume', () => {
+    const SOURCE = '99999999-9999-4999-8999-999999999999';
+    const sourceClaim = (generation: number, over: Record<string, unknown> = {}, modes = ['ReadWriteOnce']) => ({
+        metadata: {
+            name: `factory-task-${SOURCE}-${generation}`,
+            uid: `uid-${generation}`,
+            labels: { [TASK_ROOT_LABEL]: SOURCE, [TASK_BOARD_LABEL]: boardIdentity(config) },
+            ...over,
+        },
+        spec: { accessModes: modes },
+    });
+    const subtask = (): BoardJob => job({ sourceVolume: { rootJobId: SOURCE } });
+    const reads = (calls: { method: string }[]) => calls.filter((c) => c.method !== 'GET');
+
+    it('is resolved to its highest live generation and recorded with its claim uid', async () => {
+        const { deps, calls } = server({ listing: { items: [sourceClaim(1), sourceClaim(3), sourceClaim(2)] } });
+        const claimed = subtask();
+        await resolveSourceVolume(deps, claimed);
+        expect(claimed.sourceVolume).toEqual({
+            rootJobId: SOURCE,
+            volume: `factory-task-${SOURCE}-3`,
+            identity: `${SOURCE}@uid-3`,
+        });
+        expect(reads(calls)).toEqual([]);
+    });
+
+    it('asks the apiserver nothing for a run that is no subtask', async () => {
+        const { deps, calls } = server();
+        await resolveSourceVolume(deps, job());
+        expect(calls).toEqual([]);
+    });
+
+    it('never falls back to an older generation: the newest unusable one is a transient refusal, nothing mounted', async () => {
+        const unschedulableLabels = {
+            [TASK_ROOT_LABEL]: SOURCE,
+            [TASK_BOARD_LABEL]: boardIdentity(config),
+            [TASK_UNSCHEDULABLE_LABEL]: 'true',
+        };
+        for (const newest of [
+            sourceClaim(2, { deletionTimestamp: '2026-01-01T00:00:00Z' }),
+            sourceClaim(2, { labels: unschedulableLabels }),
+        ]) {
+            const claimed = subtask();
+            const { deps, calls } = server({ listing: { items: [sourceClaim(1), newest] } });
+            await expect(resolveSourceVolume(deps, claimed)).rejects.toMatchObject({
+                name: 'StartupRefused',
+                startupCause: 'transient',
+            });
+            expect(claimed.sourceVolume?.volume).toBeUndefined();
+            expect(reads(calls)).toEqual([]);
+        }
+    });
+
+    it.each([
+        ['an empty list', { items: [] }],
+        ['a refused list', { status: 500, body: 'boom' }],
+        ['a body that is no list', { nope: true }],
+        ['a claim with no uid', { items: [sourceClaim(1, { uid: undefined })] }],
+        ['a claim with no access modes', { items: [{ ...sourceClaim(1), spec: {} }] }],
+        [
+            'another board’s claim',
+            { items: [sourceClaim(1, { labels: { [TASK_ROOT_LABEL]: SOURCE, [TASK_BOARD_LABEL]: 'other' } })] },
+        ],
+    ])('refuses %s as a transient startup, and creates, patches and deletes nothing', async (_, listing) => {
+        const { deps, calls } = server({ listing });
+        await expect(resolveSourceVolume(deps, subtask())).rejects.toMatchObject({
+            name: 'StartupRefused',
+            startupCause: 'transient',
+        });
+        expect(reads(calls)).toEqual([]);
+    });
+
+    it('refuses a source on ReadWriteOncePod with a message naming the mode, and no retry changes it', async () => {
+        const { deps } = server({ listing: { items: [sourceClaim(1, {}, [ONE_POD_MODE])] } });
+        await expect(resolveSourceVolume(deps, subtask())).rejects.toMatchObject({
+            startupCause: 'config',
+            message: expect.stringContaining(ONE_POD_MODE),
+        });
+    });
+
+    it('refuses a source replaced since the claim saw it', async () => {
+        const claimed = subtask();
+        await resolveSourceVolume(server({ listing: { items: [sourceClaim(1)] } }).deps, claimed);
+        const replaced = sourceClaim(1, { uid: 'another' });
+        await expect(resolveSourceVolume(server({ listing: { items: [replaced] } }).deps, claimed)).rejects.toThrow(
+            /replaced/
+        );
+    });
+
+    it('is stamped on the subtask’s own new claim, and refuses a later claim whose source differs', async () => {
+        const claimed = subtask();
+        await resolveSourceVolume(server({ listing: { items: [sourceClaim(1)] } }).deps, claimed);
+        const created = server();
+        await ensureTaskVolume(created.deps, claimed);
+        const body = created.calls.find((c) => c.method === 'POST')!.body as {
+            metadata: { annotations: Record<string, string> };
+        };
+        expect(body.metadata.annotations).toEqual({ [TASK_SOURCE_LABEL]: `${SOURCE}@uid-1` });
+
+        const own = (began: string) => ({
+            metadata: { ...patched(`${PATH}/${name(1)}`).metadata, annotations: { [TASK_SOURCE_LABEL]: began } },
+        });
+        const adopt = (began: string) =>
+            server({ listing: { items: [claim(1)] }, patch: { status: 200, body: JSON.stringify(own(began)) } });
+        await expect(ensureTaskVolume(adopt(`${SOURCE}@old`).deps, claimed)).rejects.toMatchObject({
+            startupCause: 'transient',
+        });
+        await expect(ensureTaskVolume(adopt(`${SOURCE}@uid-1`).deps, claimed)).resolves.toBeUndefined();
     });
 });

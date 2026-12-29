@@ -4,6 +4,7 @@ import { pickSession } from '../runner-plan/runner-plan.js';
 import { evidencePolicyActive, type GatesOutcome } from '../evidence-policy.js';
 import type { DeadService, RunOutcome, RunSession } from '../runner.js';
 import { adoptStep, recordAdopted, runnerClassStep } from './loop-adopt.js';
+import { sourceVolumeStep } from './loop-source.js';
 import { preHelperStep } from './loop-helpers.js';
 import { probeTreeNow, type GateFailure, type GateSession } from './loop-gates.js';
 import { beginGates, mintGateCredentials, probeDeadServices } from './loop-gates.js';
@@ -212,6 +213,8 @@ type SetupStep = (ctx: AttemptCtx) => Promise<SetupConclusion | AdoptedRecord | 
 
 /** The steps of the setup phase, in order — the reclaim barrier and the sync before anything reads the tree. */
 const setupSteps: readonly SetupStep[] = [
+    // First: a claim with a malformed source starts nothing, not even a wait.
+    sourceVolumeStep,
     waitReclaimBarrier,
     adoptStep,
     runnerClassStep,
