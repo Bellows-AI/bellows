@@ -364,3 +364,89 @@ describe.skipIf(!hasGit())('the task checkout script (START_REVISION)', () => {
         expect(git(fx.checkout(), 'rev-parse', 'HEAD')).toBe(start);
     });
 });
+
+/** KEEP_TREE: a read-only thread none of whose agents started. The commit it reports is the one its thread stays on. */
+describe.skipIf(!hasGit())('the first checkout of a read-only thread', () => {
+    const fx = setupWorktreeFixture();
+    const HTTP_LIKE_FAILURE = 'file:///nonexistent/remote.git';
+    const first = (over: Record<string, string> = {}) => runScript({ ...fx.syncEnv(), KEEP_TREE: '1', ...over });
+    const tip = () => git(fx.work(), 'rev-parse', 'HEAD');
+    const marker = () => join(fx.checkout(), '.git', 'factory-start');
+
+    it('checks out the tip of the base branch and reports its commit', () => {
+        expect(first()).toMatchObject({ ok: true, head: tip(), base: tip() });
+        expect(readFileSync(marker(), 'utf8').trim()).toBe(tip());
+    });
+
+    it('keeps a tree already there and reports its commit, on a branch that has moved', () => {
+        const start = tip();
+        first();
+        fx.pushToOrigin('NEWS.md', 'news\n', 'main moves on');
+        expect(tip()).not.toBe(start);
+
+        expect(first()).toMatchObject({ ok: true, head: start });
+        expect(git(fx.checkout(), 'rev-parse', 'HEAD')).toBe(start);
+        expect(existsSync(join(fx.checkout(), 'NEWS.md'))).toBe(false);
+    });
+
+    it('needs no remote for a tree already there', () => {
+        const start = tip();
+        first();
+        git(fx.checkout(), 'remote', 'set-url', 'origin', HTTP_LIKE_FAILURE);
+        expect(first({ REMOTE: HTTP_LIKE_FAILURE })).toMatchObject({ ok: true, head: start, base: start });
+    });
+
+    it('reports the commit of a tree whose creation was cut before it was written down', () => {
+        const start = tip();
+        first();
+        rmSync(marker());
+        fx.pushToOrigin('NEWS.md', 'news\n', 'main moves on');
+        expect(first()).toMatchObject({ ok: true, head: start });
+        expect(readFileSync(marker(), 'utf8').trim()).toBe(start);
+    });
+
+    it('reports the commit written down, not where the tree stands, and fails on one it cannot read', () => {
+        const start = tip();
+        first();
+        fx.commitIn(fx.checkout(), 'X.md', 'x\n', 'a commit no agent made');
+        expect(first()).toMatchObject({ ok: true, head: start });
+        for (const content of ['', 'main\n', `${'0'.repeat(40)}\n`]) {
+            writeFileSync(marker(), content);
+            const answer = first();
+            expect([content, answer.ok, 'kind' in answer]).toEqual([content, false, false]);
+            expect(answer.reason).toContain('factory-start');
+        }
+        rmSync(marker());
+        mkdirSync(marker());
+        expect(first()).toMatchObject({ ok: false });
+    });
+
+    it('starts from the base branch the claim names, and refuses one the remote lacks', () => {
+        git(fx.work(), 'checkout', '-b', 'develop');
+        fx.commitIn(fx.work(), 'D.md', 'd\n', 'on develop');
+        git(fx.work(), 'push', 'origin', 'develop');
+        expect(first({ BASE_BRANCH: 'develop' })).toMatchObject({ ok: true, head: tip() });
+        rmSync(fx.checkout(), { recursive: true });
+        expect(first({ BASE_BRANCH: 'gone' })).toMatchObject({ ok: false, kind: 'missing_base_branch' });
+    });
+
+    it('refuses an empty repository with that reason and leaves no tree', () => {
+        rmSync(fx.bare(), { recursive: true });
+        execFileSync('git', ['init', '--bare', '-b', 'main', fx.bare()]);
+        const answer = first();
+        expect(answer).toMatchObject({ ok: false, kind: 'empty_repository' });
+        expect(answer.reason).toContain('no commit');
+        expect(SYNC_FAILURE_KINDS).toContain('empty_repository');
+        expect(existsSync(fx.checkout())).toBe(false);
+    });
+
+    it('a failed fetch of a recorded commit is no verdict, an absent one is', () => {
+        const absent = '0123456789'.repeat(4);
+        expect(runScript({ ...fx.syncEnv(), START_REVISION: absent })).toMatchObject({
+            ok: false,
+            kind: 'missing_start_revision',
+        });
+        const unreachable = runScript({ ...fx.syncEnv(), START_REVISION: tip(), REMOTE: HTTP_LIKE_FAILURE });
+        expect([unreachable.ok, 'kind' in unreachable]).toEqual([false, false]);
+    });
+});

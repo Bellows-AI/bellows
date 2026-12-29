@@ -1,30 +1,67 @@
 /**
- * The start-commit write: the commit a root task's first starting sync stood on and its base, recorded on
+ * The start-commit write: the commit a thread's first starting sync stood on and its base, recorded on
  * the board under the lease. Split out of `board.ts` for its line budget; `createBoard` is the only
- * importer. It never throws: a write the board did not take is `lost` or `rejected`, and the run goes on.
+ * importer. Neither call ever throws. A writable task's write is best effort (`startRevision`); a read-only one's is
+ * confirmed (`confirmStartRevision`), since every later run of its thread uses the commit the board holds.
  */
 
 import type { BoardJob } from './board.js';
+import { describeError } from '../log.js';
 import { leasedWriter, type Post } from './board-lease-write.js';
+
+const HTTP_BAD_REQUEST = 400;
+const HTTP_FORBIDDEN = 403;
+const HTTP_NOT_FOUND = 404;
+const HTTP_CONFLICT = 409;
+const FULL_SHA = /^[0-9a-f]{40}$/;
+
+/**
+ * What the board said about a read-only thread's start commit. `stored` names the one it holds, whoever recorded it;
+ * `refused` is its own answer to this body; anything it did not clearly say is `unconfirmed`, never a verdict.
+ */
+export type StartConfirmation =
+    | { state: 'stored'; revision: string }
+    | { state: 'lost' }
+    | { state: 'refused' | 'unconfirmed'; reason: string };
+
+type Revisions = { head: string; base: string };
 
 export interface StartRevisionBoard {
     /**
      * Records the start commit and base of the root's first starting claim under the lease. Never throws:
      * `lost` when the lease is not this attempt's, `rejected` for anything else the board did not take.
      */
-    startRevision(
-        job: BoardJob,
-        revisions: { head: string; base: string },
-        signal?: AbortSignal
-    ): Promise<'ok' | 'lost' | 'rejected'>;
+    startRevision(job: BoardJob, revisions: Revisions, signal?: AbortSignal): Promise<'ok' | 'lost' | 'rejected'>;
+    /** The same write from any row of a read-only thread, answered with the commit the thread's root holds after it. */
+    confirmStartRevision(job: BoardJob, revisions: Revisions, signal?: AbortSignal): Promise<StartConfirmation>;
+}
+
+async function confirmationOf(response: Response): Promise<StartConfirmation> {
+    if (response.status === HTTP_NOT_FOUND || response.status === HTTP_CONFLICT) return { state: 'lost' };
+    const body = (await response.json().catch(() => null)) as { startRevision?: unknown; code?: unknown } | null;
+    if (!response.ok) return { state: 'refused', reason: `HTTP ${response.status} ${String(body?.code ?? '')}`.trim() };
+    const revision = body?.startRevision;
+    return typeof revision === 'string' && FULL_SHA.test(revision)
+        ? { state: 'stored', revision }
+        : { state: 'unconfirmed', reason: 'the board answered no start commit' };
 }
 
 export function startRevisionCalls(post: Post): StartRevisionBoard {
     // This write has no conflict code of its own: any 409 is a lost lease.
     const leased = leasedWriter(post, '');
+    const path = (job: BoardJob) => `/api/jobs/${job.id}/start-revision`;
     return {
         async startRevision(job, revisions, signal) {
-            return leased(`/api/jobs/${job.id}/start-revision`, job, revisions, signal);
+            return leased(path(job), job, revisions, signal);
+        },
+        async confirmStartRevision(job, revisions, signal) {
+            const allow = [HTTP_BAD_REQUEST, HTTP_FORBIDDEN];
+            try {
+                const write = { leaseToken: job.leaseToken, ...revisions };
+                return await confirmationOf(await post(path(job), write, true, { signal, allow }));
+            } catch (e) {
+                return { state: 'unconfirmed', reason: describeError(e) };
+            }
         },
     };
 }

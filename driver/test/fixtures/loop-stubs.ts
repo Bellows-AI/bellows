@@ -2,6 +2,7 @@
  * The claim loop's stub board, runner and gate stack, shared by `loop/` and the phase-boundary
  * fault harness (`loop-phase-faults.test.ts`): every call is recorded, every answer scripted.
  */
+import type { StartConfirmation } from '../../src/board/board-start-revision.js';
 import type {
     ArtifactManifest,
     Board,
@@ -195,6 +196,8 @@ export function stubBoard(
         phaseCheckpointWrite?: 'ok' | 'lost' | 'rejected' | 'throw';
         /** The board's answer to a start-commit write; `ok` when absent. */
         startRevisionWrite?: 'ok' | 'lost' | 'rejected';
+        /** The board's answer to each confirmation of a read-only start commit; the asked commit stored when absent. */
+        startConfirmation?: (call: number, signal?: AbortSignal) => StartConfirmation | Promise<StartConfirmation>;
         /** The board's answer to a gate-run read; null (unreadable) when absent. */
         gateRuns?: GateRunRecord[] | null | ((signal?: AbortSignal) => Promise<GateRunRecord[] | null>);
         /** The board's answer to a gate-run write. */
@@ -380,6 +383,11 @@ export function stubBoard(
         async startRevision(claimed, revisions) {
             board.startRevisionsWritten.push({ id: claimed.id, leaseToken: claimed.leaseToken, ...revisions });
             return options.startRevisionWrite ?? 'ok';
+        },
+        async confirmStartRevision(claimed, revisions, signal) {
+            board.startRevisionsWritten.push({ id: claimed.id, leaseToken: claimed.leaseToken, ...revisions });
+            const call = board.startRevisionsWritten.length;
+            return options.startConfirmation?.(call, signal) ?? { state: 'stored', revision: revisions.head };
         },
         async gateRun(claimed, write) {
             board.gateRunsWritten.push(structuredClone(write));

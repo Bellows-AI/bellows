@@ -4,6 +4,9 @@
 --     says: a row takes its thread root's; a root takes the access of the task it replays or reviews, else of its
 --     agent, else `write`. A source the insert names and that is not there makes the row `read`: never `write` by default.
 --
+-- `job.start_revision` (190) changes its meaning on a read-only thread: it is the commit every run of the thread works on.
+-- It may be set when the task is created, and any row of the thread may record it on the root, once.
+--
 -- Two triggers reject. An older release writes neither column and claims only rows that existed before this file or that
 -- its own code made, all `write` unless an agent was saved read-only here, so an ordinary upgrade is untouched and the
 -- rule on rejecting triggers (docs/persistence.md) holds. After a rollback the claim trigger is what stops an older

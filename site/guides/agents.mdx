@@ -44,7 +44,7 @@ A read-only task:
 - runs no gates, services or reviewers, and has no workflow.
 - uses the executor's provider, its model and that model's context and output limits. The MCP servers, headers, permissions and other settings of the executor do not apply.
 
-A follow-up, a retry and a replay of a read-only task are read-only too. Changing the agent later changes no existing task.
+A follow-up, a retry and a replay of a read-only task are read-only too. They stay on the commit the task started from, even when the branch has moved on. When that commit or its work can no longer be restored, the task ends with the reason instead of moving to a newer one. A repository with no commit cannot run a read-only task. Changing the agent later changes no existing task.
 
 <Note>
 The model id is shown on the task and sent to the provider, so never put a secret in it. OpenCode needs a model, set on the agent or the executor, and an executor that uses its own provider block needs a provider connection instead. When the model's real limits are smaller than 200,000 tokens of context and 32,000 of output, set its limits in the executor's configuration.

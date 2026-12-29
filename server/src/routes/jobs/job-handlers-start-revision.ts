@@ -13,7 +13,8 @@ const REVISION = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 /**
  * Records the commit a root task started from under the attempt's lease: the driver's own report after
  * the startup sync. A write that changed nothing (not a root, or already recorded) is a 200 with
- * `recorded: false`, never an error.
+ * `recorded: false`, never an error. On a read-only thread `startRevision` names the commit the root holds afterwards,
+ * which the driver waits for before it starts the agent.
  */
 export async function handleStartRevision(orgs: OrgRegistry, request: FastifyRequest, reply: FastifyReply) {
     const route = await resolveLeasedRoute<keyof StartRevisionStore>(orgs, request, reply);
@@ -31,7 +32,10 @@ export async function handleStartRevision(orgs: OrgRegistry, request: FastifyReq
     if (!written.ok) return reply;
     if (written.value.result === 'missing') return notFoundJob(reply);
     if (written.value.result === 'lost') return leaseLost(reply);
-    return reply.code(HTTP_OK).send({ id, recorded: written.value.result === 'ok' });
+    const { result, startRevision } = written.value;
+    return reply
+        .code(HTTP_OK)
+        .send({ id, recorded: result === 'ok', ...(startRevision === undefined ? {} : { startRevision }) });
 }
 
 /** The worker route (`190_job_start_revision.sql`), under the attempt's lease. */

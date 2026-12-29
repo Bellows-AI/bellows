@@ -1,11 +1,12 @@
 import type { Board, BoardJob } from './board/board.js';
 import type { CheckpointPointer, CheckpointRead } from './board/board-checkpoint.js';
-import { claimContinuesSession, opencodeDbPath, runWorkingDir, transcriptDir } from './claim.js';
+import { opencodeDbPath, runWorkingDir, transcriptDir } from './claim.js';
 import { checkpointRestoreScript } from './container-scripts.js';
 import { CLAUDE_CODE, OPENCODE } from './executors.js';
 import { parseLastJsonLine } from './json-parse.js';
 import { baseBranchOf, checkoutDir, remoteUrl, type SyncResult, worktreeBranch } from './publish/publish.js';
 import { claimStepEnv, detailOf, type StepHost, stepRequest, submitStep } from './supervisor/supervised-steps.js';
+import { contradictsRecord, continuesTree, mayStartAtPin } from './start-pin.js';
 import type { StepResult } from './supervisor-contract.js';
 import { FIRST_GENERATION } from './task-volume.js';
 
@@ -116,6 +117,8 @@ async function owedRestore(
         return;
     }
     const [held] = [...unschedulable].sort((x, y) => y - x);
+    // Nothing stored and nothing in reserve: the sync keeps the tree that is there, or creates it at the pin.
+    if (read.state === 'none' && held === undefined && mayStartAtPin(job)) return;
     job.taskRestore = {
         checkpoint: null,
         older: [...older, ...unschedulable],
@@ -145,31 +148,38 @@ function heldOver(read: CheckpointRead, listing: VolumeListing): number | undefi
  * Decides which volume the attempt runs on and what it owes it, setting `job.taskGeneration` and
  * `job.taskRestore`. Answers whether the volume must be created.
  *
- * A thread "ran before" exactly when its claim continues a session (`claimContinuesSession`: a
+ * A thread "ran before" exactly when its claim continues a session (`continuesTree`: a
  * follow-up, or a takeover that resumes its own attempt's session): that claim is owed the tree the
- * session left. Any other claim starts the task and syncs fresh, so a retry from the pushed branch
+ * session left. A read-only follow-up of a thread that never started an agent is not one of them. Any other claim starts the task and syncs fresh, so a retry from the pushed branch
  * stays available when the volume is gone. A continuing claim with no volume needs a complete
  * checkpoint, and `none`, `gone` and `truncated` all fail `checkpoint_unrestorable`. An unschedulable
- * volume is replaced only by a checkpoint no later attempt supersedes, else adopted again.
+ * volume is replaced only by a checkpoint no later attempt supersedes, else adopted again. A read-only claim with
+ * no session is checked out at its recorded commit where `none` is confirmed: that is the tree it is owed.
  */
 export async function planTaskVolume(
     source: Pick<Board, 'checkpoint'> | undefined,
     job: BoardJob,
     listing: VolumeListing
 ): Promise<{ create: boolean; unlabel?: number }> {
+    if (contradictsRecord(job)) {
+        throw new CheckpointUnrestorable(
+            'the claim continues a session, but no start commit is recorded for its thread'
+        );
+    }
     const live = [...listing.live].sort((a, b) => b - a);
     const current = live[0];
     if (current !== undefined) {
         job.taskGeneration = current;
-        if (current > FIRST_GENERATION && claimContinuesSession(job) && !job.taskRestore?.restored) {
+        if (current > FIRST_GENERATION && continuesTree(job) && !job.taskRestore?.restored) {
             await owedRestore(source, job, live, listing.unschedulable);
         }
         return { create: false };
     }
-    if (!claimContinuesSession(job)) {
+    const fresh = () => {
         job.taskGeneration = listing.highest > 0 ? listing.highest + 1 : FIRST_GENERATION;
         return { create: true };
-    }
+    };
+    if (!continuesTree(job)) return fresh();
     if (!source) throw new Error(`job ${job.id}: no checkpoint source to restore the thread's task volume from`);
     const read = await source.checkpoint(job);
     const held = heldOver(read, listing);
@@ -177,6 +187,7 @@ export async function planTaskVolume(
         job.taskGeneration = held;
         return { create: false, unlabel: held };
     }
+    if (read.state === 'none' && mayStartAtPin(job)) return fresh();
     if (read.state !== 'found' || read.checkpoint.truncated) {
         if (!repoFreeSessions(job, read)) throw unrestorable(read);
         job.taskGeneration = Math.max(FIRST_GENERATION + 1, listing.highest + 1);

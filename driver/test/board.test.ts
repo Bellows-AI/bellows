@@ -1223,3 +1223,45 @@ describe('the start commit write', () => {
         expect(await boardOn(failing).startRevision(job, revisions)).toBe('rejected');
     });
 });
+
+describe('the confirmation of a read-only start commit', () => {
+    const job = boardJob();
+    const revisions = { head: 'a1'.repeat(20), base: 'b2'.repeat(20) };
+    const STORED = 'c3'.repeat(20);
+
+    it('answers the commit the board holds, recorded now or before', async () => {
+        const write = recorder(() => Response.json({ id: 'job-1', recorded: false, startRevision: STORED }));
+        expect(await boardOn(write.fetch).confirmStartRevision(job, revisions)).toEqual({
+            state: 'stored',
+            revision: STORED,
+        });
+        expect(write.calls[0]!.body).toEqual({ leaseToken: job.leaseToken, ...revisions });
+    });
+
+    it.each([
+        ['a removed thread', () => Response.json({ code: 'NOT_FOUND' }, { status: 404 }), 'lost'],
+        ['a lost lease', () => Response.json({ code: 'LEASE_LOST' }, { status: 409 }), 'lost'],
+        ['a refused body', () => Response.json({ code: 'BAD_BODY' }, { status: 400 }), 'refused'],
+        ['a 500', () => Response.json({ error: 'down' }, { status: 500 }), 'unconfirmed'],
+        ['a 503', () => Response.json({ code: 'UNAVAILABLE' }, { status: 503 }), 'unconfirmed'],
+        [
+            'a 401 of a rotating credential',
+            () => Response.json({ code: 'UNAUTHENTICATED' }, { status: 401 }),
+            'unconfirmed',
+        ],
+        ['an answer that names no commit', () => Response.json({ id: 'job-1', recorded: true }), 'unconfirmed'],
+        ['a malformed commit', () => Response.json({ startRevision: 'main' }), 'unconfirmed'],
+        ['an unreadable body', () => new Response('<html>', { status: 200 }), 'unconfirmed'],
+        ['a 400 the board did not give', () => new Response('bad gateway', { status: 400 }), 'unconfirmed'],
+    ])('reads %s without throwing', async (_what, respond, state) => {
+        const { fetch } = recorder(respond);
+        expect(await boardOn(fetch).confirmStartRevision(job, revisions)).toMatchObject({ state });
+    });
+
+    it('reads a rejected fetch as unconfirmed', async () => {
+        const failing = (async () => {
+            throw new Error('connection reset');
+        }) as unknown as typeof globalThis.fetch;
+        expect(await boardOn(failing).confirmStartRevision(job, revisions)).toMatchObject({ state: 'unconfirmed' });
+    });
+});

@@ -3,7 +3,7 @@ import type { FastifyInstance } from 'fastify';
 import { buildJobFamilyApp } from './harness-job-family.js';
 import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import type { PhaseCheckpointStore } from '../src/db/jobs/job-store-phase-checkpoints.js';
-import type { StartRevisionStore } from '../src/db/jobs/job-store-start-revision.js';
+import type { StartRevisionResult, StartRevisionStore } from '../src/db/jobs/job-store-start-revision.js';
 import { trackApps } from './helpers-http.js';
 import { testConfig } from './helpers-config.js';
 import { staticRegistry, jobStoreSlice } from './helpers-registry.js';
@@ -159,12 +159,12 @@ const BASE = 'b2'.repeat(20);
 type RevisionWritten = Parameters<StartRevisionStore['recordStartRevision']>;
 type RevisionAnswer = 'ok' | 'kept' | 'lost' | 'missing';
 
-function stubRevisionStore(answer: RevisionAnswer = 'ok') {
+function stubRevisionStore(answer: RevisionAnswer = 'ok', startRevision?: string) {
     const written: RevisionWritten[] = [];
     const store = jobStoreSlice<StartRevisionStore>({
         async recordStartRevision(...args: RevisionWritten) {
             written.push(args);
-            return { result: answer };
+            return { result: answer, ...(startRevision ? { startRevision } : {}) } as StartRevisionResult;
         },
     });
     return { store, written };
@@ -182,6 +182,16 @@ describe('POST /api/jobs/:id/start-revision', () => {
         expect(res.statusCode).toBe(200);
         expect(res.json()).toEqual({ id: ID, recorded: true });
         expect(written).toEqual([[ID, TOKEN, { head: HEAD, base: BASE }]]);
+    });
+
+    it('answers the commit the thread holds where the store names it, recorded now or before', async () => {
+        for (const [answer, recorded] of [
+            ['ok', true],
+            ['kept', false],
+        ] as const) {
+            const res = await postRevision(await harnessWith(stubRevisionStore(answer, BASE).store), goodRevision);
+            expect(res.json()).toEqual({ id: ID, recorded, startRevision: BASE });
+        }
     });
 
     it('answers recorded false when the store kept an earlier recording', async () => {

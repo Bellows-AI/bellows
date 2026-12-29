@@ -368,6 +368,13 @@
         "driver/test/fixtures/git-worktree-support.ts",
         "scripts/"
     ],
+    "driver/test/read-only-checkout.test.ts": [
+        ".claude/skills/",
+        "driver/src/",
+        "driver/test/fixtures/",
+        "driver/test/k8s-sync-step.ts",
+        "scripts/"
+    ],
     "driver/test/reaper-export.test.ts": [
         ".claude/skills/",
         "driver/src/",

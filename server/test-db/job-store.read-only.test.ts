@@ -15,6 +15,8 @@ import { readMethods } from '../src/db/jobs/job-store-reads.js';
 import { replayMethods } from '../src/db/jobs/job-store-replays.js';
 import { type ReviewerSpec, reviewMethods } from '../src/db/jobs/job-store-reviews.js';
 import { threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js';
+import { startRevisionMethods } from '../src/db/jobs/job-store-start-revision.js';
+import { runControlMethods } from '../src/db/jobs/job-store-run-control.js';
 import { titleMethods } from '../src/db/jobs/job-store-title.js';
 import { workerMethods } from '../src/db/jobs/job-store-worker.js';
 import { createPrLifecycleStore } from '../src/db/pr-lifecycle-store.js';
@@ -116,7 +118,9 @@ const stores = (over: Partial<CreateJobStoreDeps> = {}) => {
         titleMethods,
         prOperationMethods,
         reviewMethods,
-        replayMethods
+        replayMethods,
+        startRevisionMethods,
+        runControlMethods
     );
 };
 type Store = ReturnType<typeof stores>;
@@ -613,6 +617,129 @@ describe.skipIf(!enabled)('what the board refuses a read-only run', () => {
         expect(await bindings(read.id)).toHaveLength(0);
         refOf(await followUp(write.id, connection));
         expect(await bindings(write.id)).toHaveLength(before + 1);
+    });
+});
+
+describe.skipIf(!enabled)('the start commit of a read-only thread', () => {
+    const [A, B, BASE] = ['a', 'b', 'c'].map((digit) => digit.repeat(40)) as [string, string, string];
+    const record = (claim: Claim, head: string) =>
+        store.recordStartRevision(claim.id, claim.leaseToken, { head, base: BASE });
+    const storedOn = async (id: string) => {
+        const [row] = await sql<{ start_revision: string | null }[]>`select start_revision from job where id = ${id}`;
+        return row?.start_revision;
+    };
+    /** Every way a thread is claimed again: each ends with a fresh claim of the thread. */
+    const again: [string, (rootId: string, held: Claim) => Promise<Claim>][] = [
+        [
+            'a re-claim after an expired lease',
+            async (_root, held) => {
+                await expireLease(sql, held.id);
+                return claimOf();
+            },
+        ],
+        [
+            'a takeover of a handed-over row',
+            async (_root, held) => {
+                await store.interrupt(held.id, held.leaseToken, { reason: 'the driver was drained', release: true });
+                return claimOf();
+            },
+        ],
+        [
+            'a retry',
+            async (root, held) => {
+                await finish(held, { status: 'failed', exitCode: 1 });
+                refOf(await store.createRetry(root, ALICE.id));
+                return claimOf();
+            },
+        ],
+        [
+            'a follow-up',
+            async (root, held) => {
+                await finish(held);
+                refOf(await store.createFollowUp(root, 'and this', ALICE.id));
+                return claimOf();
+            },
+        ],
+    ];
+
+    it('given at creation is the root’s, and no sync overwrites it', async () => {
+        const root = await agentTask();
+        await sql`update job set start_revision = ${A} where id = ${root.id}`;
+        const claim = await claimOf();
+        expect(claim.startRevision).toBe(A);
+        expect(await record(claim, B)).toEqual({ result: 'kept', startRevision: A });
+        expect(await storedOn(root.id)).toBe(A);
+    });
+
+    it.each(again)('and the access are kept by %s', async (_name, next) => {
+        const root = await agentTask();
+        const first = await claimOf();
+        expect(first.startRevision).toBeNull();
+        expect(await record(first, A)).toEqual({ result: 'ok', startRevision: A });
+        const claim = await next(root.id, first);
+        expect([claim.access, claim.startRevision, claim.rootJobId]).toEqual(['read', A, root.id]);
+        // The branch moved on: what this claim's checkout may report changes nothing.
+        expect(await record(claim, B)).toEqual({ result: 'kept', startRevision: A });
+    });
+
+    it.each(again)(
+        'never recorded before a loss, is recorded on the root by %s and used by every later run',
+        async (_name, next) => {
+            const root = await agentTask();
+            const second = await next(root.id, await claimOf());
+            expect(second.startRevision).toBeNull();
+            expect(await record(second, A)).toEqual({ result: 'ok', startRevision: A });
+            expect(await storedOn(root.id)).toBe(A);
+            let held = second;
+            for (const [, later] of again) {
+                held = await later(root.id, held);
+                expect(held.startRevision).toBe(A);
+                expect(await record(held, B)).toEqual({ result: 'kept', startRevision: A });
+            }
+        }
+    );
+
+    it('cannot be recorded twice by two claims, nor under a lease that was superseded', async () => {
+        const root = await agentTask();
+        const first = await claimOf();
+        await expireLease(sql, root.id);
+        const second = await claimOf();
+        const answers = await Promise.all([record(second, A), record(first, B), record(second, B)]);
+        expect(answers[1]).toEqual({ result: 'lost' });
+        const stored = await storedOn(root.id);
+        for (const answer of [answers[0], answers[2]]) expect(answer).toMatchObject({ startRevision: stored });
+        expect([answers[0], answers[2]].filter((answer) => answer.result === 'ok')).toHaveLength(1);
+    });
+
+    it('is recorded by a follow-up beside a concurrent thread writer without a deadlock', async () => {
+        const root = await agentTask();
+        await finish(await claimOf());
+        const child = refOf(await store.createFollowUp(root.id, 'one', ALICE.id));
+        const claim = await claimOf();
+        expect(claim.id).toBe(child);
+        const [recorded, refused] = await Promise.all([
+            record(claim, A),
+            store.createFollowUp(root.id, 'two', ALICE.id),
+            store.createRetry(root.id, ALICE.id),
+        ]);
+        expect(recorded).toEqual({ result: 'ok', startRevision: A });
+        expect(typeof refused).toBe('string');
+        expect(await storedOn(root.id)).toBe(A);
+    });
+
+    it('is where a replay starts, exactly, with no checkpoint and no pull request', async () => {
+        const root = await agentTask();
+        await sql`update job set start_revision = ${A} where id = ${root.id}`;
+        await finish(await claimOf());
+        const made = await store.createReplay(
+            { source: root.id, requesterId: ALICE.id, overrides: {} },
+            readersAnswering(null, null)
+        );
+        if (made.result !== 'created') throw new Error(JSON.stringify(made));
+        const claim = await claimOf();
+        expect([claim.id, claim.access, claim.replayStartRevision]).toEqual([made.id, 'read', A]);
+        const [row] = await sql`select replay_start_exact from job where id = ${made.id}`;
+        expect(row).toEqual({ replay_start_exact: true });
     });
 });
 

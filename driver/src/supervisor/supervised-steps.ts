@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type { BoardJob } from '../board/board.js';
-import { claimEnv, claimContinuesSession, runTimeoutMs } from '../claim.js';
+import { claimEnv, runTimeoutMs } from '../claim.js';
+import { isReadOnly, needsTree, startPin } from '../start-pin.js';
 import type { DriverConfig } from '../config.js';
 import { orgKeyOf } from '../gates/gate-identity.js';
 import { serviceRestartArgv } from '../container-scripts.js';
@@ -263,7 +264,8 @@ export async function runSyncStep(host: StepHost, job: BoardJob): Promise<SyncRe
     const remote = remoteUrl(config, job);
     if (!checkout || !remote) return { ok: true, reason: null }; // nothing synced, nothing to fail either
     // A restored tree is the conversation's tree like any continuing claim's: nothing fetched, nothing rebased.
-    const restore = claimContinuesSession(job) || job.taskRestore?.restored === true;
+    const restore = needsTree(job) || job.taskRestore?.restored === true;
+    const pin = startPin(job);
     const base = baseBranchOf(job);
     const result = await submitStep(
         host,
@@ -278,7 +280,9 @@ export async function runSyncStep(host: StepHost, job: BoardJob): Promise<SyncRe
                 BRANCH: worktreeBranch(job),
                 // Restore mode: the script's "keep the tree as the task left it, remote untouched" switch.
                 ...(restore ? { RESTORE: '1' } : {}),
-                ...(!restore && job.replayStartRevision ? { START_REVISION: job.replayStartRevision } : {}),
+                ...(!restore && pin ? { START_REVISION: pin } : {}),
+                // No agent of the thread ran yet: a tree an interrupted attempt left is the one to record.
+                ...(!restore && !pin && isReadOnly(job) ? { KEEP_TREE: '1' } : {}),
                 ...(base ? { BASE_BRANCH: base } : {}),
             },
             timeoutMs: SYNC_DEADLINE_MS,
