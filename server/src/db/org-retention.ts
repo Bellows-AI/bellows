@@ -465,14 +465,27 @@ async function deepestFirst(tx: TransactionSql, orgId: string, unit: Unit, roots
     return [...ordered, ...roots.filter((id) => !ordered.includes(id))];
 }
 
+const logOf = (deps: OrgRetentionDeps) => deps.log ?? ((line: string) => logger('org-retention').info(line));
+
 /** The Remove path refused a stamped thread, or one is no longer settled: the whole row step rolls back. */
 class ThreadRefusedError extends Error {}
 
 /** Step 3c: the unit's rows, in one fenced step under its locks. Past the deletion start, so no window re-check. */
 async function expireRows(pass: OrgPass, unit: Unit): Promise<RetentionError | null> {
-    const { orgId } = pass;
+    const { deps, orgId } = pass;
+    let cleared = 0;
     const step = fencedStep(pass, async (ftx) => {
         const roots = await lockUnitThreads(ftx, orgId, unit);
+        // Only a unit whose deletion an older board began can have a task below it outside the unit: this code judges
+        // the whole tree before the deletion starts and nothing is added after the stamp. It may only be finished.
+        if (unit.deleting) {
+            const freed = await ftx`
+                update job set orchestrator_root_job_id = null
+                where org_id = ${orgId} and orchestrator_root_job_id = any(${unit.roots}::uuid[])
+                  and id <> all(${unit.roots}::uuid[])
+            `;
+            cleared = freed.count;
+        }
         const jobIds = await unitJobIds(ftx, orgId, unit.roots);
         for (const root of roots) {
             const removed = await removeLockedThreadInTx(ftx, { orgId, prs: undefined }, root, null);
@@ -490,10 +503,16 @@ async function expireRows(pass: OrgPass, unit: Unit): Promise<RetentionError | n
         `;
         return null;
     });
-    return step.catch((e: unknown) => {
-        if (e instanceof ThreadRefusedError) return 'thread-refused' as const;
-        throw e;
-    });
+    return step.then(
+        (result) => {
+            if (cleared > 0) logOf(deps)(`[retention] ${JSON.stringify({ event: 'retention.links_cleared', cleared })}`);
+            return result;
+        },
+        (e: unknown) => {
+            if (e instanceof ThreadRefusedError) return 'thread-refused' as const;
+            throw e;
+        }
+    );
 }
 
 /** Step 3: each stamped unit whose writes have drained, in stamp order, up to the bound. */
@@ -680,7 +699,7 @@ async function retainOrg(
 
 /** One pass over every active org, least recently served first; never throws for one org's failure. */
 export async function runRetentionPass(deps: OrgRetentionDeps, signal?: AbortSignal): Promise<void> {
-    const log = deps.log ?? ((line: string) => logger('org-retention').info(line));
+    const log = logOf(deps);
     const until = Date.now() + (deps.passMs ?? RETENTION_PASS_MS);
     const expired = () => signal?.aborted === true || Date.now() > until;
     // The pass reads absence: under the request role a missing setting reads no rows, so it never runs there.

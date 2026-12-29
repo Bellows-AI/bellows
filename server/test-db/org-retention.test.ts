@@ -436,6 +436,25 @@ describe.skipIf(!enabled)('the deletion of a tree', () => {
         for (const id of [top, mid, leaf]) expect(await present(id)).toBe(false);
     });
 
+    it('finishes a unit whose deletion an older board began, and keeps its child', async () => {
+        await settle(org, 7);
+        const parent = await thread(org, 30 * DAY);
+        const child = await childOf(org, parent, DAY);
+        // An older board stamped the parent alone and began deleting it; the link now refuses the row step.
+        await db.sql`
+            insert into thread_expiry (org_id, root_job_id, unit, stamped_at, deleting_at)
+            values (${org}, ${parent}, ${`thread:${parent}`}, now() - interval '1 day', now() - interval '1 day')
+        `;
+        await pass();
+        expect(await present(parent)).toBe(false);
+        expect(await present(child)).toBe(true);
+        const [row] = await db.sql`select orchestrator_root_job_id as p from job where id = ${child}`;
+        expect(row?.p).toBeNull();
+        expect(await stamps()).toBe(0);
+        expect(lines.join('\n')).toContain('"event":"retention.links_cleared","cleared":1');
+        expect(lines.join('\n')).not.toContain(parent);
+    });
+
     it('one failed object delete keeps every row of the tree, and the next pass finishes', async () => {
         await settle(org, 7);
         const all = await tree();
