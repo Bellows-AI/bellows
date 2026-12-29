@@ -18,6 +18,7 @@ import type { Sql, Fragment, TransactionSql } from 'postgres';
 import type { JobStatus, GateReport, RuntimeVitals, Job, JobInterruption } from './job-store-job-types.js';
 import type { TaskSummary } from './job-store-reads.js';
 import type { JobStoreContext } from './job-store-context.js';
+import { requestIdFragment } from './job-store-sql-fragments.js';
 import { stagedUnderLease } from './job-store-staged.js';
 
 /** The row's interruptions (071); the per-run lists do not select them, and serve none. */
@@ -361,7 +362,7 @@ export interface WorkflowSuccessorInput {
 
 export async function insertWorkflowSuccessor(tx: TransactionSql, input: WorkflowSuccessorInput): Promise<string> {
     const rows = await tx<{ id: string }[]>`
-        insert into job (org_id, command, created_by, repo, executor, executor_scope, agent_model, parent_job_id, session_id, root_job_id, workflow_id, workflow_name, workflow_node, mode, skill_pin, skill_hidden, agent_id, agent_snapshot)
+        insert into job (org_id, command, created_by, repo, executor, executor_scope, agent_model, parent_job_id, session_id, root_job_id, workflow_id, workflow_name, workflow_node, mode, skill_pin, skill_hidden, agent_id, agent_snapshot, request_job_id)
         select ${input.orgId}, ${input.command}, ${input.createdBy}, ${input.repo},
                ${input.executor}, ${input.executorScope}, ${input.agentModel ?? null},
                ${input.parentJobId}, ${input.sessionId}, ${input.rootJobId},
@@ -372,7 +373,9 @@ export async function insertWorkflowSuccessor(tx: TransactionSql, input: Workflo
                coalesce((select p.skill_hidden from job p where p.org_id = ${input.orgId} and p.id = ${input.parentJobId}), '[]'::jsonb),
                -- And its agent: the thread keeps the agent and the snapshot it started with.
                (select p.agent_id from job p where p.org_id = ${input.orgId} and p.id = ${input.parentJobId}),
-               (select p.agent_snapshot from job p where p.org_id = ${input.orgId} and p.id = ${input.parentJobId})
+               (select p.agent_snapshot from job p where p.org_id = ${input.orgId} and p.id = ${input.parentJobId}),
+               -- And its request: nobody asked again.
+               (select ${requestIdFragment(tx, 'p')} from job p where p.org_id = ${input.orgId} and p.id = ${input.parentJobId})
         returning id
     `;
     return rows[0]!.id;

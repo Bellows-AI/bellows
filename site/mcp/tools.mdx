@@ -45,7 +45,7 @@ Task states used across these tools: `pending`, `running`, `succeeded`, `failed`
 
 ## Acting
 
-All of these act as you. Tools that create runs accept an `idempotencyKey` (8-128 characters). If an answer is lost, retry with the same key and you get the same task, not a second one.
+All of these act as you. Tools that create runs accept an `idempotencyKey` (8-128 characters). If an answer is lost, retry with the same key and you get the same task, not a second one. A key sent by a task belongs to that task: two tasks may use the same key.
 
 | Tool | What it does | Key inputs |
 | --- | --- | --- |

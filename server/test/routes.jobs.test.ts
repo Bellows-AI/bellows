@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { ERROR_CODES, OBJECTIVE_MODE, USER_SCOPE, WORKFLOW_MODE } from '@factory-ai/core/contract';
 import { describe, expect, it, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
@@ -4694,6 +4695,17 @@ describe('Idempotency-Key on create, follow-up and retry (#589)', () => {
     ])('refuses a key that is %s before touching the store', async (_label, key) => {
         const store = stubStore();
         const instance = await harnessWith(store);
+        const response = await keyed(instance, '/api/jobs', { command: 'echo hi', repo: 'acme/web' }, key);
+        expect(response.statusCode).toBe(400);
+        expect(response.json().code).toBe('BAD_IDEMPOTENCY_KEY');
+        expect(store.created).toEqual([]);
+    });
+
+    // A task's key is stored as `task/<its thread>/<key>`: a caller who could send that would land in the task's scope.
+    it('a key shaped like a task’s is refused', async () => {
+        const store = stubStore();
+        const instance = await harnessWith(store);
+        const key = `task/${randomUUID()}/attempt-0001`;
         const response = await keyed(instance, '/api/jobs', { command: 'echo hi', repo: 'acme/web' }, key);
         expect(response.statusCode).toBe(400);
         expect(response.json().code).toBe('BAD_IDEMPOTENCY_KEY');

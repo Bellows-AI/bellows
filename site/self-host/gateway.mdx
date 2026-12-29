@@ -95,7 +95,7 @@ The git route reads each push's command list before GitHub sees it, and refuses 
 - carries a push certificate,
 - has a compressed or malformed command list.
 
-A review may fetch but never push.
+A review may fetch but never push. It may read the GitHub API of its repository, but not write to it or use GraphQL.
 
 <Warning>
 The gateway allows a push to **any** branch of the task's repository, including a force push and a push to the default branch. Protect your default branch and release branches in GitHub (branch protection or rulesets) so a pull request and review are required to change them.

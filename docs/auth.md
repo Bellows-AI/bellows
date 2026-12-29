@@ -99,7 +99,7 @@ See also [organizations.md](organizations.md), [configuration.md](configuration.
 - **`AUTH_MODE=none` synthesises a caller rather than skipping the hook**; it refuses a non-loopback `HOST`
   unless `AUTH_ALLOW_PUBLIC_BIND=1`, and `docker-compose.yml` pins `github`. `server/src/config.ts`,
   `server/src/db/migrate.ts` (`LOCAL_LOGIN`), `server/test/config.auth.test.ts`.
-- **An idempotency key is scoped to org, caller and operation**; a replay re-passes the credential check.
+- **An idempotency key is scoped to org, caller, operation and, for a task caller, its thread** (`server/src/db/jobs/job-store-idempotency.ts:keyOfCaller`); a replay re-passes the credential check.
   `server/src/db/jobs/job-store-idempotency.ts`, `server/test-db/job-store.idempotency.test.ts`.
 - **An org admin may follow up, retry and control the wait of another member's task**; the row's `created_by` is the
   admin, the run executes as the thread root's `execution_user_id`. `server/src/db/jobs/job-store-thread-actions.ts`,
