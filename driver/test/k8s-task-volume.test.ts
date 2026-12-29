@@ -408,7 +408,7 @@ describe('a subtask’s source volume', () => {
         );
     });
 
-    it('is stamped on the subtask’s own new claim, and refuses a later claim whose source differs', async () => {
+    it('is stamped on the subtask’s own new claim', async () => {
         const claimed = subtask();
         await resolveSourceVolume(server({ listing: { items: [sourceClaim(1)] } }).deps, claimed);
         const created = server();
@@ -417,15 +417,56 @@ describe('a subtask’s source volume', () => {
             metadata: { annotations: Record<string, string> };
         };
         expect(body.metadata.annotations).toEqual({ [TASK_SOURCE_LABEL]: `${SOURCE}@uid-1` });
+    });
 
-        const own = (began: string) => ({
-            metadata: { ...patched(`${PATH}/${name(1)}`).metadata, annotations: { [TASK_SOURCE_LABEL]: began } },
+    /** The subtask's own claim, stamped with the source it began on. */
+    const scratch = (generation: number, began: string) => ({
+        metadata: { ...claim(generation).metadata, annotations: { [TASK_SOURCE_LABEL]: began } },
+    });
+    const resolved = async () => {
+        const claimed = subtask();
+        await resolveSourceVolume(server({ listing: { items: [sourceClaim(1)] } }).deps, claimed);
+        return claimed;
+    };
+
+    it('only the source replaced: the old scratch is not mounted, and the next generation is created', async () => {
+        const claimed = await resolved();
+        const { deps, calls, checkpoints } = server({ listing: { items: [scratch(1, `${SOURCE}@old`)] } });
+        await ensureTaskVolume(deps, claimed);
+        expect(createdNames(calls)).toEqual([name(2)]);
+        expect(calls.filter((c) => c.method === 'PATCH')).toEqual([]);
+        expect(checkpoints.checkpoint).not.toHaveBeenCalled();
+        // Outdated scratch is deleted only after the new group is up: nothing here deletes it.
+        expect(deletes(calls)).toEqual([]);
+        expect(claimed.sourceVolume?.stale).toEqual([1]);
+    });
+
+    it('stale scratch is never live nor unschedulable, still counts in the highest generation', async () => {
+        const claimed = await resolved();
+        const { deps } = server({ listing: { items: [scratch(1, `${SOURCE}@old`), scratch(2, `${SOURCE}@old`)] } });
+        expect(await listTaskVolumes(deps, claimed)).toEqual({
+            live: [],
+            highest: 2,
+            unschedulable: [],
+            stale: [1, 2],
         });
-        const adopt = (began: string) =>
-            server({ listing: { items: [claim(1)] }, patch: { status: 200, body: JSON.stringify(own(began)) } });
-        await expect(ensureTaskVolume(adopt(`${SOURCE}@old`).deps, claimed)).rejects.toMatchObject({
-            startupCause: 'transient',
-        });
-        await expect(ensureTaskVolume(adopt(`${SOURCE}@uid-1`).deps, claimed)).resolves.toBeUndefined();
+    });
+
+    it('source and scratch both replaced: the checkpoint is not read', async () => {
+        const claimed = await resolved();
+        const { deps, calls, checkpoints } = server({ listing: { items: [] } });
+        await ensureTaskVolume(deps, claimed);
+        expect(createdNames(calls)).toEqual([name(1)]);
+        expect(checkpoints.checkpoint).not.toHaveBeenCalled();
+    });
+
+    it('same identity: the session resumes on its scratch', async () => {
+        const claimed = await resolved();
+        claimed.resumeSessionId = 'session-1';
+        const { deps, calls } = server({ listing: { items: [scratch(1, `${SOURCE}@uid-1`)] } });
+        await ensureTaskVolume(deps, claimed);
+        expect(posts(calls)).toEqual([]);
+        expect(claimed.taskGeneration).toBe(1);
+        expect(claimed.sourceVolume?.stale).toBeUndefined();
     });
 });

@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { BoardJob } from '../src/board/board.js';
+import type { SourceRecord } from '../src/board/board-source.js';
+import { confirmSourceIdentity } from '../src/source-identity.js';
 import { GATE_GID, GATE_UID, REVIEWER_TREE_PATH } from '../src/claim.js';
 import { loadDriverConfig } from '../src/config.js';
 import { applyCloseTimeReadout, tickCacheWatch } from '../src/docker/docker-close-read.js';
@@ -505,17 +507,105 @@ describe('a subtask’s source volume', () => {
         expect(sourceMountArgs(job)).toEqual([]);
     });
 
-    it('stamps the identity on the subtask’s own new volume, and refuses a later claim whose source differs', async () => {
+    it('stamps the identity on the subtask’s own new volume', async () => {
         const claim = subtask();
         await resolveSourceVolume(sourceDaemon().deps, claim);
         const first = daemon('absent');
         await ensureTaskVolume(first.deps, claim);
         const created = first.calls.find(([, verb]) => verb === 'create')!;
         expect(created).toContain(`${TASK_SOURCE_LABEL}=${SOURCE_ROOT}@T1#2`);
+    });
 
-        const own = { ...OURS, [TASK_SOURCE_LABEL]: `${SOURCE_ROOT}@T0#1` };
-        await expect(ensureTaskVolume(daemon(own).deps, claim)).rejects.toMatchObject({ startupCause: 'transient' });
-        const same = { ...OURS, [TASK_SOURCE_LABEL]: `${SOURCE_ROOT}@T1#2` };
-        await expect(ensureTaskVolume(daemon(same).deps, claim)).resolves.toBeUndefined();
+    const resolved = async () => {
+        const claim = subtask();
+        await resolveSourceVolume(sourceDaemon().deps, claim);
+        return claim;
+    };
+
+    it('only the source replaced: the old scratch is not mounted, and the next generation is created', async () => {
+        const claim = await resolved();
+        const d = daemon({ ...OURS, [TASK_SOURCE_LABEL]: `${SOURCE_ROOT}@T0#1` });
+        await ensureTaskVolume(d.deps, claim);
+        expect(creates(d.calls).map((a) => a.at(-1))).toEqual([`factory-task-${ROOT}-2`]);
+        expect(claim.taskGeneration).toBe(2);
+        expect(claim.sourceVolume?.stale).toEqual([1]);
+        expect(d.calls.filter(([, verb]) => verb === 'rm')).toEqual([]);
+    });
+
+    it('source and scratch both replaced: the checkpoint is not read', async () => {
+        const claim = await resolved();
+        const checkpoint = vi.fn();
+        const d = daemon('absent');
+        await ensureTaskVolume({ ...d.deps, checkpoints: { checkpoint } }, claim);
+        expect(creates(d.calls)).toHaveLength(1);
+        expect(checkpoint).not.toHaveBeenCalled();
+    });
+
+    it('same identity: the session resumes on its scratch', async () => {
+        const claim = await resolved();
+        claim.resumeSessionId = 'session-1';
+        const d = daemon({ ...OURS, [TASK_SOURCE_LABEL]: `${SOURCE_ROOT}@T1#2` });
+        await ensureTaskVolume(d.deps, claim);
+        expect(creates(d.calls)).toEqual([]);
+        expect(claim.taskGeneration).toBe(1);
+        expect(claim.sourceVolume?.stale).toBeUndefined();
+    });
+});
+
+describe('the source identity the board holds', () => {
+    const claimed = (recorded: string | null, identity = `${OTHER_ROOT}@T1#2`) =>
+        ({ ...job, sourceVolume: { rootJobId: OTHER_ROOT, recorded, volume: 'v', identity } }) as BoardJob;
+    const asked = (...answers: SourceRecord[]) => {
+        const recordSourceVolume = vi.fn(async () => answers.shift() ?? answers.at(-1) ?? { state: 'lost' as const });
+        return { recordSourceVolume };
+    };
+
+    it('goes on when it is the same one, without asking', async () => {
+        const sources = asked({ state: 'replaced' });
+        await confirmSourceIdentity(sources, claimed(`${OTHER_ROOT}@T1#2`));
+        expect(sources.recordSourceVolume).not.toHaveBeenCalled();
+    });
+
+    it('records the first one and goes on', async () => {
+        const sources = asked({ state: 'recorded' });
+        await confirmSourceIdentity(sources, claimed(null));
+        expect(sources.recordSourceVolume).toHaveBeenCalledWith(
+            expect.anything(),
+            `${OTHER_ROOT}@T1#2`,
+            expect.anything()
+        );
+    });
+
+    it('stops with a transient refusal when another one was held: the next claim carries the new one', async () => {
+        await expect(confirmSourceIdentity(asked({ state: 'replaced' }), claimed('old'))).rejects.toMatchObject({
+            startupCause: 'transient',
+            message: expect.stringContaining('replaced'),
+        });
+    });
+
+    it('asks again within one deadline when the board is unavailable, then hands the claim back', async () => {
+        const unavailable: SourceRecord = { state: 'unconfirmed', reason: 'HTTP 503', retry: true };
+        const sources = asked(unavailable, unavailable, { state: 'recorded' });
+        await confirmSourceIdentity(sources, claimed(null));
+        expect(sources.recordSourceVolume).toHaveBeenCalledTimes(3);
+        const never = asked(unavailable);
+        await expect(confirmSourceIdentity(never, claimed(null), undefined, 30)).rejects.toMatchObject({
+            startupCause: 'transient',
+        });
+    });
+
+    it.each([
+        { state: 'lost' } as SourceRecord,
+        { state: 'unconfirmed', reason: 'HTTP 500', retry: false } as SourceRecord,
+    ])('hands the claim back on %j, and without a board at all', async (answer) => {
+        await expect(confirmSourceIdentity(asked(answer), claimed(null))).rejects.toBeInstanceOf(StartupRefused);
+        await expect(confirmSourceIdentity(undefined, claimed(null))).rejects.toBeInstanceOf(StartupRefused);
+    });
+
+    it('does nothing for a run that is no subtask, or a claim not read off the wire', async () => {
+        const sources = asked({ state: 'replaced' });
+        await confirmSourceIdentity(sources, job);
+        await confirmSourceIdentity(sources, { ...job, sourceVolume: { rootJobId: OTHER_ROOT } } as BoardJob);
+        expect(sources.recordSourceVolume).not.toHaveBeenCalled();
     });
 });

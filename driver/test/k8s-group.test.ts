@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { BoardJob } from '../src/board/board.js';
+import type { SourceRecord } from '../src/board/board-source.js';
 import { loadDriverConfig } from '../src/config.js';
 import { jobsPath, runnerJobName, secretName } from '../src/k8s/k8s-podspec.js';
 import { holderGroupsOf } from '../src/k8s/k8s-group.js';
@@ -1293,5 +1294,83 @@ describe('a step in flight when the runner Job ends under a reporting group (#96
         } finally {
             await held.end();
         }
+    });
+});
+
+describe('a subtask’s source identity, checked before anything of its own is made', () => {
+    const SOURCE = '99999999-9999-4999-8999-999999999999';
+    const sourceClaim = {
+        items: [
+            {
+                metadata: {
+                    name: `factory-task-${SOURCE}-1`,
+                    uid: 'source-uid',
+                    labels: { [TASK_ROOT_LABEL]: SOURCE, [TASK_BOARD_LABEL]: boardIdentity(config) },
+                },
+                spec: { accessModes: ['ReadWriteOnce'] },
+            },
+        ],
+    };
+    const subtaskOf = (recorded: string | null) =>
+        ({ ...job, sourceVolume: { rootJobId: SOURCE, recorded } }) as BoardJob;
+    /** The sync of a subtask whose board answers `answer`; every write to the apiserver is recorded. */
+    async function syncWith(recorded: string | null, answer: SourceRecord | 'throws') {
+        const api = cluster({ ended: true });
+        const writes: string[] = [];
+        const request: K8sRequest = async (method, path, body) => {
+            if (method !== 'GET') writes.push(`${method} ${path}`);
+            return method === 'GET' && path.includes('persistentvolumeclaims') && path.includes(SOURCE)
+                ? json(sourceClaim)
+                : api.request(method, path, body);
+        };
+        const recordSourceVolume = vi.fn(async () => {
+            if (answer === 'throws') throw new Error('unreachable');
+            return answer;
+        });
+        const thrown = await createKubernetesRunner(config, request, FAST, {
+            steps: steps(() => ok()).sink,
+            sources: { recordSourceVolume },
+        })
+            .syncCheckout(subtaskOf(recorded), undefined, SESSION)
+            .then(
+                () => null,
+                (e: unknown) => e
+            );
+        return { thrown, writes, api, recordSourceVolume };
+    }
+
+    it('a replaced source is reported, and no volume is created, adopted or deleted and no Job is made', async () => {
+        const { thrown, writes, api, recordSourceVolume } = await syncWith('uid-old', { state: 'replaced' });
+        expect(thrown).toMatchObject({ startupCause: 'transient', message: expect.stringContaining('replaced') });
+        expect(recordSourceVolume).toHaveBeenCalledWith(expect.anything(), `${SOURCE}@source-uid`, expect.anything());
+        expect(
+            writes.filter((write) => !write.includes('configmaps') && !/^DELETE .*\/(jobs|secrets)\//.test(write))
+        ).toEqual([]);
+        expect(api.created.jobs).toEqual([]);
+    });
+
+    it('no confirmed answer from the board hands the claim back and creates nothing', async () => {
+        for (const answer of [
+            { state: 'unconfirmed', reason: 'HTTP 500', retry: false },
+            { state: 'lost' },
+            'throws',
+        ] as const) {
+            const { thrown, writes, api } = await syncWith(null, answer);
+            expect(thrown).toBeInstanceOf(StartupRefused);
+            expect(thrown).toMatchObject({ startupCause: 'transient' });
+            expect(
+                writes.filter((write) => !write.includes('configmaps') && !/^DELETE .*\/(jobs|secrets)\//.test(write))
+            ).toEqual([]);
+            expect(api.created.jobs).toEqual([]);
+        }
+    });
+
+    it('the same identity goes on without asking, and none recorded is recorded and goes on', async () => {
+        const same = await syncWith(`${SOURCE}@source-uid`, { state: 'replaced' });
+        expect(same.recordSourceVolume).not.toHaveBeenCalled();
+        expect(same.thrown).toBeNull();
+        const first = await syncWith(null, { state: 'recorded' });
+        expect(first.recordSourceVolume).toHaveBeenCalledTimes(1);
+        expect(first.thrown).toBeNull();
     });
 });

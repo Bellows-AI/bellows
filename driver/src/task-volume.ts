@@ -179,15 +179,26 @@ export const SOURCE_VOLUME = 'source';
 
 /** The job fields a source mount is derived from: the volume the driver resolved, never one named off the wire. */
 export interface SourceVolumeJob {
-    sourceVolume?: { rootJobId: string; volume?: string; identity?: string };
+    sourceVolume?: {
+        rootJobId: string;
+        recorded?: string | null;
+        volume?: string;
+        identity?: string;
+        stale?: number[];
+    };
 }
 
 /**
  * What a subtask's own volume is created with (a docker label, a PVC annotation: an identity is no label value on
  * kubernetes): the identity of the source volume it began on, so a later claim compares it with the source it finds.
- * A replaced source is another set of files.
+ * A replaced source is another set of files: scratch stamped with another identity belongs to the old source, and a claim
+ * that carries the new identity neither mounts it nor counts it as live (`staleOf`).
  */
 export const TASK_SOURCE_LABEL = 'factory.task-source';
+
+/** Whether a scratch volume stamped `began` belongs to another source than the claim's: an unstamped one is no evidence. */
+export const staleOf = (job: SourceVolumeJob, began: unknown): boolean =>
+    job.sourceVolume?.identity !== undefined && typeof began === 'string' && began !== job.sourceVolume.identity;
 
 /** The source mark a new own volume carries: nothing for a run that is no subtask. */
 export const sourceMark = (job: SourceVolumeJob): Record<string, string> =>

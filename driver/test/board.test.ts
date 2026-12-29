@@ -1271,3 +1271,50 @@ describe('the confirmation of a read-only start commit', () => {
         expect(await boardOn(failing).confirmStartRevision(job, revisions)).toMatchObject({ state: 'unconfirmed' });
     });
 });
+
+describe('the calls about a subtask’s source', () => {
+    const job = boardJob();
+
+    it('reports the identity under the lease and reads `recorded` and `replaced`', async () => {
+        const write = recorder(() => Response.json({ state: 'replaced' }));
+        expect(await boardOn(write.fetch).recordSourceVolume(job, 'root@uid')).toEqual({ state: 'replaced' });
+        expect(write.calls[0]!.body).toEqual({ leaseToken: job.leaseToken, identity: 'root@uid' });
+        expect(write.calls[0]!.url).toContain(`/api/jobs/${job.id}/source-volume`);
+        const recorded = recorder(() => Response.json({ state: 'recorded' }));
+        expect(await boardOn(recorded.fetch).recordSourceVolume(job, 'root@uid')).toEqual({ state: 'recorded' });
+    });
+
+    it.each([
+        [
+            'a board without the route (404)',
+            () => Response.json({ code: 'NOT_FOUND' }, { status: 404 }),
+            { state: 'lost' },
+        ],
+        ['a lost lease', () => Response.json({ code: 'LEASE_LOST' }, { status: 409 }), { state: 'lost' }],
+        ['a 503, to be asked again', () => new Response('', { status: 503 }), { state: 'unconfirmed', retry: true }],
+        ['a 500', () => new Response('', { status: 500 }), { state: 'unconfirmed', retry: false }],
+        ['an answer that says neither', () => Response.json({ state: 'maybe' }), { state: 'unconfirmed' }],
+        ['an unreadable body', () => new Response('<html>'), { state: 'unconfirmed' }],
+    ])('reads %s without throwing', async (_what, respond, expected) => {
+        expect(await boardOn(recorder(respond).fetch).recordSourceVolume(job, 'x')).toMatchObject(expected);
+    });
+
+    it('reads a rejected fetch as unconfirmed', async () => {
+        const failing = (async () => {
+            throw new Error('connection reset');
+        }) as unknown as typeof globalThis.fetch;
+        expect(await boardOn(failing).recordSourceVolume(job, 'x')).toMatchObject({ state: 'unconfirmed' });
+    });
+
+    it('answers the fingerprint the run holds, which may be the first attempt’s', async () => {
+        const write = recorder(() => Response.json({ fingerprint: 'first' }));
+        expect(await boardOn(write.fetch).sourceFingerprint(job, 'second')).toEqual({
+            state: 'stored',
+            fingerprint: 'first',
+        });
+        expect(write.calls[0]!.body).toEqual({ leaseToken: job.leaseToken, fingerprint: 'second' });
+        expect(await boardOn(recorder(() => Response.json({})).fetch).sourceFingerprint(job, 'x')).toMatchObject({
+            state: 'unconfirmed',
+        });
+    });
+});

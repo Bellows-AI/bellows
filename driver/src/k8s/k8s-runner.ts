@@ -594,6 +594,7 @@ export function createKubernetesRunner(
     wiring: {
         leases?: Board['leases'];
         checkpoints?: Pick<Board, 'checkpoint'>;
+        sources?: Pick<Board, 'recordSourceVolume'>;
         steps?: StepSink;
         endpoint?: SupervisorEndpoint;
         groupWatchMs?: number;

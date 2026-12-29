@@ -3,8 +3,9 @@ import { executorImage } from '../config.js';
 import { jobPath, jobPodsPath } from './k8s-auxspec.js';
 import { ledgerOf, RunnerKilled } from './k8s-kill.js';
 import { launch, prepare, readClaim, releaseClaimAfterGroupEnd } from './k8s-fence.js';
+import { confirmSourceIdentity } from '../source-identity.js';
 import { resolveSourceVolume } from './k8s-source-volume.js';
-import { markTaskVolumeUnschedulable } from './k8s-task-volume.js';
+import { markTaskVolumeUnschedulable, removeTaskVolumes } from './k8s-task-volume.js';
 import { jobsPath, runnerJobSpec, runnerName } from './k8s-podspec.js';
 import { isLease } from './k8s-shapes.js';
 import { asIdentified, asPod } from './k8s-pod-shapes.js';
@@ -245,6 +246,7 @@ export async function ensureGroup(
     // A subtask's source first, for its identity is what the run's own volume is made, or checked, against (`prepare`); and
     // again after every wait, right before the Job that mounts it is made.
     await resolveSourceVolume(deps, job);
+    await confirmSourceIdentity(deps.sources, job, kill);
     await prepare(deps, job, kill);
     await resolveSourceVolume(deps, job);
     // A fresh supervisor answers the token from here: not one a kill already took away.
@@ -255,6 +257,8 @@ export async function ensureGroup(
     groupsOf(deps).set(job.leaseToken, group);
     await awaitSupervisor(deps, job, runnerName(job));
     watchRunnerGroup(deps, job, group, job.leaseToken);
+    // The new group is up: the scratch of a replaced source is no longer needed. A delete that fails is left to the reaper.
+    await removeTaskVolumes(deps, job, job.sourceVolume?.stale ?? []).catch(() => undefined);
     return group;
 }
 

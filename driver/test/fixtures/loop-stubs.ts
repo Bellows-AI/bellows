@@ -2,6 +2,7 @@
  * The claim loop's stub board, runner and gate stack, shared by `loop/` and the phase-boundary
  * fault harness (`loop-phase-faults.test.ts`): every call is recorded, every answer scripted.
  */
+import type { SourceFingerprintAnswer, SourceRecord } from '../../src/board/board-source.js';
 import type { StartConfirmation } from '../../src/board/board-start-revision.js';
 import type {
     ArtifactManifest,
@@ -100,6 +101,9 @@ export interface BoardStub extends Board {
     }[];
     /** The run claim sequence of every phase checkpoint read the loop made, with the job's lease token. */
     phaseCheckpointReads: { id: string; leaseToken: string; runClaimSeq: number }[];
+    /** Every source identity the loop reported, and every source digest it stored, in call order. */
+    sourceIdentities: { id: string; identity: string }[];
+    sourceFingerprints: { id: string; fingerprint: string }[];
     /** Every start commit the loop wrote, in write order. */
     startRevisionsWritten: { id: string; leaseToken: string; head: string; base: string }[];
     /** Every gate-run row the loop wrote, in write order. */
@@ -197,6 +201,10 @@ export function stubBoard(
         /** The board's answer to a start-commit write; `ok` when absent. */
         startRevisionWrite?: 'ok' | 'lost' | 'rejected';
         /** The board's answer to each confirmation of a read-only start commit; the asked commit stored when absent. */
+        /** The board's answer to a source identity report; `recorded` when absent. */
+        sourceRecord?: SourceRecord | ((call: number) => SourceRecord);
+        /** The board's answer to a source digest; the first one stored for the job when absent. */
+        sourceFingerprint?: SourceFingerprintAnswer;
         startConfirmation?: (call: number, signal?: AbortSignal) => StartConfirmation | Promise<StartConfirmation>;
         /** The board's answer to a gate-run read; null (unreadable) when absent. */
         gateRuns?: GateRunRecord[] | null | ((signal?: AbortSignal) => Promise<GateRunRecord[] | null>);
@@ -234,6 +242,8 @@ export function stubBoard(
         phaseCheckpointsWritten: [],
         phaseCheckpointReads: [],
         startRevisionsWritten: [],
+        sourceIdentities: [],
+        sourceFingerprints: [],
         gateRunsWritten: [],
         gateRunReads: [],
         finishPassesWritten: [],
@@ -383,6 +393,16 @@ export function stubBoard(
         async startRevision(claimed, revisions) {
             board.startRevisionsWritten.push({ id: claimed.id, leaseToken: claimed.leaseToken, ...revisions });
             return options.startRevisionWrite ?? 'ok';
+        },
+        async recordSourceVolume(claimed, identity) {
+            board.sourceIdentities.push({ id: claimed.id, identity });
+            const answer = options.sourceRecord ?? { state: 'recorded' };
+            return typeof answer === 'function' ? answer(board.sourceIdentities.length) : answer;
+        },
+        async sourceFingerprint(claimed, fingerprint) {
+            const first = board.sourceFingerprints.find((held) => held.id === claimed.id);
+            board.sourceFingerprints.push({ id: claimed.id, fingerprint });
+            return options.sourceFingerprint ?? { state: 'stored', fingerprint: first?.fingerprint ?? fingerprint };
         },
         async confirmStartRevision(claimed, revisions, signal) {
             board.startRevisionsWritten.push({ id: claimed.id, leaseToken: claimed.leaseToken, ...revisions });
