@@ -81,7 +81,7 @@ function plainScalar(value) {
 
 /** `value` single-quoted when it is prose refused only for holding `: `, which YAML reads as a mapping; else as it is. */
 function quoteProse(name, value) {
-    if (!PROSE_KEYS.has(name) || plainScalar(value) || !plainScalar(value.replace(/:+ /g, ' '))) return value;
+    if (!PROSE_KEYS.has(name) || plainScalar(value) || !plainScalar(value.replace(/(?<!:):+ /g, ' '))) return value;
     return `'${value.replace(/'/g, "''")}'`;
 }
 

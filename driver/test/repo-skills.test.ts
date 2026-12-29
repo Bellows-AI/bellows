@@ -137,6 +137,13 @@ describe('the frontmatter a file keeps', () => {
         );
     });
 
+    it('reads a description that is one long run of colons without stalling the start', () => {
+        write(claude('agents/probe.md'), `---\nname: probe\ndescription: a${':'.repeat(200_000)}\n---\nbody\n`);
+        const started = Date.now();
+        expect(run().stderr).toContain('skipped agents/probe.md');
+        expect(Date.now() - started).toBeLessThan(5_000);
+    });
+
     it('copies a file with no frontmatter unchanged', () => {
         const plain = '# just a prompt\r\nno frontmatter\r\n';
         write(claude('commands/plain.md'), plain);
