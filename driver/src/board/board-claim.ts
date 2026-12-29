@@ -3,6 +3,7 @@ import type { ServiceSpec } from '../services/services.js';
 import { connectionOutcomesOf } from './board-connection.js';
 import { skillHiddenFields, skillPinFields } from './board-skills.js';
 import { isExecutorType } from '../executors.js';
+import { UUID } from '../task-volume.js';
 
 /** The claim off the wire: every optional field read defensively, defaulted or dropped (reviewer profiles, the plan, the skill pin). */
 
@@ -124,6 +125,25 @@ export interface ClaimAccess {
     access?: 'write' | 'read';
 }
 
+/**
+ * The claim's source volume, fields of `BoardJob`: the thread whose volume a subtask reads at `/source`. Absent is a
+ * run that is no subtask. A field that is present and not an object with a `rootJobId` uuid is no source and says so
+ * (`sourceVolumeFault`): the run is handed back, never started without it.
+ */
+export interface ClaimSource {
+    sourceVolume?: { rootJobId: string };
+    sourceVolumeFault?: true;
+}
+
+/** The claim's source, or its fault: `null` is present and malformed, like every other wrong shape. */
+function sourceVolumeOf(value: unknown): ClaimSource {
+    if (value === undefined) return {};
+    const root = isRecord(value) && !Array.isArray(value) ? value.rootJobId : undefined;
+    return typeof root === 'string' && UUID.test(root)
+        ? { sourceVolume: { rootJobId: root.toLowerCase() } }
+        : { sourceVolumeFault: true };
+}
+
 /** A claim read off the wire: the job, or the names of the fields that make it malformed. */
 export type ParsedClaim = { claim: BoardJob } | { malformed: string[] };
 
@@ -142,7 +162,12 @@ export function parseClaim(raw: unknown): ParsedClaim {
 }
 
 /** A claim off the wire, read into the shape the loop works with: every optional field defaulted or dropped. */
-export function claimOf(wire: Omit<Partial<BoardJob>, 'startRevision'> & { startRevision?: string | null }): BoardJob {
+export function claimOf(
+    wire: Omit<Partial<BoardJob>, 'startRevision' | 'sourceVolume' | 'sourceVolumeFault'> & {
+        startRevision?: string | null;
+        sourceVolume?: unknown;
+    }
+): BoardJob {
     // Destructured out rather than left in the base spread: an invalid (non-array) value
     // must not survive under exactOptionalPropertyTypes, which refuses assigning
     // `undefined` to this optional property directly — the conditional spread below is
@@ -158,6 +183,7 @@ export function claimOf(wire: Omit<Partial<BoardJob>, 'startRevision'> & { start
         orgKey,
         finishRounds,
         startRevision,
+        sourceVolume,
         ...claimed
     } = wire;
     const plan = servicePlanOf(services);
@@ -173,6 +199,7 @@ export function claimOf(wire: Omit<Partial<BoardJob>, 'startRevision'> & { start
         ...(typeof orgKey === 'string' && orgKey.length > 0 ? { orgKey } : {}),
         // Null, which only a read-only claim may say, is no recorded commit.
         ...startRevisionOf(startRevision),
+        ...sourceVolumeOf(sourceVolume),
         // The round cap: a non-negative integer or absent (unknown), never defaulted to 0.
         ...(typeof finishRounds === 'number' && Number.isSafeInteger(finishRounds) && finishRounds >= 0
             ? { finishRounds }

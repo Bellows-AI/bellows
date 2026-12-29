@@ -21,6 +21,7 @@ import {
     thrownRunDecision,
     unreportedDecision,
 } from '../src/loop/loop-fence.js';
+import { sourceVolumeStep } from '../src/loop/loop-source.js';
 import { StepChannelClosed, StepTimedOut, StepTokenUnanswered } from '../src/step-control.js';
 import { StartupRefused } from '../src/startup-cause.js';
 import type { GroupTakenAway, RunOutcome } from '../src/runner.js';
@@ -592,5 +593,23 @@ describe('a kill or a claim release the loop does not wait for', () => {
         const adoption = runtime();
         releaseAbandonedAdoption(adoption.rt, JOB, Promise.resolve({}));
         await adoption.failed();
+    });
+});
+
+describe('a claim with a malformed source volume', () => {
+    it('starts nothing and is handed back, naming the field', async () => {
+        const halt = await sourceVolumeStep({ job: { ...JOB, sourceVolumeFault: true } });
+        expect(halt).toEqual({
+            halt: 'interrupt',
+            reason: expect.stringContaining('sourceVolume'),
+            refused: true,
+        });
+        expect(setupDecision(halt as SetupHalt)).toMatchObject({ kind: 'interrupt', refused: true });
+    });
+
+    it('lets a claim with a well-formed source, or none, go on', async () => {
+        const source = { rootJobId: '11111111-1111-4111-8111-111111111111' };
+        expect(await sourceVolumeStep({ job: { ...JOB, sourceVolume: source } })).toBeNull();
+        expect(await sourceVolumeStep({ job: JOB })).toBeNull();
     });
 });

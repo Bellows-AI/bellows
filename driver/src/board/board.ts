@@ -6,7 +6,7 @@ import { heldBeat } from './board-heartbeat.js';
 import type { Interruption } from './board-interruption.js';
 import { artifactCalls } from './artifact-calls.js';
 import { type AttachmentContent, attachmentCalls, type ClaimAttachment } from './board-attachments.js';
-import { type ClaimAccess, claimOf, parseClaim } from './board-claim.js';
+import { type ClaimAccess, type ClaimSource, claimOf, parseClaim } from './board-claim.js';
 import { type ClaimSkills, skillCalls } from './board-skills.js';
 import { type CheckpointRead, checkpointCalls, type TranscriptRef, type TranscriptStream } from './board-checkpoint.js';
 import { BoardHttpError, uncodedAnswer } from './board-retry.js';
@@ -45,7 +45,7 @@ export interface DeclaredGate {
     parallel?: true;
 }
 
-export interface BoardJob extends ClaimSkills, ClaimAccess {
+export interface BoardJob extends ClaimSkills, ClaimAccess, ClaimSource {
     id: string;
     gitIdentity?: import('../git-identity.js').GitIdentity; // the commits' author, the board's App bot; absent: FALLBACK_GIT_IDENTITY
     attachments?: ClaimAttachment[];
