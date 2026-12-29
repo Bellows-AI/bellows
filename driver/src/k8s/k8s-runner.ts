@@ -534,7 +534,9 @@ async function syncCheckout(
     const repoJob = checkoutDir(job) !== null;
     // A command-only job syncs nothing, but its session may be owed a rebuild (a lost volume) and its inputs and skills a delivery,
     // and both need the group: it plans the volume. A first claim with nothing attached has nothing to do here.
-    if (!repoJob && !claimContinuesSession(job) && !hasClaimInputs(job)) return { ok: true, reason: null };
+    // A subtask has a source to scan before its agent starts, and the scan needs the group made for its session here.
+    if (!repoJob && !claimContinuesSession(job) && !hasClaimInputs(job) && job.sourceVolume === undefined)
+        return { ok: true, reason: null };
 
     // The checkout fence is the repo job's: the sync is the first writer on its worktree.
     if (repoJob) await acquireClaim(deps, job);

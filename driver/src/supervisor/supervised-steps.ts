@@ -1,3 +1,4 @@
+import { scanSourceTree } from '../source-scan.js';
 import { createHash, randomUUID } from 'node:crypto';
 import type { BoardJob } from '../board/board.js';
 import { claimEnv, runTimeoutMs } from '../claim.js';
@@ -524,8 +525,13 @@ async function stepHostFor(groups: SupervisedGroups, job: BoardJob): Promise<Ste
  */
 export function supervisedStepMembers(
     groups: SupervisedGroups
-): Pick<Runner, 'publishGit' | 'probeTree' | 'probeGateTree' | 'probeNoChange' | 'snapshotTree' | 'runHelper'> {
+): Pick<
+    Runner,
+    'publishGit' | 'probeTree' | 'probeGateTree' | 'probeNoChange' | 'snapshotTree' | 'runHelper' | 'scanSource'
+> {
     return {
+        scanSource: async (job, signal) =>
+            scanSourceTree(job, supervisedStepRunner(await stepHostFor(groups, job), job, { kind: 'probe', signal })),
         publishGit: async (job, options) =>
             publishCheckout(
                 job,

@@ -1,6 +1,5 @@
 import { type ConnectionOutcome, connectionCalls, type RequirementVerdict } from './board-connection.js';
 import type { GateResult } from '../gates/gate-result.js';
-import type { ModelUsage } from '../model-usage.js';
 import type { LastGateReport } from './board-gate-runs.js';
 import { heldBeat } from './board-heartbeat.js';
 import type { Interruption } from './board-interruption.js';
@@ -14,7 +13,7 @@ import { type Reclaim, reclaimCalls } from './reclaim-calls.js';
 import { recordCalls, type RecordBoard } from './board-pr-operations.js';
 import { phaseCheckpointCalls, type PhaseCheckpointBoard } from './board-phase-checkpoints.js';
 import { startRevisionCalls, type StartRevisionBoard } from './board-start-revision.js';
-import { verdictCalls } from './board-verdict.js';
+import { type CompleteResult, verdictCalls } from './board-verdict.js';
 import type { TaskRestore } from '../task-restore.js';
 import type { EvidencePolicy, GatesOutcome, ReviewEvidence } from '../evidence-policy.js';
 import type { ExecutorType } from '../executors.js';
@@ -678,42 +677,7 @@ export interface Board extends PhaseCheckpointBoard, StartRevisionBoard, RecordB
      */
     complete(
         job: BoardJob,
-        result: {
-            status: 'succeeded' | 'failed';
-            exitCode: number | null;
-            output: string;
-            contextTokens?: number | null;
-            contextCostUsd?: number | null;
-            /** Per-model usage the close-time read lifted; absent when it answered none — never an empty list. */
-            modelUsage?: ModelUsage[];
-            agentTurns?: number | null;
-            /** How long `environment.setup` ran before the agent; absent when none ran. */
-            setupMs?: number;
-            summary?: string | null;
-            /**
-             * The structured terminal reason: why a failed run failed — the timeout
-             * kill, a cache loss, a blocked agent, a failed gate, an unlanded publish, a failed
-             * helper, or the runner erroring. Absent when the run succeeded, so the board stores null and the
-             * row stays queryable as "not a failure".
-             */
-            failureKind?: FailureKind;
-            /** What lies under a `gate`, `publish` or `helper` kind; null and absent stay off the wire. */
-            failureCause?: FailureCause | null;
-            /** The revision-bound evidence record; absent when the attempt measured none. */
-            evidence?: VerdictEvidence;
-            /**
-             * What the publish landed, when a publish did: the board's only trusted record of a
-             * thread's repository — review traffic and the thread's wait key on it. Omitted when
-             * the run published nothing.
-             */
-            publication?: {
-                repo: string;
-                prNumber: number;
-                prUrl: string;
-                headBranch: string;
-                baseBranch: string;
-            } | null;
-        }
+        result: CompleteResult
     ): Promise<{ state: LeaseState; reclaimId: string | null; conflict?: true }>;
     /**
      * Stages the attempt's final envelope under its lease before the verdict and the teardown:
@@ -722,10 +686,7 @@ export interface Board extends PhaseCheckpointBoard, StartRevisionBoard, RecordB
      * lands. `lost` when the lease is not this attempt's, `conflict` when it staged another,
      * `removed` when the thread is gone; any other failure throws for the retry.
      */
-    stageConclusion(
-        job: BoardJob,
-        result: Parameters<Board['complete']>[1]
-    ): Promise<LeaseState | 'conflict' | 'removed'>;
+    stageConclusion(job: BoardJob, result: CompleteResult): Promise<LeaseState | 'conflict' | 'removed'>;
 }
 
 type Fetch = typeof globalThis.fetch;

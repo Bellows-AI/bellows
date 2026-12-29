@@ -2,7 +2,7 @@ import type { Board, BoardJob } from './board/board.js';
 import type { SourceRecord } from './board/board-source.js';
 import { StartupRefused } from './startup-cause.js';
 
-/** The one absolute deadline over every ask of the board about the source identity, pauses included. */
+/** The one absolute deadline over every ask of the board about the source, pauses included. */
 export const SOURCE_RECORD_DEADLINE_MS = 30_000;
 const REQUEST_TIMEOUT_MS = 10_000;
 const FIRST_PAUSE_MS = 500;
@@ -24,6 +24,41 @@ const pause = (ms: number, signal: AbortSignal | undefined): Promise<void> =>
             { once: true }
         );
     });
+
+/** A call to the board that gave no answer: `retry` says whether it is worth asking again (a 503). */
+export interface Unconfirmed {
+    state: 'unconfirmed';
+    reason: string;
+    retry: boolean;
+}
+
+/**
+ * Asks the board until it gives an answer, within one absolute deadline pauses included: each call is bounded by what
+ * is left and takes the caller's signal, and only a 503 is asked again. What comes back is the board's answer, or
+ * `unconfirmed` with the reason it could not be had; an aborted signal throws. A call that throws is no answer either.
+ */
+export async function askWithin<A extends { state: string }>(
+    ask: (signal: AbortSignal) => Promise<A | Unconfirmed>,
+    signal: AbortSignal | undefined,
+    deadlineMs: number
+): Promise<Exclude<A, Unconfirmed> | Unconfirmed> {
+    const deadline = performance.now() + deadlineMs;
+    const left = () => deadline - performance.now();
+    let why = 'the board was not reached';
+    for (let wait = FIRST_PAUSE_MS; left() > 0; wait = Math.min(wait * 2, MAX_PAUSE_MS)) {
+        const bound = AbortSignal.timeout(Math.ceil(Math.min(left(), REQUEST_TIMEOUT_MS)));
+        const answer = await ask(signal ? AbortSignal.any([signal, bound]) : bound).catch(
+            (e: unknown): Unconfirmed => ({ state: 'unconfirmed', reason: String(e), retry: false })
+        );
+        signal?.throwIfAborted();
+        if (answer.state !== 'unconfirmed') return answer as Exclude<A, Unconfirmed>;
+        const failed = answer as Unconfirmed;
+        why = failed.reason;
+        if (!failed.retry) break;
+        await pause(Math.min(wait, Math.max(left(), 0)), signal);
+    }
+    return { state: 'unconfirmed', reason: why, retry: false };
+}
 
 /** Why an answer that is neither `recorded` nor a failed call stops the run. */
 function refusalOf(answer: { state: 'replaced' | 'lost' }, held: string | null): string {
@@ -49,28 +84,18 @@ export async function confirmSourceIdentity(
     const source = job.sourceVolume;
     // Only a claim read off the wire carries what the board holds (`parseClaim` makes it mandatory).
     if (source?.recorded === undefined || source.identity === undefined) return;
-    if (source.recorded === source.identity) return;
-    const root = source.rootJobId;
+    const { recorded, identity, rootJobId } = source;
+    if (recorded === identity) return;
     const refuse = (why: string): never => {
-        throw new StartupRefused(`the source volume of thread ${root} ${why}; nothing was started`, 'transient');
+        throw new StartupRefused(`the source volume of thread ${rootJobId} ${why}; nothing was started`, 'transient');
     };
     if (!sources) return refuse('could not be confirmed with the board');
-    const deadline = performance.now() + deadlineMs;
-    const left = () => deadline - performance.now();
-    let why = 'the board was not reached';
-    for (let wait = FIRST_PAUSE_MS; left() > 0; wait = Math.min(wait * 2, MAX_PAUSE_MS)) {
-        const bound = AbortSignal.timeout(Math.ceil(Math.min(left(), REQUEST_TIMEOUT_MS)));
-        const asked = signal ? AbortSignal.any([signal, bound]) : bound;
-        // The board's call never throws; a stand-in that does is no answer either.
-        const answer = await sources
-            .recordSourceVolume(job, source.identity, asked)
-            .catch((e: unknown): SourceRecord => ({ state: 'unconfirmed', reason: String(e), retry: false }));
-        signal?.throwIfAborted();
-        if (answer.state === 'recorded') return;
-        if (answer.state !== 'unconfirmed') return refuse(refusalOf(answer, source.recorded));
-        why = answer.reason;
-        if (!answer.retry) break;
-        await pause(Math.min(wait, Math.max(left(), 0)), signal);
-    }
-    return refuse(`could not be confirmed with the board: ${why}`);
+    const answer = await askWithin<SourceRecord>(
+        (asked) => sources.recordSourceVolume(job, identity, asked),
+        signal,
+        deadlineMs
+    );
+    if (answer.state === 'recorded') return;
+    if (answer.state !== 'unconfirmed') return refuse(refusalOf(answer, recorded));
+    return refuse(`could not be confirmed with the board: ${answer.reason}`);
 }

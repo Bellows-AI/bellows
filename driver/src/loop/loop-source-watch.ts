@@ -54,12 +54,17 @@ async function yieldSource(ctx: AttemptCtx): Promise<boolean> {
     return true;
 }
 
+/** Whether the watch was stopped: a flag, for the attempt has one signal (`state.signal`) and mints no other. */
+interface Watch {
+    stopped: boolean;
+}
+
 /** One round of the watch: a pause, a look, and the yield when the look confirms a move. Answers whether the watch is done. */
-async function watchRound(ctx: AttemptCtx, stop: AbortSignal): Promise<boolean> {
+async function watchRound(ctx: AttemptCtx, watch: Watch): Promise<boolean> {
     const { rt, state } = ctx;
     await rt.sleep(GROUP_WATCH_MS);
-    if (stop.aborted || !state.running) return true;
-    if ((await look(ctx, stop)) !== 'moved' || stop.aborted) return stop.aborted;
+    if (watch.stopped || !state.running) return true;
+    if ((await look(ctx, state.signal)) !== 'moved' || watch.stopped) return watch.stopped;
     return yieldSource(ctx);
 }
 
@@ -71,10 +76,12 @@ async function watchRound(ctx: AttemptCtx, stop: AbortSignal): Promise<boolean> 
 export function watchSource(ctx: AttemptCtx): () => void {
     const { rt, job, state } = ctx;
     if (job.sourceVolume === undefined) return () => {};
-    const stop = new AbortController();
-    const going = () => !stop.signal.aborted && state.running && !state.sourceMoved && !down(state);
+    const watch: Watch = { stopped: false };
+    const going = () => !watch.stopped && state.running && !state.sourceMoved && !down(state);
     void (async () => {
-        while (going()) if (await watchRound(ctx, stop.signal)) return;
+        while (going()) if (await watchRound(ctx, watch)) return;
     })().catch((e: unknown) => rt.log(`job ${job.id}: the source watch ended: ${describeError(e)}`));
-    return () => stop.abort();
+    return () => {
+        watch.stopped = true;
+    };
 }

@@ -531,6 +531,8 @@ export function stubRunner(
         ) => Promise<StepResult>;
         /** What the runner reads of the source a subtask reads; every call is recorded in `sourceLooks`. Absent: `same`. */
         sourceMoved?: (job: BoardJob, signal: AbortSignal) => Promise<SourceWatch>;
+        /** The digest of a subtask's source, scan by scan; every call is recorded in `scans`. Absent: a failed scan (null). */
+        scanSource?: (job: BoardJob, signal?: AbortSignal) => Promise<string | null>;
         /** The durable record of why the driver ends a run: absent writes it; a function may throw, a write that fails. */
         recordKill?: (job: BoardJob, kill: KillRecord) => Promise<void>;
         /** A finished runner of an earlier claim to adopt; absent finds none. */
@@ -565,6 +567,8 @@ export function stubRunner(
     abandoned: BoardJob[];
     /** Every look the loop took at a subtask's source. */
     sourceLooks: BoardJob[];
+    /** Every scan of a subtask's source the loop asked for. */
+    scans: BoardJob[];
     /** The kill reasons the loop asked to be recorded, in order, written or not. */
     killRecords: KillRecord[];
 } {
@@ -666,6 +670,11 @@ export function stubRunner(
         adopt: options.adopt ?? (async () => null),
         // A runner with no supervisor to stop through: the stop is the hard kill.
         stopAgent: (stoppedJob: BoardJob) => runner.kill(stoppedJob),
+        scans: [] as BoardJob[],
+        async scanSource(scanned: BoardJob, signal?: AbortSignal): Promise<string | null> {
+            runner.scans.push(scanned);
+            return options.scanSource ? options.scanSource(scanned, signal) : null;
+        },
         sourceLooks: [] as BoardJob[],
         async sourceMoved(looked: BoardJob, signal: AbortSignal): Promise<SourceWatch> {
             runner.sourceLooks.push(looked);

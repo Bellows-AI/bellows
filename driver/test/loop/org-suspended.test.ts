@@ -195,6 +195,9 @@ describe.each(EXECUTORS)('a subtask whose source moved mid-run on the %s executo
         expect(stack.stopsRaised).toEqual(stack.controlOpened);
         expect(runner.killed).toEqual([]);
         expect(board.sessions.map((s) => s.id)).toContain(subtask(1).id);
+        // A run that yields reports nothing about its files: only the scan before the agent was taken.
+        expect(runner.scans).toHaveLength(1);
+        expect(board.interrupted[0]).not.toHaveProperty('sourceChanged');
     });
 
     it('an agent that ignores the stop is ended after the grace, still handed back the same way', async () => {

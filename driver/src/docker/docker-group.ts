@@ -21,7 +21,7 @@ import {
     supervisorScript,
 } from '../container-scripts.js';
 import { agentLaunchArgs, containerHardeningArgs, resourceArgs } from './docker.js';
-import { boardIdentity, taskMountArgs } from '../task-volume.js';
+import { boardIdentity, sourceMountArgs, taskMountArgs } from '../task-volume.js';
 import {
     bindingVolumeName,
     claimMarkName,
@@ -148,6 +148,8 @@ export function supervisorCreateArgs(
         // The task volume: the steps the supervisor runs (the sync, the probe, the
         // publish, the helpers) work on the task checkout.
         ...taskMountArgs(job),
+        // A subtask's source, read-only: the supervisor's scan of it (`source-scan.cjs`) runs where the agent cannot forge it.
+        ...(group.agentless ? [] : sourceMountArgs(job)),
         ...mailboxesOf(group.reviewing === true).flatMap((box) => mailboxMountArgs(job, box, 'rw')),
         // The holder binding: the supervisor's alone, written by the driver over `docker exec`.
         '--mount',

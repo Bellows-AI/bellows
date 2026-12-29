@@ -1346,10 +1346,14 @@ describe('a subtask’s source identity, checked before anything of its own is m
             },
         ],
     };
-    const subtaskOf = (recorded: string | null) =>
-        ({ ...job, sourceVolume: { rootJobId: SOURCE, recorded } }) as BoardJob;
+    const subtaskOf = (recorded: string | null, base: BoardJob = job as BoardJob) =>
+        ({ ...base, sourceVolume: { rootJobId: SOURCE, recorded } }) as BoardJob;
     /** The sync of a subtask whose board answers `answer`; every write to the apiserver is recorded. */
-    async function syncWith(recorded: string | null, answer: SourceRecord | 'throws') {
+    async function syncWith(
+        recorded: string | null,
+        answer: SourceRecord | 'throws',
+        base: BoardJob = job as BoardJob
+    ) {
         const api = cluster({ ended: true });
         const writes: string[] = [];
         const request: K8sRequest = async (method, path, body) => {
@@ -1366,7 +1370,7 @@ describe('a subtask’s source identity, checked before anything of its own is m
             steps: steps(() => ok()).sink,
             sources: { recordSourceVolume },
         })
-            .syncCheckout(subtaskOf(recorded), undefined, SESSION)
+            .syncCheckout(subtaskOf(recorded, base), undefined, SESSION)
             .then(
                 () => null,
                 (e: unknown) => e
@@ -1398,6 +1402,20 @@ describe('a subtask’s source identity, checked before anything of its own is m
             ).toEqual([]);
             expect(api.created.jobs).toEqual([]);
         }
+    });
+
+    it('a command-only claim with a source is not synced by the shortcut: the group is made for its session', async () => {
+        const commandOnly = { ...job, repo: null } as BoardJob;
+        const same = await syncWith(`${SOURCE}@source-uid`, { state: 'recorded' }, commandOnly);
+        expect(same.thrown).toBeNull();
+        expect(same.api.created.jobs).toHaveLength(1);
+        // Without a source the same claim (no repository, no session, no inputs) makes no group at all.
+        const api = cluster({ ended: true });
+        const plain = await createKubernetesRunner(config, api.request, FAST, {
+            steps: steps(() => ok()).sink,
+        }).syncCheckout(commandOnly, undefined, SESSION);
+        expect(plain).toEqual({ ok: true, reason: null });
+        expect(api.created.jobs).toEqual([]);
     });
 
     it('the same identity goes on without asking, and none recorded is recorded and goes on', async () => {

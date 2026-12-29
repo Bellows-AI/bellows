@@ -590,6 +590,12 @@ export interface Runner {
      * is `unread`, never `moved`; so is a lost pod alone, which looks the same as a parent that finished.
      */
     sourceMoved(job: BoardJob, signal: AbortSignal): Promise<SourceWatch>;
+    /**
+     * A digest of the tree a subtask reads (`scanSourceTree`), taken by a supervised step: the same tree gives the same
+     * digest unless a file, its size, its mtime or its ctime changed. Null when the scan failed or passed its deadline:
+     * unknown, never a guess.
+     */
+    scanSource(job: BoardJob, signal?: AbortSignal): Promise<string | null>;
 }
 
 /** What `Runner.sourceMoved` answers. */
@@ -635,6 +641,7 @@ const ADDRESSING: Record<keyof Runner, 'group' | 'attempt'> = {
     supervisorServing: 'attempt',
     abandon: 'group',
     sourceMoved: 'group',
+    scanSource: 'group',
 };
 
 /**

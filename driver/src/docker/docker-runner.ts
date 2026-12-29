@@ -293,7 +293,9 @@ async function dockerSyncCheckout(
 ): Promise<SyncResult> {
     // A command-only job syncs nothing, but its session may be owed a rebuild (a lost volume) and its inputs and skills a delivery,
     // and both need the group: it plans the volume. A first claim with nothing attached has nothing to do here.
-    if (!checkoutDir(job) && !claimContinuesSession(job) && !hasClaimInputs(job)) return { ok: true, reason: null };
+    // A subtask has a source to scan before its agent starts, and the scan needs the group made for its session here.
+    if (!checkoutDir(job) && !claimContinuesSession(job) && !hasClaimInputs(job) && job.sourceVolume === undefined)
+        return { ok: true, reason: null };
     try {
         await ensureGroup(deps, job, session, signal);
         const host = stepHostOf(deps);
