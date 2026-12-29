@@ -10,7 +10,7 @@ import { opencodeReadoutScript } from '../container-scripts.js';
 import { parseLastJsonLine } from '../json-parse.js';
 import type { ServiceStatus } from '../board/board.js';
 import { BYTES_PER_KIB, commandMark, OPENCODE_EXPORT_LIMIT, type RuntimeSample, type RunSession } from '../runner.js';
-import { boardIdentity, taskMountArgs } from '../task-volume.js';
+import { boardIdentity, sourceMountArgs, taskMountArgs } from '../task-volume.js';
 import { assertWorktreeResolvable, runnerPlan } from '../runner-plan/runner-plan.js';
 import { agentMailboxArgs, agentRoleArgs, groupNetworkArgs } from './docker-mailbox.js';
 
@@ -315,6 +315,8 @@ export function dockerArgs(
         // it, and no other thread's or member's tree is on the container's filesystem. Enforced by
         // the mount itself; an agent running arbitrary code inside cannot cross it.
         ...taskMountArgs(job),
+        // A subtask's source: another thread's volume, read-only, in this container only.
+        ...sourceMountArgs(job),
         // The agent's side of the task supervisor's mailbox: `in` read-only (a Stop, an answer, a
         // kill order — it cannot forge them) and `out` (its questions and heartbeat). Nothing of the
         // supervisor's own state, the exporter's mailbox or the control credential is mounted or set.

@@ -48,7 +48,7 @@ export const TASK_UNSCHEDULABLE_LABEL = 'factory.task-unschedulable';
 export const TASK_ADOPTED_BY_ANNOTATION = 'factory.task-adopted-by';
 
 /** The job fields a task volume is derived from. */
-export interface TaskVolumeJob {
+export interface TaskVolumeJob extends SourceVolumeJob {
     id: string;
     rootJobId?: string | null;
     claimSeq?: number;
@@ -126,7 +126,7 @@ export function taskVolumeSpec(
 ): {
     apiVersion: 'v1';
     kind: 'PersistentVolumeClaim';
-    metadata: { name: string; labels: Record<string, string> };
+    metadata: { name: string; labels: Record<string, string>; annotations?: Record<string, string> };
     spec: {
         accessModes: string[];
         resources: { requests: { storage: string } };
@@ -144,6 +144,7 @@ export function taskVolumeSpec(
                 ...taskVolumeLabels(job, boardIdentity(config)),
                 ...(config.k8sRelease ? { 'app.kubernetes.io/instance': config.k8sRelease } : {}),
             },
+            ...(job.sourceVolume?.identity ? { annotations: sourceMark(job) } : {}),
         },
         spec: {
             accessModes: [accessMode],
@@ -169,6 +170,53 @@ export const taskMountArgs = (
         `${options.subPath ? `,volume-subpath=${options.subPath}` : ''}` +
         `,target=${options.target ?? TASK_MOUNT}${options.readOnly ? ',readonly' : ''}`,
 ];
+
+/** Where a subtask's agent container mounts its source: the volume of the thread it was asked to read, read-only. */
+export const SOURCE_MOUNT = '/source';
+
+/** The pod volume and the mount name of a subtask's source volume. */
+export const SOURCE_VOLUME = 'source';
+
+/** The job fields a source mount is derived from: the volume the driver resolved, never one named off the wire. */
+export interface SourceVolumeJob {
+    sourceVolume?: { rootJobId: string; volume?: string; identity?: string };
+}
+
+/**
+ * What a subtask's own volume is created with (a docker label, a PVC annotation: an identity is no label value on
+ * kubernetes): the identity of the source volume it began on, so a later claim compares it with the source it finds.
+ * A replaced source is another set of files.
+ */
+export const TASK_SOURCE_LABEL = 'factory.task-source';
+
+/** The source mark a new own volume carries: nothing for a run that is no subtask. */
+export const sourceMark = (job: SourceVolumeJob): Record<string, string> =>
+    job.sourceVolume?.identity ? { [TASK_SOURCE_LABEL]: job.sourceVolume.identity } : {};
+
+/**
+ * Names one volume across executors: the thread's root, the volume's creation instant and its generation label.
+ * Docker volumes have no uid; their creation time changes with every replacement.
+ */
+export const sourceIdentityOf = (root: string, createdAt: string, labels: Record<string, unknown>): string =>
+    `${root}@${createdAt}#${String(labels[TASK_GENERATION_LABEL] ?? '')}`;
+
+/**
+ * The source volume's name, resolved by the executor before any container is made. A claim with a source and no
+ * resolved volume throws: `--mount type=volume` would create a missing volume empty, and the agent would read it.
+ */
+export function sourceVolumeNameOf(job: SourceVolumeJob): string | null {
+    if (job.sourceVolume === undefined) return null;
+    if (!job.sourceVolume.volume) {
+        throw new Error(`refusing to mount the source of thread ${job.sourceVolume.rootJobId}: no volume resolved`);
+    }
+    return job.sourceVolume.volume;
+}
+
+/** The `--mount` argv of a subtask's source volume for the agent's docker container: read-only, none for a run without one. */
+export function sourceMountArgs(job: SourceVolumeJob): string[] {
+    const name = sourceVolumeNameOf(job);
+    return name === null ? [] : ['--mount', `type=volume,src=${name},target=${SOURCE_MOUNT},readonly`];
+}
 
 /** The task volume's directory prepared before a subPath mount names it: see scripts/task-init.sh. */
 export const taskInitScript = containerScript('task-init.sh');

@@ -4,6 +4,7 @@ import { GATE_GID, GATE_UID, REVIEWER_TREE_PATH } from '../src/claim.js';
 import { loadDriverConfig } from '../src/config.js';
 import { applyCloseTimeReadout, tickCacheWatch } from '../src/docker/docker-close-read.js';
 import { CheckpointUnrestorable } from '../src/task-restore.js';
+import { resolveSourceVolume } from '../src/docker/docker-source-volume.js';
 import { ensureTaskVolume, removeTaskVolumes, taskVolumeIsOurs } from '../src/docker/docker-task-volume.js';
 import { OPENCODE } from '../src/executors.js';
 import { StartupRefused } from '../src/startup-cause.js';
@@ -14,6 +15,8 @@ import {
     boardIdentity,
     TASK_MOUNT,
     TASK_ROOT_LABEL,
+    TASK_SOURCE_LABEL,
+    sourceMountArgs,
     taskInitScript,
     taskMountArgs,
     taskVolumeName,
@@ -388,5 +391,131 @@ describe('the close-time readouts and the task volume (issue #775)', () => {
         const d = noVolume();
         await tickCacheWatch({ ...d.ctx, kill: async () => undefined }, { cacheLost: null });
         expect(readouts(d.calls)).toEqual([]);
+    });
+});
+
+describe('a subtask’s source volume', () => {
+    const SOURCE_ROOT = OTHER_ROOT;
+    const SOURCE_NAME = `factory-task-${SOURCE_ROOT}-2`;
+    const BOARD = boardIdentity(config);
+    const sourceLabels = { [TASK_ROOT_LABEL]: SOURCE_ROOT, [TASK_BOARD_LABEL]: BOARD, [TASK_GENERATION_LABEL]: '2' };
+    const subtask = (): BoardJob => ({ ...job, sourceVolume: { rootJobId: SOURCE_ROOT } }) as BoardJob;
+
+    /** A daemon holding the source at generations `listed`; `inspect` is what it answers for the source's name. */
+    const sourceDaemon = (
+        inspect: string | Error = JSON.stringify({ Name: SOURCE_NAME, CreatedAt: 'T1', Labels: sourceLabels }),
+        listed: string[] = [SOURCE_NAME]
+    ) => {
+        const calls: string[][] = [];
+        const execDocker = async (args: string[]) => {
+            calls.push(args);
+            if (args[1] === 'ls') return { stdout: listed.map((name) => `${name}\n`).join('') };
+            if (inspect instanceof Error) throw inspect;
+            return { stdout: inspect };
+        };
+        return { calls, deps: { config, execDocker } };
+    };
+    const writes = (calls: string[][]) => calls.filter(([, verb]) => verb && !['ls', 'inspect'].includes(verb));
+
+    it('is resolved to its highest generation and recorded with its identity', async () => {
+        const claim = subtask();
+        await resolveSourceVolume(sourceDaemon().deps, claim);
+        expect(claim.sourceVolume).toEqual({
+            rootJobId: SOURCE_ROOT,
+            volume: SOURCE_NAME,
+            identity: `${SOURCE_ROOT}@T1#2`,
+        });
+    });
+
+    it('leaves a claim without a source alone and asks the daemon nothing', async () => {
+        const d = sourceDaemon();
+        await resolveSourceVolume(d.deps, { ...job });
+        expect(d.calls).toEqual([]);
+    });
+
+    it.each([
+        ['a failed inspect', new Error('Cannot connect to the Docker daemon')],
+        ['an answer that is not a volume', '<html>proxy</html>'],
+        [
+            'a volume of another thread',
+            JSON.stringify({
+                Name: SOURCE_NAME,
+                CreatedAt: 'T1',
+                Labels: { ...sourceLabels, [TASK_ROOT_LABEL]: ROOT },
+            }),
+        ],
+        ['an unlabelled volume', JSON.stringify({ Name: SOURCE_NAME, CreatedAt: 'T1', Labels: null })],
+        [
+            'another board’s volume',
+            JSON.stringify({
+                Name: SOURCE_NAME,
+                CreatedAt: 'T1',
+                Labels: { ...sourceLabels, [TASK_BOARD_LABEL]: 'other' },
+            }),
+        ],
+    ])('refuses %s as a transient startup, and changes nothing on the daemon', async (_, inspect) => {
+        const d = sourceDaemon(inspect);
+        const claim = subtask();
+        await expect(resolveSourceVolume(d.deps, claim)).rejects.toMatchObject({
+            name: 'StartupRefused',
+            startupCause: 'transient',
+        });
+        expect(writes(d.calls)).toEqual([]);
+        expect(claim.sourceVolume?.volume).toBeUndefined();
+    });
+
+    it('refuses a source that is not there, and one whose listing failed, without creating one', async () => {
+        const empty = sourceDaemon(undefined, []);
+        await expect(resolveSourceVolume(empty.deps, subtask())).rejects.toThrow(/is not there/);
+        const failing = { config, execDocker: async () => Promise.reject(new Error('boom')) };
+        await expect(resolveSourceVolume(failing, subtask())).rejects.toThrow(/could not be listed/);
+        expect(writes(empty.calls)).toEqual([]);
+    });
+
+    it('never falls back to an older generation: a newest one that is not a labelled volume is refused', async () => {
+        const claim = subtask();
+        // Generation 3 exists by name only (a mount made it empty and unlabelled); 2 is the labelled one.
+        const d = sourceDaemon(undefined, [SOURCE_NAME]);
+        const execDocker = async (args: string[]) => {
+            if (args[1] === 'ls' && args[3]?.startsWith('name=')) {
+                return { stdout: `${SOURCE_NAME}\nfactory-task-${SOURCE_ROOT}-3\n` };
+            }
+            return d.deps.execDocker(args);
+        };
+        await expect(resolveSourceVolume({ config, execDocker }, claim)).rejects.toMatchObject({
+            startupCause: 'transient',
+        });
+        expect(claim.sourceVolume?.volume).toBeUndefined();
+        expect(writes(d.calls)).toEqual([]);
+    });
+
+    it('refuses a source replaced since the claim saw it', async () => {
+        const claim = subtask();
+        await resolveSourceVolume(sourceDaemon().deps, claim);
+        const replaced = JSON.stringify({ Name: SOURCE_NAME, CreatedAt: 'T2', Labels: sourceLabels });
+        await expect(resolveSourceVolume(sourceDaemon(replaced).deps, claim)).rejects.toThrow(/replaced/);
+        expect(claim.sourceVolume?.identity).toBe(`${SOURCE_ROOT}@T1#2`);
+    });
+
+    it('is mounted read-only at /source, and a source never resolved is no mount at all', async () => {
+        const claim = subtask();
+        expect(() => sourceMountArgs(claim)).toThrow(/no volume resolved/);
+        await resolveSourceVolume(sourceDaemon().deps, claim);
+        expect(sourceMountArgs(claim)).toEqual(['--mount', `type=volume,src=${SOURCE_NAME},target=/source,readonly`]);
+        expect(sourceMountArgs(job)).toEqual([]);
+    });
+
+    it('stamps the identity on the subtask’s own new volume, and refuses a later claim whose source differs', async () => {
+        const claim = subtask();
+        await resolveSourceVolume(sourceDaemon().deps, claim);
+        const first = daemon('absent');
+        await ensureTaskVolume(first.deps, claim);
+        const created = first.calls.find(([, verb]) => verb === 'create')!;
+        expect(created).toContain(`${TASK_SOURCE_LABEL}=${SOURCE_ROOT}@T1#2`);
+
+        const own = { ...OURS, [TASK_SOURCE_LABEL]: `${SOURCE_ROOT}@T0#1` };
+        await expect(ensureTaskVolume(daemon(own).deps, claim)).rejects.toMatchObject({ startupCause: 'transient' });
+        const same = { ...OURS, [TASK_SOURCE_LABEL]: `${SOURCE_ROOT}@T1#2` };
+        await expect(ensureTaskVolume(daemon(same).deps, claim)).resolves.toBeUndefined();
     });
 });

@@ -5,6 +5,7 @@
  * with it. On zero rows ONE classification read says why — and a failed read throws, it never answers `missing`.
  */
 
+import { lockThreadRootInTx } from '../connection-bindings.js';
 import { holdCallerClaim, retryOnBusy } from './caller-claim.js';
 import type { JobActionStore } from './job-store-action-types.js';
 import type { TaskTitleOrigin } from '@factory-ai/core/contract';
@@ -92,6 +93,13 @@ export async function renameTaskRow(
     const { sql, orgId } = ctx;
     const mayAdmin = admin === true && caller !== null;
     return sql.begin(async (tx) => {
+        // A stamped thread answers as a missing task: nothing of it changes once its expiry began.
+        const [named] = await tx<{ root_job_id: string }[]>`
+            select root_job_id from job where org_id = ${orgId} and id = ${id}
+        `;
+        if (!named || !(await lockThreadRootInTx(tx, orgId, named.root_job_id))) {
+            return { ok: false, refusal: 'missing' } as const;
+        }
         const updated = await tx<{ id: string; title_revision: number }[]>`
             update job r set title = ${title}, title_origin = 'user', title_revision = r.title_revision + 1,
                              title_updated_at = now()

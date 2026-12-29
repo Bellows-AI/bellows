@@ -487,6 +487,9 @@ describe.runIf(enabled)('per parent task', () => {
         const input = idem('create', freshKey());
         const children = [await childOf(a, user, input), await childOf(b, user, input)].map((r) => r.id);
 
+        // A task keeps what it started (201), so the links are cleared first: the state a removal under the earlier
+        // rule left behind, which stays valid.
+        await sql`update job set orchestrator_root_job_id = null where org_id = ${ORG} and id = any(${children}::uuid[])`;
         expect(await store.removeThread(a, user)).toMatchObject({ result: 'ok' });
         expect(await store.removeThread(b, user)).toMatchObject({ result: 'ok' });
 

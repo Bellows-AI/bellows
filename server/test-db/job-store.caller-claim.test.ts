@@ -535,6 +535,10 @@ describe.skipIf(!enabled)('a task caller’s write holds its own claim — datab
             const key = randomUUID();
             await made(write(f, f.claim, key));
             await store.complete(f.parent, f.run.leaseToken, OK);
+            // A task keeps what it started (201), so the link is cleared first: the state a removal under the
+            // earlier rule left behind, which stays valid.
+            await db.sql`update job set orchestrator_root_job_id = null
+                         where org_id = ${ORG} and orchestrator_root_job_id = ${f.parent}`;
             expect(await store.removeThread(f.parent, USER.id)).toMatchObject({ result: 'ok' });
             const before = await rows();
             await refusedWith(write(f, f.claim, key), false);

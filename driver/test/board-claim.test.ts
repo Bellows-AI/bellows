@@ -18,6 +18,40 @@ const malformedOf = (raw: unknown) => {
     return 'malformed' in parsed ? parsed.malformed : null;
 };
 
+/** The claim's source volume: the thread whose volume a subtask reads at `/source`. */
+describe('parseClaim: the source volume', () => {
+    const SOURCE = '11111111-1111-4111-8111-111111111111';
+    const claimOf = (raw: unknown) => {
+        const parsed = parseClaim(raw);
+        if (!('claim' in parsed)) throw new Error(`malformed: ${parsed.malformed.join(',')}`);
+        return parsed.claim;
+    };
+
+    it('a claim without the field is unchanged', () => {
+        const claim = claimOf(WIRE);
+        expect('sourceVolume' in claim || 'sourceVolumeFault' in claim).toBe(false);
+    });
+
+    it('keeps a source named by a uuid', () => {
+        const claim = claimOf({ ...WIRE, sourceVolume: { rootJobId: SOURCE } });
+        expect(claim.sourceVolume).toEqual({ rootJobId: SOURCE });
+        expect('sourceVolumeFault' in claim).toBe(false);
+    });
+
+    it.each([
+        ['null', null],
+        ['a string', SOURCE],
+        ['an array', [SOURCE]],
+        ['no root', {}],
+        ['a root that is no string', { rootJobId: 7 }],
+        ['an empty root', { rootJobId: '' }],
+    ])('a source with %s is kept as a fault, never as a source', (_, sourceVolume) => {
+        const claim = claimOf({ ...WIRE, sourceVolume });
+        expect('sourceVolume' in claim).toBe(false);
+        expect(claim.sourceVolumeFault).toBe(true);
+    });
+});
+
 describe('parseClaim', () => {
     it('reads a well-formed claim into the job', () => {
         const parsed = parseClaim({ ...WIRE, env: { A: '1' }, repo: 'o/r', agent: false, baseBranch: null });
