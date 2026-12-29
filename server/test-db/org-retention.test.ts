@@ -389,7 +389,7 @@ describe.skipIf(!enabled)('the deletion of a tree', () => {
                                     },
                                 })
                             )
-                    );
+                        );
                 },
             });
             await pass({ sql: garbled as typeof db.sql });

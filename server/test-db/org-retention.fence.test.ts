@@ -360,7 +360,13 @@ describe.skipIf(!enabled)('a stamped tree', () => {
         const tree = [top, mid, leaf];
         for (const id of tree) expect(await stamped(id), 'stamped').toBe(true);
         const store = jobSlices({ sql: db.sql, orgId: org }, threadActionMethods, titleMethods);
-        const artifacts = createArtifactStore({ sql: db.sql, orgId: org, ready: Promise.resolve(), objects, prefix: PREFIX });
+        const artifacts = createArtifactStore({
+            sql: db.sql,
+            orgId: org,
+            ready: Promise.resolve(),
+            objects,
+            prefix: PREFIX,
+        });
         for (const id of tree) {
             expect(
                 await createFollowUpRow(db.sql, { orgId: org, parentId: id, command: 'again', createdBy: user.id }),

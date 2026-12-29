@@ -449,7 +449,12 @@ async function lockUnitThreads(tx: TransactionSql, orgId: string, unit: Unit): P
 }
 
 /** `roots` ordered by depth in the unit's tree, the deepest first, so no row is removed while a task below it stays. */
-async function deepestFirst(tx: TransactionSql, orgId: string, unit: Unit, roots: readonly string[]): Promise<string[]> {
+async function deepestFirst(
+    tx: TransactionSql,
+    orgId: string,
+    unit: Unit,
+    roots: readonly string[]
+): Promise<string[]> {
     const rows = await tx<{ id: string }[]>`
         with recursive tree (id, depth) as (
             select id, 0 from job
@@ -505,7 +510,8 @@ async function expireRows(pass: OrgPass, unit: Unit): Promise<RetentionError | n
     });
     return step.then(
         (result) => {
-            if (cleared > 0) logOf(deps)(`[retention] ${JSON.stringify({ event: 'retention.links_cleared', cleared })}`);
+            if (cleared > 0)
+                logOf(deps)(`[retention] ${JSON.stringify({ event: 'retention.links_cleared', cleared })}`);
             return result;
         },
         (e: unknown) => {

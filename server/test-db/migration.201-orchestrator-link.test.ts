@@ -28,8 +28,10 @@ const insertJob = (org: string, job: string, parent: string | null = null) =>
     pool`insert into job (org_id, id, root_job_id, orchestrator_root_job_id, command)
          values (${org}, ${job}, ${job}, ${parent}, 'work')`;
 const linkOf = async (org: string, job: string) =>
-    (await pool<{ p: string | null }[]>`
-        select orchestrator_root_job_id as p from job where org_id = ${org} and id = ${job}`)[0]?.p;
+    (
+        await pool<{ p: string | null }[]>`
+        select orchestrator_root_job_id as p from job where org_id = ${org} and id = ${job}`
+    )[0]?.p;
 
 beforeAll(async () => {
     if (!enabled) return;
