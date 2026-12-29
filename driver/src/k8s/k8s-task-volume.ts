@@ -3,10 +3,12 @@ import { readTypedList } from './k8s-poll.js';
 import { optionalTimestamp } from './k8s-shapes.js';
 import { expectOk, HTTP_CONFLICT, HTTP_NOT_FOUND, isRecord, readAnswer } from './k8s-transport.js';
 import type { K8sDeps } from './k8s-transport.js';
+import { StartupRefused } from '../startup-cause.js';
 import { type VolumeListing, planTaskVolume } from '../task-restore.js';
 import {
     TASK_ADOPTED_BY_ANNOTATION,
     TASK_ROOT_LABEL,
+    TASK_SOURCE_LABEL,
     TASK_UNSCHEDULABLE_LABEL,
     generationOfName,
     taskRootOf,
@@ -92,11 +94,25 @@ async function adoptTaskVolume(
     expectOk(answer, what);
     const read = readAnswer(answer, what, (value) => {
         if (!isRecord(value) || !isRecord(value.metadata) || value.metadata.name !== claim) return null;
-        const { deletionTimestamp } = value.metadata;
-        return optionalTimestamp(deletionTimestamp) ? { terminating: typeof deletionTimestamp === 'string' } : null;
+        const { deletionTimestamp, annotations } = value.metadata;
+        const began = isRecord(annotations) ? annotations[TASK_SOURCE_LABEL] : undefined;
+        return optionalTimestamp(deletionTimestamp)
+            ? {
+                  terminating: typeof deletionTimestamp === 'string',
+                  began: typeof began === 'string' ? began : undefined,
+              }
+            : null;
     });
     if (read.kind !== 'value') throw new Error(`${what} did not answer the volume`);
     if (read.value.terminating) throw new Error(`${what}: the volume is being deleted`);
+    // A subtask's own volume remembers the source it began on: a source replaced since is other files.
+    const { began } = read.value;
+    if (job.sourceVolume?.identity !== undefined && began !== undefined && began !== job.sourceVolume.identity) {
+        throw new StartupRefused(
+            `the source volume of job ${job.id} is not the one its run began on (${began}); nothing was mounted`,
+            'transient'
+        );
+    }
 }
 
 /**

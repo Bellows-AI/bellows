@@ -116,7 +116,6 @@ export function taskVolumeLabels(
         [TASK_BOARD_LABEL]: board,
         ...(org && /^[a-z0-9][a-z0-9_-]{0,38}$/i.test(org) ? { [TASK_ORG_LABEL]: org } : {}),
         ...(job.claimSeq !== undefined ? { [TASK_CLAIM_SEQ_LABEL]: String(job.claimSeq) } : {}),
-        ...(job.sourceVolume?.identity ? { [TASK_SOURCE_LABEL]: job.sourceVolume.identity } : {}),
     };
 }
 
@@ -127,7 +126,7 @@ export function taskVolumeSpec(
 ): {
     apiVersion: 'v1';
     kind: 'PersistentVolumeClaim';
-    metadata: { name: string; labels: Record<string, string> };
+    metadata: { name: string; labels: Record<string, string>; annotations?: Record<string, string> };
     spec: {
         accessModes: string[];
         resources: { requests: { storage: string } };
@@ -145,6 +144,7 @@ export function taskVolumeSpec(
                 ...taskVolumeLabels(job, boardIdentity(config)),
                 ...(config.k8sRelease ? { 'app.kubernetes.io/instance': config.k8sRelease } : {}),
             },
+            ...(job.sourceVolume?.identity ? { annotations: sourceMark(job) } : {}),
         },
         spec: {
             accessModes: [accessMode],
@@ -183,10 +183,15 @@ export interface SourceVolumeJob {
 }
 
 /**
- * The label a subtask's own volume is created with: the identity of the source volume it began on, so a later
- * claim compares it with the source it finds. A replaced source is another set of files.
+ * What a subtask's own volume is created with (a docker label, a PVC annotation: an identity is no label value on
+ * kubernetes): the identity of the source volume it began on, so a later claim compares it with the source it finds.
+ * A replaced source is another set of files.
  */
 export const TASK_SOURCE_LABEL = 'factory.task-source';
+
+/** The source mark a new own volume carries: nothing for a run that is no subtask. */
+export const sourceMark = (job: SourceVolumeJob): Record<string, string> =>
+    job.sourceVolume?.identity ? { [TASK_SOURCE_LABEL]: job.sourceVolume.identity } : {};
 
 /**
  * Names one volume across executors: the thread's root, the volume's creation instant and its generation label.

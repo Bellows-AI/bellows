@@ -3,6 +3,7 @@ import { executorImage } from '../config.js';
 import { jobPath, jobPodsPath } from './k8s-auxspec.js';
 import { ledgerOf, RunnerKilled } from './k8s-kill.js';
 import { launch, prepare, readClaim, releaseClaimAfterGroupEnd } from './k8s-fence.js';
+import { resolveSourceVolume } from './k8s-source-volume.js';
 import { markTaskVolumeUnschedulable } from './k8s-task-volume.js';
 import { jobsPath, runnerJobSpec, runnerName } from './k8s-podspec.js';
 import { isLease } from './k8s-shapes.js';
@@ -231,6 +232,8 @@ export async function ensureGroup(
     if (ledgerOf(deps).was(job).stopped) throw new RunnerKilled(runnerName(job));
     const kill = anyOf(ledgerOf(deps).signal(job), signal);
     await prepare(deps, job, kill);
+    // A subtask's source, read again right before the Job that mounts it is made.
+    await resolveSourceVolume(deps, job);
     // A fresh supervisor answers the token from here: not one a kill already took away.
     attachSteps(stepHostOf(deps), job);
     const startedAt = new Date().toISOString();

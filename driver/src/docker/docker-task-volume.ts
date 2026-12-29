@@ -10,6 +10,7 @@ import {
     TASK_ROOT_LABEL,
     TASK_SOURCE_LABEL,
     generationOfName,
+    sourceMark,
     taskInitScript,
     taskMountArgs,
     taskRootOf,
@@ -149,10 +150,10 @@ export async function ensureTaskVolume(
     const name = taskVolumeName(job);
     signal?.throwIfAborted();
     if (create) {
-        const labels = Object.entries(taskVolumeLabels(job, boardIdentity(deps.config))).flatMap(([key, value]) => [
-            '--label',
-            `${key}=${value}`,
-        ]);
+        const labels = Object.entries({
+            ...taskVolumeLabels(job, boardIdentity(deps.config)),
+            ...sourceMark(job),
+        }).flatMap(([key, value]) => ['--label', `${key}=${value}`]);
         await deps.execDocker(['volume', 'create', ...labels, name], signal ? { signal } : undefined);
         // `volume create` of a name that exists answers ok and labels nothing: only a labelled volume is ours.
         await assertTaskVolumeIsOurs(deps.execDocker, job, signal);
