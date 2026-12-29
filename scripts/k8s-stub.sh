@@ -20,6 +20,7 @@ esac
 # stands (scripts/lane-read-only-probe.cjs); a replacement pod on the same volume prints its own.
 case "$*" in
 *factory-stub-read-only*)
+    cd "$WORKDIR" || exit 1 # the checkout, where the real images' entrypoint starts the agent
     printf 'read-only probe: '
     FACTORY_CONTROL_SOCKET="$FACTORY_CTL_OUT/control.sock" node /usr/local/bin/lane-read-only-probe.cjs || exit 1
     ;;

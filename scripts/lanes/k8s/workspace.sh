@@ -155,6 +155,7 @@ ro_scan() { # ro_scan <pod> <job id> <file> -> everything the pod holds: its obj
     printf '%s' "$read"
 }
 
+lane_api_start || bad 'read-only: the lane api helper starts' 'mkfifo or node failed'
 ro_env="$(ro_as api PUT /api/env/org \
     '{"vars":[{"name":"FACTORY_ENV_PROBE","value":"org-marker","isSecret":false},{"name":"SECRET_PROBE","value":"secret-marker","isSecret":true}]}')"
 case "$ro_env" in 2??$'\t'*) ok 'read-only: the organization environment is planted' ;; *) bad 'read-only: the organization environment is planted' "${ro_env:0:300}" ;; esac

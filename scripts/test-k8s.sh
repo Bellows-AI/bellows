@@ -175,6 +175,7 @@ bounded() { # bounded <seconds> <command...> -> the command's status; killed, st
 cleanup() {
     local status=$?
     begin_phase cleanup
+    lane_api_stop
     local pid
     for pid in "${dash_build:-}" "${driver_build:-}" "${stub_build:-}" "${collector_pull:-}"; do
         [ -n "$pid" ] || continue
