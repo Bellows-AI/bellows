@@ -90,6 +90,7 @@ export const ROUTE_CLASSES: readonly (readonly [
     ['GET', '/api/agents/:id/invocations', 'read', MEMBER_ROLE],
     ['GET', '/api/agents/:id/invocations/:invocationId', 'read', MEMBER_ROLE],
     ['GET', '/api/agents/:id/tokens', 'none', ADMIN_ROLE],
+    ['GET', '/api/artifact-versions/:id', 'read', MEMBER_ROLE],
     ['GET', '/api/attachments/:id', 'read', MEMBER_ROLE],
     ['GET', '/api/attachments/:id/content', 'read', MEMBER_ROLE],
     ['GET', '/api/attachments/limits', 'read', MEMBER_ROLE],

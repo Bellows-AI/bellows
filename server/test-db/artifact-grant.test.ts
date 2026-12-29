@@ -1,6 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { ArtifactGrantRefusedError, publishArtifactVersion } from '../src/db/artifact-version-store.js';
+import {
+    ArtifactGrantRefusedError,
+    publishArtifactVersion,
+    readArtifactVersion,
+} from '../src/db/artifact-version-store.js';
 import { claimMethods } from '../src/db/jobs/job-store-claim.js';
 import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
 import { IdempotencyKeyReusedError } from '../src/db/jobs/job-store-idempotency.js';
@@ -149,5 +153,54 @@ describe.skipIf(!enabled)('artifact grants on create and follow-up', () => {
         const before = await jobCount();
         await expect(make({ artifactIds: [randomUUID()] })).rejects.toBeInstanceOf(ArtifactGrantRefusedError);
         expect(await jobCount()).toBe(before);
+    });
+
+    describe('reading by id', () => {
+        const readAs = (id: string, rootJobId: string) => readArtifactVersion(db.sql, ORG, id, { rootJobId });
+        /** A coordinator that started two sibling tasks, each running and able to publish. */
+        const family = async () => {
+            const parent = await publisher();
+            const sibling = async () => {
+                const id = await publisher();
+                await db.sql`update job set orchestrator_root_job_id = ${parent.id} where org_id = ${ORG} and id = ${id.id}`;
+                return id;
+            };
+            return { parent, a: await sibling(), b: await sibling() };
+        };
+
+        it('a sibling without a grant is refused by id', async () => {
+            const { parent, a, b } = await family();
+            expect(await readAs(a.version.id, b.id)).toEqual({ result: 'forbidden' });
+            expect((await readAs(a.version.id, a.id)).result).toBe('ok');
+            expect((await readAs(a.version.id, parent.id)).result).toBe('ok');
+            expect((await readArtifactVersion(db.sql, ORG, a.version.id, { person: true })).result).toBe('ok');
+            await db.sql`
+                insert into artifact_grant (org_id, version_id, root_job_id, job_id)
+                values (${ORG}, ${a.version.id}, ${b.id}, ${b.id})
+            `;
+            expect((await readAs(a.version.id, b.id)).result).toBe('ok');
+        });
+
+        it('the reviewer reads exactly the version it was given, not the newer one', async () => {
+            const author = await publisher();
+            const second = await publish(author.id, '# plan, revised');
+            const reviewer = await make({ artifactIds: [author.version.id] });
+            const given = await readAs(author.version.id, reviewer);
+            if (given.result !== 'ok') throw new Error(given.result);
+            expect(given.version.body).toBe('# plan');
+            expect(await readAs(second.id, reviewer)).toEqual({ result: 'forbidden' });
+        });
+
+        it('another organization’s id is missing, and a read that fails throws instead of refusing', async () => {
+            const { version } = await publisher();
+            expect(await readArtifactVersion(db.sql, 'no-such-org', version.id, { person: true })).toEqual({
+                result: 'missing',
+            });
+            const failing = db.sql.begin(async (tx) => {
+                await tx`select 1/0`.catch(() => undefined);
+                return readArtifactVersion(tx, ORG, version.id, { person: true });
+            });
+            await expect(failing).rejects.toThrow();
+        });
     });
 });
