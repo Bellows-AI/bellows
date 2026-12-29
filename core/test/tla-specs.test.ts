@@ -16,6 +16,10 @@ interface Spec {
     module: string;
     /** Mutant config -> the invariant it must violate. */
     mutants: Record<string, string>;
+    /** Configs that must pass besides `Safe.cfg`: a temporal property under fairness. */
+    passes?: string[];
+    /** Mutant config -> the temporal property it must violate (a liveness violation, not an invariant one). */
+    liveness?: Record<string, string>;
     /** The code the spec models, by repo path. */
     models: string[];
 }
@@ -101,6 +105,28 @@ const SPECS: Spec[] = [
             'driver/src/reaper.ts',
         ],
     },
+    {
+        dir: 'specs/durable-wait',
+        module: 'DurableWait.tla',
+        mutants: {
+            'BlindCommit.cfg': 'OneContinuation',
+            'CountsDeliveries.cfg': 'NoEarlyAll',
+            'ClaimIgnoresStop.cfg': 'NoClaimAfterStop',
+            'StaleConsumes.cfg': 'ConsumedByCurrent',
+            'ConsumeIgnoresStop.cfg': 'NoConsumeAfterStop',
+            'TimeoutOverwrites.cfg': 'SnapshotFixed',
+            'DropsEarly.cfg': 'NotStuck',
+        },
+        passes: ['Fair.cfg'],
+        liveness: { 'DropsEarlyFair.cfg': 'Eventually' },
+        models: [
+            'server/src/orchestration/wake-store.ts',
+            'server/src/orchestration/wake-loop.ts',
+            'server/src/db/jobs/caller-claim.ts',
+            'server/src/db/jobs/job-store-claim.ts',
+            'server/src/db/jobs/job-store-run-control.ts',
+        ],
+    },
 ];
 
 /** A full search of a safe config; the mutants stop at their first violation. */
@@ -137,6 +163,30 @@ describe('TLA+ specs', () => {
             },
             CHECK_TIMEOUT_MS
         );
+
+        for (const cfg of spec.passes ?? []) {
+            it(
+                `${spec.dir}: ${cfg} holds`,
+                async () => {
+                    const result = await run(spec, cfg);
+                    expect(result.violation?.name).toBeUndefined();
+                    expect(result.status).toBe('success');
+                },
+                CHECK_TIMEOUT_MS
+            );
+        }
+
+        for (const [cfg, property] of Object.entries(spec.liveness ?? {})) {
+            it(
+                `${spec.dir}: ${cfg} violates ${property}`,
+                async () => {
+                    const result = await run(spec, cfg);
+                    expect(result.status).toBe('liveness-violation');
+                    expect(result.violation?.name).toBe(property);
+                },
+                CHECK_TIMEOUT_MS
+            );
+        }
 
         for (const [cfg, invariant] of Object.entries(spec.mutants)) {
             it(
