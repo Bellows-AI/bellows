@@ -1307,7 +1307,7 @@ describe('a subtask’s source volume', () => {
     it('is the shape of a run with no source, but for the source: nothing else changes', () => {
         const plain = JSON.parse(
             JSON.stringify(
-                runnerJobSpec(config, { ...subtask(), sourceVolume: undefined } as BoardJob, {
+                runnerJobSpec(config, { ...subtask(), sourceVolume: undefined } as unknown as BoardJob, {
                     id: SESSION,
                     resume: false,
                 })
