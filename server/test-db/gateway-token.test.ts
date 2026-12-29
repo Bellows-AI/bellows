@@ -117,7 +117,25 @@ describe.skipIf(!enabled)('gateway token', () => {
             isReplay: false,
             readOnlyRun: false,
             agent: false,
+            delegation: true,
         });
+    });
+
+    it('says whether the organization allows delegation, read with the attempt', async () => {
+        const id = await craft();
+        const claim = await store.claim('w1', LEASE_SECONDS);
+        if (!claim) throw new Error('no claim');
+        await db.sql`update organization set delegation_enabled = false where id = ${ORG}`;
+        try {
+            expect(await attemptOfGatewayToken(claim.gatewayToken)).toMatchObject({
+                ok: true,
+                jobId: id,
+                delegation: false,
+            });
+        } finally {
+            await db.sql`update organization set delegation_enabled = true where id = ${ORG}`;
+        }
+        expect(await attemptOfGatewayToken(claim.gatewayToken)).toMatchObject({ ok: true, delegation: true });
     });
 
     it('says an agent started the thread, on its first run and on a follow-up', async () => {
