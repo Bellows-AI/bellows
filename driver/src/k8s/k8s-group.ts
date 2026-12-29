@@ -240,8 +240,10 @@ export async function ensureGroup(
     // revive the attempt a kill already ended, before the fence, a Secret or the Job.
     if (ledgerOf(deps).was(job).stopped) throw new RunnerKilled(runnerName(job));
     const kill = anyOf(ledgerOf(deps).signal(job), signal);
+    // A subtask's source first, for its identity is what the run's own volume is made, or checked, against (`prepare`); and
+    // again after every wait, right before the Job that mounts it is made.
+    await resolveSourceVolume(deps, job);
     await prepare(deps, job, kill);
-    // A subtask's source, read again right before the Job that mounts it is made.
     await resolveSourceVolume(deps, job);
     // A fresh supervisor answers the token from here: not one a kill already took away.
     attachSteps(stepHostOf(deps), job);

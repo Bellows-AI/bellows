@@ -130,6 +130,16 @@ export async function removeTaskVolumes(
     }
 }
 
+/** A subtask's own volume remembers the source it began on: a source replaced since is other files, and a transient refusal. */
+function assertBeganOnSource(job: BoardJob, began: unknown): void {
+    if (job.sourceVolume?.identity === undefined || typeof began !== 'string' || began === job.sourceVolume.identity)
+        return;
+    throw new StartupRefused(
+        `the source volume of job ${job.id} is not the one its run began on (${began}); nothing was mounted`,
+        'transient'
+    );
+}
+
 /**
  * The task volume of the job's thread: the thread's highest generation listed by its root
  * label is adopted, and one that is not there is created on the thread's first attempt, or — for a
@@ -165,17 +175,7 @@ export async function ensureTaskVolume(
         if (read.value[TASK_ROOT_LABEL] !== taskRootOf(job)) {
             throw new Error(`the volume ${name} exists but is not labelled as the task volume of job ${job.id}`);
         }
-        const began = read.value[TASK_SOURCE_LABEL];
-        if (
-            job.sourceVolume?.identity !== undefined &&
-            typeof began === 'string' &&
-            began !== job.sourceVolume.identity
-        ) {
-            throw new StartupRefused(
-                `the source volume of job ${job.id} is not the one its run began on (${began}); nothing was mounted`,
-                'transient'
-            );
-        }
+        assertBeganOnSource(job, read.value[TASK_SOURCE_LABEL]);
     }
     // The task group cannot write a fresh named volume's root: kubernetes hands it to GATE_GID
     // through fsGroup, the daemon has no such thing. The daemon copies the image's /task (uid 1000)

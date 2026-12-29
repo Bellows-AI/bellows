@@ -674,7 +674,7 @@ describe('the thread fence beside a subtask, on ReadWriteOnce task volumes', () 
         const selectors: string[] = [];
         const { deps } = world(
             (method, path) => {
-                if (method !== 'GET' || !decodeURIComponent(path).includes('factory.thread=')) return undefined;
+                if (method !== 'GET' || !decodeURIComponent(path).includes('factory.thread=')) return;
                 selectors.push(decodeURIComponent(path));
                 return answer(200, { items: [] });
             },
@@ -695,7 +695,7 @@ describe('the thread fence beside a subtask, on ReadWriteOnce task volumes', () 
         let reads = 0;
         const { deps } = world(
             (method, path) => {
-                if (method !== 'GET' || !decodeURIComponent(path).includes('factory.thread=')) return undefined;
+                if (method !== 'GET' || !decodeURIComponent(path).includes('factory.thread=')) return;
                 reads += 1;
                 return answer(200, path.includes('/pods') && reads <= 2 ? listed('other') : { items: [] });
             },

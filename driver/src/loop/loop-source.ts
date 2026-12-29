@@ -1,5 +1,5 @@
 import { UUID } from '../task-volume.js';
-import { type AttemptCtx, type SetupConclusion } from './loop-types.js';
+import type { AttemptCtx, SetupConclusion } from './loop-types.js';
 
 /** The claim field a subtask's source volume rides (`ClaimSource`), the name a hand-back's reason gives. */
 export const SOURCE_VOLUME_FIELD = 'sourceVolume';

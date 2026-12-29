@@ -25,6 +25,24 @@ interface ListedSource {
     modes: string[];
 }
 
+/** One claim of the listing as a source candidate, or null for an entry that is not one of the thread's claims. */
+function listedSource(root: string, value: unknown): ListedSource | null {
+    if (!isRecord(value) || !isRecord(value.metadata)) return null;
+    const { name, labels, deletionTimestamp, uid } = value.metadata;
+    if (typeof name !== 'string' || !isRecord(labels) || labels[TASK_ROOT_LABEL] !== root) return null;
+    const generation = generationOfName(root, name);
+    const modes = isRecord(value.spec) && Array.isArray(value.spec.accessModes) ? value.spec.accessModes : null;
+    if (generation === null || modes === null || !modes.every((mode) => typeof mode === 'string')) return null;
+    return {
+        generation,
+        terminating: deletionTimestamp !== undefined,
+        unschedulable: labels[TASK_UNSCHEDULABLE_LABEL] === 'true',
+        uid: typeof uid === 'string' && uid ? uid : null,
+        board: typeof labels[TASK_BOARD_LABEL] === 'string' ? labels[TASK_BOARD_LABEL] : null,
+        modes: modes as string[],
+    };
+}
+
 /**
  * Resolves the claim a subtask reads and records it on the job: its name and its identity (the claim's uid, which a
  * replacement changes). Run before the Job is made, after every wait. Only a listing the apiserver answered counts,
@@ -39,24 +57,10 @@ export async function resolveSourceVolume(deps: K8sDeps, job: BoardJob): Promise
     const refuse = (why: string, cause: 'transient' | 'config' = 'transient'): never => {
         throw new StartupRefused(`the source volume of thread ${root} ${why}; nothing was mounted`, cause);
     };
-    const entry = (value: unknown): ListedSource | null => {
-        if (!isRecord(value) || !isRecord(value.metadata)) return null;
-        const { name, labels, deletionTimestamp, uid } = value.metadata;
-        if (typeof name !== 'string' || !isRecord(labels) || labels[TASK_ROOT_LABEL] !== root) return null;
-        const generation = generationOfName(root, name);
-        const modes = isRecord(value.spec) && Array.isArray(value.spec.accessModes) ? value.spec.accessModes : null;
-        if (generation === null || modes === null || !modes.every((mode) => typeof mode === 'string')) return null;
-        return {
-            generation,
-            terminating: deletionTimestamp !== undefined,
-            unschedulable: labels[TASK_UNSCHEDULABLE_LABEL] === 'true',
-            uid: typeof uid === 'string' && uid ? uid : null,
-            board: typeof labels[TASK_BOARD_LABEL] === 'string' ? labels[TASK_BOARD_LABEL] : null,
-            modes: modes as string[],
-        };
-    };
     const path = `${taskVolumesPath(deps.config.k8sNamespace)}?labelSelector=${encodeURIComponent(`${TASK_ROOT_LABEL}=${root}`)}`;
-    const read = await readTypedList(deps, path, `listing the source volumes of thread ${root}`, { entry });
+    const read = await readTypedList(deps, path, `listing the source volumes of thread ${root}`, {
+        entry: (value) => listedSource(root, value),
+    });
     if (read.kind !== 'value') return refuse(`could not be listed: ${read.reason}`);
     const usable = read.value.filter((volume) => !volume.terminating && !volume.unschedulable);
     const [chosen] = [...usable].sort((a, b) => b.generation - a.generation);

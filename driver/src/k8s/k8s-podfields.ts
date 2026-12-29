@@ -4,7 +4,7 @@ import { cpuQuantityToCores, memoryQuantityToBytes } from '../quantities.js';
 import type { RunnerClass, RunnerResources } from '../runner-classes.js';
 import type { BoardJob } from '../board/board.js';
 import { type Mailbox, mailboxesOf, SUPERVISOR_BINDING } from '../supervisor-contract.js';
-import { THREAD_LABEL } from '../labels.js';
+import { SOURCE_THREAD_LABEL, THREAD_LABEL } from '../labels.js';
 import {
     SOURCE_MOUNT,
     SOURCE_VOLUME,
@@ -189,6 +189,10 @@ export function schedulingField(runnerClass: RunnerClass): SchedulingField {
     if (runnerClass.runtimeClassName) field.runtimeClassName = runnerClass.runtimeClassName;
     return field;
 }
+
+/** The pod template label a subtask carries: its source thread, which admission keys the second claim on. */
+export const sourceThreadLabel = (job: Pick<BoardJob, 'sourceVolume'>): Record<string, string> =>
+    job.sourceVolume ? { [SOURCE_THREAD_LABEL]: job.sourceVolume.rootJobId } : {};
 
 /** `schedulingField` of a runner pod: the class's knobs, and a subtask's required placement beside its source. */
 export function schedulingOf(runnerClass: RunnerClass, job: Pick<BoardJob, 'sourceVolume'>): SchedulingField {

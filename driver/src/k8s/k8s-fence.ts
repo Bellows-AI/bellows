@@ -3,7 +3,6 @@ import { runnerClaimEnv } from '../claim.js';
 import type { DriverConfig } from '../config.js';
 import { OTLP_HEADERS_ENV, otlpHeadersOf, telemetryConfig, type TelemetryConfig } from '../telemetry-config.js';
 import { isSeq, LEASE_LABEL } from '../labels.js';
-import { resolveSourceVolume } from './k8s-source-volume.js';
 import { ensureTaskVolume } from './k8s-task-volume.js';
 import {
     claimBody,
@@ -633,8 +632,6 @@ export async function prepare(deps: K8sDeps, job: BoardJob, signal: AbortSignal)
         );
     }
 
-    // A subtask's source first: its identity is what the run's own volume is made, or checked, against.
-    await resolveSourceVolume(deps, job);
     // The thread's task volume, adopted or created: the pod mounts it by name.
     await ensureTaskVolume(deps, job, signal);
 }
