@@ -887,6 +887,39 @@ describe.skipIf(!enabled)('what a task that starts tasks may steer — database'
         expect(stopped.isError, JSON.stringify(stopped.data)).toBeFalsy();
     });
 
+    it('a coordinator’s key does not meet its user’s own', async () => {
+        const { url } = await coordinator(deep());
+        const idempotencyKey = `key-${randomUUID()}`;
+        const own = await call(url, 'alice', 'create_task', { command: 'mine', repo: REPO, idempotencyKey });
+        expect(own.isError, JSON.stringify(own.data)).toBeFalsy();
+        const child = await call(url, TOKEN, 'create_task', { command: 'its child', repo: REPO, idempotencyKey });
+        expect(child.isError, JSON.stringify(child.data)).toBeFalsy();
+        expect(child.data.id).not.toBe(own.data.id);
+    });
+
+    it('takes a key of the full length from a task, and none shaped like a task’s stored key', async () => {
+        const { url, id } = await coordinator(deep());
+        const idempotencyKey = randomUUID().padEnd(128, 'k');
+        const child = await call(url, TOKEN, 'create_task', { command: 'child', repo: REPO, idempotencyKey });
+        expect(child.isError, JSON.stringify(child.data)).toBeFalsy();
+        const [row] = await sql<{ idempotency_key: string }[]>`
+            select idempotency_key from job where org_id = ${ORG} and id = ${child.data.id as string}
+        `;
+        expect(row!.idempotency_key).toBe(`task/${id}/${idempotencyKey}`);
+        expect(row!.idempotency_key).toHaveLength(170);
+
+        const before = await countJobs();
+        const shaped = { command: 'child', repo: REPO, idempotencyKey: `task/${id}/${randomUUID()}` };
+        for (const who of ['alice', TOKEN]) {
+            expect((await call(url, who, 'create_task', shaped)).data, who).toMatchObject({
+                outcome: 'refused',
+                code: 'BAD_IDEMPOTENCY_KEY',
+                status: 400,
+            });
+        }
+        expect(await countJobs()).toBe(before);
+    });
+
     it('is refused every other task of the organization with one answer, whatever its state, and changes nothing', async () => {
         const { url, user, parent, id } = await coordinator();
         const outside: [string, string][] = [

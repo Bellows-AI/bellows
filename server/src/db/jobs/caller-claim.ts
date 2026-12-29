@@ -54,6 +54,25 @@ async function readHeld(tx: TransactionSql, orgId: string, claim: TaskClaim) {
     return row;
 }
 
+/**
+ * The thread root of the task that asks: null for a person (`claim` undefined). A plain read, final because
+ * `root_job_id` never changes. A claim whose root is not confirmed throws: null would mean "a person asked".
+ */
+export async function callerRootOf(
+    tx: TransactionSql,
+    orgId: string,
+    claim: TaskClaim | undefined
+): Promise<string | null> {
+    if (claim === undefined) return null;
+    const [row] = await tx<{ root_job_id: string }[]>`
+        select root_job_id from job where org_id = ${orgId} and id = ${claim.jobId}
+    `.catch((e: unknown) => {
+        throw new CallerClaimError(true, e);
+    });
+    if (!row?.root_job_id) throw new CallerClaimError(true);
+    return row.root_job_id;
+}
+
 const LOCK_NOT_AVAILABLE = '55P03';
 const TARGET_TRIES = 5;
 const TARGET_RETRY_MS = 50;

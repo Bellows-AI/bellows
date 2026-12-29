@@ -184,7 +184,7 @@ These count per server replica, so a board with two replicas admits up to twice 
 | Limit | Value | When exceeded |
 | --- | --- | --- |
 | Token label | 1 to 128 characters | Refused: `BAD_LABEL` |
-| Idempotency key | 8 to 128 letters, digits or `. _ : -`. Remembered for 24 hours | A reused key with a different request is refused |
+| Idempotency key | 8 to 128 letters, digits or `. _ : -`. Remembered for 24 hours | A reused key with a different request is refused. A task's keys are its own: two tasks may use the same key |
 
 See [Install and sign in](/cli/install#token-types).
 

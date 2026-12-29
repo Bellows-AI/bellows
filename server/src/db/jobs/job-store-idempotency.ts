@@ -28,6 +28,19 @@ export class IdempotencyKeyReusedError extends Error {
 }
 
 /**
+ * A task's keys are its own: the thread that asked scopes them, so two coordinators of one user, or the user and their
+ * coordinator, may send the same key. A person's (`parentRootId` null) is stored as sent. `/` is outside the route's key
+ * alphabet, so nobody can send a key that lands in a task's scope.
+ */
+export function keyOfCaller(
+    idem: IdempotencyInput | undefined,
+    parentRootId: string | null
+): IdempotencyInput | undefined {
+    if (!idem || parentRootId === null) return idem;
+    return { ...idem, key: `task/${parentRootId}/${idem.key}` };
+}
+
+/**
  * Serializes every request under one key for the rest of the transaction, so two concurrent
  * duplicates run one after the other and the second finds the first's row. Then clears an expired
  * record of the key and looks for a live one: the row's id when the fingerprint matches, null when

@@ -514,6 +514,35 @@ describe.skipIf(!enabled)('orchestration wakes — database', () => {
         expect(await followUpsOf(p)).toHaveLength(2);
     });
 
+    it('the wake run keeps the request of the run it continues', async () => {
+        const { p, c } = await parentAndChild();
+        const requestOf = async (id: string) =>
+            (await sql<{ request: string | null }[]>`select request_job_id as request from job where id = ${id}`)[0]!
+                .request;
+        /** Settles `child`, delivers its wake and answers the run the wake made. */
+        const wokenBy = async (child: string): Promise<string> => {
+            await settle(child, 'succeeded');
+            expect(await wakes.deliver(25)).toEqual({ delivered: 1, waiting: 0, dropped: 0 });
+            const [row] = await sql<{ id: string }[]>`
+                select follow_up_job_id as id from orchestration_wake where org_id = ${ORG} and child_job_id = ${child}
+            `;
+            return row!.id;
+        };
+
+        const first = await wokenBy(c);
+        expect(await requestOf(first)).toBe(p);
+        await settle(first, 'succeeded');
+        const second = await wokenBy(await create(p));
+        expect(await requestOf(second)).toBe(p);
+        await settle(second, 'succeeded');
+
+        const asked = await jobs.createFollowUp(p, 'one more thing', USER.id);
+        if (typeof asked === 'string') throw new Error(asked);
+        await settle(asked.id, 'succeeded');
+        expect(await requestOf(asked.id)).toBeNull();
+        expect(await requestOf(await wokenBy(await create(p)))).toBe(asked.id);
+    });
+
     it('leaves a wake pending when the follow-up answers missing, and delivers it on a healthy read', async () => {
         const { p, c } = await parentAndChild();
         await settle(c, 'succeeded');

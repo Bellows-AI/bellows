@@ -62,6 +62,7 @@ async function deliverParent(
         command,
         createdBy: parent.owner,
         githubApp,
+        continuation: true,
     });
     if (typeof created !== 'string') {
         await settle(carried, 'delivered', { followUp: created.id });

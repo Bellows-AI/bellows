@@ -3,20 +3,13 @@
  * and reopen — and the reclaim a thread queues once its last member is done.
  */
 
-import { onTarget, type TaskClaim } from './caller-claim.js';
+import { callerRootOf, onTarget, type TaskClaim } from './caller-claim.js';
 import type { JobActionStore } from './job-store-action-types.js';
 import { waitAdvisoryXactLock } from '../pool.js';
 import { refuseOrchestrationOf, type OrchestrationLimits } from './job-store-orchestration.js';
 import { replayColumns } from './job-store-replay-insert.js';
 import type { Sql, TransactionSql } from 'postgres';
-import {
-    DEFAULT_GATE_FIX_ROUNDS,
-    type DeploymentMode,
-    OBJECTIVE_MODE,
-    ORG_SCOPE,
-    USER_SCOPE,
-    WORKFLOW_MODE,
-} from '@factory-ai/core/contract';
+import { type DeploymentMode, OBJECTIVE_MODE, USER_SCOPE, WORKFLOW_MODE } from '@factory-ai/core/contract';
 import { lockThreadRootInTx } from '../connection-bindings.js';
 import { ConfiguredDefaultUnusableError, resolveConfiguredDefault } from '../executor-default-store.js';
 import { cancelWaitsWithEvent, insertAdminActionEvent } from './job-store-admin-event.js';
@@ -27,14 +20,21 @@ import { stopJob } from './job-store-run-control.js';
 import { queueReclaimIfThreadDone } from './job-store-reclaim-queue.js';
 import { recordCreateDecisionInTx, recordFollowUpDecisionInTx } from './job-store-skill-pin.js';
 import { threadRefusalOf } from './job-store-thread-refusal.js';
-import { type IdempotencyInput, replayOf, stampKey } from './job-store-idempotency.js';
+import { type IdempotencyInput, keyOfCaller, replayOf, stampKey } from './job-store-idempotency.js';
 import type { EditCommandResult } from './job-store-action-types.js';
 import type { JobStatus } from './job-store-job-types.js';
 import type { JobStore } from './job-store-types.js';
 import type { JobStoreContext } from './job-store-context.js';
 import { markExecutionsRemoved } from './job-store-provenance.js';
 import { wakeOneRound } from '../workflows/workflow-blocks/runtime.js';
-import { authorOwnsFragment, terminalFragment, doneFragment, threadIdleFragment } from './job-store-sql-fragments.js';
+import {
+    authorOwnsFragment,
+    terminalFragment,
+    doneFragment,
+    gateFixRoundsFragment,
+    requestIdFragment,
+    threadIdleFragment,
+} from './job-store-sql-fragments.js';
 import type { CreatedRef, CreateTarget, ReplayInsert } from './job-store-action-types.js';
 import { PlanLimitError } from '../plan-limits.js';
 import { refuseOverTokens } from '../plan-allowances.js';
@@ -42,31 +42,6 @@ import { refuseInactiveOrg } from '../org-status.js';
 
 /** A workflow column's value: the JSON when a workflow was named, SQL null otherwise. */
 const jsonOrNull = (sql: Sql, value: object | undefined) => (value ? sql.json(value as never) : null);
-
-/**
- * The gate round cap every root freezes at create (162, 163), whatever its mode: the selected profile's
- * `gate_fix_rounds`, the default when no profile resolved (an agent default, or a personal name with no caller to own
- * it). Only the profile's own 0 yields 0.
- */
-function gateFixRoundsFragment(
-    tx: TransactionSql,
-    {
-        orgId,
-        createdBy,
-        target,
-        frozen,
-    }: { orgId: string; createdBy: string | null; target: CreateTarget; frozen: number | null }
-) {
-    if (frozen !== null) return tx`${frozen}::integer`;
-    const scope = target.executorScope ?? USER_SCOPE;
-    const owner = scope === ORG_SCOPE ? null : createdBy;
-    if (target.executor === null || (scope !== ORG_SCOPE && owner === null))
-        return tx`${DEFAULT_GATE_FIX_ROUNDS}::integer`;
-    return tx`coalesce((
-        select p.gate_fix_rounds from executor_profile p
-        where p.org_id = ${orgId} and p.name = ${target.executor} and p.user_id is not distinct from ${owner}
-    ), ${DEFAULT_GATE_FIX_ROUNDS}::integer)`;
-}
 
 /**
  * Refuses a create once the org queues `cap` rows (its plan's queued limit), naming `queued`. The org's creates take
@@ -138,7 +113,8 @@ export async function insertJobInTx(
     const { sql, orgId } = ctx;
     // 181: the actor (createdBy) keeps idempotency, attachments and the title event.
     const executionUser = executionUserOf(createdBy, target, executionUserId);
-    const idem = target.idempotency;
+    const askedBy = target.orchestratorRootJobId ?? null;
+    const idem = keyOfCaller(target.idempotency, askedBy);
     // A repeat of a recorded request answers the row it made, before anything else is decided.
     const replayed = await replayOf(tx, orgId, createdBy, idem);
     if (replayed) return { id: replayed, replayed: true };
@@ -161,7 +137,7 @@ export async function insertJobInTx(
                 org_id, command, created_by, repo, executor, executor_scope, id, root_job_id,
                 workflow_id, workflow_name, workflow_node, workflow_snapshot, workflow_params, mode,
                 execution_user_id, skills, base_branch, skill_pin, skill_hidden, agent_model, gate_fix_rounds,
-                agent_id, agent_snapshot, orchestrator_root_job_id,
+                agent_id, agent_snapshot, orchestrator_root_job_id, request_parent_root_job_id,
                 is_replay, replay_of, replay_overrides, replay_start_revision, replay_start_exact
             )
             select ${orgId}, ${command}, ${createdBy}, ${target.repo}, ${target.executor}, ${target.executorScope ?? USER_SCOPE}, x, x,
@@ -179,7 +155,8 @@ export async function insertJobInTx(
                    ${gateFixRoundsFragment(tx, { orgId, createdBy: executionUser, target, frozen: replayValues.gateFixRounds })},
                    ${target.agent?.id ?? null}::uuid,
                    ${jsonOrNull(sql, target.agent?.snapshot)}::jsonb,
-                   ${target.orchestratorRootJobId ?? null}::uuid,
+                   ${askedBy}::uuid,
+                   ${askedBy}::uuid,
                    ${replayValues.isReplay},
                    ${replayValues.of}::uuid,
                    ${sql.json(replayValues.overrides as never)}::jsonb,
@@ -236,6 +213,8 @@ export interface FollowUpRowInput {
     model?: string | null | undefined;
     /** The task caller's own claim, held by the writing transaction; absent for everyone else. */
     callerClaim?: TaskClaim | undefined;
+    /** The board continues the parent's request (an orchestration wake) instead of starting a new one. */
+    continuation?: boolean | undefined;
 }
 
 /**
@@ -362,7 +341,9 @@ async function defaultOfExecutorlessJob(
 
 /** createFollowUpRow's body, for a caller that already holds a transaction. */
 export async function followUpInTx(tx: TransactionSql, input: FollowUpRowInput): Promise<FollowUpRowResult> {
-    const { orgId, parentId, command, createdBy, idempotency: idem, connectionIds = [], attachmentIds = [] } = input;
+    const { orgId, parentId, command, createdBy, connectionIds = [], attachmentIds = [] } = input;
+    const askedBy = await callerRootOf(tx, orgId, input.callerClaim);
+    const idem = keyOfCaller(input.idempotency, askedBy);
     const admin = adminActs(createdBy, input.admin);
     const admitted = await admitThreadInsert(tx, { orgId, parentId, createdBy, admin, idem });
     if ('answer' in admitted) return admitted.answer;
@@ -370,7 +351,8 @@ export async function followUpInTx(tx: TransactionSql, input: FollowUpRowInput):
     const fallback = await defaultOfExecutorlessJob(tx, orgId, { id: parentId }, createdBy);
     const rows = await tx<{ id: string }[]>`
             with parent as (
-                select id, repo, executor, executor_scope, agent_model, session_id, root_job_id, workflow_name, mode, agent_id, agent_snapshot
+                select id, repo, executor, executor_scope, agent_model, session_id, root_job_id, workflow_name, mode, agent_id, agent_snapshot,
+                       ${requestIdFragment(tx, 'job')} as request_id
                 from job
                 where org_id = ${orgId} and id = ${parentId}
                   and ${terminalFragment(tx)}
@@ -404,13 +386,14 @@ export async function followUpInTx(tx: TransactionSql, input: FollowUpRowInput):
                     end as session_id
                 from parent, root
             )
-            insert into job (org_id, command, created_by, repo, executor, executor_scope, agent_model, parent_job_id, session_id, root_job_id, workflow_name, mode, skill_pin, skill_hidden, agent_id, agent_snapshot)
+            insert into job (org_id, command, created_by, repo, executor, executor_scope, agent_model, parent_job_id, session_id, root_job_id, workflow_name, mode, skill_pin, skill_hidden, agent_id, agent_snapshot, request_parent_root_job_id, request_job_id)
             select ${orgId}, ${command}, ${createdBy}, parent.repo, coalesce(parent.executor, ${fallback?.name ?? null}::text),
                    case when parent.executor is null then ${fallback?.scope ?? null}::text else parent.executor_scope end,
                    coalesce(${input.model ?? null}::text, parent.agent_model), parent.id,
                    coalesce(primary_session.session_id, parent.session_id),
                    parent.root_job_id, parent.workflow_name, parent.mode, '[]'::jsonb, '[]'::jsonb,
-                   parent.agent_id, parent.agent_snapshot
+                   parent.agent_id, parent.agent_snapshot, ${askedBy}::uuid,
+                   case when ${input.continuation === true}::boolean then parent.request_id end
             from parent, root, primary_session
             -- Eligibility is the THREAD's, as a retry's is: a finished parent whose thread
             -- still holds unfinished work, or carries a done on any member, refuses — so a repeat
@@ -491,7 +474,9 @@ export type RetryRowResult = CreatedRef | 'missing' | 'not_finished' | 'task_don
 
 /** createRetryRow's body, for a caller that already holds a transaction. */
 async function retryInTx(tx: TransactionSql, input: RetryRowInput): Promise<RetryRowResult> {
-    const { orgId, id, createdBy, idempotency: idem } = input;
+    const { orgId, id, createdBy } = input;
+    const askedBy = await callerRootOf(tx, orgId, input.callerClaim);
+    const idem = keyOfCaller(input.idempotency, askedBy);
     const admin = adminActs(createdBy, input.admin);
     const admitted = await admitThreadInsert(tx, { orgId, parentId: id, createdBy, admin, idem });
     if ('answer' in admitted) return admitted.answer;
@@ -519,10 +504,11 @@ async function retryInTx(tx: TransactionSql, input: RetryRowInput): Promise<Retr
                 limit 1
             )
             -- The pin is the head's, as the command is: a retry re-runs the head with the versions it was locked to.
-            insert into job (org_id, command, created_by, repo, executor, executor_scope, agent_model, root_job_id, workflow_name, mode, skill_pin, skill_hidden, agent_id, agent_snapshot)
+            insert into job (org_id, command, created_by, repo, executor, executor_scope, agent_model, root_job_id, workflow_name, mode, skill_pin, skill_hidden, agent_id, agent_snapshot, request_parent_root_job_id)
             select ${orgId}, head.command, ${createdBy}, head.repo, coalesce(head.executor, ${fallback?.name ?? null}::text),
                    case when head.executor is null then ${fallback?.scope ?? null}::text else head.executor_scope end,
-                   head.agent_model, head.root_job_id, head.workflow_name, head.mode, head.skill_pin, head.skill_hidden, head.agent_id, head.agent_snapshot
+                   head.agent_model, head.root_job_id, head.workflow_name, head.mode, head.skill_pin, head.skill_hidden, head.agent_id, head.agent_snapshot,
+                   ${askedBy}::uuid
             from named, head
             where ${threadIdleFragment(tx, orgId, 'head.root_job_id')}
             returning id

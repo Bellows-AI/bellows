@@ -18,6 +18,7 @@ import { withClaimAttachments } from './job-store-claim-row.js';
 import { recordRunModel, routedClaimExecutor } from './job-store-claim-executor.js';
 import { recordExecution } from './job-store-provenance.js';
 import { exists, workspacePathFor } from './job-store-rows.js';
+import { requestIdFragment } from './job-store-sql-fragments.js';
 import { decideSkillVisibilityInTx, type HiddenSkill } from './job-store-skill-pin.js';
 import type { JobStoreContext } from './job-store-context.js';
 import { reviewerPrompts } from '../review-prompt.js';
@@ -219,14 +220,15 @@ async function insertReview(
             org_id, command, created_by, repo, executor, executor_scope, id, root_job_id, mode,
             review_of, review_key, review_profile, review_spec, review_revision, review_ref,
             status, claimed_by, lease_token, lease_expires_at, attempts, claim_seq, started_at,
-            review_caller_seq, skill_pin, skill_hidden, execution_user_id, agent_model, is_replay
+            review_caller_seq, skill_pin, skill_hidden, execution_user_id, agent_model, is_replay, request_job_id
         )
         select ${orgId}, ${command}, ${caller.owner_id}, ${caller.repo}, ${caller.executor},
                ${caller.executor_scope ?? USER_SCOPE}, x, x, ${OBJECTIVE_MODE},
                ${caller.id}, ${request.key}, ${spec.name}, ${tx.json(spec as never)}, ${request.revision}, ${request.ref},
                'running', ${caller.claimed_by}, gen_random_uuid(), ${caller.lease_expires_at}, 1, 1, now(),
                ${caller.claim_seq}, '[]'::jsonb, ${tx.json(hidden as never)}, ${caller.owner_id},
-               ${caller.agent_model}, ${caller.is_replay}
+               ${caller.agent_model}, ${caller.is_replay},
+               (select ${requestIdFragment(tx, 'c')} from job c where c.org_id = ${orgId} and c.id = ${caller.id})
         from (select gen_random_uuid() as x) s
     `;
     return (await reviewByKey(tx, orgId, caller.id, request.key))!;

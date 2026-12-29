@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { beforeAll, describe, expect, it } from 'vitest';
-import type { Sql } from 'postgres';
+import type { Sql, TransactionSql } from 'postgres';
 import {
     IDEMPOTENCY_RETENTION_HOURS,
     IdempotencyKeyReusedError,
@@ -13,7 +13,7 @@ import { withoutTransitionGuard } from './fixtures-jobs.js';
 import { jobSlices } from './job-slices.js';
 import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
 import { claimMethods } from '../src/db/jobs/job-store-claim.js';
-import { threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js';
+import { followUpInTx, insertJobInTx, threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js';
 import { titleMethods } from '../src/db/jobs/job-store-title.js';
 import { workerMethods } from '../src/db/jobs/job-store-worker.js';
 
@@ -387,6 +387,211 @@ describe.runIf(enabled)('mutation idempotency (#589)', () => {
             const refused = await store.createRetry(parent.id, stranger, idem('retry', key));
             expect(typeof refused).toBe('string');
         });
+    });
+});
+
+/** A create asked by the task whose thread is `parent`: it runs as `by`, as its owner's own create does. */
+const childOf = async (
+    parent: string,
+    by: string,
+    input: IdempotencyInput
+): Promise<{ id: string; replayed?: boolean }> => {
+    const ref = await store.create('child', by, { ...TARGET, orchestratorRootJobId: parent, idempotency: input });
+    if (typeof ref === 'string') throw new Error(`create refused: ${ref}`);
+    return ref;
+};
+
+const storedKey = async (id: string): Promise<string | null> => {
+    const [row] = await sql<{ idempotency_key: string | null }[]>`select idempotency_key from job where id = ${id}`;
+    return row!.idempotency_key;
+};
+
+describe.runIf(enabled)('per parent task', () => {
+    /** Two coordinators that run as one user. */
+    const twoParents = async () => {
+        const user = await account();
+        const [a, b] = [await createdOk(store, 'parent a', user), await createdOk(store, 'parent b', user)];
+        return { user, a: a.id, b: b.id };
+    };
+
+    it('makes one child per parent for one key', async () => {
+        const { user, a, b } = await twoParents();
+        const input = idem('create', freshKey());
+
+        const first = await childOf(a, user, input);
+        const second = await childOf(b, user, input);
+
+        expect(second.id).not.toBe(first.id);
+        expect([first, second].some((r) => r.replayed)).toBe(false);
+        expect(await childOf(a, user, input)).toEqual({ id: first.id, replayed: true });
+        expect(await childOf(b, user, input)).toEqual({ id: second.id, replayed: true });
+    });
+
+    it('does not conflict with another parent’s different request', async () => {
+        const { user, a, b } = await twoParents();
+        const key = freshKey();
+        const first = await childOf(a, user, idem('create', key, 'fp-a'));
+
+        const second = await childOf(b, user, idem('create', key, 'fp-b'));
+
+        expect(second.id).not.toBe(first.id);
+    });
+
+    it('keeps a person’s key apart from their coordinator’s', async () => {
+        const { user, a } = await twoParents();
+        const input = idem('create', freshKey());
+        const own = await createdOk(store, 'child', user, input);
+
+        const child = await childOf(a, user, input);
+
+        expect(child.id).not.toBe(own.id);
+        expect(child.replayed).toBeUndefined();
+        expect(await createdOk(store, 'child', user, input)).toEqual({ id: own.id, replayed: true });
+    });
+
+    it('expires one parent’s key and still replays the other’s', async () => {
+        const { user, a, b } = await twoParents();
+        const input = idem('create', freshKey());
+        const ofA = await childOf(a, user, input);
+        const ofB = await childOf(b, user, input);
+        await sql`
+            update job set idempotency_at = now() - make_interval(hours => ${IDEMPOTENCY_RETENTION_HOURS + 1})
+            where id = ${ofA.id}
+        `;
+
+        const again = await childOf(a, user, input);
+
+        expect(again.replayed).toBeUndefined();
+        expect([ofA.id, ofB.id]).not.toContain(again.id);
+        expect(await childOf(b, user, input)).toEqual({ id: ofB.id, replayed: true });
+    });
+
+    it('stores a person’s key as sent', async () => {
+        const user = await account();
+        const key = freshKey();
+        expect(await storedKey((await createdOk(store, 'mine', user, idem('create', key))).id)).toBe(key);
+    });
+
+    it('refuses changed input under one parent, and adds no row', async () => {
+        const { user, a } = await twoParents();
+        const key = freshKey();
+        await childOf(a, user, idem('create', key, 'fp-a'));
+        const before = await jobCount();
+
+        await expect(childOf(a, user, idem('create', key, 'fp-b'))).rejects.toBeInstanceOf(IdempotencyKeyReusedError);
+        expect(await jobCount()).toBe(before);
+    });
+
+    it('keeps two keys apart after both parents are removed', async () => {
+        const { user, a, b } = await twoParents();
+        const input = idem('create', freshKey());
+        const children = [await childOf(a, user, input), await childOf(b, user, input)].map((r) => r.id);
+
+        expect(await store.removeThread(a, user)).toMatchObject({ result: 'ok' });
+        expect(await store.removeThread(b, user)).toMatchObject({ result: 'ok' });
+
+        const left = await sql<{ id: string }[]>`select id from job where org_id = ${ORG}`;
+        expect(left.map((row) => row.id).sort()).toEqual([...children].sort());
+    });
+});
+
+describe.runIf(enabled)('a keyed write that never commits', () => {
+    class Aborted extends Error {}
+    const createIn = (tx: TransactionSql, user: string, input: IdempotencyInput) =>
+        insertJobInTx(
+            tx,
+            { sql, orgId: ORG },
+            { command: 'child', createdBy: user, target: { ...TARGET, idempotency: input } }
+        );
+
+    it.each(['create', 'follow-up'] as const)(
+        'leaves no key behind when the transaction rolls back after the insert: %s',
+        async (operation) => {
+            const user = await account();
+            const parent = await createdOk(store, 'first', user);
+            await finish(parent.id);
+            const input = idem(operation, freshKey());
+            const write = (tx: TransactionSql) =>
+                operation === 'create'
+                    ? createIn(tx, user, input)
+                    : followUpInTx(tx, {
+                          orgId: ORG,
+                          parentId: parent.id,
+                          command: 'more',
+                          createdBy: user,
+                          idempotency: input,
+                      });
+            const before = await jobCount();
+
+            let lost: unknown;
+            await expect(
+                sql.begin(async (tx) => {
+                    lost = await write(tx);
+                    throw new Aborted();
+                })
+            ).rejects.toBeInstanceOf(Aborted);
+
+            expect(lost).toMatchObject({ id: expect.any(String) });
+            expect(await jobCount()).toBe(before);
+            const next = await sql.begin(write);
+            expect(next).toEqual({ id: expect.any(String) });
+            expect(await jobCount()).toBe(before + 1);
+        }
+    );
+
+    it('lets a waiting duplicate create the task when the first rolls back', async () => {
+        const user = await account();
+        const input = idem('create', freshKey());
+        let inserted!: () => void;
+        const isInserted = new Promise<void>((resolve) => {
+            inserted = resolve;
+        });
+        let abort!: () => void;
+        const isAborted = new Promise<void>((resolve) => {
+            abort = resolve;
+        });
+        const first = sql
+            .begin(async (tx) => {
+                await createIn(tx, user, input);
+                inserted();
+                await isAborted;
+                throw new Aborted();
+            })
+            .catch((e: unknown) => e);
+        await isInserted;
+        const second = createdOk(store, 'child', user, input);
+        for (;;) {
+            const [row] = await sql<{ n: number }[]>`
+                select count(*)::int as n from pg_stat_activity
+                where datname = current_database() and wait_event_type = 'Lock'
+            `;
+            if (row!.n > 0) break;
+            await new Promise((resolve) => setTimeout(resolve, 10));
+        }
+        abort();
+
+        expect(await first).toBeInstanceOf(Aborted);
+        expect(await second).toEqual({ id: expect.any(String) });
+        expect(await jobCount()).toBe(1);
+    });
+
+    it('rolls back when the backend is terminated before commit', async () => {
+        const user = await account();
+        const input = idem('create', freshKey());
+
+        await expect(
+            sql.begin(async (tx) => {
+                await createIn(tx, user, input);
+                const [backend] = await tx<{ pid: number }[]>`select pg_backend_pid() as pid`;
+                await sql`select pg_terminate_backend(${backend!.pid})`;
+                // The closed connection rejects the transaction; a query of our own would race the closing socket.
+                await new Promise(() => {});
+            })
+        ).rejects.toThrow();
+
+        expect(await jobCount()).toBe(0);
+        expect(await createdOk(store, 'child', user, input)).toEqual({ id: expect.any(String) });
+        expect(await jobCount()).toBe(1);
     });
 });
 
