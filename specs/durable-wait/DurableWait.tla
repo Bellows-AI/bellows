@@ -16,12 +16,13 @@
 (* absence of a stop in the step that commits; a claim and a consume check *)
 (* the stop and the current claim sequence.                                *)
 (*                                                                         *)
-(* Six switches turn a bad rule on, each one invariant (or Fair.cfg):      *)
+(* Seven switches turn a bad rule on, each one invariant (or Fair.cfg):    *)
 (*   BlindCommit      - a replica commits on what it read earlier.         *)
 (*   CountsDeliveries - "all" counts notifications, so a duplicate counts  *)
 (*                      twice.                                             *)
 (*   ClaimIgnoresStop - a claim does not check the stop.                   *)
 (*   StaleConsumes    - an older claim may consume.                        *)
+(*   ConsumeIgnoresStop - a consume does not check the stop.               *)
 (*   TimeoutOverwrites- the deadline rewrites a resolved wait.             *)
 (*   DropsEarly       - a result that arrived before the wait was          *)
 (*                      registered is not seen, by reconciliation either.  *)
@@ -40,7 +41,8 @@ EXTENDS Naturals, FiniteSets
 
 CONSTANTS
     Children, Replicas, MaxClaims,
-    BlindCommit, CountsDeliveries, ClaimIgnoresStop, StaleConsumes, TimeoutOverwrites, DropsEarly
+    BlindCommit, CountsDeliveries, ClaimIgnoresStop, StaleConsumes, ConsumeIgnoresStop,
+    TimeoutOverwrites, DropsEarly
 
 VARIABLES
     child,      \* child -> running, settled (the result is recorded in the same step)
@@ -62,10 +64,11 @@ VARIABLES
     first,      \* history: how and snapshot of the first resolve
     claimedStopped, \* history: a claim was granted after the stop
     staleConsumed,  \* history: a consume by a claim that was not the newest
-    took        \* history: a takeover happened
+    took,       \* history: a takeover happened
+    stoppedConsumed \* history: a continuation was consumed after the stop
 
 vars == <<child, inflight, duped, wst, wmode, whow, snap, post, dcount, rep, parent, seq, live, conts,
-          stop, late, first, claimedStopped, staleConsumed, took>>
+          stop, late, first, claimedStopped, staleConsumed, took, stoppedConsumed>>
 
 Settled == {c \in Children : child[c] = "settled"}
 Readable == IF DropsEarly THEN post ELSE Settled
@@ -102,6 +105,7 @@ TypeOK ==
     /\ stop \in BOOLEAN /\ late \in BOOLEAN
     /\ first.how \in {"-", "complete", "timeout"} /\ first.snap \subseteq Children
     /\ claimedStopped \in BOOLEAN /\ staleConsumed \in BOOLEAN /\ took \in BOOLEAN
+    /\ stoppedConsumed \in BOOLEAN
 
 Init ==
     /\ child = [c \in Children |-> "running"]
@@ -113,6 +117,7 @@ Init ==
     /\ stop = FALSE /\ late = FALSE
     /\ first = [how |-> "-", snap |-> {}]
     /\ claimedStopped = FALSE /\ staleConsumed = FALSE /\ took = FALSE
+    /\ stoppedConsumed = FALSE
 
 ---------------------------------------------------------------------------
 \* The parent parks itself on a wait. It reads the recorded results, not the notifications.
@@ -122,7 +127,7 @@ Register ==
     /\ \E m \in {"all", "any"} : wmode' = m
     /\ parent' = "held"
     /\ UNCHANGED <<child, inflight, duped, whow, snap, post, dcount, rep, seq, live, conts, stop, late, first,
-                   claimedStopped, staleConsumed, took>>
+                   claimedStopped, staleConsumed, took, stoppedConsumed>>
 
 \* A child ends: its result is recorded and a notification is sent.
 Settle(c) ==
@@ -131,7 +136,7 @@ Settle(c) ==
     /\ inflight' = [inflight EXCEPT ![c] = 1]
     /\ post' = IF DropsEarly /\ wst = "pending" THEN post \cup {c} ELSE post
     /\ UNCHANGED <<duped, wst, wmode, whow, snap, dcount, rep, parent, seq, live, conts, stop, late, first,
-                   claimedStopped, staleConsumed, took>>
+                   claimedStopped, staleConsumed, took, stoppedConsumed>>
 
 \* A notification reaches a replica. With no wait pending it finds nothing and is gone.
 Deliver(c) ==
@@ -139,33 +144,33 @@ Deliver(c) ==
     /\ inflight' = [inflight EXCEPT ![c] = @ - 1]
     /\ dcount' = IF CountsDeliveries /\ wst = "pending" THEN dcount + 1 ELSE dcount
     /\ UNCHANGED <<child, duped, wst, wmode, whow, snap, post, rep, parent, seq, live, conts, stop, late, first,
-                   claimedStopped, staleConsumed, took>>
+                   claimedStopped, staleConsumed, took, stoppedConsumed>>
 
 Duplicate(c) ==
     /\ inflight[c] = 1 /\ ~duped[c]
     /\ inflight' = [inflight EXCEPT ![c] = 2]
     /\ duped' = [duped EXCEPT ![c] = TRUE]
     /\ UNCHANGED <<child, wst, wmode, whow, snap, post, dcount, rep, parent, seq, live, conts, stop, late, first,
-                   claimedStopped, staleConsumed, took>>
+                   claimedStopped, staleConsumed, took, stoppedConsumed>>
 
 Lose(c) ==
     /\ inflight[c] > 0
     /\ inflight' = [inflight EXCEPT ![c] = @ - 1]
     /\ UNCHANGED <<child, duped, wst, wmode, whow, snap, post, dcount, rep, parent, seq, live, conts, stop, late,
-                   first, claimedStopped, staleConsumed, took>>
+                   first, claimedStopped, staleConsumed, took, stoppedConsumed>>
 
 \* The deadline passes.
 Tick ==
     /\ ~late
     /\ late' = TRUE
     /\ UNCHANGED <<child, inflight, duped, wst, wmode, whow, snap, post, dcount, rep, parent, seq, live, conts,
-                   stop, first, claimedStopped, staleConsumed, took>>
+                   stop, first, claimedStopped, staleConsumed, took, stoppedConsumed>>
 
 \* A replica reads the wait; its commit comes later.
 ReplicaRead(r) ==
     /\ rep' = [rep EXCEPT ![r] = [go |-> Decide, snap |-> Settled]]
     /\ UNCHANGED <<child, inflight, duped, wst, wmode, whow, snap, post, dcount, parent, seq, live, conts, stop,
-                   late, first, claimedStopped, staleConsumed, took>>
+                   late, first, claimedStopped, staleConsumed, took, stoppedConsumed>>
 
 \* The resolve itself: the wait takes the decision and the snapshot its replica read, and the parent is queued.
 Resolve(r) ==
@@ -177,7 +182,7 @@ Resolve(r) ==
     /\ first' = IF first.how = "-" THEN [how |-> rep[r].go, snap |-> rep[r].snap] ELSE first
     /\ rep' = [rep EXCEPT ![r] = NoRead]
     /\ UNCHANGED <<child, inflight, duped, wmode, post, dcount, seq, live, stop, late, claimedStopped,
-                   staleConsumed, took>>
+                   staleConsumed, took, stoppedConsumed>>
 
 \* Safe: the commit re-checks `pending` and the absence of a stop in the same step.
 ReplicaCommit(r) ==
@@ -196,14 +201,14 @@ Reconcile(r) ==
     /\ conts' = conts + 1
     /\ parent' = IF parent = "held" THEN "queued" ELSE parent
     /\ UNCHANGED <<child, inflight, duped, wmode, post, dcount, rep, seq, live, stop, late, claimedStopped,
-                   staleConsumed, took>>
+                   staleConsumed, took, stoppedConsumed>>
 
 \* Bad rule: the deadline rewrites a wait that already resolved.
 Overwrite ==
     /\ TimeoutOverwrites /\ wst = "resolved" /\ late /\ whow = "complete"
     /\ whow' = "timeout"
     /\ UNCHANGED <<child, inflight, duped, wst, wmode, snap, post, dcount, rep, parent, seq, live, conts, stop,
-                   late, first, claimedStopped, staleConsumed, took>>
+                   late, first, claimedStopped, staleConsumed, took, stoppedConsumed>>
 
 \* The stop fence: a pending wait is cancelled in the same step.
 Stop ==
@@ -211,14 +216,14 @@ Stop ==
     /\ stop' = TRUE
     /\ wst' = IF wst = "pending" THEN "cancelled" ELSE wst
     /\ UNCHANGED <<child, inflight, duped, wmode, whow, snap, post, dcount, rep, parent, seq, live, conts, late,
-                   first, claimedStopped, staleConsumed, took>>
+                   first, claimedStopped, staleConsumed, took, stoppedConsumed>>
 
 \* A stopped parent is retired wherever it was.
 Retire ==
     /\ stop /\ parent /= "stopped"
     /\ parent' = "stopped" /\ live' = {}
     /\ UNCHANGED <<child, inflight, duped, wst, wmode, whow, snap, post, dcount, rep, seq, conts, stop, late, first,
-                   claimedStopped, staleConsumed, took>>
+                   claimedStopped, staleConsumed, took, stoppedConsumed>>
 
 \* A claim, and a takeover of a claim whose runner may still run (a zombie).
 Granted ==
@@ -232,13 +237,13 @@ Claim ==
     /\ parent = "queued"
     /\ Granted
     /\ UNCHANGED <<child, inflight, duped, wst, wmode, whow, snap, post, dcount, rep, conts, stop, late, first,
-                   staleConsumed, took>>
+                   staleConsumed, took, stoppedConsumed>>
 TakeOver ==
     /\ parent = "claimed"
     /\ Granted
     /\ took' = TRUE
     /\ UNCHANGED <<child, inflight, duped, wst, wmode, whow, snap, post, dcount, rep, conts, stop, late, first,
-                   staleConsumed>>
+                   staleConsumed, stoppedConsumed>>
 
 \* The runner is lost: its claim is released and the run is claimable again.
 LoseRunner ==
@@ -246,15 +251,17 @@ LoseRunner ==
     /\ live' = live \ {seq}
     /\ parent' = "queued"
     /\ UNCHANGED <<child, inflight, duped, wst, wmode, whow, snap, post, dcount, rep, seq, conts, stop, late,
-                   first, claimedStopped, staleConsumed, took>>
+                   first, claimedStopped, staleConsumed, took, stoppedConsumed>>
 
 \* A runner takes the continuation and the parent runs again.
 Consume(s) ==
-    /\ s \in live /\ parent = "claimed" /\ ~stop
+    /\ s \in live /\ parent = "claimed"
+    /\ ConsumeIgnoresStop \/ ~stop
     /\ StaleConsumes \/ s = seq
     /\ parent' = "running"
     /\ live' = {}
     /\ staleConsumed' = (staleConsumed \/ s /= seq)
+    /\ stoppedConsumed' = (stoppedConsumed \/ stop)
     /\ UNCHANGED <<child, inflight, duped, wst, wmode, whow, snap, post, dcount, rep, seq, conts, stop, late,
                    first, claimedStopped, took>>
 
@@ -278,6 +285,9 @@ NoClaimAfterStop == ~claimedStopped
 
 \* Only the newest claim consumes.
 ConsumedByCurrent == ~staleConsumed
+
+\* No continuation is consumed once the stop is set, also not by the newest claim.
+NoConsumeAfterStop == ~stoppedConsumed
 
 \* A resolved wait never changes its decision or its snapshot.
 SnapshotFixed == wst = "resolved" => (whow = first.how /\ snap = first.snap)
