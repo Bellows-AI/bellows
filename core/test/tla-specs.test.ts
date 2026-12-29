@@ -101,6 +101,18 @@ const SPECS: Spec[] = [
             'driver/src/reaper.ts',
         ],
     },
+    {
+        dir: 'specs/durable-wait',
+        module: 'DurableWait.tla',
+        mutants: {},
+        models: [
+            'server/src/orchestration/wake-store.ts',
+            'server/src/orchestration/wake-loop.ts',
+            'server/src/db/jobs/caller-claim.ts',
+            'server/src/db/jobs/job-store-claim.ts',
+            'server/src/db/jobs/job-store-run-control.ts',
+        ],
+    },
 ];
 
 /** A full search of a safe config; the mutants stop at their first violation. */
