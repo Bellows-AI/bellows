@@ -13,6 +13,7 @@ const PATH_NOT_ALLOWED = 'This GitHub API path is not served to a task. Do not r
 const NO_APP = 'This gateway holds no GitHub installation for the task, so it serves no GitHub API.';
 
 const REPLAY_READ_ONLY = 'A replay may read GitHub but not write to it. Do not retry.';
+const REVIEW_READ_ONLY = 'A review may read GitHub but not write to it. Do not retry.';
 const READ_METHODS = new Set(['GET', 'HEAD']);
 
 const refuse = (status: number, code: string, message: string): GatewayRefusal => ({
@@ -51,8 +52,10 @@ function apiPathOf({ method, path }: GatewayRequest, repo: string): string | Gat
 export const githubRoute: GatewayRoute = {
     id: 'github',
     resolve: async (request, attempt, deps) => {
-        if (attempt.isReplay && (request.path === GRAPHQL_PATH || !READ_METHODS.has(request.method))) {
-            return refuse(HTTP_FORBIDDEN, ERROR_CODES.FORBIDDEN, REPLAY_READ_ONLY);
+        const readOnly = attempt.review || attempt.isReplay;
+        if (readOnly && (request.path === GRAPHQL_PATH || !READ_METHODS.has(request.method))) {
+            const message = attempt.review ? REVIEW_READ_ONLY : REPLAY_READ_ONLY;
+            return refuse(HTTP_FORBIDDEN, ERROR_CODES.FORBIDDEN, message);
         }
         if (attempt.repo === null) return refuse(HTTP_FORBIDDEN, 'NO_REPO', NO_REPO);
         if (attempt.repo !== attempt.rootRepo) return refuse(HTTP_FORBIDDEN, 'REPO_NOT_ALLOWED', REPO_NOT_ALLOWED);
