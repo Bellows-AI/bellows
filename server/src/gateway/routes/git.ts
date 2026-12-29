@@ -1,4 +1,5 @@
 import { ERROR_CODES } from '@factory-ai/core/contract';
+import { sealedRunOf } from '../../db/attempt-of-gateway-token.js';
 import { pushGuard } from '../git-pkt.js';
 import { type GatewayRefusal, type GatewayRequest, type GatewayRoute, upstreamUrl } from '../gateway-route.js';
 
@@ -66,12 +67,9 @@ export const gitRoute: GatewayRoute = {
             );
         }
         const pushing = call.service === 'git-receive-pack';
-        if (pushing && (attempt.review || attempt.isReplay)) {
-            return refuse(
-                HTTP_FORBIDDEN,
-                ERROR_CODES.FORBIDDEN,
-                attempt.isReplay ? 'A replay may fetch but not push.' : 'A review may fetch but not push.'
-            );
+        const sealed = sealedRunOf(attempt);
+        if (pushing && sealed !== null) {
+            return refuse(HTTP_FORBIDDEN, ERROR_CODES.FORBIDDEN, `A ${sealed} may fetch but not push.`);
         }
         if (pushing && call.endpoint === 'git-receive-pack' && request.headers['content-encoding']) {
             return refuse(HTTP_BAD_REQUEST, ERROR_CODES.BAD_BODY, 'A push body must not be compressed.');

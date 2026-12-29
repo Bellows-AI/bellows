@@ -1,7 +1,7 @@
 /** The claim a driver receives when it takes a job. Types only. */
 
 import type { ClaimAttachment } from './job-store-attachments.js';
-import type { ExecutorType } from '@factory-ai/core/contract';
+import type { AgentAccess, ExecutorType } from '@factory-ai/core/contract';
 import type { HiddenSkill, PinnedSkill } from './job-store-skill-pin.js';
 import type { BellowsConfig } from '../../workspace/bellows.js';
 import type { LastGateReport } from './job-store-job-types.js';
@@ -173,8 +173,13 @@ export interface Claim {
     finishRounds?: number;
     /** The commit a replay run started from, the root's `replay_start_revision`; absent on an ordinary task's claim. */
     replayStartRevision?: string;
-    /** The thread root's recorded start commit (`start_revision`); absent until the first starting sync reports it. */
-    startRevision?: string;
+    /**
+     * The thread root's recorded start commit (`start_revision`); absent until the first starting sync reports it. A
+     * read-only claim always carries it: null says none is recorded, so an absent one is a malformed claim.
+     */
+    startRevision?: string | null;
+    /** The thread's access, present only when it is not `write` (docs/agents.md). */
+    access?: AgentAccess;
     /**
      * The ROOT job's command — `command` itself unless this is a follow-up. The driver's publisher
      * closes the issue it names: the run that publishes is often a follow-up whose own command

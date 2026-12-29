@@ -67,7 +67,9 @@ export function validateWorkerField(raw: unknown): { ok: true; value: string } |
 /** The claim body shared, byte for byte, by the job queue and the worktree-reclaim queue. */
 export function validateClaimBody(
     fields: Record<string, unknown>
-): { ok: true; value: { worker: string; lease: number } } | { ok: false; code: string; message: string } {
+):
+    | { ok: true; value: { worker: string; lease: number; readOnlyRuns: boolean } }
+    | { ok: false; code: string; message: string } {
     const workerResult = validateWorkerField(fields.worker);
     if (!workerResult.ok) return { ok: false, code: ERROR_CODES.BAD_WORKER, message: workerResult.message };
     const lease = leaseSeconds(fields.leaseSeconds);
@@ -78,7 +80,8 @@ export function validateClaimBody(
             message: `leaseSeconds must be an integer 1..${LEASE_SECONDS_MAX}`,
         };
     }
-    return { ok: true, value: { worker: workerResult.value, lease } };
+    // Anything but true is a driver that does not know a read-only run, so it is offered none.
+    return { ok: true, value: { worker: workerResult.value, lease, readOnlyRuns: fields.readOnlyRuns === true } };
 }
 
 export function validateCommandField(raw: unknown): { ok: true; value: string } | { ok: false; message: string } {

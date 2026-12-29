@@ -43,6 +43,7 @@ import type { Sql, TransactionSql } from 'postgres';
 import type { ClaimNamedKey } from '../provider-connection-store.js';
 import { resolveClaimReferences } from './job-store-claim-references.js';
 import type { CreateJobStoreDeps } from './job-store-context.js';
+import { type ExecutorOrigin, executorOriginOf } from './job-store-executor-origin.js';
 
 /** What a profile naming a connection is refused with on a board that wired no connection reader. */
 const CONNECTIONS_UNAVAILABLE_MESSAGE = 'Provider connections are unavailable on this board; the executor cannot run.';
@@ -86,6 +87,9 @@ export interface ResolvedClaimExecutor {
      * did not come from exactly one connection (`keySourceOf`). Recorded on the row (`recordKeySource`).
      */
     keySource: KeySource | null;
+    /** What a read-only claim is built from (`readOnlyExecutorOf`), and whether the refusal may quote the configuration. */
+    origin?: ExecutorOrigin;
+    refusalQuotesConfig?: true;
 }
 
 export interface KeySource {
@@ -294,6 +298,7 @@ export async function resolveClaimExecutor(
             runModel: null,
             runnerClass,
             keySource: null,
+            refusalQuotesConfig: true,
         };
     }
     ({ source, claimEnv } = resolved);
@@ -325,6 +330,7 @@ export async function resolveClaimExecutor(
             runModel: null,
             runnerClass,
             keySource: null,
+            refusalQuotesConfig: true,
         };
     // What the connection replaced travels EMPTY, judged only now so the checks above never see a blank as a member's
     // credential: the driver forwards its own `RUNNER_ENV` under these names, and the claim's name wins over it.
@@ -340,6 +346,12 @@ export async function resolveClaimExecutor(
         runModel,
         runnerClass,
         keySource: keySourceOf(selectedKey, ownConfig),
+        origin: executorOriginOf({
+            config: ownConfig,
+            provider: fields?.provider ?? null,
+            chosenModel: row.agent_model,
+            storedPaths,
+        }),
     };
 }
 

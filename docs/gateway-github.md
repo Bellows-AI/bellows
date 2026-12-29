@@ -28,7 +28,7 @@ The gateway routes that carry GitHub traffic (git over HTTPS and the GitHub API)
 - **A runner holds no GitHub token for git**: github.com is rewritten to the gateway and the helper answers the gateway token for its origin only. `driver/test/git-gateway-credential.test.ts`
 - A GitHub route mints its upstream credential inside the gateway and never returns it to a client.
 - **The gateway's GitHub token never leaves the gateway**: it is minted per installation and repository (on a `GITHUB_PAT` board it is the PAT itself), sent upstream only, and scrubbed from an error body. `server/test/gateway.git.test.ts`
-- **A push is checked before upstream sees it**: branch creates and updates only; a delete, tag, certificate, compressed or malformed command list, and a review's push are refused. `server/test/gateway.git-refs.test.ts`
-- **A review and a replay only read the GitHub API**: GET and HEAD are served; every other method and all of GraphQL are refused before a token is minted. `server/test/gateway.github-route.test.ts`
+- **A push is checked before upstream sees it**: branch creates and updates only; a delete, tag, certificate, compressed or malformed command list, and the push of a review, a replay or a read-only run are refused. `server/test/gateway.git-refs.test.ts`
+- **A review, a replay and a read-only run only read the GitHub API**: GET and HEAD are served; every other method and all of GraphQL are refused before a token is minted. `server/test/gateway.github-route.test.ts`
 - Stated limit: any branch of the own repository is pushable, force and default branch included; branch protection is GitHub's — `server/src/gateway/git-pkt.ts`.
 - **The lanes' git reaches GitHub only through the gateway**: the lane origin logs a minted credential only for a request the gateway forwarded. `server/test/test-jobs.harness.test.ts`

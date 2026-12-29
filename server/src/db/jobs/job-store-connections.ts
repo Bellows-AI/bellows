@@ -4,10 +4,11 @@
  * The stores they call are `connection-bindings.ts`; this file is only where the job store's rows meet them.
  */
 
+import { threadAccess } from './job-store-read-only.js';
 import type { JobStoreContext } from './job-store-context.js';
 import type { JobActionStore } from './job-store-action-types.js';
 import type { Fragment, Sql, TransactionSql } from 'postgres';
-import { type DeploymentMode, subscriptionTokenAllowed } from '@factory-ai/core/contract';
+import { type AgentAccess, type DeploymentMode, subscriptionTokenAllowed } from '@factory-ai/core/contract';
 import { requiredProviders } from '@factory-ai/core/integrations';
 import { providerUnavailable } from './job-store-sql-fragments.js';
 import { orgActiveForClaim } from '../org-status.js';
@@ -84,6 +85,7 @@ export async function addFollowUpBindings(
 ): Promise<void> {
     const { orgId, rootJobId, createdBy, connectionIds } = args;
     if (connectionIds.length === 0) return;
+    if ((await threadAccess(tx, orgId, rootJobId)) !== 'write') throw new ConnectionRefusedError('not-authorized');
     if (createdBy === null) throw new ConnectionRefusedError('not-authorized');
     const [root] = await tx<{ binding_revision: number }[]>`
         select binding_revision from job where org_id = ${orgId} and id = ${rootJobId}
@@ -233,6 +235,8 @@ export async function rowHeld(
         select ${heldByProvider(ctx, tx as unknown as Sql, 'j')} as held
         from job j where j.org_id = ${ctx.orgId} and j.id = ${row.id}`;
     if (held?.held) return true;
+    // A read-only run uses no connection: it is not held for one, and its claim refuses a skill that needs one.
+    if ((await threadAccess(tx, ctx.orgId, row.rootJobId)) !== 'write') return false;
     return recordUnboundRequirements(tx, ctx.orgId, row.rootJobId);
 }
 
@@ -262,7 +266,9 @@ export async function recordUnboundRequirements(
     return true;
 }
 
-export type RequireConnectionResult = { result: 'ok'; answer: RuntimeAnswer } | { result: 'lost' | 'missing' };
+export type RequireConnectionResult =
+    | { result: 'ok'; answer: RuntimeAnswer }
+    | { result: 'lost' | 'missing' | 'read_only' };
 
 /**
  * requireConnection's body: the running attempt asks for a provider. Lock order: the asker's own running
@@ -284,6 +290,7 @@ export async function requireConnectionRow(
             const [known] = await tx<{ id: string }[]>`select id from job where org_id = ${orgId} and id = ${id}`;
             return { result: known ? 'lost' : 'missing' } as const;
         }
+        if ((await threadAccess(tx, orgId, held.root_job_id)) !== 'write') return { result: 'read_only' } as const;
         const answer = await requireAtRuntimeInTx(tx, {
             orgId,
             rootJobId: held.root_job_id,
@@ -335,9 +342,11 @@ export interface ClaimConnections {
 export async function claimConnectionsInTx(
     tx: TransactionSql,
     { orgId, rootJobId }: { orgId: string; rootJobId: string },
-    job: { id: string; claim_seq: string },
+    job: { id: string; claim_seq: string; access: AgentAccess },
     takeover: boolean
 ): Promise<ClaimConnections> {
+    // A read-only run uses no connection, so there is no choice about one to tell it.
+    if (job.access !== 'write') return { dismissed: [], outcomes: [] };
     const claimSeq = Number(job.claim_seq);
     // An ordinary re-claim of an answered requirement means the run was released some other way: nothing is owed.
     if (!takeover) {

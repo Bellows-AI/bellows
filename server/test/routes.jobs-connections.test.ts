@@ -259,6 +259,14 @@ describe('POST /api/jobs/:id/requirements (the runner asks for a connection)', (
         expect(missing.statusCode).toBe(HTTP_NOT_FOUND);
     });
 
+    it('refuses a read-only run 403', async () => {
+        const refused = await ask((await bootWorker({ result: 'read_only' })).instance, {
+            leaseToken: TOKEN,
+            provider: 'jira',
+        });
+        expect([refused.statusCode, refused.json().code]).toEqual([403, 'FORBIDDEN']);
+    });
+
     it('answers a store that throws 503, never a verdict', async () => {
         const { instance } = await bootWorker(storeOutage('database down'));
         const res = await ask(instance, { leaseToken: TOKEN, provider: 'jira' });

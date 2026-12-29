@@ -306,6 +306,8 @@ export interface ClaimRefusal {
  */
 export interface ClaimOptions {
     takeoverOnly?: boolean;
+    /** The driver knows a read-only run; without it none is offered, a takeover included. */
+    readOnlyRuns?: boolean;
     refusal?: ClaimRefusal;
 }
 

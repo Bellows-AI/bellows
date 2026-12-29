@@ -17,6 +17,11 @@ export const AGENT_ENUM_VALUE_LIMIT = 64;
 export const AGENT_PARAM_MAP_VALUE_LIMIT = 512;
 export const AGENT_PARAM_TYPES = ['string', 'integer', 'boolean', 'enum'] as const;
 export type AgentParamType = (typeof AGENT_PARAM_TYPES)[number];
+/** What an agent's runs may do outside their own checkout: `read` gives them nothing that can write (docs/agents.md). */
+export const AGENT_ACCESSES = ['write', 'read'] as const;
+export type AgentAccess = (typeof AGENT_ACCESSES)[number];
+export const isAgentAccess = (value: unknown): value is AgentAccess =>
+    typeof value === 'string' && (AGENT_ACCESSES as readonly string[]).includes(value);
 /** Server-derived by the invoking channel, never read off a request body. `linear_comment` is reserved. */
 export const AGENT_INVOCATION_SOURCES = ['api', 'github_action', 'github_comment', 'ui', 'linear_comment'] as const;
 export type AgentInvocationSource = (typeof AGENT_INVOCATION_SOURCES)[number];

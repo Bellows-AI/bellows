@@ -29,6 +29,7 @@ const PATH_REFUSED = 'The path is not allowed.';
 const OPERATION_REQUIRED = 'The request must name a known operation in x-factory-operation.';
 const ATTEMPT_REFUSED =
     'This attempt may not use this connection: it is no longer running, or its task is no longer authorized. Do not retry.';
+const READ_ONLY_REFUSED = 'A read-only run uses no connection. Do not retry.';
 const REPLAY_REFUSED = 'A replay uses no connection. Do not retry.';
 const NOT_PERMITTED = 'This connection may not be used by this task. Do not retry.';
 const REQUIRED = 'This task needs this connection connected or reconnected by its owner. Do not retry.';
@@ -78,9 +79,11 @@ function namedBy(spec: ConnectionRouteSpec, request: GatewayRequest): Named | Ga
     return { connectionId: parsed[1] as string, rest: parsed[2] as string, required };
 }
 
-/** An attempt that may use no connection: a replay, a reviewer, or one with no execution user; else null. */
+/** An attempt that may use no connection: a replay, a read-only run, a reviewer, or one with no execution user; else null. */
 function barredAttempt(attempt: GatewayAttempt): GatewayRefusal | null {
     if (attempt.isReplay) return refusal(HTTP_FORBIDDEN, ERROR_CODES.CONNECTION_NOT_AUTHORIZED, REPLAY_REFUSED);
+    // Reads too: the operation name is the client's own header, so a read cannot be told from a write.
+    if (attempt.readOnlyRun) return refusal(HTTP_FORBIDDEN, ERROR_CODES.CONNECTION_NOT_AUTHORIZED, READ_ONLY_REFUSED);
     // A reviewer never uses a managed connection (the broker's lease check excluded review rows too).
     if (attempt.review || attempt.executionUserId === null) {
         return refusal(HTTP_FORBIDDEN, ERROR_CODES.CONNECTION_NOT_AUTHORIZED, ATTEMPT_REFUSED);

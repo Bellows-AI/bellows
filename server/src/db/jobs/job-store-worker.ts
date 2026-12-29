@@ -14,6 +14,7 @@ import type { EvidencePolicy } from '../evidence-policy.js';
 import { type RequireConnectionResult, requireConnectionRow } from './job-store-connections.js';
 import { enforceCompletionPolicy } from './job-store-evidence.js';
 import { createTally, type OutcomeTally } from './job-store-outcome-tally.js';
+import { ignoresPublication } from './job-store-read-only.js';
 import { recordReportedSession, recordRunEnvironment, type SessionEvidence } from './job-store-provenance.js';
 import { answeredQuestionsOf } from './job-store-questions.js';
 import { fingerprintOf, missedSettle, recordReceipt, type SettleKey } from './job-store-receipts.js';
@@ -676,6 +677,7 @@ async function maybeRecordPublicationAndClose(
 ): Promise<void> {
     const { rootJobId, jobRepo, publication } = verdict;
     if (!(publication && ctx.prs && publication.repo === jobRepo)) return;
+    if (await ignoresPublication(tx, ctx.orgId, rootJobId)) return;
     await waitAdvisoryXactLock(tx, prLockKey(ctx.orgId, publication.repo, publication.prNumber));
     await maybeRecordPublication(tx, ctx.prs, verdict);
     await linkPublishedPrInTx(tx, ctx.orgId, { rootJobId, repo: publication.repo, prNumber: publication.prNumber });

@@ -200,6 +200,8 @@ function stubStore(
     options: {
         fail?: boolean;
         claim?: Claim | null;
+        /** Every claim call the store received, its arguments whole. */
+        claimed?: unknown[][];
         verdict?: LeaseResult;
         interruptExhausted?: boolean;
         /** The terminality answer the store computes at the verdict moment, on the 'ok' path. */
@@ -366,8 +368,9 @@ function stubStore(
             stub.markedDone.push({ id, doneBy: doneBy ?? null });
             return options.done ?? { status: 'succeeded', doneAt: '2026-08-21T12:10:00.000Z' };
         },
-        async claim() {
+        async claim(...args: unknown[]) {
             boom();
+            options.claimed?.push(args);
             return options.claim ?? null;
         },
         async demand() {
@@ -1438,6 +1441,21 @@ describe('POST /api/jobs/claim', () => {
     // The claim's env is the board's business, resolved in the store, and the route must not
     // reshape it — the driver forwards exactly what it is handed. The route reshapes only a Claude Code claim that
     // carries a gateway token (`withoutModelRoute`).
+    it('tells the store whether the driver knows a read-only run: only an explicit true does', async () => {
+        for (const [said, told] of [
+            [{ readOnlyRuns: true }, true],
+            [{}, false],
+            [{ readOnlyRuns: false }, false],
+            [{ readOnlyRuns: 'true' }, false],
+            [{ readOnlyRuns: 1 }, false],
+        ] as const) {
+            const claimed: unknown[][] = [];
+            const instance = await harnessWith(stubStore({ claim, claimed }));
+            await post(instance, '/api/jobs/claim', { worker: 'w1', leaseSeconds: 300, ...said });
+            expect(claimed).toEqual([['w1', 300, expect.objectContaining({ readOnlyRuns: told })]]);
+        }
+    });
+
     it('passes a resolved environment through verbatim', async () => {
         const withEnv: Claim = { ...claim, env: { CORE: 'value', SECRET: 'value' } };
         const instance = await harnessWith(stubStore({ claim: withEnv }));

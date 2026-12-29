@@ -566,3 +566,39 @@ describe('claimPromptInput: repository-free', () => {
         expect(claimPromptInput({ ...row, repo: 'acme/web' }, null, undefined).repoless).toBe(false);
     });
 });
+
+describe('a read-only run', () => {
+    const READ_ONLY = { ...OBJECTIVE, readOnly: true };
+
+    it('is told it can write nothing outside its checkout, and how to read GitHub', () => {
+        const prompt = resolveMasterPrompt(READ_ONLY) ?? '';
+        expect(prompt).toContain('This is a read-only run');
+        expect(prompt).toContain('gh api repos/<owner>/<repo>/pulls/<number>');
+        expect(prompt).toContain('GraphQL is refused');
+        expect(prompt).toContain('FACTORY_BLOCKED');
+        // Nothing of the ordinary turn's permissions, nor of the gates and image a read-only run does not have.
+        for (const absent of ['You may push', 'factory-pr-land', 'factory-exec', 'declared gates']) {
+            expect([absent, prompt.includes(absent)]).toEqual([absent, false]);
+        }
+        expect(resolveTurnContext(READ_ONLY)).toBe(
+            'Factory turn context\n- Factory-managed capabilities: (none declared for this run)'
+        );
+    });
+
+    it('keeps those rules on a replay of it', () => {
+        expect(resolveMasterPrompt({ ...READ_ONLY, isReplay: true })).toBe(resolveMasterPrompt(READ_ONLY));
+    });
+
+    it('is what a claimed row with read access resolves to, and a row with write access does not', () => {
+        const row = {
+            mode: OBJECTIVE.mode,
+            workflow_node: null,
+            workflow_name: null,
+            skills: [],
+            command: 'x',
+            repo: 'acme/web',
+        };
+        expect(claimPromptInput({ ...row, access: 'read' }, null, undefined).readOnly).toBe(true);
+        expect('readOnly' in claimPromptInput({ ...row, access: 'write' }, null, undefined)).toBe(false);
+    });
+});

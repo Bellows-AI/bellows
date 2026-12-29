@@ -40,9 +40,9 @@ database-free through the in-memory stores in `server/test/helpers*.ts`.
 - **Versioned migrations run before repeatable ones; `*.repeatable.sql` files are re-applied every boot** and skipped when `schema_migrations` holds a versioned
   file this build does not ship. Every repeatable change, a revert included, ships a new no-op marker, the newest
   named after the repeatables' hash (`090_views_<hash>.sql`). `core/test/migrations.sql.test.ts`.
-- **A release only expands; a contract waits a release.** A drop, rename, type change, `set not null` or rejecting
-  trigger lands at least one release after the last code touching the object: an older pod runs against the newer
-  schema mid-rollout and after a rollback. `server/test-db/migrate.concurrency.test.ts`.
+- **A release only expands; a contract waits a release.** A drop, rename, type change, `set not null` or rejecting trigger
+  lands at least one release after the last code touching the object: an older pod runs against the newer schema. The one
+  exception, `199_read_only_runs.sql`, rejects only rows an older release cannot make. `server/test-db/migrate.concurrency.test.ts`.
 - **The schema names no extension.** `metric_point` is `partition by range (time)` with a single DEFAULT partition; removing it breaks every write, and every unique index must keep `time`.
 - **Migrations run under one advisory xact lock** (`MIGRATION_LOCK_KEY`), are not awaited before `listen()`, and
   retry with backoff; stores degrade until `ready`. `server/test-db/migrate.concurrency.test.ts`.

@@ -31,6 +31,7 @@ export const GATEWAY_TEST_ATTEMPT: GatewayAttempt = {
     claimSeq: 1,
     review: false,
     isReplay: false,
+    readOnlyRun: false,
     agent: false,
 };
 

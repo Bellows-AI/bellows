@@ -67,6 +67,7 @@ export {
     isModelProvider,
     missingProviderSecretMessage,
     MODEL_PROVIDERS,
+    OPENCODE_PREFIX,
     modelFitsProvider,
     modelKeyRequired,
     NO_MODEL_MESSAGE,
@@ -185,6 +186,7 @@ export type {
 } from '../gate-result.js';
 export { describeGateResult, parseGateResult } from '../gate-result.js';
 export {
+    AGENT_ACCESSES,
     AGENT_DESCRIPTION_LIMIT,
     AGENT_ENUM_MAX_VALUES,
     AGENT_ENUM_VALUE_LIMIT,
@@ -203,8 +205,16 @@ export {
     AGENT_SLUG,
     agentParamNamesOf,
     agentPlaceholdersOf,
+    isAgentAccess,
 } from '../agents.js';
-export type { AgentInvocationSource, AgentParam, AgentParamType, AgentView, AgentWrite } from '../agents.js';
+export type {
+    AgentAccess,
+    AgentInvocationSource,
+    AgentParam,
+    AgentParamType,
+    AgentView,
+    AgentWrite,
+} from '../agents.js';
 export {
     AGENT_INPUT_MAX_KEYS,
     AGENT_TRUNCATION_MARKER,

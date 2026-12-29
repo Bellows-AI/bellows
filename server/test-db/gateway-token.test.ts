@@ -115,6 +115,7 @@ describe.skipIf(!enabled)('gateway token', () => {
             claimSeq: claim.claimSeq,
             review: false,
             isReplay: false,
+            readOnlyRun: false,
             agent: false,
         });
     });
@@ -153,6 +154,7 @@ describe.skipIf(!enabled)('gateway token', () => {
             ok: true,
             jobId: replayId,
             isReplay: true,
+            readOnlyRun: false,
         });
         const plainId = await craft();
         const plainClaim = await store.claim('w2', LEASE_SECONDS);
@@ -161,6 +163,7 @@ describe.skipIf(!enabled)('gateway token', () => {
             ok: true,
             jobId: plainId,
             isReplay: false,
+            readOnlyRun: false,
         });
     });
 

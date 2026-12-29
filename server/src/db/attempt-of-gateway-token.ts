@@ -16,12 +16,21 @@ export interface GatewayAttempt {
     review: boolean;
     /** A replay (`job.is_replay` on the row or its thread root): the sealed scope, refused every write (docs/gateway.md). */
     isReplay: boolean;
+    /** The thread root's access is not `write` (`job.access`): what the board hands the run cannot write (docs/gateway-security.md). */
+    readOnlyRun: boolean;
     /** A saved agent started the thread (`job.agent_id` on its root), so every run of it is an agent's. */
     agent: boolean;
 }
 
 /** A refusal: `pending` is a current claim whose lease lapsed on a running job (retry), else terminal. */
 export type GatewayAttemptCheck = GatewayAttempt | { ok: false; pending: boolean };
+
+/** What an attempt that may read its repository and GitHub but write to neither is called; null for one that may write. */
+export function sealedRunOf(attempt: Pick<GatewayAttempt, 'review' | 'isReplay' | 'readOnlyRun'>): string | null {
+    if (attempt.review) return 'review';
+    if (attempt.isReplay) return 'replay';
+    return attempt.readOnlyRun ? 'read-only run' : null;
+}
 
 export type AttemptOfGatewayToken = (token: string) => Promise<GatewayAttemptCheck>;
 
@@ -35,6 +44,7 @@ interface Row {
     claim_seq: string | number;
     review: unknown;
     replay_scope: unknown;
+    read_only_run: unknown;
     agent: unknown;
     current: unknown;
     running: unknown;
@@ -68,6 +78,7 @@ export function createAttemptOfGatewayToken({
             select t.org_id, t.job_id, t.root_job_id, j.repo, root.repo as root_repo, root.execution_user_id,
                    j.claim_seq, (j.review_of is not null) as review,
                    (j.is_replay or root.is_replay) as replay_scope,
+                   (root.access <> 'write') as read_only_run,
                    (root.agent_id is not null) as agent,
                    coalesce(j.claim_seq = t.claim_seq, false) as current,
                    (coalesce(j.status = 'running', false) and j.finished_at is null and j.cancel_requested_at is null
@@ -84,9 +95,10 @@ export function createAttemptOfGatewayToken({
         `;
         const row = rows[0];
         if (!row) return { ok: false, pending: false };
-        const [review, isReplay, agent, current, running, live] = [
+        const [review, isReplay, readOnlyRun, agent, current, running, live] = [
             flag(row.review),
             flag(row.replay_scope),
+            flag(row.read_only_run),
             flag(row.agent),
             flag(row.current),
             flag(row.running),
@@ -104,6 +116,7 @@ export function createAttemptOfGatewayToken({
                 claimSeq: Number(row.claim_seq),
                 review,
                 isReplay,
+                readOnlyRun,
                 agent,
             };
         }

@@ -12,7 +12,16 @@ import { bad } from '../helpers.js';
 import { guard } from '../../error-handler.js';
 import { repoReason } from '../../repo-label.js';
 import { isBranchField } from './job-field-validation.js';
-import { CONTROL_BODY_LIMIT, HTTP_OK, INT4_MAX, leaseLost, notFoundJob, PR_URL, PR_URL_LIMIT } from './job-limits.js';
+import {
+    CONTROL_BODY_LIMIT,
+    HTTP_OK,
+    INT4_MAX,
+    leaseLost,
+    notFoundJob,
+    PR_URL,
+    PR_URL_LIMIT,
+    refuseReadOnlyRun,
+} from './job-limits.js';
 import { resolveLeasedRoute } from '../route-guards.js';
 
 /** The operation a write names, field by field, or the reason it is refused. */
@@ -68,6 +77,7 @@ export async function handlePrOperation(orgs: OrgRegistry, request: FastifyReque
     if (!written.ok) return reply;
     if (written.value.result === 'missing') return notFoundJob(reply);
     if (written.value.result === 'lost') return leaseLost(reply);
+    if (written.value.result === 'read_only') return refuseReadOnlyRun(reply);
     return reply.code(HTTP_OK).send({ id, operationId: checked.value.operationId });
 }
 

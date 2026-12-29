@@ -9,7 +9,7 @@
  * removal all reach the reviews (`job-store-thread-actions.ts`, `job-store-run-control.ts`, `job-store-worker.ts`).
  */
 
-import { OBJECTIVE_MODE, USER_SCOPE, type JobMode } from '@factory-ai/core/contract';
+import { type AgentAccess, OBJECTIVE_MODE, USER_SCOPE, type JobMode } from '@factory-ai/core/contract';
 import type { TransactionSql } from 'postgres';
 import { readReviewEvidence } from './job-store-evidence.js';
 import { LEASE_EXPIRED_REASON } from './job-store-run-control.js';
@@ -311,6 +311,7 @@ interface ReviewClaimRow {
     mode: JobMode;
     review_spec: ReviewerSpec;
     review_ref: string;
+    access: AgentAccess;
     skill_hidden: HiddenSkill[];
     resumes_interrupted: boolean;
 }
@@ -330,7 +331,7 @@ async function reviewClaim(ctx: JobStoreContext, tx: TransactionSql, reviewId: s
         select id, command, attempts, max_attempts, claim_seq, lease_token, ingest_token, lease_expires_at,
                execution_user_id as run_as,
                session_id, repo, parent_job_id, executor, executor_scope, agent_model, workflow_node,
-               workflow_name, mode, review_spec, review_ref, skill_hidden,
+               workflow_name, mode, review_spec, review_ref, skill_hidden, access,
                (session_id is not null
                 and coalesce((interruptions -> -1 ->> 'claimSeq')::bigint = claim_seq - 1, false))
                    as resumes_interrupted

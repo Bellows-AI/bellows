@@ -499,3 +499,27 @@ describe('GET /api/attachments/limits', () => {
         );
     });
 });
+
+describe('a member’s attachment routes', () => {
+    it('refuse a run’s lease and gateway token', async () => {
+        const { instance, cookie, rows } = await boot();
+        expect((await post(instance, cookie.owner, pngBytes())).statusCode).toBeLessThan(300);
+        const id = rows()[0]!.id;
+        for (const token of [crypto.randomUUID(), `gwt_ro_${'A'.repeat(43)}`, `gwt_${'A'.repeat(43)}`]) {
+            for (const [method, url] of [
+                ['GET', `/api/attachments/${id}`],
+                ['GET', `/api/attachments/${id}/content`],
+                ['DELETE', `/api/attachments/${id}`],
+                ['POST', '/api/attachments'],
+            ] as const) {
+                const response = await instance.inject({
+                    method,
+                    url,
+                    headers: { authorization: `Bearer ${token}`, 'x-factory-gateway-token': token },
+                });
+                expect([method, url, response.statusCode]).toEqual([method, url, 401]);
+            }
+        }
+        expect(rows()).toHaveLength(1);
+    });
+});

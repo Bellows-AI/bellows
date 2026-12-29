@@ -8,7 +8,7 @@ import type { OrgRegistry } from '../../orgs.js';
 import { bad } from '../helpers.js';
 import { guard } from '../../error-handler.js';
 import { resolveJobRoute, resolveLeasedRoute } from '../route-guards.js';
-import { HTTP_CONFLICT, HTTP_OK, leaseLost, notFoundJob } from './job-limits.js';
+import { HTTP_CONFLICT, HTTP_OK, leaseLost, notFoundJob, refuseReadOnlyRun } from './job-limits.js';
 
 /** The runtime connection requirement: the runner's ask and the owner's dismissal. */
 const TARGET = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,252}$/;
@@ -35,6 +35,7 @@ export async function handleRequirement(orgs: OrgRegistry, request: FastifyReque
         () => store.requireConnection(id, leaseToken, provider, target)
     );
     if (!asked.ok) return reply;
+    if (asked.value.result === 'read_only') return refuseReadOnlyRun(reply);
     if (asked.value.result !== 'ok') return asked.value.result === 'missing' ? notFoundJob(reply) : leaseLost(reply);
     return reply.code(HTTP_OK).send({ answer: asked.value.answer });
 }

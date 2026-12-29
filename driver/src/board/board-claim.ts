@@ -90,7 +90,8 @@ const TYPED: Record<string, Check> = {
     runnerClass: orNull(isString),
     gatewayToken: isString,
     replayStartRevision: isString,
-    startRevision: isString,
+    // An unknown access is never taken for `write`.
+    access: (value) => value === 'write' || value === 'read',
     env: isStringMap,
     gitIdentity: (value) => isRecord(value) && isString(value.name) && isString(value.email),
     gateEnv: isStringMap,
@@ -105,6 +106,24 @@ const TYPED: Record<string, Check> = {
     gates: orNull((value) => isRecord(value) && isString(value.image) && Array.isArray(value.gates)),
 };
 
+const FULL_SHA = /^[0-9a-f]{40}$/;
+
+/**
+ * The fields whose meaning depends on the access. A read-only claim always says its start commit, null while none is
+ * recorded, and never publishes; on any other claim an absent start commit says the same and null is malformed.
+ */
+function malformedByAccess(raw: Record<string, unknown>): string[] {
+    const { access, startRevision, publish } = raw;
+    if (access !== 'read') return startRevision === undefined || isString(startRevision) ? [] : ['startRevision'];
+    const pinned = startRevision === null || (typeof startRevision === 'string' && FULL_SHA.test(startRevision));
+    return [...(pinned ? [] : ['startRevision']), ...(publish === false ? [] : ['publish'])];
+}
+
+/** The claim's access, a field of `BoardJob`: `read` is a run that holds nothing that can write outside its checkout. Absent is `write`. */
+export interface ClaimAccess {
+    access?: 'write' | 'read';
+}
+
 /** A claim read off the wire: the job, or the names of the fields that make it malformed. */
 export type ParsedClaim = { claim: BoardJob } | { malformed: string[] };
 
@@ -118,11 +137,12 @@ export function parseClaim(raw: unknown): ParsedClaim {
         ...Object.entries(REQUIRED).filter(([name, check]) => !check(raw[name])),
         ...Object.entries(TYPED).filter(([name, check]) => raw[name] !== undefined && !check(raw[name])),
     ].map(([name]) => name);
+    if (!malformed.includes('access')) malformed.push(...malformedByAccess(raw));
     return malformed.length > 0 ? { malformed } : { claim: claimOf(raw as Partial<BoardJob>) };
 }
 
 /** A claim off the wire, read into the shape the loop works with: every optional field defaulted or dropped. */
-export function claimOf(wire: Partial<BoardJob>): BoardJob {
+export function claimOf(wire: Omit<Partial<BoardJob>, 'startRevision'> & { startRevision?: string | null }): BoardJob {
     // Destructured out rather than left in the base spread: an invalid (non-array) value
     // must not survive under exactOptionalPropertyTypes, which refuses assigning
     // `undefined` to this optional property directly — the conditional spread below is
@@ -137,6 +157,7 @@ export function claimOf(wire: Partial<BoardJob>): BoardJob {
         skillHidden,
         orgKey,
         finishRounds,
+        startRevision,
         ...claimed
     } = wire;
     const plan = servicePlanOf(services);
@@ -150,6 +171,8 @@ export function claimOf(wire: Partial<BoardJob>): BoardJob {
         ...connectionOutcomesOf(connectionOutcomes),
         ...knownTurnContext(turnContext),
         ...(typeof orgKey === 'string' && orgKey.length > 0 ? { orgKey } : {}),
+        // Null, which only a read-only claim may say, is no recorded commit.
+        ...startRevisionOf(startRevision),
         // The round cap: a non-negative integer or absent (unknown), never defaulted to 0.
         ...(typeof finishRounds === 'number' && Number.isSafeInteger(finishRounds) && finishRounds >= 0
             ? { finishRounds }
@@ -169,6 +192,9 @@ export function claimOf(wire: Partial<BoardJob>): BoardJob {
         env: claimed.env ?? {},
     };
 }
+
+const startRevisionOf = (value: unknown): { startRevision?: string } =>
+    typeof value === 'string' ? { startRevision: value } : {};
 
 /** The claim's reviewer profile names, or nothing: an empty or malformed list reads as no reviewer. */
 function reviewerProfilesOf(value: unknown): { reviewerProfiles?: readonly string[] } {

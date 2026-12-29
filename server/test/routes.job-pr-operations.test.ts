@@ -19,7 +19,7 @@ const TOKEN = '22222222-2222-4222-8222-222222222222';
 const OPERATION = '88888888-8888-4888-8888-888888888888';
 
 type Written = Parameters<PrOperationStore['writePrOperation']>;
-type Answer = 'ok' | 'lost' | 'missing';
+type Answer = 'ok' | 'lost' | 'missing' | 'read_only';
 
 const FIELDS = {
     operationId: OPERATION,
@@ -95,6 +95,7 @@ describe('POST /api/jobs/:id/pr-operation', () => {
     it.each([
         ['missing', 404, 'NOT_FOUND'],
         ['lost', 409, 'LEASE_LOST'],
+        ['read_only', 403, 'FORBIDDEN'],
     ] as const)('answers %s as %i with code %s', async (answer, status, code) => {
         const res = await post(await harnessWith(stubStore(answer).store), good);
         expect(res.statusCode).toBe(status);

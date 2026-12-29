@@ -83,6 +83,38 @@ describe('parseClaim', () => {
         expect(malformedOf({ ...WIRE, [field]: value })).toEqual([field]);
     });
 
+    const READ = { ...WIRE, access: 'read', publish: false };
+
+    it('keeps the access of a read-only claim, whose missing pin is said and never sent as text', () => {
+        const pinned = parseClaim({ ...READ, startRevision: 'a'.repeat(40) });
+        expect('claim' in pinned && [pinned.claim.access, pinned.claim.startRevision]).toEqual([
+            'read',
+            'a'.repeat(40),
+        ]);
+        const open = parseClaim({ ...READ, startRevision: null });
+        expect('claim' in open && [open.claim.access, 'startRevision' in open.claim]).toEqual(['read', false]);
+        const plain = parseClaim(WIRE);
+        expect('claim' in plain && 'access' in plain.claim).toBe(false);
+    });
+
+    it('an unknown access value, or a read-only claim without startRevision, is malformed', () => {
+        for (const access of ['admin', 'READ', '', null, true, 1]) {
+            expect([access, malformedOf({ ...READ, access, startRevision: null })]).toEqual([access, ['access']]);
+        }
+        expect(malformedOf(READ)).toEqual(['startRevision']);
+        for (const startRevision of ['main', 'a'.repeat(39), 'A'.repeat(40), 7]) {
+            expect(malformedOf({ ...READ, startRevision })).toEqual(['startRevision']);
+        }
+        // Null means "none recorded" only on a claim that always says it.
+        expect(malformedOf({ ...WIRE, startRevision: null })).toEqual(['startRevision']);
+    });
+
+    it('a read-only claim that may publish is malformed', () => {
+        for (const publish of [undefined, true]) {
+            expect(malformedOf({ ...READ, publish, startRevision: null })).toEqual(['publish']);
+        }
+    });
+
     it.each([null, undefined, 'claim', 7, []])('refuses a claim that is %j', (raw) => {
         expect(malformedOf(raw)).toEqual(['claim']);
     });
@@ -113,6 +145,20 @@ describe('the board client on a malformed claim', () => {
             onMalformedClaim,
             fetch: (async () => new Response(body, { status: 200 })) as unknown as typeof globalThis.fetch,
         });
+
+    it('announces that this driver knows a read-only run', async () => {
+        const sent: unknown[] = [];
+        const board = createBoard({
+            url: 'http://board',
+            leaseSeconds: 300,
+            fetch: (async (_url: unknown, init: RequestInit) => {
+                sent.push(JSON.parse(String(init.body)));
+                return new Response(null, { status: 204 });
+            }) as unknown as typeof globalThis.fetch,
+        });
+        await board.claim('w');
+        expect(sent).toEqual([{ worker: 'w', leaseSeconds: 300, readOnlyRuns: true }]);
+    });
 
     it('reports it and returns no job, leaving the lease to expire', async () => {
         const seen: string[][] = [];

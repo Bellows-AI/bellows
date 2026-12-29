@@ -102,6 +102,7 @@ async function attemptOf(claim: Claim): Promise<GatewayAttempt> {
         claimSeq: Number(row.claim_seq),
         review: false,
         isReplay: false,
+        readOnlyRun: false,
         agent: false,
     };
 }

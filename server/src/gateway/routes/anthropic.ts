@@ -4,6 +4,7 @@ import {
     CLOUD,
     type DeploymentMode,
     ERROR_CODES,
+    isReadOnlyModelOperation,
     MEMBER_ROLE,
     NO_MODEL_MESSAGE,
     redirectsPlatformCredential,
@@ -24,7 +25,12 @@ import { resolveAttemptExecutor } from '../model-credential.js';
 
 export const ANTHROPIC_DEFAULT_BASE = 'https://api.anthropic.com';
 export const OAUTH_BETA = 'oauth-2025-04-20';
-export const MODEL_ERROR = { refused: 'MODEL_REFUSED', upstreamRefused: 'MODEL_UPSTREAM_REFUSED' } as const;
+export const MODEL_ERROR = {
+    refused: 'MODEL_REFUSED',
+    upstreamRefused: 'MODEL_UPSTREAM_REFUSED',
+    operationRefused: 'MODEL_OPERATION_REFUSED',
+} as const;
+export const MODEL_OPERATION_REFUSED_MESSAGE = 'This run may use the model for inference only. Do not retry.';
 const API_KEY = 'ANTHROPIC_API_KEY';
 const AUTH_TOKEN = 'ANTHROPIC_AUTH_TOKEN';
 const BASE_URL = 'ANTHROPIC_BASE_URL';
@@ -164,6 +170,11 @@ export function createAnthropicRoute(options: AnthropicRouteOptions = {}): Gatew
     return {
         id: 'anthropic',
         async resolve(request, attempt, deps) {
+            // First, so a refused call reads no executor, secret or key. A declared review runs the same CLI.
+            const checked = attempt.readOnlyRun || attempt.review;
+            if (checked && !isReadOnlyModelOperation('anthropic', request.method, request.path)) {
+                return refuse(MODEL_ERROR.operationRefused, MODEL_OPERATION_REFUSED_MESSAGE);
+            }
             const executor = await resolveExecutor(deps, attempt);
             if (executor.executorRefusal !== null) return refuse(MODEL_ERROR.refused, executor.executorRefusal);
             const org = options.orgModelKey ? await options.orgModelKey(attempt, deps) : null;

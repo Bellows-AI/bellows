@@ -391,6 +391,14 @@ process.on('exit', () => {
         expect(envStub.requests).toHaveLength(0);
     });
 
+    it('serves an environment pair that holds a read-only token', async () => {
+        const stub = await startStub();
+        const token = `gwt_ro_${'A'.repeat(43)}`;
+        const gh = standIn(scratch(), requesting([['GET', '/repos/acme/widgets/pulls']]));
+        await runRelay({ gh, env: { FACTORY_GH_GATEWAY_URL: stub.url, FACTORY_GH_GATEWAY_TOKEN: token } });
+        expect(stub.requests.map((request) => request.headers[GATEWAY_HEADER])).toEqual([token]);
+    });
+
     it('treats a malformed environment pair as no gateway', async () => {
         const stub = await startStub();
         const valid = `gwt_${'C'.repeat(43)}`;

@@ -209,11 +209,11 @@ export async function handleClaimJob(
     const { orgs, firstJobClaim, claimPoll, gitIdentity } = claiming;
     const claimRoute = await resolveClaimRoute<keyof (JobClaimStore & JobAdmissionStore)>(orgs, request, reply);
     if (!claimRoute) return reply;
-    const { boards, worker, lease } = claimRoute;
+    const { boards, worker, lease, readOnlyRuns } = claimRoute;
 
     const claimFailed = (e: Error) => request.log.error({ err: e }, 'job claim failed');
     const claim = await guard(reply, claimFailed, () =>
-        firstJobClaim(boards, claimFailed, (board, options) => board.claim(worker, lease, options))
+        firstJobClaim(boards, claimFailed, (board, options) => board.claim(worker, lease, { ...options, readOnlyRuns }))
     );
     if (!claim.ok) {
         claimPoll?.('error');
