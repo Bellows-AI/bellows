@@ -62,9 +62,12 @@ export async function resolveSourceVolume(deps: K8sDeps, job: BoardJob): Promise
         entry: (value) => listedSource(root, value),
     });
     if (read.kind !== 'value') return refuse(`could not be listed: ${read.reason}`);
-    const usable = read.value.filter((volume) => !volume.terminating && !volume.unschedulable);
-    const [chosen] = [...usable].sort((a, b) => b.generation - a.generation);
+    // The newest generation of every claim listed, usable or not: an older one holds older files, so a newest that
+    // cannot be used (being deleted, marked unschedulable) is a refusal to try again, never a fall-back.
+    const [chosen] = [...read.value].sort((a, b) => b.generation - a.generation);
     if (!chosen) return refuse('is not there');
+    if (chosen.terminating) return refuse(`generation ${chosen.generation} is being deleted`);
+    if (chosen.unschedulable) return refuse(`generation ${chosen.generation} is marked unschedulable`);
     if (chosen.uid === null) return refuse('was listed without an identity');
     if (chosen.board !== boardIdentity(deps.config)) return refuse('belongs to another board');
     if (chosen.modes.includes(ONE_POD_MODE) && !chosen.modes.includes('ReadWriteOnce')) {

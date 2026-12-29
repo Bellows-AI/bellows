@@ -165,6 +165,8 @@ async function awaitSupervisor(deps: K8sDeps, job: BoardJob, jobName: string): P
         sleep: deps.sleep,
         signal: ledgerOf(deps).signal(job),
         probe: async ({ deadline, signal }) => {
+            // Only the latest probe's own read counts: an earlier Unschedulable never stands in for a read that failed.
+            seen.unscheduled = null;
             const pull = await readImagePullStatus(withSignal(boundedBy(deps, deadline), signal), jobName);
             const refused = startRefusalOf(image, pull, true);
             if (refused) throw refused;

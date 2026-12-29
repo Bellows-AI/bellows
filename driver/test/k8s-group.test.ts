@@ -607,6 +607,58 @@ describe('the task group of one attempt', () => {
             expect(api.created.deletedJobs).toEqual([runnerJobName(job)]);
         });
 
+        /** The same subtask whose pod list answers `answers` read by read, the last one for every read after. */
+        async function listedAs(answers: (unknown[] | number)[], subtask: BoardJob) {
+            const api = cluster({ podItems: (read) => answers[Math.min(read, answers.length) - 1]! });
+            const sourceClaim = {
+                items: [
+                    {
+                        metadata: {
+                            name: `factory-task-${SOURCE}-1`,
+                            uid: 'source-uid',
+                            labels: { [TASK_ROOT_LABEL]: SOURCE, [TASK_BOARD_LABEL]: boardIdentity(config) },
+                        },
+                        spec: { accessModes: ['ReadWriteOnce'] },
+                    },
+                ],
+            };
+            const request: K8sRequest = async (method, path, body) =>
+                method === 'GET' && path.includes('persistentvolumeclaims') && path.includes(SOURCE)
+                    ? json(sourceClaim)
+                    : api.request(method, path, body);
+            return runner(request, steps(() => ok(), false).sink)
+                .syncCheckout(subtask, undefined, SESSION)
+                .then(
+                    () => null,
+                    (e: unknown) => e
+                );
+        }
+        const pod = (status: unknown) => ({ metadata: { name: 'pod-1' }, status });
+
+        it.each([
+            ['a failed read', 500],
+            ['a null body', [null]],
+            ['a pod that is no pod', [{ nope: true }]],
+        ])('is no verdict when %s follows the Unschedulable answer until the deadline', async (_, later) => {
+            const thrown = await listedAs(
+                [[pod(unschedulable(NO_ROOM))], typeof later === 'number' ? later : (later as unknown[])],
+                subtask
+            );
+            expect(thrown).not.toMatchObject({ startupCause: 'config' });
+            expect(String((thrown as Error).message)).not.toContain('no_room');
+        });
+
+        it('is no no_room once the pod was scheduled after it was unschedulable', async () => {
+            const scheduled = { phase: 'Pending', conditions: [{ type: 'PodScheduled', status: 'True' }] };
+            const thrown = await listedAs([[pod(unschedulable(NO_ROOM))], [pod(scheduled)]], subtask);
+            expect(thrown).toMatchObject({ startupCause: 'transient' });
+        });
+
+        it('is no_room when the last read at the deadline still says unschedulable', async () => {
+            const thrown = await listedAs([[pod(unschedulable(NO_ROOM))], [pod(unschedulable(NO_ROOM))]], subtask);
+            expect(thrown).toMatchObject({ startupCause: 'config', message: expect.stringContaining('no_room') });
+        });
+
         it('is the same bound as ever for a run with no source: transient, never no_room', async () => {
             const { thrown } = await pendingSubtask(unschedulable(NO_ROOM), job);
             expect(thrown).toMatchObject({ startupCause: 'transient' });

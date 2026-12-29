@@ -351,21 +351,25 @@ describe('a subtask’s source volume', () => {
         expect(calls).toEqual([]);
     });
 
-    it('skips a claim being deleted or marked unschedulable', async () => {
-        const items = [
-            sourceClaim(3, { deletionTimestamp: '2026-01-01T00:00:00Z' }),
-            sourceClaim(2, {
-                labels: {
-                    [TASK_ROOT_LABEL]: SOURCE,
-                    [TASK_BOARD_LABEL]: boardIdentity(config),
-                    [TASK_UNSCHEDULABLE_LABEL]: 'true',
-                },
-            }),
-            sourceClaim(1),
-        ];
-        const claimed = subtask();
-        await resolveSourceVolume(server({ listing: { items } }).deps, claimed);
-        expect(claimed.sourceVolume?.volume).toBe(`factory-task-${SOURCE}-1`);
+    it('never falls back to an older generation: the newest unusable one is a transient refusal, nothing mounted', async () => {
+        const unschedulableLabels = {
+            [TASK_ROOT_LABEL]: SOURCE,
+            [TASK_BOARD_LABEL]: boardIdentity(config),
+            [TASK_UNSCHEDULABLE_LABEL]: 'true',
+        };
+        for (const newest of [
+            sourceClaim(2, { deletionTimestamp: '2026-01-01T00:00:00Z' }),
+            sourceClaim(2, { labels: unschedulableLabels }),
+        ]) {
+            const claimed = subtask();
+            const { deps, calls } = server({ listing: { items: [sourceClaim(1), newest] } });
+            await expect(resolveSourceVolume(deps, claimed)).rejects.toMatchObject({
+                name: 'StartupRefused',
+                startupCause: 'transient',
+            });
+            expect(claimed.sourceVolume?.volume).toBeUndefined();
+            expect(reads(calls)).toEqual([]);
+        }
     });
 
     it.each([

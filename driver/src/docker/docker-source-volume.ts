@@ -41,14 +41,18 @@ export async function resolveSourceVolume(
     };
     const exec: ExecDocker = (args) => deps.execDocker(args, signal ? { signal } : undefined);
     const sourceJob = { id: root, rootJobId: root } as BoardJob;
-    let live: readonly number[];
+    let listing: Awaited<ReturnType<typeof listTaskVolumes>>;
     try {
-        ({ live } = await listTaskVolumes(deps.execDocker, sourceJob, signal));
+        listing = await listTaskVolumes(deps.execDocker, sourceJob, signal);
     } catch (e) {
         return refuse(`could not be listed: ${(e as Error).message}`);
     }
-    if (live.length === 0) return refuse('is not there');
-    const name = taskVolumeName(sourceJob, Math.max(...live));
+    // The newest generation by name, labelled or not: an older one holds older files, so a newest that is not a
+    // labelled volume (a mount made it empty) is a refusal to try again, never a fall-back.
+    if (listing.highest === 0) return refuse('is not there');
+    if (!listing.live.includes(listing.highest))
+        return refuse(`generation ${listing.highest} is not a labelled volume`);
+    const name = taskVolumeName(sourceJob, listing.highest);
     const read = await readDocker(exec, ['volume', 'inspect', '--format', '{{json .}}', name], `the volume ${name}`, {
         parse: inspected,
         absentOn: ['volume'],

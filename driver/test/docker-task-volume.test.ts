@@ -472,6 +472,23 @@ describe('a subtask’s source volume', () => {
         expect(writes(empty.calls)).toEqual([]);
     });
 
+    it('never falls back to an older generation: a newest one that is not a labelled volume is refused', async () => {
+        const claim = subtask();
+        // Generation 3 exists by name only (a mount made it empty and unlabelled); 2 is the labelled one.
+        const d = sourceDaemon(undefined, [SOURCE_NAME]);
+        const execDocker = async (args: string[]) => {
+            if (args[1] === 'ls' && args[3]?.startsWith('name=')) {
+                return { stdout: `${SOURCE_NAME}\nfactory-task-${SOURCE_ROOT}-3\n` };
+            }
+            return d.deps.execDocker(args);
+        };
+        await expect(resolveSourceVolume({ config, execDocker }, claim)).rejects.toMatchObject({
+            startupCause: 'transient',
+        });
+        expect(claim.sourceVolume?.volume).toBeUndefined();
+        expect(writes(d.calls)).toEqual([]);
+    });
+
     it('refuses a source replaced since the claim saw it', async () => {
         const claim = subtask();
         await resolveSourceVolume(sourceDaemon().deps, claim);
