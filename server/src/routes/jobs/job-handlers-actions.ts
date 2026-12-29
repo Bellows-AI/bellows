@@ -3,7 +3,7 @@ import { emptyBlock } from '@factory-ai/core/usage';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { callerOf } from '../../auth/plugin.js';
 import type { OrgRegistry } from '../../orgs.js';
-import { type BoardScanner, storeFor, telemetryFor } from './job-context.js';
+import { type BoardScanner, stopCascadeFor, storeFor, telemetryFor } from './job-context.js';
 import { TelemetryError } from '../../db/telemetry-errors.js';
 import { buildRunActivity, gateActivityOf, prActivityOf } from '../../telemetry/run-activity.js';
 import { retryRefusal, waitControlRefusal } from './job-refusals.js';
@@ -208,6 +208,13 @@ export async function handleStop(orgs: OrgRegistry, request: FastifyRequest, rep
             code: ERROR_CODES.NOT_STOPPABLE,
             status: result.value.status,
         });
+    }
+    // Everything below the stopped task stops with it. The stop is committed: a failure here is logged and the wake
+    // loop's next pass finishes the cascade, so it never changes the answer.
+    try {
+        await (await stopCascadeFor(orgs, request))?.run();
+    } catch (e) {
+        request.log.error({ err: e }, 'stop cascade failed');
     }
     if (result.value.result === 'requested') {
         return reply

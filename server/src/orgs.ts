@@ -12,6 +12,7 @@ import type { ArtifactBackend } from './artifacts/backend.js';
 import type { AppConfig } from './config.js';
 import type { PrFollower } from './pr-follower.js';
 import type { ConnectionGrants } from './db/connection-grants.js';
+import type { StopCascadeStore } from './orchestration/stop-cascade.js';
 import type { OrchestrationWakeStore } from './orchestration/wake-store.js';
 import type { OrgConnectionStore } from './db/org-connections.js';
 import type { ConnectionStore } from './db/connection-store.js';
@@ -121,6 +122,8 @@ export interface OrgRuntime {
     agentReplyComments?: IssueCommentClient | undefined;
     /** The org's orchestration wakes (189); present with the other stores. */
     orchestrationWakes?: OrchestrationWakeStore | undefined;
+    /** The stop of everything below a stopped task (200); present with the other stores. */
+    stopCascade?: StopCascadeStore | undefined;
     /** The usage outbox and the pushed plan (094); present with the other stores, and only when COMMERCE_ENABLED. */
     commerce?: CommerceStore | undefined;
 }

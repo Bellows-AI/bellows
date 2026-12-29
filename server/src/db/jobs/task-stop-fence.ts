@@ -6,10 +6,12 @@ import type { Fragment, Sql, TransactionSql } from 'postgres';
  * created later is never covered. The cascade, the claim and the caller's write all ask it, so they cannot disagree.
  *
  * Correlated to the run row `alias` in the caller's FROM, which must carry `org_id`, `id`, `root_job_id` and
- * `created_at`. The walk is a `union` recursion: a cycle in the links ends it.
+ * `created_at`. The walk is a `union` recursion: a cycle in the links ends it. `via` narrows it to the stop of one root,
+ * which is how the cascade attributes a run to the fence it is working on.
  */
-export function coveredRun(sql: Sql | TransactionSql, alias: string): Fragment {
+export function coveredRun(sql: Sql | TransactionSql, alias: string, via?: { root: string }): Fragment {
     const run = sql(alias);
+    const only = via === undefined ? sql`` : sql`and s.root_job_id = ${via.root}`;
     return sql`exists (
         with recursive above(root_id) as (
             select r.orchestrator_root_job_id
@@ -21,7 +23,7 @@ export function coveredRun(sql: Sql | TransactionSql, alias: string): Fragment {
             where a.orchestrator_root_job_id is not null
         )
         select 1 from above join task_stop s on s.org_id = ${run}.org_id and s.root_job_id = above.root_id
-        where s.stopped_at >= ${run}.created_at
+        where s.stopped_at >= ${run}.created_at ${only}
     )`;
 }
 

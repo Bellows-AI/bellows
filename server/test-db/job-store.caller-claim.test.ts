@@ -363,13 +363,16 @@ describe.skipIf(!enabled)('a task caller’s write holds its own claim — datab
             },
         };
 
-        it.each(Object.entries(BELOW))('%s: a caller two levels below a stopped task writes nothing', async (kind, run) => {
-            const t = await tree();
-            await store.stop(t.top, USER.id);
-            const before = await rows();
-            await refusedWith(run(t), false);
-            if (kind !== 'stop') expect(await rows()).toEqual(before);
-        });
+        it.each(Object.entries(BELOW))(
+            '%s: a caller two levels below a stopped task writes nothing',
+            async (kind, run) => {
+                const t = await tree();
+                await store.stop(t.top, USER.id);
+                const before = await rows();
+                await refusedWith(run(t), false);
+                if (kind !== 'stop') expect(await rows()).toEqual(before);
+            }
+        );
 
         it.each(Object.entries(BELOW))('%s: a caller run started after the stop may write', async (_, run) => {
             const t = await tree();
@@ -418,13 +421,13 @@ describe.skipIf(!enabled)('a task caller’s write holds its own claim — datab
 
         /** A create past its claim check, held at the lock that serializes one parent's children. */
         async function heldCreateOf(parent: string, claim: TaskClaim) {
-            const gate = await holding(db.sql, (tx) => waitAdvisoryXactLock(tx, `orchestration:children:${ORG}:${parent}`));
+            const gate = await holding(db.sql, (tx) =>
+                waitAdvisoryXactLock(tx, `orchestration:children:${ORG}:${parent}`)
+            );
             const creating = make({ orchestratorRootJobId: parent, callerClaim: claim });
             await untilBlocked(db.sql);
             return { gate, creating };
         }
-        const settledWithin = (work: Promise<unknown>, ms: number): Promise<boolean> =>
-            Promise.race([work.then(() => true), new Promise<false>((resolve) => setTimeout(() => resolve(false), ms))]);
     });
 
     describe('with a key', () => {

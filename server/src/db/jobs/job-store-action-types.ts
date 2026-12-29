@@ -489,3 +489,12 @@ export type PokeWaitResult = { result: 'ok'; woken: boolean } | 'missing' | 'no_
  *                 expired lease reverts the row to withdrawable (`ok`).
  */
 export type ReopenResult = { result: 'ok' } | 'missing' | 'not_done' | 'reclaimed' | 'reclaiming';
+
+/** What the stop cascade needs of the job store; kept apart from `JobActionStore`, which the thread-action slice implements. */
+export interface StopBelowStore {
+    /**
+     * The stop of a run below a stopped task, applied by the stop cascade: `stop` without a fence of its own, which
+     * leaves a run that already carries a stop request as it is. `stoppedBy` is the person of the fence.
+     */
+    stopBelow(id: string, stoppedBy: string | null): Promise<StopResult>;
+}

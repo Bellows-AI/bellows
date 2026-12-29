@@ -3,7 +3,7 @@
  */
 
 import { onTarget, type TaskClaim } from './caller-claim.js';
-import type { JobActionStore } from './job-store-action-types.js';
+import type { JobActionStore, StopBelowStore } from './job-store-action-types.js';
 import type { Fragment, TransactionSql } from 'postgres';
 import { stopReviewsOf, stopRows } from './job-store-rows.js';
 import { isReadOnlyRow } from './job-store-read-only.js';
@@ -45,6 +45,24 @@ export async function stopJob(
     stoppedBy: string | null,
     callerClaim?: TaskClaim
 ): Promise<StopJobResult> {
+    return stopRun(ctx, id, stoppedBy, { callerClaim, below: false });
+}
+
+/**
+ * The stop the cascade (`orchestration/stop-cascade.ts`) applies to a run below a stopped task: the body of `stopJob`
+ * with no fence of its own, so the staged verdicts, reviews, PR waits and merge closure stay the same, and a run that
+ * already carries a stop request is left alone, so two replicas stop one run once.
+ */
+export function stopBelowJob(ctx: JobStoreContext, id: string, stoppedBy: string | null): Promise<StopJobResult> {
+    return stopRun(ctx, id, stoppedBy, { callerClaim: undefined, below: true });
+}
+
+async function stopRun(
+    ctx: JobStoreContext,
+    id: string,
+    stoppedBy: string | null,
+    { callerClaim, below }: { callerClaim: TaskClaim | undefined; below: boolean }
+): Promise<StopJobResult> {
     const { sql, orgId, wallTick, prs } = ctx;
     // One statement decides the outcome by the status it sees. A QUEUED row never started,
     // so it is settled `stopped` here: the turn is over, and the session it keeps is what
@@ -67,9 +85,10 @@ export async function stopJob(
     const tally = createTally();
     const rows = await onTarget(sql, { orgId, id, claim: callerClaim, holdTarget: true }, async (tx) => {
         await commitStagedForStop(ctx, tx, { id, stoppedBy }, tally);
-        const stopped = await stopRows(tx, { orgId, wallTick, stoppedBy, where: tx`id = ${id}` });
+        const where = below ? tx`id = ${id} and cancel_requested_at is null` : tx`id = ${id}`;
+        const stopped = await stopRows(tx, { orgId, wallTick, stoppedBy, where });
         // The fence is written under the locks above, in the transaction that stops the run, and only when it did.
-        if (stopped[0]) await recordStopFence(tx, { orgId, rootJobId: stopped[0].root_job_id, stoppedBy });
+        if (stopped[0] && !below) await recordStopFence(tx, { orgId, rootJobId: stopped[0].root_job_id, stoppedBy });
         return stopped;
     });
     tally.report(ctx.metrics);
@@ -424,10 +443,16 @@ async function missedInterrupt(
 }
 
 /** The run-control slice of the store: stop, suspend, interrupt. */
-export function runControlMethods(ctx: JobStoreContext): Pick<JobActionStore, 'stop' | 'suspend' | 'interrupt'> {
+export function runControlMethods(
+    ctx: JobStoreContext
+): Pick<JobActionStore, 'stop' | 'suspend' | 'interrupt'> & StopBelowStore {
     return {
         async stop(id, stoppedBy, callerClaim) {
             return stopJob(ctx, id, stoppedBy, callerClaim);
+        },
+
+        async stopBelow(id, stoppedBy) {
+            return stopBelowJob(ctx, id, stoppedBy);
         },
 
         async interrupt(id, leaseToken, interruption) {

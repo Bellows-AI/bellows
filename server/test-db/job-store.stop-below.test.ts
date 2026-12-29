@@ -75,8 +75,10 @@ describe.skipIf(!process.env.DATABASE_URL)('the fence a stop records — databas
             return { top, child: early ?? (await make()) };
         }
         const statusOf = async (id: string) =>
-            (await db.sql<{ status: string; attempts: number }[]>`
-                select status, attempts from job where org_id = ${ORG} and id = ${id}`)[0];
+            (
+                await db.sql<{ status: string; attempts: number }[]>`
+                select status, attempts from job where org_id = ${ORG} and id = ${id}`
+            )[0];
 
         it('settles a queued run below a stopped task at the claim, never handing it out', async () => {
             const { child } = await below({});

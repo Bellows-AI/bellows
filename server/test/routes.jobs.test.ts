@@ -438,6 +438,10 @@ function stubStore(
             stub.stopped.push({ id, stoppedBy: stoppedBy ?? null });
             return options.stop ?? { result: 'stopped' };
         },
+        async stopBelow() {
+            boom();
+            return options.stop ?? { result: 'stopped' };
+        },
         async archiveThread(id, archivedBy) {
             boom();
             stub.archived.push({ id, archivedBy: archivedBy ?? null });

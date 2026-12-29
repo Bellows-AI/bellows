@@ -3,7 +3,7 @@
  * claim, result and context types sit in the `job-store-*` module of their concern; `job-store.ts`'s header maps them.
  */
 
-import type { JobActionStore } from './job-store-action-types.js';
+import type { JobActionStore, StopBelowStore } from './job-store-action-types.js';
 import type { JobAdmissionStore } from './job-store-admission.js';
 import type { JobClaimStore } from './job-store-claim.js';
 import type { JobConclusionStore } from './job-store-conclusions.js';
@@ -28,6 +28,7 @@ import type { TranscriptToolStore } from './job-store-transcript-tools.js';
 export type JobStore = AgentInvokeStore &
     AgentThreadStore &
     JobActionStore &
+    StopBelowStore &
     JobAdmissionStore &
     JobClaimStore &
     JobConclusionStore &

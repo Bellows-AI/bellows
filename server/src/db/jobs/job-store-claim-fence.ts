@@ -43,7 +43,7 @@ export async function settleCancelledContinuation(
  * looked is caught too. The attempt is handed back: a settle here is not a failed try. A read that fails throws, and
  * the claim rolls back to be tried again. True when the row was settled and the claim must move to the next candidate.
  */
-export async function settleCoveredRun(
+async function settleCoveredRun(
     ctx: JobStoreContext,
     tx: TransactionSql,
     row: { id: string },
@@ -59,4 +59,17 @@ export async function settleCoveredRun(
     `;
     await settleIfMergeClosed(ctx, rootJobId, tx);
     return true;
+}
+
+/** Both fences a claim honours under the row's lock: a cancelled continuation and a run a stop above covers. */
+export async function settleFencedRun(
+    ctx: JobStoreContext,
+    tx: TransactionSql,
+    row: { id: string; workflow_node: string | null },
+    rootJobId: string
+): Promise<boolean> {
+    return (
+        (await settleCancelledContinuation(ctx, tx, row, rootJobId)) ||
+        (await settleCoveredRun(ctx, tx, row, rootJobId))
+    );
 }

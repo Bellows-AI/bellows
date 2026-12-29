@@ -40,6 +40,7 @@ export function buildOrgStores(
     | 'agentReplies'
     | 'agentReplyComments'
     | 'orchestrationWakes'
+    | 'stopCascade'
     | 'prs'
     | 'jobs'
     | 'modelRequired'
@@ -67,7 +68,7 @@ export function buildOrgStores(
         ...providerSetupStores(ctx),
         ...notificationStores(ctx),
         ...agentReplyStores(ctx),
-        ...orchestrationStores(ctx),
+        ...orchestrationStores(ctx, { jobs, prs }),
         prs,
         jobs,
         modelRequired,
