@@ -9,12 +9,14 @@ import { chunkKey } from '../src/artifacts/keys.js';
 import { createFilesystemStore } from '../src/artifacts/fs-store.js';
 import type { ObjectStore } from '../src/artifacts/object-store.js';
 import { createCommercePlanWriter } from '../src/db/commerce-plan-writer.js';
-import { createFollowUpRow, createRetryRow } from '../src/db/jobs/job-store-thread-actions.js';
+import { createFollowUpRow, createRetryRow, threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js';
+import { titleMethods } from '../src/db/jobs/job-store-title.js';
 import { ThreadExpiringError } from '../src/db/object-write-fence.js';
 import { type OrgRetentionDeps, runRetentionPass } from '../src/db/org-retention.js';
 import { testSecretStore } from './env-secrets-harness.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
 import { craftJob } from './fixtures-jobs.js';
+import { jobSlices } from './job-slices.js';
 import { useTestDb } from './harness.js';
 
 /**
@@ -344,6 +346,43 @@ describe.skipIf(!enabled)('an upgrade that commits after the pass took its org',
             select extract(day from now() - time)::int as days from metric_point where session_id = ${session} order by 1
         `;
         expect(left.map((row) => row.days)).toEqual([8, 179]);
+    });
+});
+
+describe.skipIf(!enabled)('a stamped tree', () => {
+    it('refuses a claim, a follow-up, a retry, a child, a rename, an archive and an object on every thread of a stamped tree', async () => {
+        const top = await oldThread();
+        const mid = await oldThread();
+        const leaf = await oldThread();
+        await db.sql`update job set orchestrator_root_job_id = ${top} where id = ${mid}`;
+        await db.sql`update job set orchestrator_root_job_id = ${mid} where id = ${leaf}`;
+        await pass();
+        const tree = [top, mid, leaf];
+        for (const id of tree) expect(await stamped(id), 'stamped').toBe(true);
+        const store = jobSlices({ sql: db.sql, orgId: org }, threadActionMethods, titleMethods);
+        const artifacts = createArtifactStore({ sql: db.sql, orgId: org, ready: Promise.resolve(), objects, prefix: PREFIX });
+        for (const id of tree) {
+            expect(
+                await createFollowUpRow(db.sql, { orgId: org, parentId: id, command: 'again', createdBy: user.id }),
+                'follow-up'
+            ).toBe('missing');
+            expect(await createRetryRow(db.sql, { orgId: org, id, createdBy: user.id }), 'retry').toBe('missing');
+            await expect(
+                store.create('child', user.id, { repo: null, executor: null, orchestratorRootJobId: id }),
+                'child'
+            ).rejects.toBeInstanceOf(ThreadExpiringError);
+            expect(
+                await store.renameTask(id, { title: 'renamed', revision: 0, caller: user.id, admin: true }),
+                'rename'
+            ).toEqual({ ok: false, refusal: 'missing' });
+            expect(await store.archiveThread(id, user.id), 'archive').toBe('missing');
+            await expect(artifacts.putChunk(streamRef(id), 0, bytes('late')), 'object').rejects.toBeInstanceOf(
+                ThreadExpiringError
+            );
+        }
+        expect(await db.sql`select 1 from job where root_job_id = any(${tree}::uuid[])`).toHaveLength(3);
+        expect(await db.sql`select 1 from job where title = 'renamed' or archived_at is not null`).toHaveLength(0);
+        expect(await keysLeft()).toEqual([]);
     });
 });
 
