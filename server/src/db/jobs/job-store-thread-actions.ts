@@ -227,6 +227,12 @@ export interface FollowUpRowInput {
     orchestration?: OrchestrationLimits | undefined;
     /** The board continues the parent's request (an orchestration wake) instead of starting a new one. */
     continuation?: boolean | undefined;
+    /**
+     * With `continuation`: the run whose request and asker the new run continues, when that is not the parent (the
+     * newest run). A person's follow-up made meanwhile is another request, and the one that waits must go on.
+     * The session still comes from the parent.
+     */
+    continuesRunId?: string | undefined;
 }
 
 /**
@@ -373,7 +379,12 @@ export async function followUpInTx(tx: TransactionSql, input: FollowUpRowInput):
                            where r.org_id = ${orgId} and r.id = job.root_job_id
                              and (job.created_at, job.id) < (replaced.created_at, replaced.id)
                        ) then null else session_id end as session_id, workflow_name, mode, agent_id, agent_snapshot,
-                       asked_by_job_id, ${requestIdFragment(tx, 'job')} as request_id
+                       case when ${input.continuesRunId ?? null}::uuid is null then asked_by_job_id
+                            else (select c.asked_by_job_id from job c
+                                  where c.org_id = ${orgId} and c.id = ${input.continuesRunId ?? null}::uuid) end as asked_by_job_id,
+                       case when ${input.continuesRunId ?? null}::uuid is null then ${requestIdFragment(tx, 'job')}
+                            else (select ${requestIdFragment(tx, 'c')} from job c
+                                  where c.org_id = ${orgId} and c.id = ${input.continuesRunId ?? null}::uuid) end as request_id
                 from job
                 where org_id = ${orgId} and id = ${parentId}
                   and ${terminalFragment(tx)}

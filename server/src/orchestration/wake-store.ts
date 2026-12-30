@@ -1,8 +1,8 @@
 import type { Sql, TransactionSql } from 'postgres';
 import { lockThreadRootInTx } from '../db/connection-bindings.js';
-import { derivedState, isBusy } from '../db/jobs/caller-claim.js';
+import { isBusy } from '../db/jobs/caller-claim.js';
 import { logger } from '../log.js';
-import { followUpInTx } from '../db/jobs/job-store-thread-actions.js';
+import { continueParent } from './continue-parent.js';
 import { renderWakeCommand, type SettledChild } from './wake-command.js';
 
 /** The org's orchestration wakes (189): a parent's pending wakes become one follow-up once its thread is idle. */
@@ -62,19 +62,6 @@ async function deliverParent(
         for update of w skip locked
     `;
     if (wakes.length === 0) return stopped > 0 ? 'dropped' : 'waiting';
-    const [parent] = await tx<{ head_id: string; owner: string | null }[]>`
-        select h.id as head_id, root.execution_user_id as owner
-        from job root
-        join lateral (
-            select id from job
-            where org_id = root.org_id and root_job_id = root.id and review_of is null
-            order by created_at desc, id desc
-            limit 1
-        ) h on true
-        where root.org_id = ${orgId} and root.id = ${parentRootId}
-    `;
-    // The root is locked and exists, so a thread with no run is a broken read, never a verdict: roll back, retry later.
-    if (!parent) throw new Error('the parent thread answered no run: left pending');
     const settle = async (
         rows: readonly WakeRow[],
         state: 'delivered' | 'dropped',
@@ -88,49 +75,27 @@ async function deliverParent(
             `;
         }
     };
-    // A coordinator a stop above covers starts nothing: the follow-up would derive from it. One that was only asked to
-    // stop keeps its wakes (those of children the stop does not cover, `dropStoppedWakes`): they wait for it to end.
-    // The roots above are held first, so a stop not yet committed is a busy root and the wakes wait for the next pass.
-    const state = await derivedState(tx, orgId, parent.head_id);
-    if (state === 'covered') {
-        await settle(wakes, 'dropped', { reason: 'task_stopped' });
-        return 'dropped';
-    }
-    if (state === 'asked') {
-        await tx`
-            update orchestration_wake set tried_at = now()
-            where org_id = ${orgId} and parent_root_job_id = ${parentRootId} and state = 'pending'
-        `;
-        return 'waiting';
-    }
     const { command, count } = renderWakeCommand(wakes);
     const carried = wakes.slice(0, count);
-    const created = await followUpInTx(tx, {
-        orgId,
-        parentId: parent.head_id,
-        command,
-        createdBy: parent.owner,
-        githubApp,
-        continuation: true,
-    });
-    if (typeof created !== 'string') {
-        await settle(carried, 'delivered', { followUp: created.id });
-        return 'delivered';
+    const continued = await continueParent(tx, { orgId, parentRootId, command, githubApp });
+    switch (continued.kind) {
+        case 'created':
+            await settle(carried, 'delivered', { followUp: continued.id });
+            return 'delivered';
+        case 'covered':
+            await settle(wakes, 'dropped', { reason: 'task_stopped' });
+            return 'dropped';
+        case 'closed':
+            await settle(wakes, 'dropped', { reason: continued.reason });
+            return 'dropped';
+        case 'busy':
+            // A run of the thread is unfinished, or it was asked to stop and has not ended: its wakes wait for it.
+            await tx`
+                update orchestration_wake set tried_at = now()
+                where org_id = ${orgId} and parent_root_job_id = ${parentRootId} and state = 'pending'
+            `;
+            return 'waiting';
     }
-    if (created === 'not_finished') {
-        await tx`
-            update orchestration_wake set tried_at = now()
-            where org_id = ${orgId} and parent_root_job_id = ${parentRootId} and state = 'pending'
-        `;
-        return 'waiting';
-    }
-    // Only a confirmed closed thread drops its wakes. The parent was locked and read above, so `missing` is a broken
-    // read and `forbidden` an unproven refusal: both roll back and leave the wakes pending for the next pass.
-    if (created === 'task_done' || created === 'task_archived') {
-        await settle(wakes, 'dropped', { reason: created });
-        return 'dropped';
-    }
-    throw new Error(`the wake follow-up answered ${created}, which is not a confirmed close: left pending`);
 }
 
 /** Marks a parent's pending wakes tried, in a statement of its own, a failed try included; a failure of this alone is only logged. */
