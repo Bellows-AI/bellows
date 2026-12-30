@@ -28,6 +28,7 @@ const once = (url, key, timeoutMs) =>
                     'content-length': Buffer.byteLength(body),
                     'x-api-key': key,
                     'anthropic-version': '2023-06-01',
+                    ...(process.env.BELLOWS_RELAY_KEY ? { 'x-bellows-relay-key': process.env.BELLOWS_RELAY_KEY } : {}),
                 },
             },
             (response) => {

@@ -689,5 +689,34 @@ check_subtask_source opencode opencode
 # shellcheck source=../tool-isolation-checks.sh
 . "$HERE/../tool-isolation-checks.sh"
 
+# The model relay refuses a caller that does not hold the run's key (a declared reviewer shares this loopback) and serves
+# one that does. The probe is a variable's content, not an inline string: it holds single quotes.
+relay_refuse_js="$(cat <<'JS'
+const call = (headers) => fetch('http://127.0.0.1:18788/bellows/mcp', { method: 'POST', headers }).then((r) => r.status);
+(async () => {
+    const without = await call({});
+    const wrong = await call({ 'x-bellows-relay-key': 'other' });
+    const right = await call({ 'x-bellows-relay-key': 'probe-key' });
+    console.log('without=' + without + ' wrong=' + wrong + ' right=' + (right === 403 ? 'refused' : 'served'));
+})();
+JS
+)"
+relay_got="$(docker run --rm -e PROBE="$relay_refuse_js" -e BELLOWS_RELAY_KEY=probe-key --entrypoint sh "$IMAGE" -c \
+    'node /usr/local/bin/model-relay.cjs >/dev/null 2>&1 & sleep 1; node -e "$PROBE"' 2>&1)"
+case "$relay_got" in
+*'without=403 wrong=403 right=served'*) ok 'a caller without the key is refused by the relay' ;;
+*) bad 'a caller without the key is refused by the relay' "$relay_got" ;;
+esac
+# The real CLI, with the configuration the driver writes, reaches the board's tools (the `bellows` server) and its model (a
+# provider routed through the relay) with the key filled in from the environment. The probe stands a stub in for the
+# gateway: docker/key-cli-probe.cjs.
+probe_got="$(docker run --rm -v "$REPO/docker/key-cli-probe.cjs:/probe.cjs:ro" -e HOME=/tmp/probe-home \
+    -e XDG_CONFIG_HOME=/tmp/probe-home/.config -e XDG_DATA_HOME=/tmp/probe-home/.data --entrypoint node "$IMAGE" /probe.cjs opencode 2>&1)"
+case "$probe_got" in
+*'tools=0'* | *'model=0'*) bad "the CLI reaches the board's tools and its model through the relay" "$probe_got" ;;
+*'tools='*'model='*) ok "the CLI reaches the board's tools through the relay" ; ok "the task's own CLI still reaches its model" ;;
+*) bad "the CLI reaches the board's tools and its model through the relay" "$probe_got" ;;
+esac
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

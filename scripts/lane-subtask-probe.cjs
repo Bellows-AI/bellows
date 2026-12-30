@@ -59,7 +59,11 @@ async function callOnce(url, body) {
     try {
         const response = await fetch(url, {
             method: 'POST',
-            headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+            headers: {
+                'content-type': 'application/json',
+                accept: 'application/json, text/event-stream',
+                ...(process.env.BELLOWS_RELAY_KEY ? { 'x-bellows-relay-key': process.env.BELLOWS_RELAY_KEY } : {}),
+            },
             body: JSON.stringify(body),
             signal: AbortSignal.timeout(30_000),
         });

@@ -649,6 +649,66 @@ describe.skipIf(!process.env.DATABASE_URL)('the stop cascade — database', () =
             for (const id of subs) expect((await statusOf(id)).status).toBe('stopped');
         });
 
+        it('queues the reclaim of a freed source even when the stops used up the budget', async () => {
+            const source = await craft({ status: 'succeeded', finishedMinutesAgo: 1 });
+            await db.sql`update job set done_at = now() where org_id = ${ORG} and id = ${source}`;
+            const ended = await craft({ status: 'failed', finishedMinutesAgo: 1, root: source, parent: source });
+            // A subtask that stopped without a verdict that queued the reclaim: it is over, and nothing asks for the files.
+            await insertRun({ source, asker: ended, status: 'stopped' });
+            const asked = await subtaskOf(source, ended);
+            const jobs = store();
+            const clock = { t: 0 };
+            const cascade = askerCascade({
+                passBudgetMs: 100,
+                now: () => clock.t,
+                stopBelow: async (id, by) => {
+                    clock.t += 150;
+                    return jobs.stopBelow(id, by);
+                },
+            });
+            await cascade.run();
+            expect((await statusOf(asked)).status).toBe('stopped');
+            const queued = await db.sql`select 1 from task_reclaim where org_id = ${ORG} and root_job_id = ${source}`;
+            expect(queued).toHaveLength(1);
+        });
+
+        it('a freed source that fails each time does not keep the next one from its turn', async () => {
+            const freed = async (minutesAgo: number) => {
+                const source = await craft({ status: 'succeeded', finishedMinutesAgo: minutesAgo });
+                await db.sql`
+                    update job set done_at = now(), created_at = now() - make_interval(mins => ${minutesAgo})
+                    where org_id = ${ORG} and id = ${source}`;
+                const ended = await craft({ status: 'failed', finishedMinutesAgo: 1, root: source, parent: source });
+                await insertRun({ source, asker: ended, status: 'stopped' });
+                return source;
+            };
+            const stuck = await freed(20);
+            const next = await freed(10);
+            await db.sql.unsafe(`
+                create function test_refuse_reclaim() returns trigger language plpgsql as
+                $$ begin if new.root_job_id = '${stuck}' then raise exception 'stuck'; end if; return new; end $$;
+                create trigger test_refuse_reclaim before insert on task_reclaim
+                    for each row execute function test_refuse_reclaim()`);
+            try {
+                // Every look at the clock finds the budget spent, so a pass tries one source.
+                const clock = { t: 0 };
+                const cascade = askerCascade({ passBudgetMs: 1, now: () => (clock.t += 1000) });
+                const queued = async () =>
+                    (
+                        await db.sql<{ root_job_id: string }[]>`
+                            select root_job_id from task_reclaim where org_id = ${ORG} and root_job_id = any(${[stuck, next]}::uuid[])`
+                    ).map((row) => row.root_job_id);
+                await cascade.run();
+                expect(await queued()).toEqual([]);
+                await cascade.run();
+                expect(await queued()).toEqual([next]);
+            } finally {
+                await db.sql.unsafe(
+                    'drop trigger test_refuse_reclaim on task_reclaim; drop function test_refuse_reclaim()'
+                );
+            }
+        });
+
         it('a slow run that fails each time does not starve the one after it', async () => {
             const source = await craft({ status: 'succeeded', finishedMinutesAgo: 1 });
             const ended = await craft({ status: 'failed', finishedMinutesAgo: 1, root: source, parent: source });

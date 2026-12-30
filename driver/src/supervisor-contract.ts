@@ -307,6 +307,8 @@ export interface StepRequest {
     tokenless?: true;
     /** A `publish` or `helper` step that runs `gh`: the supervisor adds the gateway pair to its environment (`FACTORY_GH_GATEWAY_URL`, `FACTORY_GH_GATEWAY_TOKEN`). */
     github?: true;
+    /** A step the driver may cancel while it runs (the source scan): the supervisor ends its process group on a cancel. Any other step is never ended this way. */
+    cancellable?: true;
 }
 
 /** What the supervisor answers a step with. `replayed` marks an answer read back from its ledger. */

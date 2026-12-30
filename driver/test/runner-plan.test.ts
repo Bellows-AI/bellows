@@ -56,7 +56,8 @@ describe('the claude-code runner plan', () => {
     it('configures the bellows MCP server for a repository-free claim only', () => {
         const free = plan(job, { id: SESSION, resume: false }).cliArgs;
         const backed = plan({ ...job, repo: 'acme/web' }, { id: SESSION, resume: false }).cliArgs;
-        const config = '{"mcpServers":{"bellows":{"type":"http","url":"http://127.0.0.1:18788/bellows/mcp"}}}';
+        const config =
+            '{"mcpServers":{"bellows":{"type":"http","url":"http://127.0.0.1:18788/bellows/mcp","headers":{"x-bellows-relay-key":"${BELLOWS_RELAY_KEY}"}}}}';
         expect(free[free.indexOf('--mcp-config') + 1]).toBe(config);
         expect(free).toContain('--strict-mcp-config');
         expect(backed).not.toContain('--mcp-config');
@@ -104,7 +105,7 @@ describe('the claude-code runner plan', () => {
                 SESSION,
                 ...ISOLATION,
                 '--mcp-config',
-                '{"mcpServers":{"bellows":{"type":"http","url":"http://127.0.0.1:18788/bellows/mcp"}}}',
+                '{"mcpServers":{"bellows":{"type":"http","url":"http://127.0.0.1:18788/bellows/mcp","headers":{"x-bellows-relay-key":"${BELLOWS_RELAY_KEY}"}}}}',
                 '--permission-mode',
                 'auto',
                 ...SYSTEM_PROMPT,

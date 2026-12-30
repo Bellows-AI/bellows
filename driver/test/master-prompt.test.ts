@@ -10,7 +10,9 @@ import {
     opencodeAgentArgs,
     opencodeConfigContent,
     opencodeTurnPrompt,
+    RELAY_ROUTED_PREFIX,
 } from '../src/master-prompt.js';
+import { readRepoFile } from './fixtures/repo-files.js';
 
 const USER = '44444444-4444-4444-8444-444444444444';
 
@@ -106,19 +108,59 @@ describe('opencodeAgentArgs', () => {
     });
 });
 
+describe('the routed relay prefix', () => {
+    it('is the review gateway’s, spelled once more', () => {
+        const source = readRepoFile('driver/src/runner-plan/review-gateway.ts');
+        expect(source).toContain(`'${RELAY_ROUTED_PREFIX}'`);
+    });
+});
+
 describe('opencodeConfigContent', () => {
     it('adds the bellows MCP server to a repository-free opencode config only', () => {
         const free = JSON.parse(opencodeConfigContent({ ...baseJob(PROMPT), repo: null }));
         const backed = JSON.parse(opencodeConfigContent({ ...baseJob(PROMPT), repo: 'acme/web' }));
-        expect(free.mcp.bellows).toEqual({ type: 'remote', url: 'http://127.0.0.1:18788/bellows/mcp', enabled: true });
+        expect(free.mcp.bellows).toEqual({
+            type: 'remote',
+            url: 'http://127.0.0.1:18788/bellows/mcp',
+            enabled: true,
+            headers: { 'x-bellows-relay-key': '{env:BELLOWS_RELAY_KEY}' },
+        });
         expect(backed.mcp?.bellows).toBeUndefined();
+    });
+
+    it('gives every provider routed through the relay its key header, as a reference and for no other provider', () => {
+        const config = JSON.stringify({
+            provider: {
+                gw: {
+                    options: {
+                        apiKey: 'gateway',
+                        baseURL: 'http://127.0.0.1:18788/openai/gw',
+                        headers: { 'x-a': '1' },
+                    },
+                },
+                local: { options: { baseURL: 'http://models.example.test/v1' } },
+            },
+        });
+        const merged = JSON.parse(opencodeConfigContent({ ...baseJob(PROMPT), repo: 'acme/web' }, config));
+        expect(merged.provider.gw.options.headers).toEqual({
+            'x-a': '1',
+            'x-bellows-relay-key': '{env:BELLOWS_RELAY_KEY}',
+        });
+        expect(merged.provider.local).toEqual({ options: { baseURL: 'http://models.example.test/v1' } });
     });
 
     it('carries only the reserved agent when the claim has no member config', () => {
         const merged = JSON.parse(opencodeConfigContent(baseJob(PROMPT)));
         expect(merged).toEqual({
             agent: { factory: { mode: 'primary', prompt: PROMPT, disable: false } },
-            mcp: { bellows: { type: 'remote', url: 'http://127.0.0.1:18788/bellows/mcp', enabled: true } },
+            mcp: {
+                bellows: {
+                    type: 'remote',
+                    url: 'http://127.0.0.1:18788/bellows/mcp',
+                    enabled: true,
+                    headers: { 'x-bellows-relay-key': '{env:BELLOWS_RELAY_KEY}' },
+                },
+            },
         });
     });
 

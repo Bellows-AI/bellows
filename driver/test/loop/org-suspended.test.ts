@@ -135,6 +135,8 @@ describe.each(EXECUTORS)('a subtask whose source moved mid-run on the %s executo
         /** What the run reports when the agent ends. */
         outcome?: Parameters<typeof ok>[0];
         beats?: () => HeartbeatVerdict;
+        /** The source moves only once a stop was raised: the look then answers `moved`, whatever `looks` says. */
+        movesAfterStop?: boolean;
         adopt?: Parameters<typeof stubRunner>[1] extends infer O ? (O extends { adopt?: infer A } ? A : never) : never;
     }
     async function drive({
@@ -144,6 +146,7 @@ describe.each(EXECUTORS)('a subtask whose source moved mid-run on the %s executo
         grace,
         markBound,
         beats,
+        movesAfterStop,
         adopt,
         outcome,
     }: Drive = {}) {
@@ -163,6 +166,7 @@ describe.each(EXECUTORS)('a subtask whose source moved mid-run on the %s executo
             },
             {
                 sourceMoved: async () => {
+                    if (movesAfterStop) return stack.stopsRaised.length > 0 ? 'moved' : 'same';
                     const look = looks[Math.min(n++, looks.length - 1)]!;
                     if (look instanceof Error) throw look;
                     return look;
@@ -239,6 +243,26 @@ describe.each(EXECUTORS)('a subtask whose source moved mid-run on the %s executo
         expect(stack.stopsRaised).toHaveLength(1);
         expect(runner.killRecords).toHaveLength(1);
         expect(board.interrupted).toHaveLength(1);
+    });
+
+    it('a source that moves during a hand-back drain ends it after the shorter grace, once', async () => {
+        // The organization is suspended first: that drain has the long grace (300 s). The source then moves.
+        let running = false;
+        const { board, runner, stack, events } = await drive({
+            beats: () => (running ? SUSPENDED : HELD),
+            movesAfterStop: true,
+            grace: 20,
+            agent: async ({ killed }) => {
+                running = true;
+                await until(killed);
+            },
+        });
+        expect(events).toContain('mark:source_moved');
+        // The stop and the questions are raised once, not again for the move; the runner is ended at the shorter end.
+        expect(stack.stopsRaised).toHaveLength(1);
+        expect(runner.killed).toEqual([subtask(1).id]);
+        expect(board.interrupted).toHaveLength(1);
+        expect(board.completed).toEqual([]);
     });
 
     it('a mark that cannot be written raises no stop, and is tried again at the watch’s pace', async () => {

@@ -192,6 +192,7 @@ export const stepRequest = (
         parallel?: true;
         tokenless?: true;
         github?: true;
+        cancellable?: true;
     }
 ): StepRequest => ({
     id: `${kind}-${attemptKey(job)}-${parts.id}`,
@@ -205,6 +206,7 @@ export const stepRequest = (
     ...(parts.parallel ? { parallel: true as const } : {}),
     ...(parts.tokenless ? { tokenless: true as const } : {}),
     ...(parts.github ? { github: true as const } : {}),
+    ...(parts.cancellable ? { cancellable: true as const } : {}),
 });
 
 /**
@@ -243,6 +245,8 @@ export function supervisedStepRunner(
             },
             timeoutMs,
             ...(options.kind === 'publish' ? { github: true as const } : {}),
+            // The supervisor ends only a step carrying this mark when it is cancelled: never a sync or a publish.
+            ...(publish.cancelOnAbort ? { cancellable: true as const } : {}),
         });
         const result = await submitStep(host, job, request, options.signal).catch((error: unknown) => {
             if (publish.cancelOnAbort && options.signal?.aborted) host.sink.cancel(controlTokenOf(job), request.id);

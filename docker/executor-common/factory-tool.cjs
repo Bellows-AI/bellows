@@ -87,6 +87,9 @@ const RUNNER_INTERNAL = [
     'BELLOWS_FINISH_RETRY_MS',
     'BELLOWS_CONTROL_URL',
     'BELLOWS_CONTROL_TOKEN',
+    // The model relay's per-container key: with it a command could call the relay as
+    // the task, and a command that prints its environment would leave it in a transcript a reviewer can read.
+    'BELLOWS_RELAY_KEY',
     // The review step's own gateway pair: only the agent CLI's apiKeyHelper reads it.
     'FACTORY_REVIEW_GATEWAY_URL',
     'FACTORY_REVIEW_GATEWAY_TOKEN',
