@@ -73,7 +73,7 @@ describe('the review sheet', () => {
         expect(sheet()).toContain(
             [
                 '- **remove**, by cleaner',
-                '  - allowed (D1): folder.use = free, folder.pinned = false',
+                '  - allowed (D1, because of R1): folder.use = free, folder.pinned = false',
                 '  - forbidden (R1): folder.use = busy or unknown. D2 says keep',
                 '  - undecided (D3, U1): folder.use = free, folder.pinned = true',
             ].join('\n')
@@ -83,9 +83,36 @@ describe('the review sheet', () => {
     it('puts each rule beside the text it comes from and its scenarios', () => {
         const [, rules = ''] = sheet().split('## Rules and where they come from');
         expect(rules).toMatch(
-            /\*\*R1\*\* The cleaner SHALL NOT.*\n {2}- S1, AGENTS\.md:\d+: "An unconfirmed read never/
+            /\*\*R1\*\* The cleaner SHALL NOT.*\n {2}- as checked: .*\n {2}- S1, AGENTS\.md:\d+: "An unconfirmed read never/
         );
-        expect(rules).toContain('  - R1.S1: The read fails. Then keep');
+        expect(rules).toContain('  - as checked: when folder.use = busy or unknown: must not remove');
+    });
+
+    it.each(['task-volume', 'task-delegation'])('shows everything the approval of %s covers', (name) => {
+        const { contract, spans } = parsed(readFileSync(pathOf(`../../specs/${name}/requirements.yaml`), 'utf8'));
+        const { format: _format, review: _review, approval: _approval, ...content } = contract;
+        const leaves = (value: unknown): string[] =>
+            value !== null && typeof value === 'object'
+                ? Object.entries(value).flatMap(([key, item]) => [...(/[._]/.test(key) ? [key] : []), ...leaves(item)])
+                : [`${value}`.trim().replace(/\s+/g, ' ').replaceAll('<', '\\<')];
+        const text = sheetOf(contract, spans).replaceAll('must not', 'must_not');
+        expect(leaves(content).filter((leaf) => !text.includes(leaf))).toEqual([]);
+    });
+
+    it('lists an open case even when it is the harmless action today', () => {
+        const text = sheet(edited('folder.pinned: true }\n    then: remove', 'folder.pinned: true }\n    then: keep'));
+        expect(text).toContain('- D3 waits for U1: folder.use = free, folder.pinned = true. Today: keep');
+    });
+
+    it('says when a row goes against a rule', () => {
+        const text = sheet(
+            edited(
+                '{ folder.use: [busy, unknown] }\n    then: keep',
+                '{ folder.use: [busy, unknown] }\n    then: remove'
+            )
+        );
+        expect(text).toContain('- D2 goes against R1');
+        expect(text).toContain('folder.use = busy or unknown. AGAINST R1');
     });
 
     it('flags what is assumed, undecided, unread, without a scenario or without a guarantee', () => {
@@ -109,7 +136,13 @@ describe('the review sheet', () => {
         const text = sheet(weaker, before);
         expect(text).toContain('- R1 changed');
         expect(text).toContain('  - when: {"folder.use":["busy","unknown"]} -> {"folder.use":"busy"}');
-        expect(sheet(DRAFT, before)).toContain('## Changed since revision 1\n\nNothing.');
+        expect(sheet(DRAFT, before)).toContain('## Changed since revision 1, which was NOT approved\n\nNothing.');
+        expect(sheet(DRAFT, parsed(approved(DRAFT)).contract)).toContain('revision 1, which was approved');
+        const gone = sheet(DRAFT, parsed(withSecondRule).contract);
+        expect(gone).toContain('- R2 removed\n  - statement: The cleaner SHALL keep a busy folder. -> nothing');
+        expect(sheet(DRAFT.replace('revision: 1', 'revision: 2'), before)).toContain(
+            '- Only the revision or the order'
+        );
     });
 });
 
@@ -133,6 +166,8 @@ describe('an approval', () => {
         expect(approvalOf(parsed(edited('review: pending', 'review: approved')).contract)).toBe('changed');
         const { errors } = checkContract(edited('review: pending', 'review: approved\napproval: yes'), readRepoFile);
         expect(errors.map((e) => e.message)).toEqual(['approval must be sha256:<64 hex>']);
+        const bare = checkContract(edited('scope: One folder.', '? scope'), readRepoFile);
+        expect(bare.errors.map((e) => e.message)).toEqual(['scope must be text']);
     });
 });
 

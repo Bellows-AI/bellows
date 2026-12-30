@@ -117,8 +117,8 @@ export function checkContract(text, readSource) {
     const top = fieldsOf(doc.contents, [...Object.keys(HEADER), ...Object.keys(SECTIONS)], 'contract');
     for (const [name, problemOf] of Object.entries(HEADER)) {
         const node = top.get(name);
-        const missing = node === undefined && problemOf(undefined) !== null;
-        const problem = missing ? 'is missing' : node && problemOf(isScalar(node) ? node.value : null);
+        const absent = problemOf(undefined) === null ? null : 'is missing';
+        const problem = node === undefined ? absent : problemOf(isScalar(node) ? node.value : null);
         if (problem) report(node ?? doc.contents, `${name} ${problem}`);
     }
 

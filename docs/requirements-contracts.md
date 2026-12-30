@@ -30,7 +30,7 @@ Who may do what, and when, written so that a machine can check it before code ex
   how long anything takes. While the game stays this small and its solver is checked independently, the pilot needs no
   dedicated realizability checker; playing another contract's `eventually`, or one that spans the reaper and a claim,
   calls for a new look at one — `scripts/spec-realize.mjs`, `core/test/spec-realize.test.ts`.
-- `review: approved` counts only with the `approval` hash of the very content: any edit but a comment ends it, and the
+- `review: approved` counts only with the `approval` hash of the very content: any change to what it says ends it, and the
   checker exits 1 until the owner approves again. The hash shows an edit; it does not stop one who also writes a new
   hash, so a reviewer checks who approved — `scripts/spec-requirements.mjs`, `core/test/spec-review.test.ts`.
 - `z3-solver` is pinned to one exact version, and its work is capped in solver steps, not seconds —
