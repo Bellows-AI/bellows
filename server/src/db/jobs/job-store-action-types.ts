@@ -102,6 +102,8 @@ export interface JobActionStore {
             orchestratorRootJobId?: string | undefined;
             /** The task caller's own claim, held by the writing transaction; absent for everyone else. */
             callerClaim?: TaskClaim | undefined;
+            /** A subtask (204): the thread whose volume the new root reads, read-only. Only `createSubtask` sets it. */
+            sourceRootJobId?: string | undefined;
         }
     ): Promise<{ id: string; replayed?: boolean }>;
 

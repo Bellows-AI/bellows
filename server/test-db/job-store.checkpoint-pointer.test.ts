@@ -10,12 +10,23 @@ import { jobSlices } from './job-slices.js';
 import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
 import { claimMethods } from '../src/db/jobs/job-store-claim.js';
 import { readMethods } from '../src/db/jobs/job-store-reads.js';
+import { sourceMethods } from '../src/db/jobs/job-store-source.js';
+import { subtaskMethods } from '../src/db/jobs/job-store-subtasks.js';
 import { threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js';
 import { titleMethods } from '../src/db/jobs/job-store-title.js';
 import { workerMethods } from '../src/db/jobs/job-store-worker.js';
 
 const jobStoreOf = (deps: CreateJobStoreDeps) =>
-    jobSlices(deps, claimMethods, readMethods, threadActionMethods, titleMethods, workerMethods);
+    jobSlices(
+        deps,
+        claimMethods,
+        readMethods,
+        sourceMethods,
+        subtaskMethods,
+        threadActionMethods,
+        titleMethods,
+        workerMethods
+    );
 type JobSlices = ReturnType<typeof jobStoreOf>;
 
 /**
@@ -185,5 +196,79 @@ describe.skipIf(!enabled)('checkpoint pointer — database', () => {
         const before = await pointerOf(t.root);
         expect(await artifacts.finalize(ref, COMPLETE)).toEqual({ result: 'duplicate' });
         expect(await pointerOf(t.root)).toEqual(before);
+    });
+});
+
+describe.skipIf(!enabled)('checkpoint pointer of a subtask whose source was replaced (204)', () => {
+    const SUBTASK_DRIVER = { readOnlyRuns: true, subtasks: true } as const;
+
+    /** A subtask whose first run ended and whose follow-up runs now: `refOf(job, claimSeq)` files a stream under a run. */
+    async function subtaskWithFollowUp() {
+        const caller = await jobs.create('change it', null, { repo: 'acme/web', executor: null });
+        const callerClaim = await claim();
+        const sub = await jobs.createSubtask('review it', null, {
+            repo: 'acme/web',
+            executor: null,
+            executorScope: 'user',
+            agentModel: null,
+            callerClaim: { jobId: callerClaim.id, claimSeq: callerClaim.claimSeq },
+        });
+        const first = await jobs.claim(WORKER, 60, SUBTASK_DRIVER);
+        const scope = (await jobs.artifactScope(sub.id))!;
+        const refOf = (job: string, claimSeq: number): StreamRef => ({
+            member: scope.member ?? 'unattributed',
+            root: scope.root,
+            job,
+            claimSeq,
+            executor: 'claude-code',
+            session: 'none',
+            stream: 'checkpoint',
+        });
+        await jobs.session(sub.id, first!.leaseToken, 'session-1');
+        await jobs.complete(sub.id, first!.leaseToken, { status: 'succeeded', exitCode: 0, output: 'ok' });
+        const followUp = await jobs.createFollowUp(sub.id, 'more', null);
+        if (typeof followUp === 'string') throw new Error(followUp);
+        const second = await jobs.claim(WORKER, 60, SUBTASK_DRIVER);
+        expect(second?.id).toBe(followUp.id);
+        return { caller: caller.id, root: sub.id, first: first!, second: second!, refOf };
+    }
+
+    it('a replaced source clears the session and the checkpoint in one transaction', async () => {
+        const t = await subtaskWithFollowUp();
+        const ref = t.refOf(t.root, t.first.claimSeq);
+        await artifacts.putChunk(ref, 0, new Uint8Array([1]));
+        await artifacts.finalize(ref, COMPLETE);
+        expect(await pointerOf(t.root)).toMatchObject({ checkpoint_job_id: t.root });
+        expect(await jobs.recordSourceVolume(t.second.id, t.second.leaseToken, 'volume-1')).toEqual({
+            result: 'ok',
+            state: 'recorded',
+        });
+        const [before] = await sql`select session_id from job where id = ${t.second.id}`;
+        expect(before!.session_id).toBe('session-1');
+
+        expect(await jobs.recordSourceVolume(t.second.id, t.second.leaseToken, 'volume-2')).toEqual({
+            result: 'ok',
+            state: 'replaced',
+        });
+        expect(await pointerOf(t.root)).toMatchObject({ checkpoint_job_id: null, checkpoint_finalized_at: null });
+        const [after] = await sql`select session_id from job where id = ${t.second.id}`;
+        expect(after!.session_id).toBeNull();
+    });
+
+    it('a late checkpoint of the old source is not offered, and the replacing run’s own is', async () => {
+        const t = await subtaskWithFollowUp();
+        await jobs.recordSourceVolume(t.second.id, t.second.leaseToken, 'volume-1');
+        await jobs.recordSourceVolume(t.second.id, t.second.leaseToken, 'volume-2');
+
+        // The first run's manifest lands only now: stored, but its files belong to the old volume.
+        const late = t.refOf(t.root, t.first.claimSeq);
+        await artifacts.putChunk(late, 0, new Uint8Array([1]));
+        expect(await artifacts.finalize(late, COMPLETE)).toEqual({ result: 'stored' });
+        expect(await pointerOf(t.root)).toMatchObject({ checkpoint_job_id: null });
+
+        const own = t.refOf(t.second.id, t.second.claimSeq);
+        await artifacts.putChunk(own, 0, new Uint8Array([2]));
+        await artifacts.finalize(own, COMPLETE);
+        expect(await pointerOf(t.root)).toMatchObject({ checkpoint_job_id: t.second.id });
     });
 });

@@ -33,6 +33,8 @@ import { reviewMethods } from './job-store-reviews.js';
 import { conclusionMethods } from './job-store-conclusions.js';
 import { phaseCheckpointMethods } from './job-store-phase-checkpoints.js';
 import { startRevisionMethods } from './job-store-start-revision.js';
+import { sourceMethods } from './job-store-source.js';
+import { subtaskMethods } from './job-store-subtasks.js';
 import { gateRunMethods } from './job-store-gate-runs.js';
 import { finishPassMethods } from './job-store-finish-passes.js';
 import { prOperationMethods } from './job-store-pr-operations.js';
@@ -87,6 +89,8 @@ export function createJobStore(deps: CreateJobStoreDeps): JobStore {
         ...conclusionMethods(ctx),
         ...phaseCheckpointMethods(ctx),
         ...startRevisionMethods(ctx),
+        ...subtaskMethods(ctx),
+        ...sourceMethods(ctx),
         ...gateRunMethods(ctx),
         ...finishPassMethods(ctx),
         ...prOperationMethods(ctx),

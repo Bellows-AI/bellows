@@ -44,7 +44,8 @@ export async function refuseOrchestrationLimits(
     tx: TransactionSql,
     orgId: string,
     parentRootId: string,
-    limits: OrchestrationLimits
+    limits: OrchestrationLimits,
+    { checkDepth = true }: { checkDepth?: boolean } = {}
 ): Promise<void> {
     await waitAdvisoryXactLock(tx, `orchestration:children:${orgId}:${parentRootId}`);
     // A parent the retention pass stamped takes no new child. The root is locked first and the stamp read by a LATER
@@ -52,7 +53,9 @@ export async function refuseOrchestrationLimits(
     await tx`select 1 from job where org_id = ${orgId} and id = ${parentRootId} and root_job_id = id for share`;
     const [stamp] = await tx`select 1 from thread_expiry where org_id = ${orgId} and root_job_id = ${parentRootId}`;
     if (stamp) throw new ParentExpiringError();
-    const [chain] = await tx<{ depth: number }[]>`
+    // A subtask counts as a child and not toward the depth (R12): a task a coordinator started may have its change reviewed.
+    if (checkDepth) {
+        const [chain] = await tx<{ depth: number }[]>`
         with recursive chain (id, depth) as (
             select ${parentRootId}::uuid, 0
             union all
@@ -63,7 +66,8 @@ export async function refuseOrchestrationLimits(
         )
         select max(depth)::int as depth from chain
     `;
-    if (chain!.depth + 1 > limits.maxDepth) throw new OrchestrationLimitError('depth', limits.maxDepth);
+        if (chain!.depth + 1 > limits.maxDepth) throw new OrchestrationLimitError('depth', limits.maxDepth);
+    }
     const [count] = await tx<{ n: number }[]>`
         select count(*)::int as n from job
         where org_id = ${orgId} and orchestrator_root_job_id = ${parentRootId} and id = root_job_id
@@ -76,10 +80,11 @@ export async function refuseOrchestrationOf(
     tx: TransactionSql,
     orgId: string,
     parentRootId: string | undefined,
-    limits: OrchestrationLimits | undefined
+    limits: OrchestrationLimits | undefined,
+    options?: { checkDepth?: boolean }
 ): Promise<void> {
     if (parentRootId === undefined) return;
-    await refuseOrchestrationLimits(tx, orgId, parentRootId, limits ?? ORCHESTRATION_DEFAULTS);
+    await refuseOrchestrationLimits(tx, orgId, parentRootId, limits ?? ORCHESTRATION_DEFAULTS, options);
 }
 
 /** How a task stands to a caller's thread: the thread itself, started by it at any depth, or neither. */

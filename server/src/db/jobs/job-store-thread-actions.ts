@@ -122,7 +122,9 @@ export async function insertJobInTx(
     if (deploymentMode) await refuseInactiveOrg(tx, orgId, deploymentMode);
     await refuseOverTokens(tx, orgId, tokenAllowance);
     await refuseAtQueuedCap(tx, orgId, queuedCap);
-    await refuseOrchestrationOf(tx, orgId, target.orchestratorRootJobId, ctx.orchestration);
+    await refuseOrchestrationOf(tx, orgId, target.orchestratorRootJobId, ctx.orchestration, {
+        checkDepth: target.sourceRootJobId === undefined,
+    });
     // id and root_job_id are the SAME uuid, computed once in the select so the column can
     // be not null from insert — the root's root is itself (022). The workflow triple rides
     // the same insert when a workflow was named: workflow_id names what the task walks,
@@ -139,7 +141,7 @@ export async function insertJobInTx(
                 workflow_id, workflow_name, workflow_node, workflow_snapshot, workflow_params, mode,
                 execution_user_id, skills, base_branch, skill_pin, skill_hidden, agent_model, gate_fix_rounds,
                 agent_id, agent_snapshot, orchestrator_root_job_id, request_parent_root_job_id,
-                is_replay, replay_of, replay_overrides, replay_start_revision, replay_start_exact
+                source_root_job_id, asked_by_job_id, is_replay, replay_of, replay_overrides, replay_start_revision, replay_start_exact
             )
             select ${orgId}, ${command}, ${createdBy}, ${target.repo}, ${target.executor}, ${target.executorScope ?? USER_SCOPE}, x, x,
                    ${target.workflow?.id ?? null},
@@ -158,6 +160,8 @@ export async function insertJobInTx(
                    ${jsonOrNull(sql, target.agent?.snapshot)}::jsonb,
                    ${askedBy}::uuid,
                    ${askedBy}::uuid,
+                   ${target.sourceRootJobId ?? null}::uuid,
+                   ${target.callerClaim?.jobId ?? null}::uuid,
                    ${replayValues.isReplay},
                    ${replayValues.of}::uuid,
                    ${sql.json(replayValues.overrides as never)}::jsonb,
@@ -360,7 +364,7 @@ export async function followUpInTx(tx: TransactionSql, input: FollowUpRowInput):
     const rows = await tx<{ id: string }[]>`
             with parent as (
                 select id, repo, executor, executor_scope, agent_model, session_id, root_job_id, workflow_name, mode, agent_id, agent_snapshot,
-                       ${requestIdFragment(tx, 'job')} as request_id
+                       asked_by_job_id, ${requestIdFragment(tx, 'job')} as request_id
                 from job
                 where org_id = ${orgId} and id = ${parentId}
                   and ${terminalFragment(tx)}
@@ -394,14 +398,17 @@ export async function followUpInTx(tx: TransactionSql, input: FollowUpRowInput):
                     end as session_id
                 from parent, root
             )
-            insert into job (org_id, command, created_by, repo, executor, executor_scope, agent_model, parent_job_id, session_id, root_job_id, workflow_name, mode, skill_pin, skill_hidden, agent_id, agent_snapshot, request_parent_root_job_id, request_job_id)
+            insert into job (org_id, command, created_by, repo, executor, executor_scope, agent_model, parent_job_id, session_id, root_job_id, workflow_name, mode, skill_pin, skill_hidden, agent_id, agent_snapshot, request_parent_root_job_id, request_job_id, asked_by_job_id)
             select ${orgId}, ${command}, ${createdBy}, parent.repo, coalesce(parent.executor, ${fallback?.name ?? null}::text),
                    case when parent.executor is null then ${fallback?.scope ?? null}::text else parent.executor_scope end,
                    coalesce(${input.model ?? null}::text, parent.agent_model), parent.id,
                    coalesce(primary_session.session_id, parent.session_id),
                    parent.root_job_id, parent.workflow_name, parent.mode, '[]'::jsonb, '[]'::jsonb,
                    parent.agent_id, parent.agent_snapshot, ${askedBy}::uuid,
-                   case when ${input.continuation === true}::boolean then parent.request_id end
+                   case when ${input.continuation === true}::boolean then parent.request_id end,
+                   -- Who asked: the caller's run; a board continuation keeps its parent's asker; a person, none.
+                   case when ${input.callerClaim?.jobId ?? null}::uuid is not null then ${input.callerClaim?.jobId ?? null}::uuid
+                        when ${input.continuation === true}::boolean then parent.asked_by_job_id end
             from parent, root, primary_session
             -- Eligibility is the THREAD's, as a retry's is: a finished parent whose thread
             -- still holds unfinished work, or carries a done on any member, refuses — so a repeat
@@ -513,11 +520,12 @@ async function retryInTx(tx: TransactionSql, input: RetryRowInput): Promise<Retr
                 limit 1
             )
             -- The pin is the head's, as the command is: a retry re-runs the head with the versions it was locked to.
-            insert into job (org_id, command, created_by, repo, executor, executor_scope, agent_model, root_job_id, workflow_name, mode, skill_pin, skill_hidden, agent_id, agent_snapshot, request_parent_root_job_id)
+            insert into job (org_id, command, created_by, repo, executor, executor_scope, agent_model, root_job_id, workflow_name, mode, skill_pin, skill_hidden, agent_id, agent_snapshot, request_parent_root_job_id, asked_by_job_id)
             select ${orgId}, head.command, ${createdBy}, head.repo, coalesce(head.executor, ${fallback?.name ?? null}::text),
                    case when head.executor is null then ${fallback?.scope ?? null}::text else head.executor_scope end,
                    head.agent_model, head.root_job_id, head.workflow_name, head.mode, head.skill_pin, head.skill_hidden, head.agent_id, head.agent_snapshot,
-                   ${askedBy}::uuid
+                   ${askedBy}::uuid,
+                   ${input.callerClaim?.jobId ?? null}::uuid
             from named, head
             where ${threadIdleFragment(tx, orgId, 'head.root_job_id')}
             returning id, root_job_id, (select id from head) as head_id

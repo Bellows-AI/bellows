@@ -15,6 +15,7 @@ import { jobSlices } from './job-slices.js';
 import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
 import { claimMethods } from '../src/db/jobs/job-store-claim.js';
 import { readMethods } from '../src/db/jobs/job-store-reads.js';
+import { insertWorkflowSuccessor } from '../src/db/jobs/job-store-rows.js';
 import { runControlMethods } from '../src/db/jobs/job-store-run-control.js';
 import { threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js';
 import { titleMethods } from '../src/db/jobs/job-store-title.js';
@@ -989,5 +990,76 @@ describe.skipIf(!enabled)('durable block waits — below a stopped task', () => 
         await completing;
 
         expect(settled).toEqual(['succeeded']);
+    });
+});
+
+describe.skipIf(!enabled)('the run that asked, through a woken PR wait (204)', () => {
+    const askerOf = async (id: string) =>
+        (
+            await sql<
+                { asked_by_job_id: string | null }[]
+            >`select asked_by_job_id from job where org_id = ${ORG} and id = ${id}`
+        )[0]!.asked_by_job_id;
+
+    it('a wake and a woken PR wait keep the asker', async () => {
+        const caller = await mustCreate(store.create('ask', null, { repo: REPO, executor: null }));
+        const callerClaim = (await store.claim(WORKER, 60)) as Claim;
+        expect(callerClaim.id).toBe(caller.id);
+        const root = await mustCreate(
+            store.create('start the thread', null, {
+                repo: REPO,
+                executor: null,
+                orchestratorRootJobId: caller.id,
+                callerClaim: { jobId: caller.id, claimSeq: callerClaim.claimSeq },
+                workflow: {
+                    id: randomUUID(),
+                    name: 'asked',
+                    node: waitingWorkflow.entry,
+                    snapshot: waitingWorkflow,
+                    params: {},
+                },
+            })
+        );
+        const entry = (await store.claim(WORKER, 60)) as Claim;
+        expect(entry.id).toBe(root.id);
+        await store.complete(entry.id, entry.leaseToken, {
+            status: 'succeeded',
+            exitCode: 0,
+            output: 'published',
+            publication: {
+                repo: REPO,
+                prNumber: 41,
+                prUrl: `https://github.com/${REPO}/pull/41`,
+                headBranch: `factory/${root.id}`,
+                baseBranch: 'main',
+            },
+        });
+        const woken = await deliverAndSweep(root.id, 'd-asker', 41);
+        expect(woken).toHaveLength(1);
+        expect(await askerOf(root.id)).toBe(caller.id);
+        expect(await askerOf(woken[0]!.id)).toBe(caller.id);
+    });
+
+    it('a successor of a run that is not found inserts nothing', async () => {
+        const before = (await sql`select count(*)::int as n from job where org_id = ${ORG}`)[0]!.n;
+        await expect(
+            sql.begin((tx) =>
+                insertWorkflowSuccessor(tx, {
+                    orgId: ORG,
+                    command: 'next',
+                    createdBy: null,
+                    repo: null,
+                    executor: null,
+                    executorScope: USER_SCOPE,
+                    parentJobId: randomUUID(),
+                    sessionId: null,
+                    rootJobId: randomUUID(),
+                    workflowId: null,
+                    workflowName: null,
+                    workflowNode: 'review',
+                })
+            )
+        ).rejects.toThrow('was not found');
+        expect((await sql`select count(*)::int as n from job where org_id = ${ORG}`)[0]!.n).toBe(before);
     });
 });

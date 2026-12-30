@@ -211,6 +211,7 @@ const ROUTE_TABLE: readonly (readonly [string, string])[] = [
     ['/settings/integrations/jira/00000000-0000-4000-8000-000000000001', 'open'],
     ['/api/stats', 'user'],
     ['/api/jobs', 'user'],
+    ['/api/jobs/subtasks', 'user'],
     ['/api/jobs/preflight', 'user'],
     // Published artifact versions: a person's read of any version, and a task's own through its principal.
     ['/api/artifact-versions', 'user'],
@@ -261,6 +262,8 @@ const ROUTE_TABLE: readonly (readonly [string, string])[] = [
     ['/api/jobs/:id/phase-checkpoint', 'worker'],
     ['/api/jobs/:id/phase-checkpoints', 'worker'],
     ['/api/jobs/:id/start-revision', 'worker'],
+    ['/api/jobs/:id/source-volume', 'worker'],
+    ['/api/jobs/:id/source-fingerprint', 'worker'],
     // The gate-run record: the driver's own writes and its one read, under the lease.
     ['/api/jobs/:id/gate-run', 'worker'],
     ['/api/jobs/:id/gate-runs', 'worker'],

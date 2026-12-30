@@ -26,6 +26,12 @@ export function createOrchestrationWaker({ orgs }: { orgs: Pick<OrgRegistry, 'li
                 } catch (e) {
                     logger('orchestration').error({ orgId: org.id, err: e }, 'stop cascade pass failed');
                 }
+                // Then the subtasks whose asker ended, in a try of its own: a failing pass holds back no wake.
+                try {
+                    if (runtime?.askerCascade) await runtime.askerCascade.run();
+                } catch (e) {
+                    logger('orchestration').error({ orgId: org.id, err: e }, 'asker cascade pass failed');
+                }
                 if (runtime?.orchestrationWakes) await runtime.orchestrationWakes.deliver(PARENTS_PER_PASS);
             } catch (e) {
                 logger('orchestration').error({ orgId: org.id, err: e }, 'orchestration wake pass failed');

@@ -233,6 +233,7 @@ async function insertReview(
     const { command } = reviewerPrompts(spec, root?.command ?? '');
     // A reviewer pins no stored skill and holds no bindings: only the built-ins are decided.
     const { hidden } = await decideSkillVisibilityInTx(tx, { orgId, githubApp, selected: [], stored: null });
+    // asked_by_job_id stays null: a declared review is no subtask (204) and ends by its own rule (`stopReviewsOf`).
     await tx`
         insert into job (
             org_id, command, created_by, repo, executor, executor_scope, id, root_job_id, mode,
@@ -385,6 +386,8 @@ async function reviewClaim(ctx: JobStoreContext, tx: TransactionSql, reviewId: s
             finish_rounds: null,
             replay_start_revision: null,
             start_revision: null,
+            source_root_job_id: null,
+            source_identity: null,
             last_attempt: false,
             own_session: row!.session_id !== null,
         },

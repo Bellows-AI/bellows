@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
 import { readMethods } from '../src/db/jobs/job-store-reads.js';
@@ -5,6 +6,7 @@ import { runControlMethods } from '../src/db/jobs/job-store-run-control.js';
 import { threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js';
 import { workerMethods } from '../src/db/jobs/job-store-worker.js';
 import { createPrLifecycleStore } from '../src/db/pr-lifecycle-store.js';
+import { createAskerCascadeStore } from '../src/orchestration/asker-cascade.js';
 import { createStopCascadeStore } from '../src/orchestration/stop-cascade.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
 import { craftJob, expireLease } from './fixtures-jobs.js';
@@ -363,5 +365,116 @@ describe.skipIf(!process.env.DATABASE_URL)('the stop cascade — database', () =
         expect(await cascadeOf().run()).toMatchObject({ closed: 1, open: 0 });
         expect((await statusOf(child)).cancel_requested_at).not.toBeNull();
         expect((await fenceOf(top)).cascaded_at).not.toBeNull();
+    });
+
+    /**
+     * The asker cascade (204): a subtask ends with the run that asked for it. Rows are written directly: the source and the
+     * asker are fixed once a row is made.
+     */
+    describe('the asker cascade', () => {
+        const insertRun = async (over: {
+            root?: string;
+            status?: string;
+            source?: string;
+            asker?: string | null;
+            lease?: 'live' | 'expired';
+        }) => {
+            const id = randomUUID();
+            await db.sql`
+                insert into job (org_id, id, command, status, root_job_id, created_by, execution_user_id, repo,
+                                 lease_expires_at, source_root_job_id, asked_by_job_id, finished_at)
+                values (${ORG}, ${id}, 'sub', ${over.status ?? 'queued'}, ${over.root ?? id}, ${USER.id}, ${USER.id},
+                        'acme/widgets',
+                        ${over.lease === 'live' ? db.sql`now() + interval '5 minutes'` : db.sql`now() - interval '1 second'`},
+                        ${over.source ?? null}, ${over.asker ?? null},
+                        ${['succeeded', 'failed', 'dead', 'stopped'].includes(over.status ?? '') ? db.sql`now()` : null})
+            `;
+            return id;
+        };
+        /** A subtask root of `source` asked for by `asker`. */
+        const subtaskOf = (source: string, asker: string | null, status = 'queued') =>
+            insertRun({ source, asker, status, lease: status === 'running' ? 'live' : 'expired' });
+        const askerCascade = (over: Partial<Parameters<typeof createAskerCascadeStore>[0]> = {}) => {
+            const jobs = store();
+            return createAskerCascadeStore({
+                sql: db.sql,
+                orgId: ORG,
+                stopBelow: (id, by) => jobs.stopBelow(id, by),
+                ...over,
+            });
+        };
+
+        it.each(['succeeded', 'failed', 'stopped', 'dead'])('ends when the asker’s run is %s', async (ended) => {
+            const source = await craft({ status: 'running', lease: 'live' });
+            const asker = await craft({ status: 'running', lease: 'live', root: source });
+            const queued = await subtaskOf(source, asker);
+            const running = await subtaskOf(source, asker, 'running');
+            expect(await askerCascade().run()).toEqual({ stopped: 0, failed: 0 });
+            await db.sql`update job set status = ${ended}, finished_at = now() where org_id = ${ORG} and id = ${asker}`;
+
+            expect(await askerCascade().run()).toEqual({ stopped: 2, failed: 0 });
+            expect((await statusOf(queued)).status).toBe('stopped');
+            expect((await statusOf(running)).cancel_requested_at).not.toBeNull();
+            // No fence of its own is written: nothing below the subtask is covered by a stop above.
+            expect((await db.sql`select 1 from task_stop where org_id = ${ORG}`).length).toBe(0);
+            // And a second pass leaves the run alone that was already asked to stop.
+            expect(await askerCascade().run()).toEqual({ stopped: 0, failed: 0 });
+        });
+
+        it('ends when the asker’s workflow goes on with another step, or the coordinator is woken into a new run', async () => {
+            const source = await craft({ status: 'succeeded', finishedMinutesAgo: 1 });
+            const first = await craft({ status: 'succeeded', finishedMinutesAgo: 1, root: source, parent: source });
+            const sub = await subtaskOf(source, first);
+            // The next step is a new run of the same thread, queued and going: the earlier run is what was asked.
+            await craft({ status: 'running', lease: 'live', root: source, parent: first });
+            expect(await askerCascade().run()).toMatchObject({ stopped: 1 });
+            expect((await statusOf(sub)).status).toBe('stopped');
+        });
+
+        it('goes on while the asker is queued or running again, after a lost runner', async () => {
+            const source = await craft({ status: 'running', lease: 'expired' });
+            const sub = await subtaskOf(source, source, 'running');
+            for (const status of ['queued', 'running']) {
+                await db.sql`update job set status = ${status} where org_id = ${ORG} and id = ${source}`;
+                expect(await askerCascade().run()).toEqual({ stopped: 0, failed: 0 });
+                expect(await statusOf(sub)).toMatchObject({ status: 'running', cancel_requested_at: null });
+            }
+        });
+
+        it('ends a continuation of the subtask itself with the first asker, and not a person’s follow-up', async () => {
+            const source = await craft({ status: 'succeeded', finishedMinutesAgo: 1 });
+            const asker = await craft({ status: 'succeeded', finishedMinutesAgo: 1, root: source, parent: source });
+            const sub = await subtaskOf(source, asker, 'succeeded');
+            const continuation = await insertRun({ root: sub, asker });
+            const personal = await insertRun({ root: sub, asker: null });
+
+            expect(await askerCascade().run()).toEqual({ stopped: 1, failed: 0 });
+            expect((await statusOf(continuation)).status).toBe('stopped');
+            expect((await statusOf(personal)).status).toBe('queued');
+        });
+
+        it('changes nothing for a missing asker or a failed read, and one that cannot be stopped holds back no other', async () => {
+            const source = await craft({ status: 'succeeded', finishedMinutesAgo: 1 });
+            const missing = await subtaskOf(source, randomUUID());
+            expect(await askerCascade().run()).toEqual({ stopped: 0, failed: 0 });
+            expect((await statusOf(missing)).status).toBe('queued');
+
+            const failing = new Proxy(db.sql, {
+                apply: () => Promise.reject(new Error('the read failed')),
+            }) as unknown as typeof db.sql;
+            await expect(askerCascade({ sql: failing }).run()).rejects.toThrow('the read failed');
+            expect((await statusOf(missing)).status).toBe('queued');
+
+            const ended = await craft({ status: 'failed', finishedMinutesAgo: 1, root: source, parent: source });
+            const first = await subtaskOf(source, ended);
+            const second = await subtaskOf(source, ended);
+            const jobs = store();
+            const tally = await askerCascade({
+                stopBelow: (id, by) => (id === first ? Promise.reject(new Error('busy')) : jobs.stopBelow(id, by)),
+            }).run();
+            expect(tally).toEqual({ stopped: 1, failed: 1 });
+            expect((await statusOf(first)).status).toBe('queued');
+            expect((await statusOf(second)).status).toBe('stopped');
+        });
     });
 });

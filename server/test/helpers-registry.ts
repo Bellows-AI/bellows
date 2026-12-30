@@ -75,6 +75,7 @@ export function staticRegistry(
         providerSetup?: OrgRuntime['providerSetup'];
         skills?: OrgRuntime['skills'];
         stopCascade?: OrgRuntime['stopCascade'];
+        askerCascade?: OrgRuntime['askerCascade'];
         /** When set, `for()` answers null for every id not in it. */
         orgsFor?: readonly string[];
     } = {}
@@ -106,6 +107,7 @@ export function staticRegistry(
         providerSetup: parts.providerSetup,
         skills: parts.skills,
         stopCascade: parts.stopCascade,
+        askerCascade: parts.askerCascade,
     };
     return {
         for: async (orgId) => {

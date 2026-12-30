@@ -22,7 +22,12 @@ import {
     repoRoom,
 } from './job-store-admission.js';
 import { type ResolvedClaimExecutor, recordClaimedExecutor } from './job-store-claim-executor.js';
-import { announceReadOnlyClaim, claimedExecutorOf, offeredAccess } from './job-store-read-only.js';
+import {
+    announceReadOnlyClaim,
+    announceSubtaskClaim,
+    claimedExecutorOf,
+    offeredAccess,
+} from './job-store-read-only.js';
 import { readReviewEvidence } from './job-store-evidence.js';
 import { stopReviewsOf, threadBaseBranchFragment, workspacePathFor } from './job-store-rows.js';
 import { commitStagedConclusions } from './job-store-conclusions.js';
@@ -209,7 +214,7 @@ function claimRules({ sql, orgId }: JobStoreContext) {
 async function reserveCandidate(
     ctx: JobStoreContext,
     refused: readonly string[],
-    { refusal, takeoverOnly, readOnlyRuns }: ClaimGate
+    { refusal, takeoverOnly, readOnlyRuns, subtasks }: ClaimGate
 ): Promise<ReservedCandidate | null> {
     const { sql, orgId, admission, deploymentMode } = ctx;
     const { sameThreadRunning, recovering, baseBranch } = claimRules(ctx);
@@ -240,7 +245,7 @@ async function reserveCandidate(
               -- Only an active org's rows (cloud; a missing org row is not active), a takeover included: a suspended
               -- org's attempts are handed back resumably (the heartbeat's release) and wait for its reactivation.
               and ${activeOrgOf(sql, deploymentMode, 'j')}
-              and ${offeredAccess(sql, 'j', readOnlyRuns)}
+              and ${offeredAccess(sql, 'j', { readOnlyRuns, subtasks })}
               and (j.status = 'running' or (${room}::boolean and ${repoRoom(sql, admission)}))
             order by ${awaitingTakeover(sql, 'j')} desc, coalesce(j.claim_deferred_until, j.created_at), j.created_at, j.id
             limit 1
@@ -363,6 +368,7 @@ async function acquireCandidate(
         const { slots } = admission;
 
         await announceReadOnlyClaim(tx, reserved);
+        await announceSubtaskClaim(tx, reserved, lease.subtasks);
         const rows = await tx<
             (ClaimCandidateRow & {
                 executor_scope: string | null;
@@ -428,7 +434,7 @@ async function acquireCandidate(
               and (attempts < max_attempts or ${recovering})
               and ${sameThreadRunning(reserved.id, rootJobId)}
               and not ${stagedUnderLease(tx, 'job')}
-              and ${offeredAccess(tx, 'job', lease.readOnlyRuns)}
+              and ${offeredAccess(tx, 'job', lease)}
             -- parent_job_id and command_delivered_at are not written above, so RETURNING reads
             -- their pre-update values: delivered-so-far is exactly "this row was suspended at
             -- least once with its command in the transcript". A fresh or crashed follow-up has
@@ -462,6 +468,8 @@ async function acquireCandidate(
                       (select r.replay_start_revision from job r where r.org_id = job.org_id and r.id = job.root_job_id) as replay_start_revision,
                       (select r.start_revision from job r where r.org_id = job.org_id and r.id = job.root_job_id) as start_revision,
                       (select r.access from job r where r.org_id = job.org_id and r.id = job.root_job_id) as access,
+                      (select r.source_root_job_id from job r where r.org_id = job.org_id and r.id = job.root_job_id) as source_root_job_id,
+                      (select r.source_identity from job r where r.org_id = job.org_id and r.id = job.root_job_id) as source_identity,
                       (interruptions -> -1 ->> 'refunded')::boolean as takeover_refunded, ${locked.status === 'running'} as takeover
         `;
         const row = rows[0];
@@ -663,6 +671,7 @@ export async function claimJob(
         refusal: options.refusal ?? { global: false },
         takeoverOnly: options.takeoverOnly ?? false,
         readOnlyRuns: options.readOnlyRuns ?? false,
+        subtasks: options.subtasks ?? false,
     });
 }
 

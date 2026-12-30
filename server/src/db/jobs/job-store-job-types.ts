@@ -205,6 +205,12 @@ export interface JobInterruption {
     refunded?: boolean;
 }
 
+/** The answers a verdict gives to "did the files change" (204). */
+export const SOURCE_CHANGED_ANSWERS = ['yes', 'no', 'unknown'] as const;
+export type SourceChanged = (typeof SOURCE_CHANGED_ANSWERS)[number];
+export const isSourceChanged = (value: unknown): value is SourceChanged =>
+    SOURCE_CHANGED_ANSWERS.includes(value as SourceChanged);
+
 export interface Job {
     id: string;
     command: string;
@@ -281,6 +287,11 @@ export interface Job {
      * What caused a `gate`, `publish` or `helper` failure — the half that says what to do next. Null beside any other kind, on success, and when the worker reported none.
      */
     failureCause: FailureCause | null;
+    /**
+     * A subtask's answer to whether the files it read changed while it ran (204): `yes`, also when they were changed
+     * back; `no`; or `unknown`, only for a check that failed. Absent for a run that is no subtask, and until one ended.
+     */
+    sourceChanged?: SourceChanged;
     /**
      * The verification gates this run has run or is running — the checks the job's checkout
      * declares in `.bellows.yaml` and the driver executes in the declared environment image.

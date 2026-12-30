@@ -25,7 +25,9 @@ import { readMethods } from '../src/db/jobs/job-store-reads.js';
 import { replayMethods } from '../src/db/jobs/job-store-replays.js';
 import { type ReviewerSpec, reviewMethods } from '../src/db/jobs/job-store-reviews.js';
 import { threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js';
+import { sourceMethods } from '../src/db/jobs/job-store-source.js';
 import { startRevisionMethods } from '../src/db/jobs/job-store-start-revision.js';
+import { subtaskMethods } from '../src/db/jobs/job-store-subtasks.js';
 import { runControlMethods } from '../src/db/jobs/job-store-run-control.js';
 import { titleMethods } from '../src/db/jobs/job-store-title.js';
 import { workerMethods } from '../src/db/jobs/job-store-worker.js';
@@ -55,6 +57,7 @@ import { readersAnswering } from './replay-fixtures.js';
 const enabled = Boolean(process.env.DATABASE_URL);
 const LEASE_SECONDS = 300;
 const NEW_DRIVER = { readOnlyRuns: true } as const;
+const SUBTASK_DRIVER = { readOnlyRuns: true, subtasks: true } as const;
 const ORG = testOrg();
 const ALICE = testUser('alice');
 const REPO = 'acme/web';
@@ -130,6 +133,8 @@ const stores = (over: Partial<CreateJobStoreDeps> = {}) => {
         reviewMethods,
         replayMethods,
         startRevisionMethods,
+        subtaskMethods,
+        sourceMethods,
         runControlMethods
     );
 };
@@ -1053,5 +1058,220 @@ describe.skipIf(!enabled)('a driver and a board of the release before', () => {
             values (${ORG}, ${id}, ${id}, 'look', ${REPO}, ${agentId}, '{}')
         `;
         expect(await accessOf(id)).toBe('read');
+    });
+});
+
+/**
+ * A subtask (204) over the real stores: what the database makes of it, who is offered it, what its claim carries and
+ * what the driver reports about its source volume.
+ */
+describe.skipIf(!enabled)('a subtask', () => {
+    const IDENTITY = 'claim-uid-1';
+    const OTHER_IDENTITY = 'claim-uid-2';
+
+    /** A task of Alice's with a repository, claimed and running: the run that asks. */
+    async function runningCaller() {
+        const made = await store.create('change it', ALICE.id, { repo: REPO, executor: 'main', executorScope: 'user' });
+        const claim = await store.claim('w-caller', LEASE_SECONDS);
+        if (claim?.id !== made.id) throw new Error('the caller was not claimed');
+        return claim;
+    }
+    const subtaskOf = async (caller: Claim, command = 'review it') =>
+        (
+            await store.createSubtask(command, ALICE.id, {
+                repo: REPO,
+                executor: 'main',
+                executorScope: 'user',
+                agentModel: null,
+                callerClaim: { jobId: caller.id, claimSeq: caller.claimSeq },
+            })
+        ).id;
+    const claimSubtask = async (): Promise<Claim> => {
+        const claim = await store.claim('w-new', LEASE_SECONDS, SUBTASK_DRIVER);
+        if (!claim) throw new Error('no subtask was claimable');
+        return claim;
+    };
+    const row = async (id: string) => {
+        const [found] = await sql<Record<string, unknown>[]>`select * from job where org_id = ${ORG} and id = ${id}`;
+        return found!;
+    };
+    const scene = async () => {
+        const caller = await runningCaller();
+        const sub = await subtaskOf(caller);
+        return { caller, sub };
+    };
+
+    it('is read-only whatever the insert says', async () => {
+        const { caller, sub } = await scene();
+        expect(await accessOf(sub)).toBe('read');
+        expect(await row(sub)).toMatchObject({
+            source_root_job_id: caller.id,
+            asked_by_job_id: caller.id,
+            orchestrator_root_job_id: caller.id,
+        });
+        const id = randomUUID();
+        await sql`insert into job ${sql({ org_id: ORG, id, root_job_id: id, command: 'x', access: 'write', source_root_job_id: caller.id })}`;
+        expect(await accessOf(id)).toBe('read');
+        // Neither the source nor the asker can change.
+        for (const column of ['source_root_job_id', 'asked_by_job_id']) {
+            await expect(sql`update job set ${sql(column)} = ${randomUUID()} where id = ${sub}`).rejects.toThrow(
+                'cannot change'
+            );
+        }
+    });
+
+    it('keeps its source through a follow-up and a retry, and a claim carries it', async () => {
+        const { caller, sub } = await scene();
+        const first = await claimSubtask();
+        expect(first.sourceVolume).toEqual({ rootJobId: caller.id, identity: null });
+        await finish(first, { status: 'failed', exitCode: 1 });
+        const followUp = refOf(await store.createFollowUp(sub, 'and this', ALICE.id));
+        const claimed = await claimSubtask();
+        expect([claimed.id, claimed.access, claimed.sourceVolume?.rootJobId]).toEqual([followUp, 'read', caller.id]);
+        await finish(claimed, { status: 'failed', exitCode: 1 });
+        const retry = refOf(await store.createRetry(sub, ALICE.id));
+        const again = await claimSubtask();
+        expect([again.id, again.access, again.sourceVolume?.rootJobId]).toEqual([retry, 'read', caller.id]);
+    });
+
+    it('is offered only to a driver that can mount a source', async () => {
+        const { sub } = await scene();
+        expect(await store.claim('w', LEASE_SECONDS)).toBeNull();
+        expect(await store.claim('w', LEASE_SECONDS, NEW_DRIVER)).toBeNull();
+        expect(await store.claim('w', LEASE_SECONDS, { subtasks: true })).toBeNull();
+        expect(await row(sub)).toMatchObject({ status: 'queued', attempts: 0, claim_seq: '0' });
+        expect((await claimSubtask()).id).toBe(sub);
+    });
+
+    it('does not make a read-only task that is no subtask carry a source', async () => {
+        await agentTask();
+        const claim = await claimOf();
+        expect(claim.access).toBe('read');
+        expect('sourceVolume' in claim).toBe(false);
+        expect((await claimOfWith(SUBTASK_DRIVER)) ?? null).toBeNull();
+    });
+
+    async function claimOfWith(options: { readOnlyRuns: boolean; subtasks: boolean }) {
+        return store.claim('w-x', LEASE_SECONDS, options);
+    }
+
+    it('is refused to a claim an older board makes, with only the read-only marker', async () => {
+        const { sub } = await scene();
+        await expect(
+            sql.begin(async (tx) => {
+                await tx`select set_config('factory.read_only_claim', ${sub}, true)`;
+                await tx`update job set claim_seq = claim_seq + 1 where org_id = ${ORG} and id = ${sub}`;
+            })
+        ).rejects.toThrow('claimed only by a board that knows its source');
+        // The rollback left the row queued with its attempts.
+        expect(await row(sub)).toMatchObject({ status: 'queued', attempts: 0, claim_seq: '0' });
+        // The one marker alone is no more than what 199 refuses; both open it.
+        await sql.begin(async (tx) => {
+            await tx`select set_config('factory.read_only_claim', ${sub}, true)`;
+            await tx`select set_config('factory.subtask_claim', ${sub}, true)`;
+            await tx`update job set claim_seq = claim_seq + 1 where org_id = ${ORG} and id = ${sub}`;
+        });
+    });
+
+    it('needs the marker for a takeover too', async () => {
+        const { sub } = await scene();
+        await claimSubtask();
+        await expireLease(sql, sub);
+        await expect(
+            sql.begin(async (tx) => {
+                await tx`select set_config('factory.read_only_claim', ${sub}, true)`;
+                await tx`update job set claim_seq = claim_seq + 1 where org_id = ${ORG} and id = ${sub}`;
+            })
+        ).rejects.toThrow('claimed only by a board that knows its source');
+        await lapseDeferral(sql, sub);
+        const taken = await claimSubtask();
+        expect([taken.id, taken.claimSeq]).toEqual([sub, 2]);
+    });
+
+    describe('the identity of its source', () => {
+        const report = (claim: Claim, identity: string, leaseToken = claim.leaseToken) =>
+            store.recordSourceVolume(claim.id, leaseToken, identity);
+
+        it('is recorded once, and the same one again is recorded', async () => {
+            await scene();
+            const claim = await claimSubtask();
+            expect(await report(claim, IDENTITY)).toEqual({ result: 'ok', state: 'recorded' });
+            expect(await report(claim, IDENTITY)).toEqual({ result: 'ok', state: 'recorded' });
+        });
+
+        it('changes nothing on a stale lease, a missing run or a run that is no subtask', async () => {
+            const { caller, sub } = await scene();
+            const claim = await claimSubtask();
+            expect(await report(claim, IDENTITY, randomUUID())).toEqual({ result: 'lost' });
+            expect(await store.recordSourceVolume(randomUUID(), randomUUID(), IDENTITY)).toEqual({ result: 'missing' });
+            expect(await store.recordSourceVolume(caller.id, caller.leaseToken, IDENTITY)).toEqual({
+                result: 'missing',
+            });
+            expect((await row(sub)).source_identity).toBeNull();
+        });
+
+        it('answers replaced to the attempt that replaced it, every time, and the next claim starts fresh', async () => {
+            const { sub } = await scene();
+            const first = await claimSubtask();
+            await report(first, IDENTITY);
+            await sql`update job set session_id = 'old-session' where id = ${sub}`;
+            await expireLease(sql, sub);
+            await lapseDeferral(sql, sub);
+            const second = await claimSubtask();
+            expect(await report(second, OTHER_IDENTITY)).toEqual({ result: 'ok', state: 'replaced' });
+            // The answer may have been lost: the repeat must not hide it.
+            expect(await report(second, OTHER_IDENTITY)).toEqual({ result: 'ok', state: 'replaced' });
+            expect(await row(sub)).toMatchObject({ session_id: null, source_fingerprint: null });
+            expect((await sql`select source_identity from job where id = ${sub}`)[0]).toEqual({
+                source_identity: OTHER_IDENTITY,
+            });
+            // The driver hands the claim back; the next claim carries the new identity and no session.
+            await sql`update job set status = 'queued', lease_expires_at = now(), lease_token = null where id = ${sub}`;
+            await lapseDeferral(sql, sub);
+            const third = await claimSubtask();
+            expect(third.sourceVolume?.identity).toBe(OTHER_IDENTITY);
+            expect(third.resumeSessionId).toBeNull();
+            expect(await report(third, OTHER_IDENTITY)).toEqual({ result: 'ok', state: 'recorded' });
+        });
+    });
+
+    describe('the fingerprint of its source', () => {
+        const fingerprint = (claim: Claim, value: string) =>
+            store.recordSourceFingerprint(claim.id, claim.leaseToken, value);
+
+        it('keeps the first value of the run, a later attempt included', async () => {
+            const { sub } = await scene();
+            const first = await claimSubtask();
+            expect(await fingerprint(first, 'a'.repeat(64))).toEqual({ result: 'ok', fingerprint: 'a'.repeat(64) });
+            expect(await fingerprint(first, 'b'.repeat(64))).toEqual({ result: 'ok', fingerprint: 'a'.repeat(64) });
+            await expireLease(sql, sub);
+            await lapseDeferral(sql, sub);
+            const second = await claimSubtask();
+            expect(await fingerprint(second, 'c'.repeat(64))).toEqual({ result: 'ok', fingerprint: 'a'.repeat(64) });
+        });
+
+        it('keeps failed like any other value', async () => {
+            await scene();
+            const claim = await claimSubtask();
+            expect(await fingerprint(claim, 'failed')).toEqual({ result: 'ok', fingerprint: 'failed' });
+            expect(await fingerprint(claim, 'a'.repeat(64))).toEqual({ result: 'ok', fingerprint: 'failed' });
+        });
+
+        it('shows no field on a task that is no subtask, and unknown on a subtask that answered none', async () => {
+            const { caller, sub } = await scene();
+            const claim = await claimSubtask();
+            await finish(claim);
+            const readSub = await store.get(sub);
+            expect(readSub?.sourceChanged).toBe('unknown');
+            await finish(caller, { sourceChanged: 'yes' });
+            const readCaller = await store.get(caller.id);
+            expect(readCaller && 'sourceChanged' in readCaller).toBe(false);
+        });
+
+        it('shows what the verdict answered', async () => {
+            const { sub } = await scene();
+            await finish(await claimSubtask(), { sourceChanged: 'yes' });
+            expect((await store.get(sub))?.sourceChanged).toBe('yes');
+        });
     });
 });

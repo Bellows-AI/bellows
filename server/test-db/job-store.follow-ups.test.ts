@@ -959,3 +959,41 @@ describe.skipIf(!enabled)('follow-ups and done', () => {
         });
     });
 });
+
+describe.skipIf(!enabled)('the run that asked (204)', () => {
+    /** A finished task, and a running one that acts on it as a task caller. */
+    async function scene() {
+        const target = await store.create('target', null, { repo: null, executor: null });
+        const first = await store.claim('w1', LEASE_SECONDS);
+        await store.complete(first!.id, first!.leaseToken, { status: 'failed', exitCode: 1, output: 'no' });
+        const caller = await store.create('caller', null, { repo: null, executor: null });
+        const running = await store.claim('w2', LEASE_SECONDS);
+        if (running?.id !== caller.id) throw new Error('the caller was not claimed');
+        return { target: target.id, claim: { jobId: running.id, claimSeq: running.claimSeq } };
+    }
+    const askerOf = async (id: string) =>
+        (
+            await sql<
+                { asked_by_job_id: string | null }[]
+            >`select asked_by_job_id from job where org_id = ${ORG} and id = ${id}`
+        )[0]!.asked_by_job_id;
+
+    it('records the asker of a follow-up by a task, and none for a person’s', async () => {
+        const { target, claim } = await scene();
+        const byTask = await store.createFollowUp(
+            target,
+            'more',
+            null,
+            undefined,
+            undefined,
+            false,
+            undefined,
+            null,
+            claim
+        );
+        expect(await askerOf((byTask as { id: string }).id)).toBe(claim.jobId);
+        await sql`update job set status = 'stopped', finished_at = now() where org_id = ${ORG} and id = ${(byTask as { id: string }).id}`;
+        const byPerson = await store.createFollowUp(target, 'more', null);
+        expect(await askerOf((byPerson as { id: string }).id)).toBeNull();
+    });
+});

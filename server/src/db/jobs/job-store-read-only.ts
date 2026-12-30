@@ -28,12 +28,21 @@ export async function isReadOnlyRow(tx: TransactionSql, orgId: string, id: strin
     return row !== undefined && (await threadAccess(tx, orgId, row.root_job_id)) === 'read';
 }
 
-/** Whether a claimer may be offered the row `table` names: a read-only thread only when the driver says it knows one. */
-export const offeredAccess = (sql: Sql | TransactionSql, table: string, readOnlyRuns: boolean): Fragment => sql`
+/**
+ * Whether a claimer may be offered the row `table` names: a read-only thread only when the driver says it knows one, and a
+ * thread with a source (a subtask, 204) only when it also says it can mount one.
+ */
+export const offeredAccess = (
+    sql: Sql | TransactionSql,
+    table: string,
+    capabilities: { readOnlyRuns: boolean; subtasks: boolean }
+): Fragment => sql`
     exists (
         select 1 from job access_root
         where access_root.org_id = ${sql(table)}.org_id and access_root.id = ${sql(table)}.root_job_id
-          and (access_root.access = 'write' or ${readOnlyRuns}::boolean)
+          and (access_root.access = 'write'
+               or (${capabilities.readOnlyRuns}::boolean
+                   and (access_root.source_root_job_id is null or ${capabilities.subtasks}::boolean)))
     )`;
 
 /** Names a read-only row this transaction claims to the trigger that refuses any other claim of one (199). */
@@ -42,6 +51,19 @@ export async function announceReadOnlyClaim(
     row: { id: string; access: AgentAccess }
 ): Promise<void> {
     if (row.access !== 'write') await tx`select set_config('factory.read_only_claim', ${row.id}, true)`;
+}
+
+/**
+ * Names a subtask this transaction claims to the trigger that refuses any other claim of one (204), when the driver sent
+ * the capability. Set beside `announceReadOnlyClaim`: an older board makes only the read-only marker, and the database
+ * refuses its claim, which rolls back and leaves the row queued.
+ */
+export async function announceSubtaskClaim(
+    tx: TransactionSql,
+    row: { id: string; access: AgentAccess },
+    subtasks: boolean
+): Promise<void> {
+    if (subtasks && row.access !== 'write') await tx`select set_config('factory.subtask_claim', ${row.id}, true)`;
 }
 
 /** Whether the publication a verdict reports is to be ignored: a read-only run published nothing, whatever it says. */
@@ -90,4 +112,26 @@ export async function claimedExecutorOf(
 ): Promise<ResolvedClaimExecutor> {
     if (row.access === 'write') return routedClaimExecutor(tx, deps, row);
     return readOnlyExecutorOf(await resolveClaimExecutor(tx, deps, row));
+}
+
+/** The unfinished runs of subtask threads that read thread `r.id`'s volume: a fragment over a `job r` thread root. */
+export const subtaskUnfinishedFragment = (sql: Sql | TransactionSql, root: string): Fragment => sql`
+    exists (
+        select 1 from job subtask
+        join job run on run.org_id = subtask.org_id and run.root_job_id = subtask.id
+        where subtask.org_id = ${sql(root)}.org_id and subtask.source_root_job_id = ${sql(root)}.id
+          and subtask.id = subtask.root_job_id and run.status in ('queued', 'running')
+    )`;
+
+/**
+ * Whether a queued, waiting or running subtask reads the volume of thread `rootJobId` (204): the volume is not deleted
+ * while one does. An answer that is not a boolean throws; an unread state is never "none".
+ */
+export async function subtaskHoldsVolume(tx: Sql | TransactionSql, orgId: string, rootJobId: string): Promise<boolean> {
+    const [row] = await tx<{ held: boolean }[]>`
+        select ${subtaskUnfinishedFragment(tx, 'r')} as held
+        from job r where r.org_id = ${orgId} and r.id = ${rootJobId}
+    `;
+    if (typeof row?.held !== 'boolean') throw new Error('the subtasks of the thread could not be read');
+    return row.held;
 }

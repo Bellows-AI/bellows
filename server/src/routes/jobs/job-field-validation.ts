@@ -10,6 +10,7 @@ import {
 import { MAX_TASK_SKILLS, SKILL_NAME, SKILL_NAME_LIMIT } from '@factory-ai/core/integrations';
 import type { ExecutorScope } from '@factory-ai/core/contract';
 import { UUID } from '../../identifiers.js';
+import { isSourceChanged, SOURCE_CHANGED_ANSWERS, type SourceChanged } from '../../db/jobs/job-store-job-types.js';
 import { GATES_OUTCOMES, type RecordedEvidence } from '../../db/evidence-policy.js';
 import type {
     FailureCause,
@@ -68,7 +69,7 @@ export function validateWorkerField(raw: unknown): { ok: true; value: string } |
 export function validateClaimBody(
     fields: Record<string, unknown>
 ):
-    | { ok: true; value: { worker: string; lease: number; readOnlyRuns: boolean } }
+    | { ok: true; value: { worker: string; lease: number; readOnlyRuns: boolean; subtasks: boolean } }
     | { ok: false; code: string; message: string } {
     const workerResult = validateWorkerField(fields.worker);
     if (!workerResult.ok) return { ok: false, code: ERROR_CODES.BAD_WORKER, message: workerResult.message };
@@ -81,7 +82,16 @@ export function validateClaimBody(
         };
     }
     // Anything but true is a driver that does not know a read-only run, so it is offered none.
-    return { ok: true, value: { worker: workerResult.value, lease, readOnlyRuns: fields.readOnlyRuns === true } };
+    return {
+        ok: true,
+        value: {
+            worker: workerResult.value,
+            lease,
+            readOnlyRuns: fields.readOnlyRuns === true,
+            // Read like `readOnlyRuns`: only `true` is the capability to mount another thread's volume (204).
+            subtasks: fields.subtasks === true,
+        },
+    };
 }
 
 export function validateCommandField(raw: unknown): { ok: true; value: string } | { ok: false; message: string } {
@@ -258,6 +268,8 @@ export interface CompleteFields {
     failureKind: FailureKind | null;
     failureCause: FailureCause | null;
     evidence: RecordedEvidence | null;
+    /** A subtask's answer to "did the files change"; null when none was sent (204). */
+    sourceChanged: SourceChanged | null;
 }
 
 /**
@@ -381,6 +393,12 @@ function closingFieldRefusal(fields: Record<string, unknown>): { code: string; m
     if (fields.status === 'succeeded' && fields.failureKind !== undefined && fields.failureKind !== null) {
         return { code: ERROR_CODES.BAD_FAILURE_KIND, message: 'a succeeded run carries no failureKind' };
     }
+    if (fields.sourceChanged !== undefined && fields.sourceChanged !== null && !isSourceChanged(fields.sourceChanged)) {
+        return {
+            code: ERROR_CODES.BAD_BODY,
+            message: `sourceChanged must be one of ${SOURCE_CHANGED_ANSWERS.join(', ')} or null`,
+        };
+    }
     const causeRefusal = failureCauseRefusal(fields);
     if (causeRefusal !== null) return { code: ERROR_CODES.BAD_FAILURE_KIND, message: causeRefusal };
     if (badEvidence(fields.evidence)) {
@@ -483,6 +501,7 @@ export function validateCompleteFields(
             failureKind: (failureKind as FailureKind | undefined) ?? null,
             failureCause: (fields.failureCause as FailureCause | undefined) ?? null,
             evidence: evidenceValue(fields.evidence),
+            sourceChanged: (fields.sourceChanged as SourceChanged | undefined) ?? null,
         },
     };
 }

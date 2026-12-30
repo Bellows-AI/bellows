@@ -44,6 +44,10 @@ describe('the bellows gateway route', () => {
         expect(await refusalOf(requestOf(), { ...FREE, agent: true })).toEqual([403, 'FORBIDDEN']);
         expect(await refusalOf(requestOf(), { ...FREE, review: true })).toEqual([403, 'FORBIDDEN']);
         expect(await refusalOf(requestOf(), { ...FREE, readOnlyRun: true })).toEqual([403, 'FORBIDDEN']);
+        expect(await refusalOf(requestOf(), { ...FREE, subtask: true, readOnlyRun: true })).toEqual([403, 'FORBIDDEN']);
+        expect(
+            await refusalOf(requestOf(), { ...FREE, rootRepo: 'acme/web', subtask: true, readOnlyRun: true })
+        ).toEqual([403, 'FORBIDDEN']);
         expect(await refusalOf(requestOf(), FREE, null)).toEqual([409, 'NO_BOARD_URL']);
     });
 

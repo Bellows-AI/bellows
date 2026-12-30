@@ -28,6 +28,7 @@ import { abortableSleep } from '../../abortable-sleep.js';
 import { questionsOfJobs } from './job-store-questions.js';
 import { type TaskCursor, decodeCursor, encodeCursor } from '../task-summary.js';
 import { terminalFragment, doneFragment } from './job-store-sql-fragments.js';
+import { subtaskUnfinishedFragment } from './job-store-read-only.js';
 import { subtreeRelation, subtreeRoots, type SubtreeRelation } from './job-store-orchestration.js';
 import type { ExecutorScope, TaskTitleOrigin, UserRef } from '@factory-ai/core/contract';
 import type { JobStatus } from './job-store-job-types.js';
@@ -173,7 +174,7 @@ export async function threadOf(ctx: JobStoreContext, id: string): Promise<Job[] 
                -- scoped: every member carries the total, so the view reads it off any of
                -- them. A sum over all-null banks is null — nothing measurable, never zero.
                sum(wall_clock_ms) over () as task_wall_clock_ms,
-               wall_clock_ms, agent_turns, setup_ms, interruptions, summary, failure_kind, failure_cause,
+               wall_clock_ms, agent_turns, setup_ms, interruptions, summary, failure_kind, failure_cause, source_changed,
                wl.wait_reason, wl.waiting_since, wl.wait_terminal_reason, ph.hold_reason, ph.hold_name,
                ${threadBaseBranchFragment(sql)} as base_branch,
                ${threadTitleColumnsFragment(sql)}
@@ -288,7 +289,7 @@ export async function getJob(ctx: JobStoreContext, id: string): Promise<Job | nu
         select job.id, command, status, attempts, max_attempts, claimed_by, created_by,
                session_id, exit_code, output, gates, runtime, repo, executor, executor_scope, agent_model, run_model,
                parent_job_id, root_job_id, workflow_node, workflow_name, job.mode, done_at, job.archived_at, cancel_requested_at, job.created_at, started_at, finished_at,
-               summary, wall_clock_ms, agent_turns, setup_ms, interruptions, failure_kind, failure_cause,
+               summary, wall_clock_ms, agent_turns, setup_ms, interruptions, failure_kind, failure_cause, source_changed,
                -- The thread's wait (036) and publication, served by the detail reads on
                -- the same thread-wide rule thread() follows — the per-run lists answer null.
                wl.wait_reason, wl.waiting_since, wl.wait_terminal_reason, ph.hold_reason, ph.hold_name,
@@ -453,8 +454,10 @@ async function threadFactsOf(ctx: JobStoreContext, ids: readonly string[]): Prom
         }[]
     >`
         select r.id, r.checkpoint_truncated, r.checkpoint_finalized_at,
-               exists (select 1 from job t where t.org_id = r.org_id and t.root_job_id = r.id
-                       and t.status in ('queued', 'running')) as live,
+               (exists (select 1 from job t where t.org_id = r.org_id and t.root_job_id = r.id
+                        and t.status in ('queued', 'running'))
+                -- A subtask that reads this thread's volume keeps it (204), whatever the thread itself is doing.
+                or ${subtaskUnfinishedFragment(sql, 'r')}) as live,
                claimed.id::text as claimed_id, claimed.claim_seq as claimed_seq, last.status as last_status, last.finished_at as last_finished_at,
                (select max(m.created_at) from artifact_manifest m
                 where m.org_id = r.org_id and m.job_id = last.id::text and m.claim_seq = last.claim_seq) as last_manifest_at,

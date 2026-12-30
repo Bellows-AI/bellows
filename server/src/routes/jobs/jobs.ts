@@ -47,6 +47,8 @@ import { handleReviewRead, handleReviewRequest } from './job-handlers-reviews.js
 import { gateRunRoutes } from './job-handlers-gate-runs.js';
 import { prOperationRoutes } from './job-handlers-pr-operations.js';
 import { phaseCheckpointRoutes } from './job-handlers-phase-checkpoints.js';
+import { sourceRoutes } from './job-handlers-source.js';
+import { handleCreateSubtask } from './job-handlers-subtask.js';
 import { startRevisionRoute } from './job-handlers-start-revision.js';
 import { registerRestoreRoutes } from './job-handlers-restore.js';
 import {
@@ -111,6 +113,10 @@ export const jobRoutes =
         const firstJobClaim = fairBoardScan();
 
         app.post('/api/jobs', { bodyLimit: BODY_LIMIT }, (request, reply) => handleCreateJob(orgs, request, reply));
+        // A read-only run of the caller's own thread volume (204); only a running task's token reaches it.
+        app.post('/api/jobs/subtasks', { bodyLimit: CONTROL_BODY_LIMIT }, (request, reply) =>
+            handleCreateSubtask(orgs, request, reply)
+        );
 
         // POST, not GET: claiming mutates. The worker id is required — it is the only thing that
         // says which container is holding a job when one has to be found and killed.
@@ -190,6 +196,7 @@ export const jobRoutes =
         );
         phaseCheckpointRoutes(app, orgs);
         startRevisionRoute(app, orgs);
+        sourceRoutes(app, orgs);
         gateRunRoutes(app, orgs);
         prOperationRoutes(app, orgs);
         // The agent's questions (050): the driver's reports are worker

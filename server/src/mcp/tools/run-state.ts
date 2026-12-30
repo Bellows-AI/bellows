@@ -126,6 +126,8 @@ export const BoardRunSchema = z.object({
         .transform((v) => v ?? null),
     failureKind: text,
     failureCause: text,
+    // A subtask's answer to "did the files change" (204); absent for any other run.
+    sourceChanged: z.string().optional(),
     summary: text,
     output: text,
     waitReason: text,

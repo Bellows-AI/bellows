@@ -174,6 +174,7 @@ export const ROUTE_CLASSES: readonly (readonly [
     ['POST', '/api/oauth/grants/:id/revoke', 'none', MEMBER_ROLE],
     ['POST', '/api/connections/organization', 'none', ADMIN_ROLE],
     ['POST', '/api/jobs', 'write', MEMBER_ROLE],
+    ['POST', '/api/jobs/subtasks', 'write', MEMBER_ROLE],
     ['POST', '/api/replays', 'write', MEMBER_ROLE],
     ['POST', '/api/replays/:id/verdicts', 'write', MEMBER_ROLE],
     ['POST', '/api/jobs/:id/connections', 'write', MEMBER_ROLE],

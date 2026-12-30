@@ -22,6 +22,8 @@ export interface GatewayAttempt {
     delegation: boolean;
     /** A saved agent started the thread (`job.agent_id` on its root), so every run of it is an agent's. */
     agent: boolean;
+    /** The thread reads another thread's volume (`job.source_root_job_id` on its root, 204): a subtask. */
+    subtask: boolean;
 }
 
 /** A refusal: `pending` is a current claim whose lease lapsed on a running job (retry), else terminal. */
@@ -48,6 +50,7 @@ interface Row {
     replay_scope: unknown;
     read_only_run: unknown;
     agent: unknown;
+    subtask: unknown;
     delegation: unknown;
     current: unknown;
     running: unknown;
@@ -83,6 +86,7 @@ export function createAttemptOfGatewayToken({
                    (j.is_replay or root.is_replay) as replay_scope,
                    (root.access <> 'write') as read_only_run,
                    (root.agent_id is not null) as agent,
+                   (root.source_root_job_id is not null) as subtask,
                    o.delegation_enabled as delegation,
                    coalesce(j.claim_seq = t.claim_seq, false) as current,
                    (coalesce(j.status = 'running', false) and j.finished_at is null and j.cancel_requested_at is null
@@ -100,11 +104,12 @@ export function createAttemptOfGatewayToken({
         `;
         const row = rows[0];
         if (!row) return { ok: false, pending: false };
-        const [review, isReplay, readOnlyRun, agent, delegation, current, running, live] = [
+        const [review, isReplay, readOnlyRun, agent, subtask, delegation, current, running, live] = [
             flag(row.review),
             flag(row.replay_scope),
             flag(row.read_only_run),
             flag(row.agent),
+            flag(row.subtask),
             flag(row.delegation),
             flag(row.current),
             flag(row.running),
@@ -124,6 +129,7 @@ export function createAttemptOfGatewayToken({
                 isReplay,
                 readOnlyRun,
                 agent,
+                subtask,
                 delegation,
             };
         }

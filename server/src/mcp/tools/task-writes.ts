@@ -106,6 +106,45 @@ export const createTask = defineTool({
         ),
 });
 
+export const startSubtask = defineTool({
+    name: 'start_subtask',
+    description: `Start a read-only subtask on the board: a separate run, in its own container, that reads this task's files as they are at each moment, in /source, and can build and run tests in scratch space of its own. It cannot change your files, push or open a pull request, and it starts nothing. Write its prompt yourself: say what to check and what to answer. A subtask ends when the run that started it ends, so wait for it within this run (wait_task) to get its result. The result of get_task_result says whether your files changed while it ran (\`sourceChanged\`: yes, no or unknown). Files you save while it runs can read cut off for about a second: tell it to read a file again when it looks cut off, and to copy files to its own space when it needs a stable view. Executor and model default to yours. ${KEY_NOTE} Returns the subtask's id.`,
+    scope: 'factory:write',
+    routes: [['POST', '/api/jobs/subtasks']],
+    annotations: WRITES,
+    input: z.object({
+        command: command('What the subtask should do.'),
+        repo: z
+            .string()
+            .min(1)
+            .max(MAX_NAME_CHARS)
+            .optional()
+            .describe(
+                'Only for a task without a repository: the repository (list_repos) the subtask gets as a read-only checkout. A task with a repository always starts it on its own repository; naming another is refused.'
+            ),
+        executor: z
+            .string()
+            .max(MAX_NAME_CHARS)
+            .optional()
+            .describe('An executor profile name (list_executors) you may use; omit for yours.'),
+        executorScope: z.enum(['user', 'org']).optional().describe('Which profile list `executor` names.'),
+        model: model('The model the subtask runs; omit for yours.'),
+        idempotencyKey,
+    }),
+    output: QueuedSchema,
+    run: ({ idempotencyKey: key, ...fields }, ctx) =>
+        ctx.call(
+            {
+                method: 'POST',
+                url: '/api/jobs/subtasks',
+                body: bodyOf(fields),
+                ...(key === undefined ? {} : { idempotencyKey: key }),
+            },
+            QueuedSchema,
+            queuedSummary('queued subtask')
+        ),
+});
+
 export const followUpTask = defineTool({
     name: 'follow_up_task',
     description: `Queue a follow-up run on a finished task's thread, in its session and checkout. ${KEY_NOTE} Returns the new run id.`,
@@ -330,6 +369,7 @@ export const unarchiveTask = defineTool({
 
 export const TASK_WRITE_TOOLS = [
     createTask,
+    startSubtask,
     followUpTask,
     retryTask,
     editTask,

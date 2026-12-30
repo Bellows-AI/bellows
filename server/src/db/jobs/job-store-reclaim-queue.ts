@@ -4,9 +4,11 @@
  */
 
 import { waitAdvisoryXactLock } from '../pool.js';
+import { lockThreadRootInTx } from '../connection-bindings.js';
 import type { TransactionSql } from 'postgres';
 import { doneFragment, terminalFragment } from './job-store-sql-fragments.js';
 import { workspacePathFor } from './job-store-rows.js';
+import { subtaskHoldsVolume } from './job-store-read-only.js';
 
 /**
  * `markDone`'s second half, shared by every closure that frees a thread's tree (done, remove's
@@ -25,6 +27,8 @@ export async function queueReclaimIfThreadDone(tx: TransactionSql, orgId: string
         where org_id = ${orgId} and root_job_id = ${rootJobId}
     `;
     if (!thread || thread.total === 0 || thread.total !== thread.terminal) return;
+    // A subtask that reads the volume keeps the tree; the settle of its last run queues the reclaim (`reclaimSourceOfSubtask`).
+    if (await subtaskHoldsVolume(tx, orgId, rootJobId)) return;
 
     const { repo, workspacePath } = await reclaimTarget(tx, orgId, rootJobId);
     // Idempotent against a row already queued (an earlier done, or a concurrent one): one tree,
@@ -38,6 +42,25 @@ export async function queueReclaimIfThreadDone(tx: TransactionSql, orgId: string
             where org_id = ${orgId} and root_job_id = ${rootJobId}
         )
     `;
+}
+
+/**
+ * A settle of a run of a subtask thread frees the volume it read, when nothing else holds it: the source thread's reclaim
+ * is queued if that thread is done and every run of it ended, the check `markDone` made and skipped while this one ran.
+ * The source thread's lock is taken, the order `markDone` uses, so the two never both miss the other (204).
+ */
+export async function reclaimSourceOfSubtask(tx: TransactionSql, orgId: string, subtaskRootId: string): Promise<void> {
+    const [root] = await tx<{ source: string | null }[]>`
+        select source_root_job_id as source from job where org_id = ${orgId} and id = ${subtaskRootId}
+    `;
+    const source = root?.source;
+    if (!source) return;
+    if (!(await lockThreadRootInTx(tx, orgId, source))) return;
+    const done = await tx`
+        select 1 from job where org_id = ${orgId} and root_job_id = ${source} and ${doneFragment(tx)} limit 1
+    `;
+    if (done.length === 0) return;
+    await queueReclaimIfThreadDone(tx, orgId, source);
 }
 
 /** The labels a thread's reclaim row is addressed by, read off its ROOT row; the workspace is the root's execution user's (181). */
