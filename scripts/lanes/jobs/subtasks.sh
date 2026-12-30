@@ -133,7 +133,7 @@ st_bash() { # st_bash <command> -> a scripted Bash step
 st_mcp() { # st_mcp <tool of the board> <json input> -> a scripted step that calls mcp__bellows__<tool> itself
     node -e 'process.stdout.write(JSON.stringify({ tool: "mcp__bellows__" + process.argv[1], input: JSON.parse(process.argv[2]) }))' "$1" "$2"
 }
-st_search() { # st_search <tool of the board>... -> the step that loads those tools (the CLI offers an MCP server of this size on demand)
+st_search() { # st_search <tool of the board>... -> the step that loads those tools; the endpoint passes over it when the CLI already lists them
     node -e 'process.stdout.write(JSON.stringify({ tool: "ToolSearch", input: { query: "select:" + process.argv.slice(1).map((n) => "mcp__bellows__" + n).join(","), max_results: 10 } }))' "$@"
 }
 st_script() { # st_script <step json>... -> the scripted model's --steps; a step may name `{{uuid:N}}`, the id the result of step N holds
@@ -178,7 +178,7 @@ st_step_result() { # st_step_result <port> <n> <what: error|field:<path>|uuid> -
                 const r = JSON.parse(s).results.find((x) => x.id === "toolu_" + n);
                 if (!r) return process.stdout.write("unread");
                 if (what === "error") return process.stdout.write(String(r.isError));
-                if (what === "code") return process.stdout.write(/^([A-Z][A-Z_]+):/.exec(r.text)?.[1] ?? "unread");
+                if (what === "code") return process.stdout.write(/\b[A-Z]+(?:_[A-Z]+)+\b/.exec(r.text)?.[0] ?? "unread");
                 if (what === "uuid") return process.stdout.write(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/.exec(r.text)?.[0] ?? "unread");
                 // The tool answers a sentence and then its data as JSON: the data is the first brace that parses to the end.
                 let data;
@@ -192,7 +192,7 @@ st_step_result() { # st_step_result <port> <n> <what: error|field:<path>|uuid> -
         });' "$2" "$3"
 }
 st_step_error() { st_step_result "$1" "$2" error; }
-st_step_code() { st_step_result "$1" "$2" code; } # a refusal's text begins with its code: "DELEGATION_DISABLED: ..."
+st_step_code() { st_step_result "$1" "$2" code; } # the first code a refusal's text names, whatever the CLI puts before it: "DELEGATION_DISABLED: ..."
 st_step_uuid() { st_step_result "$1" "$2" uuid; }
 st_step_field() { st_step_result "$1" "$2" "field:$3"; }
 st_await_step() { # st_await_step <port> <n> <seconds> -> success once the result of step n came back
@@ -230,8 +230,8 @@ else
 
     # --- A coordinator without a repository: /source holds its files ---------------------------------
     # The model itself calls the board's tools (mcp__bellows__*), as a real agent does: the CLI adds the relay key from its own
-    # configuration, and a tool's environment has none, on purpose. The tools are loaded on demand (ToolSearch, as the pinned CLI
-    # does with an MCP server of this size), so every script begins with the search. The subtask's id is read from the board.
+    # configuration, and a tool's environment has none, on purpose. The CLI may load them on demand (ToolSearch) or list
+    # them at once: every script has the search, which the endpoint passes over in the second case. The subtask's id is read from the board.
     st_model reader1 "$(st_steps "$(st_probe reader /source)")"
     st_reader1_pid="$st_fake_pid"
     st_executor "st-reader1-$ST_TAG" "$st_fake_port" >/dev/null
@@ -252,6 +252,8 @@ else
         st_sub1="$(st_await_subtask "$st_job1" 240)"
         lane_is_uuid "$st_sub1" && ok 'subtasks: the coordinator started its subtask through the tool' ||
             bad 'subtasks: the coordinator started its subtask through the tool' "$(st_steps_seen "$st_coord1_port"); $(body "$(api GET "/api/jobs/$st_job1")" | cut -c1-300)"
+        # The board has the row before the CLI hands the tool's result back to the model.
+        st_await_step "$st_coord1_port" 3 60
         lane_check 'subtasks: the tool call succeeded, with the relay key the CLI added' "$(st_step_error "$st_coord1_port" 3)" false
         if lane_is_uuid "$st_sub1"; then
             printf '%s\n' "$st_sub1" >>"$work/created-jobs"
@@ -480,14 +482,15 @@ else
 
     # --- It ends with the run that asked, and wakes nobody ---------------------------------------------
     # The caller does not wait: it ends while the subtask still holds at its barrier. The subtask is stopped with it, and the
-    # caller's thread gets no run of its own (three passes of the wake loop are 15 s; the check waits 20).
+    # caller's thread gets no run of its own (three passes of the wake loop are 15 s; the check waits 20). It writes no address
+    # (`{}`), here and on the one-slot driver: the relay is not looked at, and the reader would wait a minute for the file.
     st_model reader4 "$(st_steps "$(st_probe reader "/source/$ST_REPO_NAME")")"
     st_reader4_pid="$st_fake_pid"
     st_executor "st-reader4-$ST_TAG" "$st_fake_port" >/dev/null
     st_model task4 "$(st_script \
         "$(st_search start_subtask)" \
         "$(st_mcp start_subtask "$(st_start_input "st-reader4-$ST_TAG" - 'look and report')")" \
-        "$(st_bash 'until [ -f /task/.lane-st-go-coord ]; do sleep 1; done')")"
+        "$(st_bash 'echo "{}" >/task/.lane-st-parent; until [ -f /task/.lane-st-go-coord ]; do sleep 1; done')")"
     st_task4_pid="$st_fake_pid"
     st_made="$(st_executor "st-task4-$ST_TAG" "$st_fake_port")"
     st_job4="$(st_task 'start a subtask and end first' "st-task4-$ST_TAG")"
@@ -548,12 +551,16 @@ else
                 lane_check 'subtasks: create_task is not an error with delegation on' "$(st_step_error "$st_deleg_port" 3)" false
                 st_made_id="$(st_step_uuid "$st_deleg_port" 3)"
                 lane_is_uuid "$st_made_id" && printf '%s\n' "$st_made_id" >>"$work/created-jobs"
+                # Settled before its model stops: a task left over would take the only slot of the case below.
+                lane_is_uuid "$st_made_id" && expect_contains 'subtasks: the task the coordinator created settles' "$(await_settled "$st_made_id" 240)" succeeded
                 lane_is_uuid "$st_made_id" && ok 'subtasks: create_task returned the id of a task with delegation on' ||
                     bad 'subtasks: create_task returned the id of a task with delegation on' "id '$st_made_id'"
             else
                 lane_check 'subtasks: create_task is an error with delegation off' "$(st_step_error "$st_deleg_port" 3)" true
                 lane_check 'subtasks: create_task answers DELEGATION_DISABLED with delegation off' "$(st_step_code "$st_deleg_port" 3)" DELEGATION_DISABLED
             fi
+            # While the coordinator still runs: its end would stop the subtask.
+            lane_is_uuid "$st_subd" && expect_contains "subtasks: the quick subtask settles, delegation $st_state" "$(await_settled "$st_subd" 240)" succeeded
             lane_use "$st_jobd"
             lane_touch /task/.lane-st-go-coord
             expect_contains "subtasks: the coordinator settles with delegation $st_state" "$(await_settled "$st_jobd" 240)" succeeded
@@ -589,7 +596,7 @@ else
     st_ordinary7_pid="$st_fake_pid"
     st_executor "st-ordinary7-$ST_TAG" "$st_fake_port" >/dev/null
     st_model coord7 "$(st_script \
-        "$(st_bash ': >/task/.lane-st-up; until [ -f /task/.lane-st-go-start ]; do sleep 1; done')" \
+        "$(st_bash 'echo "{}" >/task/.lane-st-parent; : >/task/.lane-st-up; until [ -f /task/.lane-st-go-start ]; do sleep 1; done')" \
         "$(st_search start_subtask)" \
         "$(st_mcp start_subtask "$(st_start_input "st-reader7a-$ST_TAG" - 'review the files')")" \
         "$(st_mcp start_subtask "$(st_start_input "st-reader7b-$ST_TAG" - 'review the files')")" \

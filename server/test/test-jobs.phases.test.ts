@@ -331,6 +331,18 @@ describe('the subtask lane phases', () => {
         expect(kind).toMatch(/st_nodes="\$\(kubectl get nodes/);
     });
 
+    it('the kind lane counts the nodes that take pods', () => {
+        const awk = /st_nodes="\$\(kubectl get nodes[\s\S]*?\n\s*(awk .*)\)"/.exec(
+            read('scripts/lanes/k8s/subtasks.sh')
+        );
+        expect(awk).not.toBeNull();
+        const count = (rows: string) =>
+            spawnSync('sh', ['-c', awk![1]!], { input: rows, encoding: 'utf8' }).stdout.trim();
+        // kubectl prints an empty column for a field the node does not have.
+        expect(count('cp\t\tNoSchedule\nw1\t\t\nw2\t\tPreferNoSchedule\nw3\ttrue\tNoSchedule\n')).toBe('2');
+        expect(count('')).toBe('0');
+    });
+
     describe('the helpers that read what the scripted model saw', () => {
         const lane = read('scripts/lanes/jobs/subtasks.sh');
         const fn = (name: string) =>
@@ -366,7 +378,7 @@ describe('the subtask lane phases', () => {
                 { id: 'toolu_1', isError: false, text: '' },
                 { id: 'toolu_2', isError: false, text: `queued ${ID} (queued){"id":"${ID}","status":"queued"}` },
                 { id: 'toolu_3', isError: false, text: 'done {"result":"done","tasks":[{"result":"succeeded"}]}' },
-                { id: 'toolu_4', isError: true, text: 'DELEGATION_DISABLED: Task delegation is turned off' },
+                { id: 'toolu_4', isError: true, text: 'Error: DELEGATION_DISABLED: Task delegation is turned off' },
             ];
             const out = await run(
                 results,

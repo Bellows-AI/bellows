@@ -229,7 +229,9 @@ lane_check 'subtasks: the coordinator that named a repository settles' "$([ -n "
 # run has nothing to commit. Both pods are on one node with the volume mounted: that is only worth a check on a cluster with two
 # schedulable nodes, where the scheduler had a choice; on one it is reported as skipped, never as passed.
 ST_REPO_NAME="${SMOKE_REPO##*/}"
-st_nodes="$(kubectl get nodes -o jsonpath='{range .items[?(@.spec.unschedulable!=true)]}{.metadata.name}{"\n"}{end}' --request-timeout=10s 2>/dev/null | grep -c .)"
+# `unschedulable` is absent on a node that takes pods, and a jsonpath filter drops items without the field: awk decides instead.
+st_nodes="$(kubectl get nodes -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{.spec.unschedulable}{"\t"}{.spec.taints[*].effect}{"\n"}{end}' --request-timeout=10s 2>/dev/null |
+    awk -F'\t' '$1 != "" && $2 != "true" && $3 !~ /(^| )No(Schedule|Execute)( |$)/ { n++ } END { print n + 0 }')"
 st_repo_case() { # st_repo_case <label> <yes|no>
     local label="$1" edit="$2" j pod sub subpod report facts result
     j="$(st_queue_repo "start a subtask factory-stub-subtask-coordinator factory-stub-subtask-wait factory-stub-subtask-reponame=$ST_REPO_NAME")"

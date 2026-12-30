@@ -313,6 +313,8 @@ if (require.main === module) {
             await holdUntil(path.join(SCRATCH, goFile || '.lane-st-go-coord'));
             control.close();
         } else if (role === 'coordinator-two') {
+            // No address: the relay is not looked at here, and each reader would wait a minute for the file.
+            fs.writeFileSync(PARENT, '{}\n');
             const [first, second, command] = rest;
             fs.writeFileSync(UP, 'up\n');
             await holdUntil(GO_START);

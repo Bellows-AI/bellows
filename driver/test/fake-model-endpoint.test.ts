@@ -115,6 +115,33 @@ describe('the scripted model endpoint', () => {
             expect(second.content[0]!.input).toEqual({ taskIds: [ID], budgetSeconds: 5 });
         });
 
+        const search = (...names: string[]) => ({ tool: 'ToolSearch', input: { query: `select:${names.join(',')}` } });
+        const askWith = (url: string, tools: string[]) =>
+            fetch(`${url}/v1/messages?beta=true`, {
+                method: 'POST',
+                body: JSON.stringify({ stream: false, tools: tools.map((name) => ({ name })), messages: [] }),
+            }).then((answer) => answer.json() as Promise<{ content: { id?: string; name?: string; text?: string }[] }>);
+
+        it('passes over a tool search the CLI does not need, and keeps the ids of the steps', async () => {
+            const { url } = await start({ steps: [search('mcp__bellows__start_subtask'), steps[0]!] });
+            const first = await askWith(url, ['Bash', 'mcp__bellows__start_subtask']);
+            expect(first.content[0]).toMatchObject({ id: 'toolu_2', name: 'mcp__bellows__start_subtask' });
+        });
+
+        it('calls the tool search the CLI offers', async () => {
+            const { url } = await start({ steps: [search('mcp__bellows__start_subtask'), steps[0]!] });
+            const first = await askWith(url, ['Bash', 'ToolSearch']);
+            expect(first.content[0]).toMatchObject({ id: 'toolu_1', name: 'ToolSearch' });
+            const second = await askWith(url, ['Bash', 'ToolSearch', 'mcp__bellows__start_subtask']);
+            expect(second.content[0]).toMatchObject({ id: 'toolu_2', name: 'mcp__bellows__start_subtask' });
+        });
+
+        it('does not pass over a search for a tool the CLI lists nowhere', async () => {
+            const { url } = await start({ steps: [search('mcp__bellows__start_subtask'), steps[0]!] });
+            const first = await askWith(url, ['Bash']);
+            expect(first.content[0]!.text).toBe('missing tool ToolSearch');
+        });
+
         it('ends the turn naming the step when that result had no uuid: nothing is called with an empty id', async () => {
             const { url } = await start({ steps });
             await ask(url, []);
