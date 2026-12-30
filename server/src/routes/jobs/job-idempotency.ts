@@ -25,6 +25,7 @@ const ORCHESTRATION_CODES: Record<OrchestrationLimitError['limit'], string> = {
     depth: ERROR_CODES.ORCHESTRATION_DEPTH,
     children: ERROR_CODES.ORCHESTRATION_CHILDREN,
     descendants: ERROR_CODES.ORCHESTRATION_DESCENDANTS,
+    tokens: ERROR_CODES.ORCHESTRATION_TREE_TOKENS,
 };
 
 /** The request header a client names its logical attempt with. */

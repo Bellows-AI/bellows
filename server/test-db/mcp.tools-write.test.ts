@@ -976,6 +976,57 @@ describe.skipIf(!enabled)('what a task that starts tasks may steer — database'
         expect(await rows()).toEqual(before);
     });
 
+    describe('at the tree’s spend limit', () => {
+        const LIMIT = 1000;
+        const limited = () =>
+            createJobStore({
+                sql,
+                orgId: ORG,
+                orchestration: { maxDepth: 5, maxChildren: 50, maxTreeTokens: LIMIT },
+            });
+        const spend = (root: string, tokens: number) =>
+            sql`insert into task_token_usage (org_id, root_job_id, tokens) values (${ORG}, ${root}, ${tokens})`;
+
+        it('a failed read of the usage is 503, never a refusal and never a pass', async () => {
+            const { url, user, id } = await coordinator(limited());
+            const child = await task('succeeded', user, id);
+            await sql`alter table task_token_usage rename to task_token_usage_away`;
+            try {
+                for (const [tool, args] of TOOLS.filter(([name]) => name !== 'stop_task')) {
+                    const target = tool === 'retry_task' ? await task('failed', user, id) : child;
+                    expect((await call(url, TOKEN, tool, args(target))).data, tool).toMatchObject({
+                        outcome: 'inconclusive',
+                        reason: expect.stringMatching(/503/),
+                    });
+                }
+                const created = await call(url, TOKEN, 'create_task', { command: 'more', repo: REPO });
+                expect(created.data).toMatchObject({ outcome: 'inconclusive', reason: expect.stringMatching(/503/) });
+            } finally {
+                await sql`alter table task_token_usage_away rename to task_token_usage`;
+            }
+            const [row] = await sql<{ n: number }[]>`
+                select count(*)::int as n from job where org_id = ${ORG} and command = 'more'`;
+            expect(row!.n).toBe(0);
+        });
+
+        it('refuses a task’s create and follow-up over the limit with 409 and the budget’s code, not a person’s', async () => {
+            const { url, user, id } = await coordinator(limited());
+            const child = await task('succeeded', user, id);
+            await spend(child, LIMIT);
+            expect((await call(url, TOKEN, 'create_task', { command: 'more', repo: REPO })).data).toMatchObject({
+                outcome: 'refused',
+                code: 'ORCHESTRATION_TREE_TOKENS',
+                status: 409,
+            });
+            expect((await call(url, TOKEN, 'follow_up_task', { jobId: child, command: 'more' })).data).toMatchObject({
+                outcome: 'refused',
+                code: 'ORCHESTRATION_TREE_TOKENS',
+                status: 409,
+            });
+            expect((await call(url, 'alice', 'follow_up_task', { jobId: child, command: 'more' })).isError).toBeFalsy();
+        });
+    });
+
     it('leaves a person’s follow-up, retry and stop as they were', async () => {
         const { url, user } = await coordinator();
         const targets = { follow_up_task: 'succeeded', retry_task: 'failed', stop_task: 'queued' } as const;

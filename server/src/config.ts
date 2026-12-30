@@ -128,7 +128,7 @@ export interface AppConfig {
      * (ADMISSION_MAX_RUNNING_PER_REPO). An unset one is unlimited. See `db/jobs/job-store-admission.ts`.
      */
     readonly admission: { readonly global?: number; readonly org?: number; readonly repo?: number };
-    /** The orchestration caps (ORCHESTRATION_MAX_DEPTH, ORCHESTRATION_MAX_CHILDREN, ORCHESTRATION_MAX_DESCENDANTS); see db/jobs/job-store-orchestration.ts. */
+    /** The orchestration caps (ORCHESTRATION_MAX_DEPTH, ORCHESTRATION_MAX_CHILDREN, ORCHESTRATION_MAX_DESCENDANTS, ORCHESTRATION_MAX_TREE_TOKENS); see db/jobs/job-store-orchestration.ts. */
     readonly orchestration: OrchestrationLimits;
     /**
      * The most replays one organization may have queued or running at once (REPLAY_MAX_ACTIVE_PER_ORG, default 2).
@@ -320,6 +320,7 @@ function loadOrchestration(env: NodeJS.ProcessEnv): OrchestrationLimits {
             DEFAULT_ORCHESTRATION_MAX_DESCENDANTS,
             'ORCHESTRATION_MAX_DESCENDANTS'
         ),
+        maxTreeTokens: optionalInt(env.ORCHESTRATION_MAX_TREE_TOKENS, 'ORCHESTRATION_MAX_TREE_TOKENS'),
     };
 }
 

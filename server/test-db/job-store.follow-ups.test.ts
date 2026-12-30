@@ -4,7 +4,12 @@ import type { Sql, TransactionSql } from 'postgres';
 import { createPrLifecycleStore } from '../src/db/pr-lifecycle-store.js';
 import { useTestDb } from './harness.js';
 import { randomGithubId, testOrg } from './fixtures-accounts.js';
-import { expireLease, mustCreate, spendInterruptionBudget } from './fixtures-jobs.js';
+import {
+    expireLease,
+    finishedChildOfLiveCoordinator,
+    mustCreate,
+    spendInterruptionBudget,
+} from './fixtures-jobs.js';
 import { expectStillLocked, holdLock } from './fixtures-locks.js';
 import { jobSlices } from './job-slices.js';
 import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
@@ -957,5 +962,48 @@ describe.skipIf(!enabled)('follow-ups and done', () => {
             await held.release();
             await landed(await pending, id);
         });
+    });
+});
+
+describe.skipIf(!enabled)('a tree at its spend limit — follow-ups', () => {
+    const LIMIT = 1000;
+    const limited = () =>
+        jobStoreOf({ sql, orgId: ORG, orchestration: { maxDepth: 2, maxChildren: 10, maxTreeTokens: LIMIT } });
+    const followUp = (s: JobSlices, child: string, claim: { jobId: string; claimSeq: number } | undefined, key?: string) =>
+        s.createFollowUp(
+            child,
+            'more',
+            null,
+            key ? { operation: 'follow-up', key, fingerprint: 'f' } : undefined,
+            undefined,
+            false,
+            undefined,
+            null,
+            claim
+        );
+
+    it("a task's follow-up over the limit is refused, a person's is not", async () => {
+        const s = limited();
+        const { child, claim } = await finishedChildOfLiveCoordinator(sql, ORG, s, LIMIT);
+        await expect(followUp(s, child, claim)).rejects.toMatchObject({
+            name: 'OrchestrationLimitError',
+            limit: 'tokens',
+            max: LIMIT,
+        });
+        expect(await followUp(s, child, undefined)).toMatchObject({ id: expect.any(String) });
+    });
+
+    it('a follow-up under the limit goes through', async () => {
+        const s = limited();
+        const { child, claim } = await finishedChildOfLiveCoordinator(sql, ORG, s, LIMIT - 1);
+        expect(await followUp(s, child, claim)).toMatchObject({ id: expect.any(String) });
+    });
+
+    it('a repeat answers the first run', async () => {
+        const s = limited();
+        const { child, claim } = await finishedChildOfLiveCoordinator(sql, ORG, s, LIMIT - 1);
+        const first = (await followUp(s, child, claim, 'follow-key-1')) as { id: string };
+        await sql`update task_token_usage set tokens = ${LIMIT} where org_id = ${ORG}`;
+        expect(await followUp(s, child, claim, 'follow-key-1')).toMatchObject({ id: first.id, replayed: true });
     });
 });

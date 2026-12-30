@@ -3,7 +3,12 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import type { Sql } from 'postgres';
 import { useTestDb } from './harness.js';
 import { account, randomGithubId, testOrg } from './fixtures-accounts.js';
-import { expireLease, mustCreate, withoutTransitionGuard } from './fixtures-jobs.js';
+import {
+    expireLease,
+    finishedChildOfLiveCoordinator,
+    mustCreate,
+    withoutTransitionGuard,
+} from './fixtures-jobs.js';
 import { jobSlices } from './job-slices.js';
 import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
 import { claimMethods } from '../src/db/jobs/job-store-claim.js';
@@ -332,5 +337,38 @@ describe.skipIf(!enabled).each([
 
         expect(await run(ABSENT, null)).toBe('missing');
         expect(await call(otherOrgStore, id, null)).toBe('missing');
+    });
+});
+
+describe.skipIf(!enabled)('a tree at its spend limit — retries', () => {
+    const LIMIT = 1000;
+    const limited = () =>
+        jobStoreOf({ sql, orgId: ORG, orchestration: { maxDepth: 2, maxChildren: 10, maxTreeTokens: LIMIT } });
+    const retry = (s: JobSlices, child: string, claim: { jobId: string; claimSeq: number } | undefined, key?: string) =>
+        s.createRetry(
+            child,
+            null,
+            key ? { operation: 'retry', key, fingerprint: 'f' } : undefined,
+            false,
+            claim
+        );
+
+    it("a task's retry over the limit is refused, a person's is not", async () => {
+        const s = limited();
+        const { child, claim } = await finishedChildOfLiveCoordinator(sql, ORG, s, LIMIT);
+        await expect(retry(s, child, claim)).rejects.toMatchObject({
+            name: 'OrchestrationLimitError',
+            limit: 'tokens',
+            max: LIMIT,
+        });
+        expect(await retry(s, child, undefined)).toMatchObject({ id: expect.any(String) });
+    });
+
+    it('a repeat answers the first run', async () => {
+        const s = limited();
+        const { child, claim } = await finishedChildOfLiveCoordinator(sql, ORG, s, LIMIT - 1);
+        const first = (await retry(s, child, claim, 'retry-key-01')) as { id: string };
+        await sql`update task_token_usage set tokens = ${LIMIT} where org_id = ${ORG}`;
+        expect(await retry(s, child, claim, 'retry-key-01')).toMatchObject({ id: first.id, replayed: true });
     });
 });

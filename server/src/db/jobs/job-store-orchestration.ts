@@ -11,6 +11,8 @@ export interface OrchestrationLimits {
     readonly maxChildren: number;
     /** Most threads below one top task, at any depth. */
     readonly maxDescendants?: number | undefined;
+    /** Most tokens the threads of one tree may have used before a task caller's new work is refused; absent: no limit. */
+    readonly maxTreeTokens?: number | undefined;
 }
 
 export const DEFAULT_MAX_DESCENDANTS = 100;
@@ -24,7 +26,7 @@ export const ORCHESTRATION_DEFAULTS: OrchestrationLimits = {
 /** A create a task principal asked for broke a structural cap; the route answers 409 naming it. */
 export class OrchestrationLimitError extends Error {
     constructor(
-        readonly limit: 'depth' | 'children' | 'descendants',
+        readonly limit: OrchestrationLimit,
         readonly max: number
     ) {
         super(limitMessage(limit, max));
@@ -32,12 +34,15 @@ export class OrchestrationLimitError extends Error {
     }
 }
 
-function limitMessage(limit: 'depth' | 'children' | 'descendants', max: number): string {
+export type OrchestrationLimit = 'depth' | 'children' | 'descendants' | 'tokens';
+
+function limitMessage(limit: OrchestrationLimit, max: number): string {
     if (limit === 'depth') {
         return `orchestration depth limit reached: a task started by a task may start tasks only ${max} level(s) deep`;
     }
     if (limit === 'children') return `orchestration limit reached: one task may start at most ${max} tasks`;
-    return `orchestration limit reached: the tasks below one task may be at most ${max} in all`;
+    if (limit === 'descendants') return `orchestration limit reached: the tasks below one task may be at most ${max} in all`;
+    return `orchestration budget used up: the tasks of one tree may use at most ${max} tokens; running tasks finish, no new work starts`;
 }
 
 /**
@@ -127,7 +132,34 @@ export async function refuseOrchestrationOf(
     limits: OrchestrationLimits | undefined
 ): Promise<void> {
     if (parentRootId === undefined) return;
-    await refuseOrchestrationLimits(tx, orgId, parentRootId, limits ?? ORCHESTRATION_DEFAULTS);
+    const caps = limits ?? ORCHESTRATION_DEFAULTS;
+    await refuseOrchestrationLimits(tx, orgId, parentRootId, caps);
+    await refuseOverTreeTokens(tx, orgId, parentRootId, caps.maxTreeTokens);
+}
+
+/**
+ * Refuses new work of a task caller once the threads of the tree `rootJobId` belongs to have used `max` tokens
+ * (`task_token_usage`, 206), naming `tokens`. No limit when `max` is absent. It takes no lock: two calls at the same
+ * moment may both pass just below the limit, and running tasks go on spending anyway. A thread without a usage row has
+ * used nothing; one that is not found, or a read that fails, throws and is never "within budget".
+ */
+export async function refuseOverTreeTokens(
+    tx: TransactionSql,
+    orgId: string,
+    rootJobId: string,
+    max: number | undefined
+): Promise<void> {
+    if (max === undefined) return;
+    const top = await topRootOf(tx, orgId, rootJobId);
+    const [row] = await tx<{ used: string }[]>`
+        select coalesce(sum(u.tokens), 0)::text as used from task_token_usage u
+        where u.org_id = ${orgId}
+          and u.root_job_id in (select ${top}::uuid union select id from (${subtreeRoots(tx, orgId, top)}) t)
+    `.catch((e: unknown) => {
+        throw new CallerClaimError(true, e);
+    });
+    if (row === undefined || Number.isNaN(Number(row.used))) throw new CallerClaimError(true);
+    if (Number(row.used) >= max) throw new OrchestrationLimitError('tokens', max);
 }
 
 /** How a task stands to a caller's thread: the thread itself, started by it at any depth, or neither. */
