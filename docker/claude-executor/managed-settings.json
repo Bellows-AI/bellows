@@ -44,6 +44,7 @@
             "Bash(git restore *)",
             "Bash(factory-gate *)",
             "Bash(factory-control *)",
+            "Bash(factory-artifact *)",
             "Bash(factory-exec *)",
             "Edit(//tmp/**)",
             "Write(//tmp/**)"

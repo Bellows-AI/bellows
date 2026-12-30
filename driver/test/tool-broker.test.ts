@@ -375,6 +375,7 @@ describe('the tool broker', () => {
             'docker/executor-common/factory-control.cjs',
             'docker/executor-common/control-call.cjs',
             'docker/executor-common/connection-ask.cjs',
+            'docker/executor-common/artifact-publish.cjs',
             'docker/executor-common/attempt-pair.cjs',
             'docker/executor-common/board-call.cjs',
             'docker/executor-common/gh-relay.cjs',

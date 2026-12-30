@@ -149,6 +149,7 @@ export const RULES = [
     [/^driver\/src\/(review\/review|review\/review-[a-z-]+|runner-plan\/review-step|runner-plan\/review-gateway|loop\/loop-review)\.ts$/, ['review'], 'reviewer'],
     [/^driver\/src\/scripts\/(review-[a-z-]+\.(cjs|sh)|git-review-snapshot\.cjs)$/, ['review'], 'reviewer'],
     [/^driver\/src\/(connection-control|loop\/loop-connection)\.ts$/, ['driver', 'cooperative-stop'], 'runtime connection requirement'],
+    [/^driver\/src\/(artifact-control|loop\/loop-artifact)\.ts$/, ['driver'], 'artifact publish from a run'],
     [/^driver\/src\/(question-control|question-validation|loop\/loop-questions)\.ts$/, ['ask-user-question', 'question-round-trip'], 'questions'],
     [/^driver\/src\/(skill-inputs\.ts|scripts\/skill-install\.cjs|board\/board-skills\.ts)$/, ['driver', 'pinned-skills'], 'pinned skill delivery'],
     [/^driver\/src\/(input-control\.ts|supervisor\/task-inputs\.ts|loop\/loop-inputs\.ts|scripts\/attachment-(?:fetch|extract)\.cjs)$/, ['driver', 'pinned-skills'], 'task input and pinned skill delivery'],

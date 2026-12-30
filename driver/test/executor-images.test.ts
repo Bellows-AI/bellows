@@ -1022,6 +1022,7 @@ describe('the claude-executor managed settings', () => {
                 'Bash(git restore *)',
                 'Bash(factory-gate *)',
                 'Bash(factory-control *)',
+                'Bash(factory-artifact *)',
                 'Bash(factory-exec *)',
                 'Edit(//tmp/**)',
                 'Write(//tmp/**)',
@@ -1044,7 +1045,7 @@ describe('the claude-executor managed settings', () => {
 // fixed and the allowlist names exactly those. This pins the two together: a skill that starts a gate
 // or control call any other way fails here, not in a live run.
 describe('the skills and the allowlist agree on the gate and control commands (issue #1061)', () => {
-    const WRAPPER = /^factory-(?:gate|control|exec)\b/;
+    const WRAPPER = /^factory-(?:gate|control|exec|artifact)\b/;
     const GUIDES = [
         ...readdirSync(join(ROOT, 'docker/skills'))
             .filter((dir) => existsSync(join(ROOT, 'docker/skills', dir, 'SKILL.md')))
@@ -1064,8 +1065,10 @@ describe('the skills and the allowlist agree on the gate and control commands (i
         return [...fenced, ...inline].map((line) => line.trim()).filter((line) => WRAPPER.test(line));
     };
 
-    it('allows the three wrappers and nothing broader', () => {
-        expect(allowed).toEqual(expect.arrayContaining(['factory-gate', 'factory-control', 'factory-exec']));
+    it('allows the four wrappers and nothing broader', () => {
+        expect(allowed).toEqual(
+            expect.arrayContaining(['factory-gate', 'factory-control', 'factory-artifact', 'factory-exec'])
+        );
         // Whole words: `git stash` is not a shell, `sh -c` is.
         expect(allowed.filter((prefix) => /\b(?:curl|wget|node|sh|bash|dash|zsh)\b/.test(prefix))).toEqual([]);
     });
@@ -1393,6 +1396,17 @@ describe('the shared executor skills', () => {
                 'COPY --from=common connection-ask.cjs /usr/local/bin/connection-ask.cjs'
             );
             expect(dockerfile, image).toMatch(/chmod 0755 [^\n]*\/usr\/local\/bin\/connection-ask\.cjs/);
+        }
+    });
+
+    it('ships the artifact helper one shared file as `factory-artifact`, root-owned and executable, in both images', () => {
+        expect(read('docker/executor-common/artifact-publish.cjs').length).toBeGreaterThan(0);
+        for (const image of ['claude', 'opencode']) {
+            const dockerfile = read(`docker/${image}-executor/Dockerfile`);
+            expect(dockerfile, image).toContain(
+                'COPY --from=common artifact-publish.cjs /usr/local/bin/factory-artifact\n'
+            );
+            expect(dockerfile, image).toMatch(/chmod 0755 [^\n]*\/usr\/local\/bin\/factory-artifact /);
         }
     });
 

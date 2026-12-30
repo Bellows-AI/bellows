@@ -391,6 +391,7 @@
         "docker/claude-executor/entrypoint.sh",
         "docker/claude-executor/repo-skills.cjs",
         "docker/claude-executor/stop-hook.cjs",
+        "docker/executor-common/artifact-publish.cjs",
         "docker/executor-common/attempt-pair.cjs",
         "docker/executor-common/connection-ask.cjs",
         "docker/executor-common/control-call.cjs",
