@@ -119,7 +119,8 @@ else
     [ -n "$gateway_pid" ] && kill "$gateway_pid" 2>/dev/null && wait "$gateway_pid" 2>/dev/null
     # Like MCP_BASE in mcp.sh: this board listens on loopback alone, so the lane's own clients reach it there, not on LANE_HOST.
     ST_BOARD_HOST=127.0.0.1
-    BASE="http://$ST_BOARD_HOST:$PORT"
+    ST_BASE="http://$ST_BOARD_HOST:$PORT"
+    BASE="$ST_BASE"
     LANE_BOARD_ENV=("HOST=$ST_BOARD_HOST" MCP_ENABLED=true "PUBLIC_URL=$BASE")
     GATEWAY_EXTRA_ENV=("GATEWAY_BOARD_URL=$BASE")
     start_open_board
