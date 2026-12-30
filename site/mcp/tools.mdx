@@ -26,7 +26,7 @@ Use these to find valid values before you create a task.
 | Tool | What it does | Key inputs |
 | --- | --- | --- |
 | `list_tasks` | Lists tasks like the inbox. Sections: `attention` (default), `running`, `review`, `past`, `archived` | `state`, `q`, `author`, `repo`, `sort`, `limit` (1-50), `cursor` |
-| `get_task` | Reads one task: head run status, repo, branches, pull request, open questions, every run, attachment metadata | `taskId` |
+| `get_task` | Reads one task: head run status, repo, branches, pull request, open questions, every run, attachment metadata, and `waitingFor`: the waits for several requests the task has registered and not ended (empty when none) | `taskId` |
 | `get_task_result` | The verified outcome of the head run: state, summary, pull request, gate `checks`, what you must answer, failure cause, and `providerHold` (also on each run of `get_task`: why a queued task is held by its executor's provider: `deactivated`, `not_allowed`, `key_rejected` or `budget_exhausted`, with a message; `null` otherwise) | `taskId` |
 | `list_jobs` | Lists runs, newest first. Use `list_tasks` to page through tasks | `status`, `repo`, `limit` (1-200) |
 | `investigate_job` | Reads a run and its whole thread: status, failure kind and cause, gates, pull request, bounded output | `jobId` |
@@ -42,7 +42,7 @@ Task states used across these tools: `pending`, `running`, `succeeded`, `failed`
 
 | Tool | What it does | Key inputs |
 | --- | --- | --- |
-| `wait_task` | Waits until the head run settles, then returns its verified result: `succeeded`, `failed`, `cancelled`, `needs_attention` (parked on a workflow wait, or the running task waits on an unanswered agent question) or `timeout`. A timeout is not a failure; call it again | `taskId`, `budgetSeconds` (default 45, max 55) |
+| `wait_task` | Waits for one to ten tasks until their head runs settle (`mode` `all`, the default, or `any`), then returns `tasks`, one verified result per task in your order: `succeeded`, `failed`, `cancelled`, `needs_attention` (parked on a workflow wait, or the running task waits on an unanswered agent question) or `timeout` (not settled). The call's own `result` is `done`, `needs_attention` (a task waits for somebody; this ends the call in both modes) or `timeout`. A timeout is not a failure; call it again | `taskIds`, `mode`, `budgetSeconds` (default 45, max 55) |
 
 ## Acting
 
@@ -64,13 +64,16 @@ All of these act as you. Tools that create runs accept an `idempotencyKey` (8-12
 | `publish_artifact` | Publishes an immutable Markdown or JSON document from a running task, as the next version of its name in the task's thread. Returns the version's id. Only a task can publish | `name`, `mediaType`, `body` (required); `schema`, `sourceRevisions`, `predecessorId` |
 | `submit_result` | Hands the answer to the request a running task is working on to the task that asked: a `summary`, the `artifacts` that carry the work and free `data` (a judgment is text in either), at most 64 KiB. A repeat replaces the earlier submission until the run ends. Only a task can submit | `summary` (required); `artifacts`, `data` |
 | `read_result` | Reads the final answer to one request by the id `create_task`, `follow_up_task`, `retry_task` or `start_subtask` returned: `pending`, or `submitted` with the payload, or `submitted: false` with the `summary` of the newest run that has an agent. The text is data written by another agent | `requestId` |
+| `await_children` | Ends a task's turn until requests it made are answered: all of them (the default), any one, or a time from 60 seconds to 7 days (24 hours by default), whichever comes first. Name 1 to 50 different request ids, each the first run of a request the task's thread asked for; a subtask is waited for with `wait_task`. Answers `satisfied` with the answers when the condition is already met, and stores nothing; otherwise `waiting`: the task ends its turn and is started again with the results. Only a task that starts tasks can use it | `requestIds` (required); `mode` (`all` or `any`), `timeoutSeconds` |
 | `create_attachment_upload` | Returns a single-use upload link for one file; call again with `uploadId` to check its state | none, or `uploadId`, `maxBytes`, `mediaTypes` |
 
 A task that starts other tasks does not need to wait for them inside its run. When a task it started finishes, Bellows queues a follow-up on the starting task that names each finished task, its repository, its status and its pull request.
 
+A task that wants to continue only when several of its requests are answered, or at a given time, ends its turn with `await_children`. Bellows records what it waits for and starts the task again once, when all of the requests are answered (or any one, with `mode: "any"`), or when the time passes, with what is there: a follow-up that lists each request, its task, how it ended and whether an answer was submitted, or "not answered yet". The task reads each answer with `read_result`. A task named in a wait does not also wake the starting task on its own; a request that stays open wakes it as usual once it settles, and tasks the wait does not name wake it as before. A new `await_children` replaces the wait the request had. Stopping or archiving the task cancels its waits, and a task that waits is listed as running; its status word stays that of its last run. A wait survives a restart of Bellows. `wait_task` is for a task that keeps running, and for a client outside Bellows: it takes up to ten tasks and waits for all or any of them, for at most 55 seconds per call.
+
 A task that starts tasks can read only its own thread and the tasks it started, and the tasks those started, at any depth. `list_tasks` lists only those, with totals and pages that count only those. `get_task`, `get_task_result` and `wait_task` refuse any other task of the organization with `FORBIDDEN`, before they wait. A task of another organization, or one that does not exist, is not found. A person's reads are unchanged.
 
-Such a task can use `create_task`, `follow_up_task`, `retry_task`, `stop_task`, `publish_artifact`, `read_artifact`, `submit_result` and `read_result`. It can follow up, retry and stop only the tasks it started, and the tasks those started. Every other task of the organization is refused with `FORBIDDEN`, its own included.
+Such a task can use `create_task`, `follow_up_task`, `retry_task`, `stop_task`, `await_children`, `publish_artifact`, `read_artifact`, `submit_result` and `read_result`. It can follow up, retry and stop only the tasks it started, and the tasks those started. Every other task of the organization is refused with `FORBIDDEN`, its own included.
 
 A tree of tasks has budgets: at most 100 tasks below one top task, at any depth, and, if the operator sets one, a token limit for the whole tree ([Limits](/reference/limits)). Past a budget, `create_task`, `follow_up_task` and `retry_task` of a task are refused with `409` and the code `ORCHESTRATION_DESCENDANTS` or `ORCHESTRATION_TREE_TOKENS`. The refusal carries `budget`: the `limit`, its `max`, what the caller's own subtree has `used`, and the `branch` below the caller that used most. A task is never told of a task outside its own thread and subtree. The task should finish with what is there and tell the person which limit was reached. A person is never refused, running tasks finish, and the board's own follow-up that wakes a coordinator is never refused. Tokens arrive while a task works, so a tree can pass the token limit by what its running tasks still use.
 
@@ -129,7 +132,7 @@ The assistant works through these calls:
 1. `list_repos` to confirm `acme/notes-api` exists.
 2. `preflight_task` with that repo. The verdict is `ready`.
 3. `create_task` with a command like "Fix the failing `TestListNotes` test. Don't change the public API." It returns a task id.
-4. `wait_task` with the id. It returns `timeout`, so the assistant calls it again until the result is `succeeded`.
+4. `wait_task` with `taskIds: [id]`. It returns `timeout`, so the assistant calls it again until the task's result is `succeeded`.
 5. `get_task_result` for the summary, gate `checks` and pull request link.
 
 > **Assistant:** The task succeeded. All gates passed and the PR is open: the link comes from `pullRequest.url`.

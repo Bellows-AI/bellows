@@ -18,6 +18,7 @@ import type { AskerCascadeStore } from './orchestration/asker-cascade.js';
 import type { ArchiveCascadeStore } from './orchestration/archive-cascade.js';
 import type { StopCascadeStore } from './orchestration/stop-cascade.js';
 import type { OrchestrationWakeStore } from './orchestration/wake-store.js';
+import type { TaskWaitStore } from './orchestration/wait-pass.js';
 import type { OrgConnectionStore } from './db/org-connections.js';
 import type { ConnectionStore } from './db/connection-store.js';
 import type { EnvVarStore } from './db/env-var-store.js';
@@ -128,6 +129,8 @@ export interface OrgRuntime {
     agentReplyComments?: IssueCommentClient | undefined;
     /** The org's orchestration wakes (189); present with the other stores. */
     orchestrationWakes?: OrchestrationWakeStore | undefined;
+    /** The durable waits of coordinators (210); present with the other stores. */
+    taskWaits?: TaskWaitStore | undefined;
     /** The final results of requests nothing settles again (205); present with the other stores. */
     requestResults?: RequestResultStore | undefined;
     /** The stop of everything below a stopped task (200); present with the other stores. */

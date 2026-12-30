@@ -18,6 +18,7 @@ import type { JobReclaimStore } from '../src/db/jobs/job-store-reclaims.js';
 import type { JobReplayReadStore, JobReplayVerdictStore } from '../src/db/jobs/job-store-replay-reads.js';
 import type { JobReplayStore } from '../src/db/jobs/job-store-replays.js';
 import type { JobResultStore } from '../src/db/jobs/job-store-results.js';
+import type { JobWaitStore } from '../src/db/jobs/job-store-waits.js';
 import type { JobReviewStore } from '../src/db/jobs/job-store-reviews.js';
 import type { AgentInvokeStore } from '../src/db/agents/agent-invoke.js';
 import type { AgentThreadStore } from '../src/db/agents/agent-thread.js';
@@ -38,6 +39,7 @@ type Slices =
     | JobAdmissionStore
     | JobArtifactStore
     | JobResultStore
+    | JobWaitStore
     | JobClaimStore
     | JobConclusionStore
     | JobMergeStore
@@ -88,6 +90,7 @@ type Disjoint = [
     Expect<Alone<JobReplayReadStore>>,
     Expect<Alone<JobReplayVerdictStore>>,
     Expect<Alone<JobResultStore>>,
+    Expect<Alone<JobWaitStore>>,
     Expect<Alone<JobReviewStore>>,
     Expect<Alone<JobTitleStore>>,
     Expect<Alone<JobWorkerStore>>,

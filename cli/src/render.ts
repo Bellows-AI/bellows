@@ -141,6 +141,14 @@ function evidenceLines(job: BoardJobRecord): string[] {
     if (job.providerHold) lines.push(field('waiting:', job.providerHold.message));
     if (job.waitReason) lines.push(field('waiting:', `${job.waitReason} since ${job.waitingSince ?? DASH}`));
     if (job.waitTerminalReason) lines.push(field('wait ended:', job.waitTerminalReason));
+    for (const wait of job.waitingFor ?? []) {
+        lines.push(
+            field(
+                'waiting:',
+                `${wait.answered} of ${wait.expected} requests answered (${wait.mode}) until ${wait.deadlineAt}`
+            )
+        );
+    }
     for (const asked of job.questions ?? []) {
         for (const question of asked.questions) {
             const answer = asked.answers?.[question.question];
