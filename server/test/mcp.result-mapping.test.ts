@@ -66,6 +66,26 @@ describe('mapping a bridge outcome to a tool result', () => {
         expect(mapped.result.structuredContent).toMatchObject({ outcome: 'refused', code: 'insufficient_scope' });
     });
 
+    it('a 4xx that names a budget keeps it when well formed, and drops what is not', () => {
+        const taskId = '0b9b1c1e-2f5a-4c8e-9d0a-1a2b3c4d5e6f';
+        const body = { error: 'budget used up', code: 'ORCHESTRATION_TREE_TOKENS', limit: 'tokens', max: 1000 };
+        const budgetOf = (extra: Record<string, unknown>) =>
+            (map(respond(409, { ...body, ...extra })).result.structuredContent as { budget?: unknown }).budget;
+        expect(budgetOf({ used: 900, branch: { taskId, used: 700 } })).toEqual({
+            limit: 'tokens',
+            max: 1000,
+            used: 900,
+            branch: { taskId, used: 700 },
+        });
+        expect(budgetOf({ used: 900, branch: { taskId: '<script>', used: 700 } })).toEqual({
+            limit: 'tokens',
+            max: 1000,
+            used: 900,
+        });
+        expect(budgetOf({ used: 'many' })).toBeUndefined();
+        expect(budgetOf({})).toBeUndefined();
+    });
+
     it('a 4xx that lists path-addressed issues keeps them, bounded and cleaned, in the data and the text', () => {
         const issues = [
             { path: 'stages[0].key', message: 'must be a key' },

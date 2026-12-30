@@ -112,6 +112,7 @@ describe('POST /api/attachments past the plan', () => {
 
 /** A create the orchestration caps refuse answers 409 naming the cap; the parent root rides a task principal. */
 const HTTP_CONFLICT = 409;
+const BRANCH = { taskId: '0b9b1c1e-2f5a-4c8e-9d0a-1a2b3c4d5e6f', used: 7 };
 
 describe('POST /api/jobs past an orchestration cap', () => {
     it('answers 404 as a missing task when the parent task is being deleted', async () => {
@@ -149,7 +150,7 @@ describe('POST /api/jobs past an orchestration cap', () => {
         const member = auth.seedMember('test-org', 'octocat');
         const jobs = jobStoreSlice<JobActionStore & JobReadStore>({
             async create() {
-                throw new OrchestrationLimitError(c.limit, c.max);
+                throw new OrchestrationLimitError(c.limit, c.max, { used: c.max, branch: BRANCH });
             },
         });
         const config = testConfig({ auth: githubAuth() });
@@ -166,7 +167,7 @@ describe('POST /api/jobs past an orchestration cap', () => {
             payload: { repo: 'acme/web', command: 'x' },
         });
         expect(res.statusCode).toBe(HTTP_CONFLICT);
-        expect(res.json()).toMatchObject({ code: c.code, limit: c.limit, max: c.max });
+        expect(res.json()).toMatchObject({ code: c.code, limit: c.limit, max: c.max, used: c.max, branch: BRANCH });
         if (c.limit === 'children') expect(res.json().error).toMatch(/10 tasks/);
     });
 

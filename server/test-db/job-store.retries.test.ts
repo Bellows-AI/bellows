@@ -3,12 +3,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import type { Sql } from 'postgres';
 import { useTestDb } from './harness.js';
 import { account, randomGithubId, testOrg } from './fixtures-accounts.js';
-import {
-    expireLease,
-    finishedChildOfLiveCoordinator,
-    mustCreate,
-    withoutTransitionGuard,
-} from './fixtures-jobs.js';
+import { expireLease, finishedChildOfLiveCoordinator, mustCreate, withoutTransitionGuard } from './fixtures-jobs.js';
 import { jobSlices } from './job-slices.js';
 import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
 import { claimMethods } from '../src/db/jobs/job-store-claim.js';
@@ -345,13 +340,7 @@ describe.skipIf(!enabled)('a tree at its spend limit — retries', () => {
     const limited = () =>
         jobStoreOf({ sql, orgId: ORG, orchestration: { maxDepth: 2, maxChildren: 10, maxTreeTokens: LIMIT } });
     const retry = (s: JobSlices, child: string, claim: { jobId: string; claimSeq: number } | undefined, key?: string) =>
-        s.createRetry(
-            child,
-            null,
-            key ? { operation: 'retry', key, fingerprint: 'f' } : undefined,
-            false,
-            claim
-        );
+        s.createRetry(child, null, key ? { operation: 'retry', key, fingerprint: 'f' } : undefined, false, claim);
 
     it("a task's retry over the limit is refused, a person's is not", async () => {
         const s = limited();

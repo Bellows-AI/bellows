@@ -230,6 +230,51 @@ describe.skipIf(!enabled)('orchestration — database', () => {
         expect(await childCount(db.sql, first)).toBe(1 - (await childCount(db.sql, second)));
     });
 
+    it('names how many tasks the caller has below it and the branch with most', async () => {
+        const store = storeWith(3, 10, 4);
+        const top = (await make(store)).id;
+        const small = (await make(store, top)).id;
+        const large = (await make(store, top)).id;
+        await make(store, large);
+        await make(store, large);
+        await expect(make(store, top)).rejects.toMatchObject({
+            limit: 'descendants',
+            used: 4,
+            branch: { taskId: large, used: 3 },
+        });
+        // The nested caller counts and names only what is below it.
+        await expect(make(store, small)).rejects.toMatchObject({
+            limit: 'descendants',
+            used: 0,
+            branch: { taskId: small, used: 0 },
+        });
+    });
+
+    it('reads the budget of the tree from any of its tasks, a task caller for its own share', async () => {
+        const store = storeWith(3, 10, 50);
+        const top = (await make(store)).id;
+        const small = (await make(store, top)).id;
+        const large = (await make(store, top)).id;
+        await make(store, large);
+        await db.sql`insert into task_token_usage (org_id, root_job_id, tokens) values (${ORG}, ${large}, 40)`;
+        await db.sql`insert into task_token_usage (org_id, root_job_id, tokens) values (${ORG}, ${small}, 10)`;
+
+        const budget = await store.treeBudget(large, null);
+        expect(budget).toEqual({
+            rootTaskId: top,
+            descendants: { used: 3, max: 50, branch: { taskId: large, used: 2 } },
+            tokens: { used: 50, max: null, branch: { taskId: large, used: 40 } },
+        });
+        expect(await store.treeBudget(small, null)).toEqual(budget);
+        // A task caller is answered for its own thread and below, never for its sibling.
+        expect(await store.treeBudget(small, small)).toEqual({
+            rootTaskId: small,
+            descendants: { used: 0, max: 50, branch: { taskId: small, used: 0 } },
+            tokens: { used: 10, max: null, branch: { taskId: small, used: 10 } },
+        });
+        expect(await store.treeBudget(randomUUID(), null)).toBeNull();
+    });
+
     it('a repeat with the same key at the cap answers the first task', async () => {
         const store = storeWith(1, 10, 1);
         const top = (await make(store)).id;

@@ -52,9 +52,12 @@ export const bodyOf = (fields: Record<string, unknown>): Record<string, unknown>
 
 const queuedSummary = (verb: string) => (data: z.infer<typeof QueuedSchema>) => `${verb} ${data.id} (${data.status})`;
 
+const LIMIT_NOTE =
+    ' When a task of yours is refused with ORCHESTRATION_TREE_TOKENS, ORCHESTRATION_DESCENDANTS, ORCHESTRATION_CHILDREN or ORCHESTRATION_DEPTH, the budget is used up: do not retry, finish with what is there and tell the person which limit was reached (the refusal names it, and the branch of yours that used most).';
+
 export const createTask = defineTool({
     name: 'create_task',
-    description: `Queue a new task (a run of an agent) on the board, as you. ${KEY_NOTE} Check the selection first with preflight_task; the board rechecks at create and at claim. A missing or lapsed integration is surfaced on the task as an integration requirement (see get_task_result), never completed here. Returns the task id.`,
+    description: `Queue a new task (a run of an agent) on the board, as you. ${KEY_NOTE} Check the selection first with preflight_task; the board rechecks at create and at claim. A missing or lapsed integration is surfaced on the task as an integration requirement (see get_task_result), never completed here. Returns the task id.${LIMIT_NOTE}`,
     scope: 'factory:write',
     routes: [['POST', '/api/jobs']],
     annotations: WRITES,
@@ -108,7 +111,7 @@ export const createTask = defineTool({
 
 export const followUpTask = defineTool({
     name: 'follow_up_task',
-    description: `Queue a follow-up run on a finished task's thread, in its session and checkout. ${KEY_NOTE} Returns the new run id.`,
+    description: `Queue a follow-up run on a finished task's thread, in its session and checkout. ${KEY_NOTE} Returns the new run id.${LIMIT_NOTE}`,
     scope: 'factory:write',
     routes: [['POST', '/api/jobs/:id/follow-up']],
     annotations: WRITES,

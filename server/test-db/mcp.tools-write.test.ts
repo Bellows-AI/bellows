@@ -1009,6 +1009,40 @@ describe.skipIf(!enabled)('what a task that starts tasks may steer — database'
             expect(row!.n).toBe(0);
         });
 
+        it('the refusal names the branch below the caller', async () => {
+            const { url, user, id, parent } = await coordinator(limited());
+            const small = await task('succeeded', user, id);
+            const large = await task('succeeded', user, id);
+            const grandchild = await task('succeeded', user, large);
+            await spend(small, 300);
+            await spend(large, 500);
+            await spend(grandchild, 200);
+            // Another branch of the tree, outside the caller's subtree, and above it.
+            await spend(await task('succeeded', user, parent), 50);
+            const refused = await call(url, TOKEN, 'create_task', { command: 'more', repo: REPO });
+            expect(refused.data).toMatchObject({
+                outcome: 'refused',
+                code: 'ORCHESTRATION_TREE_TOKENS',
+                status: 409,
+                budget: { limit: 'tokens', max: LIMIT, used: 1000, branch: { taskId: large, used: 700 } },
+            });
+        });
+
+        it('a nested caller is not told of a sibling', async () => {
+            const { url, user, id, parent } = await coordinator(limited());
+            const sibling = await task('succeeded', user, parent);
+            await spend(sibling, 5000);
+            const refused = await call(url, TOKEN, 'create_task', { command: 'more', repo: REPO });
+            expect(refused.data).toMatchObject({
+                outcome: 'refused',
+                code: 'ORCHESTRATION_TREE_TOKENS',
+                budget: { limit: 'tokens', max: LIMIT, used: 0, branch: { taskId: id, used: 0 } },
+            });
+            const text = JSON.stringify(refused);
+            expect(text).not.toContain(sibling);
+            expect(text).not.toContain('5000');
+        });
+
         it('refuses a task’s create and follow-up over the limit with 409 and the budget’s code, not a person’s', async () => {
             const { url, user, id } = await coordinator(limited());
             const child = await task('succeeded', user, id);

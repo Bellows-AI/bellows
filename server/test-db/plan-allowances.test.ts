@@ -175,7 +175,10 @@ describe.skipIf(!enabled)('tokens per thread', () => {
 
     it("tokens are added to the run's thread, and to the reviewed thread for a review", async () => {
         const root = await thread();
-        const followUp = await craftJob({ sql, org: ORG, author: '' }, { author: null, repo: null, root, parent: root });
+        const followUp = await craftJob(
+            { sql, org: ORG, author: '' },
+            { author: null, repo: null, root, parent: root }
+        );
         const review = randomUUID();
         await sql`
             insert into job (org_id, id, command, root_job_id, review_of, review_key, review_profile, review_spec,

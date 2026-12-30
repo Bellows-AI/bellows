@@ -69,6 +69,8 @@ A task that starts tasks can read only its own thread and the tasks it started, 
 
 Such a task can use `create_task`, `follow_up_task`, `retry_task`, `stop_task`, `publish_artifact` and `read_artifact`. It can follow up, retry and stop only the tasks it started, and the tasks those started. Every other task of the organization is refused with `FORBIDDEN`, its own included.
 
+A tree of tasks has budgets: at most 100 tasks below one top task, at any depth, and, if the operator sets one, a token limit for the whole tree ([Limits](/reference/limits)). Past a budget, `create_task`, `follow_up_task` and `retry_task` of a task are refused with `409` and the code `ORCHESTRATION_DESCENDANTS` or `ORCHESTRATION_TREE_TOKENS`. The refusal carries `budget`: the `limit`, its `max`, what the caller's own subtree has `used`, and the `branch` below the caller that used most. A task is never told of a task outside its own thread and subtree. The task should finish with what is there and tell the person which limit was reached. A person is never refused, running tasks finish, and the board's own follow-up that wakes a coordinator is never refused. Tokens arrive while a task works, so a tree can pass the token limit by what its running tasks still use.
+
 An administrator can turn this off for the organization under **Settings → Organization → Variables** ([Task delegation](/guides/organization#task-delegation)). While it is off, every call such a task makes to Bellows is refused with `403` and the code `DELEGATION_DISABLED`. If Bellows cannot read the setting, the call is answered `503` and can be sent again.
 
 <Warning>

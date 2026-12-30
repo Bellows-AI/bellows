@@ -59,7 +59,10 @@ describe('orchestration caps', () => {
     it('defaults to depth 1, 10 children and 100 descendants, and reads the variables', () => {
         expect(loadConfig(BASE, NONE).orchestration).toEqual({ maxDepth: 1, maxChildren: 10, maxDescendants: 100 });
         expect(loadConfig(BASE, NONE).orchestration).toEqual(ORCHESTRATION_DEFAULTS);
-        const env = { ...BASE, ORCHESTRATION_MAX_DEPTH: '3', ORCHESTRATION_MAX_CHILDREN: '25',
+        const env = {
+            ...BASE,
+            ORCHESTRATION_MAX_DEPTH: '3',
+            ORCHESTRATION_MAX_CHILDREN: '25',
             ORCHESTRATION_MAX_DESCENDANTS: '400',
             ORCHESTRATION_MAX_TREE_TOKENS: '5000000',
         };

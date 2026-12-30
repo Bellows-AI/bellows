@@ -139,12 +139,14 @@ export async function guardKeyed<T>(
         return { ok: false };
     }
     if (result.value instanceof OrchestrationLimitError) {
-        const { limit, max } = result.value;
+        const { limit, max, used, branch } = result.value;
         await reply.code(HTTP_CONFLICT).send({
             error: result.value.message,
             code: ORCHESTRATION_CODES[limit],
             limit,
             max,
+            used,
+            ...(branch === undefined ? {} : { branch }),
         });
         return { ok: false };
     }
