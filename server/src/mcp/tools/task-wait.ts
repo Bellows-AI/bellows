@@ -245,6 +245,9 @@ export const waitTask = defineTool({
         });
         if (end.kind === 'stopped') return end.tagged;
         if (end.kind === 'aborted') return { outcome: 'inconclusive', result: inconclusive('aborted') };
+        // A timeout answers what the board has now: a task that settled early is read again, and one that cannot be read is inconclusive.
+        const unconfirmed = end.kind === 'timeout' ? await confirm(tasks.filter((t) => t.settled !== null)) : null;
+        if (unconfirmed !== null) return unconfirmed;
         const call = end.kind === 'timeout' ? 'timeout' : end.value;
         const entries = tasks.map((t) =>
             t.settled !== null

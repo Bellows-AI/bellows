@@ -739,6 +739,36 @@ describe('wait_task with several tasks', () => {
         });
     });
 
+    it('a timeout reads a task that settled early again: a retry makes it open', async () => {
+        const retried = threadOf(
+            runOf(A, { status: 'failed' }),
+            runOf('retry-run', { rootJobId: A, status: 'queued' })
+        );
+        const { call } = multiRig({
+            polls: { [A]: [done(A, 'failed')], [B]: [open(B, 42)] },
+            threads: { [A]: [threadDone(A, 'failed'), retried], [B]: threadOf(runOf(B)) },
+        });
+        const out = await call({ taskIds: [A, B] });
+        expect(out.structuredContent).toMatchObject({
+            result: 'timeout',
+            tasks: [
+                { taskId: A, result: 'timeout', runId: 'retry-run', status: 'queued' },
+                { taskId: B, result: 'timeout' },
+            ],
+        });
+    });
+
+    it('a timeout that cannot read a task that settled early is inconclusive and names it', async () => {
+        const { call } = multiRig({
+            polls: { [A]: [done(A)], [B]: [open(B, 42)] },
+            threads: { [A]: [threadDone(A), json({ error: 'boom' }, 500)], [B]: threadOf(runOf(B)) },
+        });
+        const out = await call({ taskIds: [A, B] });
+        expect(out.isError).toBe(true);
+        expect(out.structuredContent).toMatchObject({ outcome: 'inconclusive' });
+        expect(JSON.stringify(out.structuredContent)).toContain(A);
+    });
+
     it('a wait of another request of the thread does not hold the newest run', async () => {
         const other = threadOf(
             runOf(A, {

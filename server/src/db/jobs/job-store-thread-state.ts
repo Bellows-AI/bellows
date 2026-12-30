@@ -20,8 +20,10 @@ export async function waitingForOf(ctx: JobStoreContext, rootJobId: string): Pro
         }[]
     >`
         select t.id, t.request_job_id, t.mode, t.deadline_at, cardinality(t.awaited)::int as expected,
-               (select count(*) from request_result q
-                where q.org_id = t.org_id and q.request_job_id = any(t.awaited))::int as answered
+               (select count(*) from unnest(t.awaited) as a (id)
+                where exists (select 1 from request_result q where q.org_id = t.org_id and q.request_job_id = a.id)
+                   -- A request whose first run is gone counts as answered, as readAnswers counts it.
+                   or not exists (select 1 from job r where r.org_id = t.org_id and r.id = a.id))::int as answered
         from task_wait t
         where t.org_id = ${ctx.orgId} and t.parent_root_job_id = ${rootJobId} and t.state = 'pending'
         order by t.created_at, t.id

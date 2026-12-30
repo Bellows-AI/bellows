@@ -1310,6 +1310,16 @@ describe.skipIf(!enabled)('durable waits — database', () => {
         ).toHaveLength(0);
     });
 
+    it('the progress counts a removed child as answered, as the wait does', async () => {
+        const { p, c1 } = await waiting();
+        await finish(c1);
+        const progress = async () => (await jobs.thread(p))![0]!.waitingFor.map((w) => [w.answered, w.expected]);
+        expect(await progress()).toEqual([[1, 2]]);
+        // Retention removes the answered child, and its result row with it: the request still counts as answered.
+        await sql`delete from job where org_id = ${ORG} and id = ${c1}`;
+        expect(await progress()).toEqual([[1, 2]]);
+    });
+
     it('a failed read leaves it pending', async () => {
         const { p, c1, c2 } = await waiting();
         await finish(c1);
