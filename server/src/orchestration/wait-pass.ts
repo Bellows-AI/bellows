@@ -75,8 +75,8 @@ async function resolveOne(
 ): Promise<Outcome | 'gone'> {
     // The root first, as `deliverParent` takes it: a wait and a delivery never decide at the same time.
     if (!(await lockThreadRootInTx(tx, orgId, parentRootId))) return 'gone';
-    const [wait] = await tx<(WaitRow & { created_at: Date })[]>`
-        select id, parent_job_id, request_job_id, awaited, mode, created_at, clock_timestamp() >= deadline_at as due
+    const [wait] = await tx<(WaitRow & { created_at: string })[]>`
+        select id, parent_job_id, request_job_id, awaited, mode, created_at::text as created_at, clock_timestamp() >= deadline_at as due
         from task_wait where org_id = ${orgId} and id = ${waitId} and state = 'pending'
         for update
     `;
@@ -170,6 +170,20 @@ export function createTaskWaitStore({
     now?: () => number;
 }): TaskWaitStore {
     const log = logger('orchestration');
+    /** One wait: marked tried first, in a statement of its own, then resolved in a transaction of its own. */
+    async function tryOne(id: string, parentRootId: string, tally: WaitTally): Promise<void> {
+        // Whatever comes of the resolve: one that throws rolls its transaction back, and waits that always fail would
+        // keep the first places of every pass.
+        await sql`
+            update task_wait set tried_at = clock_timestamp()
+            where org_id = ${orgId} and id = ${id} and state = 'pending'
+        `;
+        const outcome = await sql.begin((tx) => resolveOne(tx, { orgId, waitId: id, parentRootId, githubApp }));
+        if (outcome === 'resolved') tally.resolved += 1;
+        else if (outcome === 'waiting') tally.waiting += 1;
+        else if (outcome !== 'gone') tally.cancelled += 1;
+    }
+
     return {
         async resolve(max) {
             await ready;
@@ -187,18 +201,7 @@ export function createTaskWaitStore({
                 // The budget is spent: what is left keeps its place at the front of the next pass.
                 if (now() >= deadline) break;
                 try {
-                    // Marked tried first, in a statement of its own, whatever comes of the resolve: a resolve that throws
-                    // rolls its transaction back, and waits that always fail would keep the first places of every pass.
-                    await sql`
-                        update task_wait set tried_at = clock_timestamp()
-                        where org_id = ${orgId} and id = ${id} and state = 'pending'
-                    `;
-                    const outcome = await sql.begin((tx) =>
-                        resolveOne(tx, { orgId, waitId: id, parentRootId, githubApp })
-                    );
-                    if (outcome === 'resolved') tally.resolved += 1;
-                    else if (outcome === 'waiting') tally.waiting += 1;
-                    else if (outcome !== 'gone') tally.cancelled += 1;
+                    await tryOne(id, parentRootId, tally);
                 } catch (e) {
                     // A root above is busy (a stop in flight): nothing was written and the next pass asks again.
                     if (isBusy(e)) {

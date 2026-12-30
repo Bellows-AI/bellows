@@ -77,11 +77,12 @@ export async function continueParent(
 /**
  * True when a `task_stop` (200) of the thread's root, or of any root above it, has `stopped_at >= since`: a stop that
  * came after `since` ends what was started before it. The chain of `dropStoppedWakes`; `coveredRun` looks only
- * strictly above. An answer that is not a boolean throws: it is never "no stop".
+ * strictly above. An answer that is not a boolean throws: it is never "no stop". `since` as text keeps the
+ * microseconds a database time has and a Date has not.
  */
 export async function stoppedSince(
     tx: TransactionSql,
-    { orgId, rootId, since }: { orgId: string; rootId: string; since: Date }
+    { orgId, rootId, since }: { orgId: string; rootId: string; since: Date | string }
 ): Promise<boolean> {
     const rows = await tx<{ stopped: boolean }[]>`
         with recursive chain(id) as (
@@ -93,7 +94,7 @@ export async function stoppedSince(
         )
         select exists (
             select 1 from chain join task_stop s on s.org_id = ${orgId} and s.root_job_id = chain.id
-            where s.stopped_at >= ${since}
+            where s.stopped_at >= ${since}::timestamptz
         ) as stopped
     `;
     const stopped = rows[0]?.stopped;
