@@ -11,7 +11,8 @@
 //   failed       the check broke
 //   stale        --reuse: the contract, a model or a tool changed since the evidence was collected
 // Only proved and bounded satisfy a rule. Advisory by default: what is unresolved is printed and the exit is 0.
-// --enforce exits 1 on it and writes no brief; it runs the checks itself, so it takes no --reuse. --brief writes the text to hand the agent, bound to the content hash.
+// --enforce exits 1 on it and writes no brief; it runs the checks itself, so it takes no --reuse.
+// --brief writes the text to hand the agent, bound to the content hash.
 // Exit: 0 ready, or advisory; 1 blocked (--enforce); 2 usage or an invalid contract.
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -73,7 +74,9 @@ async function gameCheck(contract, file) {
     const bounds = 'every play of the finite game; a round has no length';
     const detail = lines.join(' | ');
     // Another contract's promise is out of its reach; one it was written for and cannot play is a broken check.
-    const refused = detail.includes('the game models') ? 'unsupported' : 'failed';
+    const refused = detail.includes(`the game models task-volume-ownership, not ${contract.id}`)
+        ? 'unsupported'
+        : 'failed';
     return contract.guarantees.filter(isTimed).map(({ id }) => {
         if (code === 0) return { requirement: id, outcome: 'proved', bounds };
         return { requirement: id, outcome: code === 1 ? 'violated' : refused, detail };
@@ -126,6 +129,9 @@ async function modelCheck(contract, file) {
         throw new Error(`mutants.yaml is about ${suite.contract}, not ${basename(file)}`);
     if (suite.module !== basename(suite.module))
         throw new Error(`mutants.yaml names a model elsewhere: ${suite.module}`);
+    // A reworded rule keeps its id, so the id alone would credit the new wording with a check of the old one.
+    if (suite.content !== hashOf(contract))
+        throw new Error('the contract changed since the expectations in mutants.yaml were written from it');
     return readModel(contract, suite, await runSuite(suite, source));
 }
 
@@ -306,7 +312,7 @@ function briefOf(contract, evidence, blockers, waived) {
 }
 
 const USAGE =
-    'usage: node scripts/spec-evidence.mjs [--enforce] [--require R1,R7] [--save <file> | --reuse <file>] [--brief <file>] [--timeout <seconds>] <requirements.yaml>';
+    'usage: node scripts/spec-evidence.mjs [--enforce] [--require R1,R7] [--save <file>] [--brief <file>] [--timeout <seconds>] [--reuse <file>] <requirements.yaml> (--reuse takes neither --enforce nor --save)';
 
 /** The options, or null when they make no sense. */
 function optionsOf(args) {
@@ -407,6 +413,12 @@ if (process.argv[1] && realpathSync(process.argv[1]) === SELF) {
     if (process.argv[2] === '--check') {
         const [, , , name, file] = process.argv;
         const { contract } = checkContract(readFileSync(file, 'utf8'), readRepoFile);
-        console.log(JSON.stringify(await CHECKS[name].run(contract, file)));
+        try {
+            console.log(JSON.stringify(await CHECKS[name].run(contract, file)));
+        } catch (e) {
+            // One line: the parent shows the last one as the reason.
+            console.error(`${e instanceof Error ? e.message : e}`.replace(/\s+/g, ' '));
+            process.exitCode = 1;
+        }
     } else process.exitCode = main(process.argv.slice(2));
 }

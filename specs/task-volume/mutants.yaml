@@ -12,6 +12,8 @@
 # state of the unchanged model. Then no step changes.
 module: TaskVolume.tla
 contract: requirements.yaml
+# The content the expectations were written from. When it moves, read every `from` again before changing this.
+content: sha256:8bf19769ee98cc43197b6f824b8dddd3c245f6ed03df84416722530b00a6fa49
 constants: { MaxClaims: 4, MaxVer: 3, MaxGen: 3, LateDelete: false, StaleRestore: false, TtlIgnoresWhole: false, AnyCheckpoint: false }
 
 scenarios:

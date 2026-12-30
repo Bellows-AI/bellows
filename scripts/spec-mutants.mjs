@@ -22,7 +22,7 @@ const proofOf = (mutant) => `same_as_${mutant.id}`;
 
 /** The fields of each entry; a trailing `?` makes one optional. An unknown field would be a check nobody runs. */
 const FIELDS = {
-    suite: ['module', 'contract', 'constants', 'scenarios', 'guarantees', 'left_out', 'mutants'],
+    suite: ['module', 'contract', 'content', 'constants', 'scenarios', 'guarantees', 'left_out', 'mutants'],
     scenarios: ['id', 'from', 'meaning', ...SCENARIO_FORMS.map((form) => `${form}?`)],
     guarantees: ['id', 'from', 'exercised_by', ...FORMS.map((form) => `${form}?`)],
     left_out: ['from', 'because'],

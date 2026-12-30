@@ -269,6 +269,23 @@ describe('what the tools said', () => {
     );
 });
 
+describe('a rule reworded under its old id', () => {
+    it(
+        'is supported by no check written for the old wording',
+        () => {
+            const { file } = alone(TEXT);
+            for (const name of ['TaskVolume.tla', 'mutants.yaml'])
+                writeFileSync(join(file, '..', name), readFileSync(join(VOLUME, '..', name)));
+            writeFileSync(file, approved(edited('eventually: accept_delete', 'eventually: keep')));
+            const { code, text } = run(['--enforce', file]);
+            expect(code).toBe(1);
+            expect(text).toMatch(/blocked: R7: cleanup game failed: .*not the promise the game models/);
+            expect(text).toMatch(/blocked: R7: state model failed: .*changed since the expectations/);
+        },
+        RUN_MS
+    );
+});
+
 describe('a check in its own process', () => {
     const outcomes = (seconds: number, script: string) => {
         const results = collect('decision table', CONTRACT, VOLUME, seconds, ['-e', script]);

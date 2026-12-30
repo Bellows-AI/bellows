@@ -16,6 +16,8 @@ Who may do what, and when, written so that a machine can check it before code ex
 - Evidence advises and `--enforce` blocks. Only a proof or a bounded search supports a rule; a violation, a timeout, a
   broken check, an unsupported rule or stale evidence never does — `scripts/spec-evidence.mjs`,
   `core/test/spec-evidence.test.ts`.
+- `mutants.yaml` names the contract `content` its expectations were written from. Until a person reads them again after a
+  change, the state model supports no rule of the new text — `scripts/spec-evidence.mjs`.
 - `--reuse` calls saved evidence stale once the contract, a model, a spec script or a tool version differs. The file is
   not signed, so `--enforce` refuses `--reuse` and runs the checks itself — `scripts/spec-evidence.mjs`.
 - A contract quotes its sources word for word, so rewording a quoted sentence fails the suite until the contract is
