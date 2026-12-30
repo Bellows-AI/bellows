@@ -563,9 +563,9 @@ check 'a caller without the key is refused by the relay' 'without=403 wrong=403 
     docker run --rm -e PROBE="$relay_refuse_js" -e BELLOWS_RELAY_KEY=probe-key --entrypoint sh "$IMAGE" -c \
     'node /usr/local/bin/model-relay.cjs >/dev/null 2>&1 & sleep 1; node -e "$PROBE"'
 # The real CLI, with the configuration the driver writes, reaches the board's tools through the relay: the key is filled in
-# from the environment by the pinned CLI (the probe is docker/executor-common/relay-cli-probe.cjs, which stands a stub in for the gateway).
+# from the environment by the pinned CLI (the probe is docker/key-cli-probe.cjs, which stands a stub in for the gateway).
 check "the CLI reaches the board's tools through the relay" 'reached' \
-    bash -c "docker run --rm -v '$REPO/docker/executor-common/relay-cli-probe.cjs:/probe.cjs:ro' -e HOME=/tmp/probe-home -e CLAUDE_CONFIG_DIR=/tmp/probe-home/.claude --entrypoint node '$IMAGE' /probe.cjs claude 2>&1 | sed -n 's/^tools=[1-9][0-9]* .*/reached/p'"
+    bash -c "docker run --rm -v '$REPO/docker/key-cli-probe.cjs:/probe.cjs:ro' -e HOME=/tmp/probe-home -e CLAUDE_CONFIG_DIR=/tmp/probe-home/.claude --entrypoint node '$IMAGE' /probe.cjs claude 2>&1 | sed -n 's/^tools=[1-9][0-9]* .*/reached/p'"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [[ "$fail" -eq 0 ]]

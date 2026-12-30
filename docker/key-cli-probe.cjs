@@ -6,7 +6,7 @@
  * `model-relay.cjs` on its real port in front of a stub that stands for the gateway and records what reaches it; no
  * credential and no model is involved, so the stub answers every call with an error and the first request is enough.
  *
- *   node relay-cli-probe.cjs claude|opencode
+ *   node key-cli-probe.cjs claude|opencode
  *
  * Prints one line: `tools=<n> model=<n>`, the calls that reached the gateway on `/bellows/` and on `/openai/gw/` with the
  * gateway token, and that carried no relay key. The configuration is a copy of `driver/src/master-prompt.ts` and

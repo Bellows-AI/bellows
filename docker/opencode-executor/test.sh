@@ -709,8 +709,8 @@ case "$relay_got" in
 esac
 # The real CLI, with the configuration the driver writes, reaches the board's tools (the `bellows` server) and its model (a
 # provider routed through the relay) with the key filled in from the environment. The probe stands a stub in for the
-# gateway: docker/executor-common/relay-cli-probe.cjs.
-probe_got="$(docker run --rm -v "$REPO/docker/executor-common/relay-cli-probe.cjs:/probe.cjs:ro" -e HOME=/tmp/probe-home \
+# gateway: docker/key-cli-probe.cjs.
+probe_got="$(docker run --rm -v "$REPO/docker/key-cli-probe.cjs:/probe.cjs:ro" -e HOME=/tmp/probe-home \
     -e XDG_CONFIG_HOME=/tmp/probe-home/.config -e XDG_DATA_HOME=/tmp/probe-home/.data --entrypoint node "$IMAGE" /probe.cjs opencode 2>&1)"
 case "$probe_got" in
 *'tools=0'* | *'model=0'*) bad "the CLI reaches the board's tools and its model through the relay" "$probe_got" ;;
