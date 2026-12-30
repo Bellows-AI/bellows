@@ -8,7 +8,11 @@ import { canonical, IdempotencyKeyReusedError } from '../../db/jobs/job-store-id
 import type { IdempotentOperation } from '../../db/jobs/job-store-idempotency.js';
 import { bad } from '../helpers.js';
 import { guard } from '../../error-handler.js';
-import { OrchestrationLimitError, ParentExpiringError } from '../../db/jobs/job-store-orchestration.js';
+import {
+    OrchestrationLimitError,
+    ParentExpiringError,
+    SubtaskSourceGoneError,
+} from '../../db/jobs/job-store-orchestration.js';
 import { PlanLimitError } from '../../db/plan-limits.js';
 import { OrgInactiveError } from '../../db/org-status.js';
 import { sendPlanLimit } from '../plan-limit.js';
@@ -19,6 +23,14 @@ import { HTTP_CONFLICT, HTTP_CREATED, HTTP_FORBIDDEN, HTTP_PAYLOAD_TOO_LARGE, no
  * its validation, the canonical request fingerprint, and the answer a replay gets. The store owns
  * the scope (org, caller, operation) and the retention.
  */
+
+/** The error code each orchestration limit is answered with. */
+const ORCHESTRATION_CODES: Record<OrchestrationLimitError['limit'], string> = {
+    depth: ERROR_CODES.ORCHESTRATION_DEPTH,
+    children: ERROR_CODES.ORCHESTRATION_CHILDREN,
+    descendants: ERROR_CODES.ORCHESTRATION_DESCENDANTS,
+    tokens: ERROR_CODES.ORCHESTRATION_TREE_TOKENS,
+};
 
 /** The request header a client names its logical attempt with. */
 export const IDEMPOTENCY_KEY_HEADER = 'idempotency-key';
@@ -111,6 +123,7 @@ export async function guardKeyed<T>(
                 error instanceof ArtifactGrantRefusedError ||
                 error instanceof OrchestrationLimitError ||
                 error instanceof ParentExpiringError ||
+                error instanceof SubtaskSourceGoneError ||
                 error instanceof PlanLimitError ||
                 error instanceof OrgInactiveError
             ) {
@@ -133,13 +146,19 @@ export async function guardKeyed<T>(
         return { ok: false };
     }
     if (result.value instanceof OrchestrationLimitError) {
-        const { limit, max } = result.value;
+        const { limit, max, used, branch } = result.value;
         await reply.code(HTTP_CONFLICT).send({
             error: result.value.message,
-            code: limit === 'depth' ? ERROR_CODES.ORCHESTRATION_DEPTH : ERROR_CODES.ORCHESTRATION_CHILDREN,
+            code: ORCHESTRATION_CODES[limit],
             limit,
             max,
+            used,
+            ...(branch === undefined ? {} : { branch }),
         });
+        return { ok: false };
+    }
+    if (result.value instanceof SubtaskSourceGoneError) {
+        await reply.code(HTTP_CONFLICT).send({ error: result.value.message, code: ERROR_CODES.SUBTASK_SOURCE_GONE });
         return { ok: false };
     }
     if (result.value instanceof ParentExpiringError) {

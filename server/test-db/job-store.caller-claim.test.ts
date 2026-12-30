@@ -15,6 +15,7 @@ import { workerMethods } from '../src/db/jobs/job-store-worker.js';
 import { waitAdvisoryXactLock } from '../src/db/pool.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
 import { createStopCascadeStore } from '../src/orchestration/stop-cascade.js';
+import { archiveAct, uncommittedArchive } from './fixtures-stop.js';
 import { craftJob, expireLease } from './fixtures-jobs.js';
 import { useTestDb } from './harness.js';
 import { jobSlices } from './job-slices.js';
@@ -429,6 +430,73 @@ describe.skipIf(!enabled)('a task caller’s write holds its own claim — datab
             await untilBlocked(db.sql);
             return { gate, creating };
         }
+    });
+
+    describe('below an archived task', () => {
+        /** A running top, its running middle task and a finished task below the middle, as `tree()` below a stop. */
+        async function archivedTree() {
+            const top = await make();
+            const topRun = (await store.claim('worker-1', LEASE_SECONDS))!;
+            const topClaim: TaskClaim = { jobId: top, claimSeq: topRun.claimSeq };
+            const middle = await make({ orchestratorRootJobId: top, callerClaim: topClaim });
+            const middleRun = (await store.claim('worker-2', LEASE_SECONDS))!;
+            const claim: TaskClaim = { jobId: middle, claimSeq: middleRun.claimSeq };
+            const leaf = await make({ orchestratorRootJobId: middle, callerClaim: claim });
+            const leafRun = (await store.claim('worker-3', LEASE_SECONDS))!;
+            await store.session(leaf, leafRun.leaseToken, randomUUID());
+            await store.complete(leaf, leafRun.leaseToken, OK);
+            return { top, middle, claim, leaf };
+        }
+        type Archived = Awaited<ReturnType<typeof archivedTree>>;
+        const WRITES = {
+            create: (t: Archived) => make({ orchestratorRootJobId: t.middle, callerClaim: t.claim }),
+            'follow-up': (t: Archived) =>
+                store.createFollowUp(t.leaf, 'more', USER.id, undefined, undefined, false, undefined, null, t.claim),
+            retry: (t: Archived) => store.createRetry(t.leaf, USER.id, undefined, false, t.claim),
+            stop: async (t: Archived) => {
+                const next = await store.createFollowUp(t.leaf, 'more', USER.id);
+                if (typeof next === 'string') throw new Error(next);
+                return store.stop(next.id, USER.id, t.claim);
+            },
+        };
+
+        it.each(Object.entries(WRITES))('%s: a task below an archived one writes nothing', async (kind, run) => {
+            const t = await archivedTree();
+            await archiveAct(db.sql, ORG, t.top);
+            const before = await rows();
+            await refusedWith(run(t), false);
+            if (kind !== 'stop') expect(await rows()).toEqual(before);
+        });
+
+        it.each(Object.entries(WRITES))('%s: writes again once the archive above is undone', async (_, run) => {
+            const t = await archivedTree();
+            await archiveAct(db.sql, ORG, t.top);
+            await archiveAct(db.sql, ORG, t.top, false);
+            const answer = await run(t);
+            expect(['missing', 'not_finished', 'forbidden', 'task_done', 'task_archived']).not.toContain(answer);
+        });
+
+        it('the archive is not committed yet: the write waits and then refuses', async () => {
+            const t = await archivedTree();
+            const archiving = await uncommittedArchive(db.sql, ORG, t.top);
+            const writing = WRITES.create(t);
+            await new Promise((resolve) => setTimeout(resolve, 60));
+            await archiving.commit();
+            await refusedWith(writing, false);
+        });
+
+        it('a follow-up that slipped in is settled at the claim', async () => {
+            const top = await craftJob({ sql: db.sql, org: ORG, author: USER.id }, { status: 'succeeded' });
+            await archiveAct(db.sql, ORG, top);
+            const child = await craftJob({ sql: db.sql, org: ORG, author: USER.id }, {});
+            await db.sql`update job set orchestrator_root_job_id = ${top} where org_id = ${ORG} and id = ${child}`;
+
+            expect(await store.claim('worker', 60)).toBeNull();
+
+            const [row] = await db.sql<{ status: string; attempts: number }[]>`
+                select status, attempts from job where org_id = ${ORG} and id = ${child}`;
+            expect(row).toEqual({ status: 'stopped', attempts: 0 });
+        });
     });
 
     describe('the claim below a stopped task', () => {

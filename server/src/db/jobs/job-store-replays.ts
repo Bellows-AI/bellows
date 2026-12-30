@@ -44,7 +44,10 @@ export type CreateReplayResult =
     | { result: 'missing' }
     | {
           result: 'refused';
-          code: typeof ERROR_CODES.REPLAY_SOURCE_INVALID | typeof ERROR_CODES.REPLAY_SOURCE_UNAVAILABLE;
+          code:
+              | typeof ERROR_CODES.REPLAY_SOURCE_INVALID
+              | typeof ERROR_CODES.REPLAY_SOURCE_SUBTASK
+              | typeof ERROR_CODES.REPLAY_SOURCE_UNAVAILABLE;
       };
 
 /** Replays of tasks, over the org-bound context. */
@@ -79,6 +82,7 @@ interface SourceRow {
     workflow_params: ParamValues | null;
     start_revision: string | null;
     gate_fix_rounds: number;
+    source_root_job_id: string | null;
 }
 
 const REVISION = /^[0-9a-f]{40,64}$/;
@@ -112,18 +116,24 @@ export async function resolveReplayStart(
 }
 
 /**
- * The source row held `for share`, `missing`, or `invalid` for a replay, a reviewer or a non-root.
+ * The source row held `for share`, `missing`, `invalid` for a replay, a reviewer or a non-root, or `subtask`.
  * The lock lasts to the end of the caller's transaction: the insert transaction reads the row it copies under it.
  */
-async function readSource(tx: TransactionSql, orgId: string, id: string): Promise<SourceRow | 'missing' | 'invalid'> {
+async function readSource(
+    tx: TransactionSql,
+    orgId: string,
+    id: string
+): Promise<SourceRow | 'missing' | 'invalid' | 'subtask'> {
     const [row] = await tx<SourceRow[]>`
         select id, root_job_id, review_of, is_replay, repo, command, executor, executor_scope, agent_model, skills,
                base_branch, mode, workflow_id, workflow_name, workflow_node, workflow_snapshot, workflow_params,
-               start_revision, gate_fix_rounds
+               start_revision, gate_fix_rounds, source_root_job_id
         from job where org_id = ${orgId} and id = ${id} for share
     `;
     if (!row) return 'missing';
     if (row.review_of !== null || row.is_replay || row.root_job_id !== row.id) return 'invalid';
+    // A subtask reads another thread's volume, whose files are not kept as its first run saw them (204).
+    if (row.source_root_job_id !== null) return 'subtask';
     return row;
 }
 
@@ -175,6 +185,7 @@ export async function createReplayFor(
     const source = await sql.begin((tx) => readSource(tx, orgId, request.source));
     if (source === 'missing') return { result: 'missing' };
     if (source === 'invalid') return refused(ERROR_CODES.REPLAY_SOURCE_INVALID);
+    if (source === 'subtask') return refused(ERROR_CODES.REPLAY_SOURCE_SUBTASK);
     const start = await resolveReplayStart(ctx, source, readers);
     if (start === null) return refused(ERROR_CODES.REPLAY_SOURCE_UNAVAILABLE);
     const created = await sql.begin(async (tx) => {
@@ -197,6 +208,7 @@ export async function createReplayFor(
     });
     if (created === 'missing') return { result: 'missing' };
     if (created === 'invalid') return refused(ERROR_CODES.REPLAY_SOURCE_INVALID);
+    if (created === 'subtask') return refused(ERROR_CODES.REPLAY_SOURCE_SUBTASK);
     return { result: 'created', id: created.id, startRevision: start.revision, startExact: start.exact };
 }
 

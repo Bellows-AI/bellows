@@ -566,7 +566,7 @@ describe.skipIf(!enabled)('a task caller whose claim changed after its request a
         });
         const { id } = await jobs.create('coordinate', userOf('alice'), { repo: null, executor: null });
         const run = await claimed(id);
-        const task = { jobId: id, rootJobId: id, claimSeq: run.claimSeq };
+        const task = { jobId: id, rootJobId: id, claimSeq: run.claimSeq, kind: 'coordinator' as const };
         callers.set(TOKEN, { ...alice, scopes: ['factory:read', 'factory:write'], task });
         const child = async () =>
             (await call(url, TOKEN, 'create_task', { command: 'child', repo: REPO })).data.id as string;
@@ -660,7 +660,7 @@ describe.skipIf(!enabled)('what a task that starts tasks reads — database', ()
                     {
                         ...people.alice,
                         scopes: readOnly.includes(name) ? ['factory:read'] : ['factory:read', 'factory:write'],
-                        task: { jobId: root, rootJobId: root, claimSeq: 1 },
+                        task: { jobId: root, rootJobId: root, claimSeq: 1, kind: 'coordinator' as const },
                     },
                 ])
             );
@@ -848,7 +848,7 @@ describe.skipIf(!enabled)('what a task that starts tasks may steer — database'
         callers.set(TOKEN, {
             ...alice,
             scopes: ['factory:read', 'factory:write'],
-            task: { jobId: id, rootJobId: id, claimSeq },
+            task: { jobId: id, rootJobId: id, claimSeq, kind: 'coordinator' as const },
         });
         return { url, user, userOf, parent, id };
     }
@@ -976,6 +976,91 @@ describe.skipIf(!enabled)('what a task that starts tasks may steer — database'
         expect(await rows()).toEqual(before);
     });
 
+    describe('at the tree’s spend limit', () => {
+        const LIMIT = 1000;
+        const limited = () =>
+            createJobStore({
+                sql,
+                orgId: ORG,
+                orchestration: { maxDepth: 5, maxChildren: 50, maxTreeTokens: LIMIT },
+            });
+        const spend = (root: string, tokens: number) =>
+            sql`insert into task_token_usage (org_id, root_job_id, tokens) values (${ORG}, ${root}, ${tokens})`;
+
+        it('a failed read of the usage is 503, never a refusal and never a pass', async () => {
+            const { url, user, id } = await coordinator(limited());
+            const child = await task('succeeded', user, id);
+            await sql`alter table task_token_usage rename to task_token_usage_away`;
+            try {
+                for (const [tool, args] of TOOLS.filter(([name]) => name !== 'stop_task')) {
+                    const target = tool === 'retry_task' ? await task('failed', user, id) : child;
+                    expect((await call(url, TOKEN, tool, args(target))).data, tool).toMatchObject({
+                        outcome: 'inconclusive',
+                        reason: expect.stringMatching(/503/),
+                    });
+                }
+                const created = await call(url, TOKEN, 'create_task', { command: 'more', repo: REPO });
+                expect(created.data).toMatchObject({ outcome: 'inconclusive', reason: expect.stringMatching(/503/) });
+            } finally {
+                await sql`alter table task_token_usage_away rename to task_token_usage`;
+            }
+            const [row] = await sql<{ n: number }[]>`
+                select count(*)::int as n from job where org_id = ${ORG} and command = 'more'`;
+            expect(row!.n).toBe(0);
+        });
+
+        it('the refusal names the branch below the caller', async () => {
+            const { url, user, id, parent } = await coordinator(limited());
+            const small = await task('succeeded', user, id);
+            const large = await task('succeeded', user, id);
+            const grandchild = await task('succeeded', user, large);
+            await spend(small, 300);
+            await spend(large, 500);
+            await spend(grandchild, 200);
+            // Another branch of the tree, outside the caller's subtree, and above it.
+            await spend(await task('succeeded', user, parent), 50);
+            const refused = await call(url, TOKEN, 'create_task', { command: 'more', repo: REPO });
+            expect(refused.data).toMatchObject({
+                outcome: 'refused',
+                code: 'ORCHESTRATION_TREE_TOKENS',
+                status: 409,
+                budget: { limit: 'tokens', max: LIMIT, used: 1000, branch: { taskId: large, used: 700 } },
+            });
+        });
+
+        it('a nested caller is not told of a sibling', async () => {
+            const { url, user, id, parent } = await coordinator(limited());
+            const sibling = await task('succeeded', user, parent);
+            await spend(sibling, 5000);
+            const refused = await call(url, TOKEN, 'create_task', { command: 'more', repo: REPO });
+            expect(refused.data).toMatchObject({
+                outcome: 'refused',
+                code: 'ORCHESTRATION_TREE_TOKENS',
+                budget: { limit: 'tokens', max: LIMIT, used: 0, branch: { taskId: id, used: 0 } },
+            });
+            const text = JSON.stringify(refused);
+            expect(text).not.toContain(sibling);
+            expect(text).not.toContain('5000');
+        });
+
+        it('refuses a task’s create and follow-up over the limit with 409 and the budget’s code, not a person’s', async () => {
+            const { url, user, id } = await coordinator(limited());
+            const child = await task('succeeded', user, id);
+            await spend(child, LIMIT);
+            expect((await call(url, TOKEN, 'create_task', { command: 'more', repo: REPO })).data).toMatchObject({
+                outcome: 'refused',
+                code: 'ORCHESTRATION_TREE_TOKENS',
+                status: 409,
+            });
+            expect((await call(url, TOKEN, 'follow_up_task', { jobId: child, command: 'more' })).data).toMatchObject({
+                outcome: 'refused',
+                code: 'ORCHESTRATION_TREE_TOKENS',
+                status: 409,
+            });
+            expect((await call(url, 'alice', 'follow_up_task', { jobId: child, command: 'more' })).isError).toBeFalsy();
+        });
+    });
+
     it('leaves a person’s follow-up, retry and stop as they were', async () => {
         const { url, user } = await coordinator();
         const targets = { follow_up_task: 'succeeded', retry_task: 'failed', stop_task: 'queued' } as const;
@@ -1005,7 +1090,7 @@ describe.skipIf(!enabled)('published artifact versions — database', () => {
             callers.set(token, {
                 ...alice,
                 scopes: ['factory:read', 'factory:write'],
-                task: { jobId: id, rootJobId: id, claimSeq },
+                task: { jobId: id, rootJobId: id, claimSeq, kind: 'coordinator' as const },
             });
             return { id, token };
         };
@@ -1225,5 +1310,81 @@ describe.skipIf(!enabled)('published artifact versions — database', () => {
             const answer = await read(r.url, reader.token, reader.id);
             expect(answer.data).toMatchObject({ outcome: 'inconclusive', reason: expect.stringMatching(/503/) });
         });
+    });
+});
+
+describe.skipIf(!enabled)('a task that has a repository starts subtasks (204)', () => {
+    const TOKEN = 'gwt_TASK';
+    const DRIVER = { readOnlyRuns: true, subtasks: true } as const;
+
+    async function repositoryTask() {
+        const callers = new Map<string, Caller>();
+        let alice!: Caller;
+        const { url, userOf } = await boot((people) => {
+            alice = people.alice;
+            return callers;
+        });
+        const { id } = await jobs.create('change it', userOf('alice'), { repo: REPO, executor: null });
+        const run = await claimed(id);
+        const task = { jobId: id, rootJobId: id, claimSeq: run.claimSeq, kind: 'task' as const };
+        callers.set(TOKEN, { ...alice, scopes: ['factory:read', 'factory:write'], task });
+        return { url, id };
+    }
+    const subtasksOf = (id: string) =>
+        sql<{ id: string; repo: string | null; source: string | null; asker: string | null }[]>`
+            select id, repo, source_root_job_id as source, asked_by_job_id as asker from job
+            where org_id = ${ORG} and orchestrator_root_job_id = ${id}`;
+
+    it('starts one on its own repository, read-only, asked by its run', async () => {
+        const { url, id } = await repositoryTask();
+        const started = await call(url, TOKEN, 'start_subtask', { command: 'review my change' });
+        expect(started.isError, JSON.stringify(started.data)).toBeFalsy();
+        expect(await subtasksOf(id)).toEqual([{ id: started.data.id, repo: REPO, source: id, asker: id }]);
+        const [row] = await sql`select access from job where id = ${started.data.id}`;
+        expect(row!.access).toBe('read');
+    });
+
+    it('refuses another repository, and starts nothing', async () => {
+        const { url, id } = await repositoryTask();
+        const refused = await call(url, TOKEN, 'start_subtask', { command: 'look', repo: 'acme/other' });
+        expect(refused.data).toMatchObject({ outcome: 'refused', code: 'FORBIDDEN', status: 403 });
+        expect(await subtasksOf(id)).toEqual([]);
+    });
+
+    it('starts nothing once its caller was asked to stop', async () => {
+        const { url, id } = await repositoryTask();
+        await jobs.stop(id, null);
+        const refused = await call(url, TOKEN, 'start_subtask', { command: 'late' });
+        expect(refused.data).toMatchObject({ outcome: 'refused', code: 'FORBIDDEN', status: 403 });
+        expect(await subtasksOf(id)).toEqual([]);
+    });
+
+    it('starts one for a repeat with the same key', async () => {
+        const { url, id } = await repositoryTask();
+        const args = { command: 'review my change', idempotencyKey: 'subtask-key-0001' };
+        const first = await call(url, TOKEN, 'start_subtask', args);
+        const again = await call(url, TOKEN, 'start_subtask', args);
+        expect(again.data.id).toBe(first.data.id);
+        expect(await subtasksOf(id)).toHaveLength(1);
+    });
+
+    it('stores a no_room verdict as config, and get_task_result shows its text', async () => {
+        const { url, id } = await repositoryTask();
+        const started = await call(url, TOKEN, 'start_subtask', { command: 'review my change' });
+        const claim = await jobs.claim(`w-${randomUUID()}`, LEASE_SECONDS, DRIVER);
+        expect(claim?.id).toBe(started.data.id);
+        const text = 'no_room: the pod stayed Pending for 5 minutes on the parent’s node';
+        await jobs.complete(claim!.id, claim!.leaseToken, {
+            status: 'failed',
+            exitCode: 1,
+            output: text,
+            failureKind: 'config',
+            sourceChanged: 'unknown',
+        });
+        const [row] = await sql`select failure_kind, output from job where id = ${started.data.id}`;
+        expect(row).toEqual({ failure_kind: 'config', output: text });
+        const read = await call(url, TOKEN, 'get_task_result', { taskId: started.data.id });
+        expect(read.data).toMatchObject({ error: { kind: 'config', message: text }, sourceChanged: 'unknown' });
+        expect(id).not.toBe(started.data.id);
     });
 });

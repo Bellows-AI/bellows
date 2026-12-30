@@ -23,7 +23,7 @@ import { createTally, type InterruptionCause } from './job-store-outcome-tally.j
  * The stop fence of a thread root (`task_stop`, 200): a later stop of the same root moves it forward and reopens its
  * cascade. `clock_timestamp()`, read after the locks are held, not `now()`, the transaction's start.
  */
-async function recordStopFence(
+export async function recordStopFence(
     tx: TransactionSql,
     fence: { orgId: string; rootJobId: string; stoppedBy: string | null }
 ): Promise<void> {

@@ -3,7 +3,7 @@
  * claim, result and context types sit in the `job-store-*` module of their concern; `job-store.ts`'s header maps them.
  */
 
-import type { JobActionStore, StopBelowStore } from './job-store-action-types.js';
+import type { ArchiveBelowStore, JobActionStore, StopBelowStore } from './job-store-action-types.js';
 import type { JobArtifactStore } from './job-store-artifacts.js';
 import type { JobAdmissionStore } from './job-store-admission.js';
 import type { JobClaimStore } from './job-store-claim.js';
@@ -22,6 +22,8 @@ import type { JobTitleStore } from './job-store-title.js';
 import type { JobWorkerStore } from './job-store-worker.js';
 import type { PhaseCheckpointStore } from './job-store-phase-checkpoints.js';
 import type { StartRevisionStore } from './job-store-start-revision.js';
+import type { SourceStore } from './job-store-source.js';
+import type { SubtaskStore } from './job-store-subtasks.js';
 import type { GateRunStore } from './job-store-gate-runs.js';
 import type { PrOperationStore } from './job-store-pr-operations.js';
 import type { TranscriptToolStore } from './job-store-transcript-tools.js';
@@ -30,6 +32,7 @@ import type { TranscriptToolStore } from './job-store-transcript-tools.js';
 export type JobStore = AgentInvokeStore &
     AgentThreadStore &
     JobActionStore &
+    ArchiveBelowStore &
     StopBelowStore &
     JobAdmissionStore &
     JobArtifactStore &
@@ -48,6 +51,8 @@ export type JobStore = AgentInvokeStore &
     JobWorkerStore &
     PhaseCheckpointStore &
     StartRevisionStore &
+    SubtaskStore &
+    SourceStore &
     GateRunStore &
     PrOperationStore &
     TranscriptToolStore;

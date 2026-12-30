@@ -40,7 +40,12 @@ export function createTaskCallerOf(deps: {
             caller: {
                 ...member,
                 scopes: access.readOnly ? REPLAY_SCOPES : TASK_SCOPES,
-                task: { jobId: attempt.jobId, rootJobId: attempt.rootJobId, claimSeq: attempt.claimSeq },
+                task: {
+                    jobId: attempt.jobId,
+                    rootJobId: attempt.rootJobId,
+                    claimSeq: attempt.claimSeq,
+                    kind: access.role,
+                },
             },
         };
     };

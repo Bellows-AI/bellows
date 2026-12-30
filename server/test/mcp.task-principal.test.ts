@@ -2,14 +2,15 @@ import { request as httpRequest } from 'node:http';
 import { createServer } from 'node:net';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { McpCaller, OAuthStore } from '../src/auth/oauth-store.js';
 import { hashToken } from '../src/auth/session.js';
 import { createTaskCallerOf, type TaskCallerOf } from '../src/auth/task-caller.js';
 import type { AttemptOfGatewayToken, GatewayAttempt } from '../src/db/attempt-of-gateway-token.js';
 import { LOCAL_ORG_ID } from '../src/identifiers.js';
 import { bellowsRoute } from '../src/gateway/routes/bellows.js';
-import { ORCHESTRATION_TOOL_NAMES, TOOLS } from '../src/mcp/registry.js';
+import { boardAccessOf } from '../src/db/board-access.js';
+import { ORCHESTRATION_TOOL_NAMES, TOOLS, toolsForCaller } from '../src/mcp/registry.js';
 import { registerAuthArea } from '../src/areas/auth.js';
 import { registerMcpArea } from '../src/areas/mcp.js';
 import { registerMiscArea } from '../src/areas/misc.js';
@@ -67,7 +68,7 @@ async function boot(
                 caller: {
                     ...member,
                     scopes: ['factory:read', 'factory:write'],
-                    task: { jobId: JOB, rootJobId: JOB, claimSeq: 1 },
+                    task: { jobId: JOB, rootJobId: JOB, claimSeq: 1, kind: 'coordinator' },
                 },
             };
         }
@@ -190,6 +191,7 @@ const attempt = (over: Partial<GatewayAttempt>): Awaited<ReturnType<AttemptOfGat
     readOnlyRun: false,
     delegation: true,
     agent: false,
+    subtask: false,
     ...over,
 });
 
@@ -206,6 +208,8 @@ const RUNS: Record<string, Awaited<ReturnType<AttemptOfGatewayToken>>> = {
     agent_replay: attempt({ agent: true, isReplay: true }),
     agent_with_repo: attempt({ agent: true, repo: 'acme/web', rootRepo: 'acme/web' }),
     task: attempt({ repo: 'acme/web', rootRepo: 'acme/web' }),
+    subtask: attempt({ repo: 'acme/web', rootRepo: 'acme/web', subtask: true, readOnlyRun: true }),
+    subtask_without_repo: attempt({ subtask: true, readOnlyRun: true }),
     ended: { ok: false, pending: false },
     moving: { ok: false, pending: true },
 };
@@ -224,7 +228,7 @@ const READS = [
     'read_result',
     'wait_task',
 ];
-const WRITES = ['create_task', 'follow_up_task', 'publish_artifact', 'retry_task', 'stop_task', 'submit_result'];
+const WRITES = ['create_task', 'follow_up_task', 'publish_artifact', 'retry_task', 'start_subtask', 'stop_task', 'submit_result'];
 
 describe('which run may use the board, through the gateway and the board', () => {
     const closers: (() => Promise<void>)[] = [];
@@ -290,6 +294,8 @@ describe('which run may use the board, through the gateway and the board', () =>
         ['read_only', HTTP_FORBIDDEN],
         ['delegation_off', HTTP_FORBIDDEN],
         ['task', HTTP_FORBIDDEN],
+        ['subtask', HTTP_FORBIDDEN],
+        ['subtask_without_repo', HTTP_FORBIDDEN],
         ['ended', HTTP_UNAUTHORIZED],
         ['moving', HTTP_SERVICE_UNAVAILABLE],
         ['unreadable', HTTP_SERVICE_UNAVAILABLE],
@@ -371,7 +377,7 @@ describe('createTaskCallerOf', () => {
             caller: {
                 ...member,
                 scopes: ['factory:read', 'factory:write'],
-                task: { jobId: JOB, rootJobId: 'root-1', claimSeq: 1 },
+                task: { jobId: JOB, rootJobId: 'root-1', claimSeq: 1, kind: 'coordinator' },
             },
         });
         expect(await resolve('bound')).toMatchObject({ ok: false, reason: 'forbidden' });
@@ -381,5 +387,66 @@ describe('createTaskCallerOf', () => {
         expect(await resolve('wait')).toEqual({ ok: false, reason: 'pending' });
         expect(await resolve('gone')).toEqual({ ok: false, reason: 'unknown' });
         expect(await resolve('stranger')).toEqual({ ok: false, reason: 'unknown' });
+    });
+});
+
+describe('a task that has a repository, and a subtask (204)', () => {
+    const task = attempt({ repo: 'acme/web', rootRepo: 'acme/web' });
+    const OFF = 'DELEGATION_DISABLED';
+
+    it('refuses a subtask with and without a repository, with its own text, whichever check comes first', async () => {
+        for (const over of [{ rootRepo: 'acme/web' }, { rootRepo: null }]) {
+            for (const readOnlyRun of [true, false]) {
+                const access = boardAccessOf({
+                    ...(attempt({ subtask: true, readOnlyRun, ...over }) as GatewayAttempt),
+                });
+                expect(access).toMatchObject({ ok: false, code: 'FORBIDDEN' });
+            }
+        }
+        const sealed = boardAccessOf(attempt({ subtask: true, readOnlyRun: false }) as GatewayAttempt);
+        expect(sealed).toMatchObject({ message: 'A subtask may not call the board' });
+    });
+
+    it('stays refused while the switch is off', () => {
+        expect(boardAccessOf(task as GatewayAttempt)).toMatchObject({ ok: false, code: 'FORBIDDEN' });
+    });
+
+    it('with the switch on, admits a task as one that starts subtasks, and delegation off refuses it as well', async () => {
+        vi.resetModules();
+        vi.doMock('../src/db/board-roles.js', () => ({ TASK_ROLE_OPEN: true }));
+        try {
+            const open = await import('../src/db/board-access.js');
+            expect(open.boardAccessOf(task as GatewayAttempt)).toEqual({ ok: true, readOnly: false, role: 'task' });
+            expect(open.boardAccessOf({ ...(task as GatewayAttempt), delegation: false })).toMatchObject({
+                ok: false,
+                code: OFF,
+            });
+            // A subtask, an agent and a review stay refused with the switch on.
+            expect(open.boardAccessOf(attempt({ subtask: true }) as GatewayAttempt)).toMatchObject({ ok: false });
+            expect(open.boardAccessOf(attempt({ agent: true, rootRepo: 'acme/web' }) as GatewayAttempt)).toMatchObject({
+                ok: false,
+            });
+        } finally {
+            vi.doUnmock('../src/db/board-roles.js');
+            vi.resetModules();
+        }
+    });
+
+    it('offers a task start_subtask and not create_task, a coordinator both, and a person no start_subtask', () => {
+        const member = memoryAuthStore().seedMember(ORG, 'octocat', 'member');
+        const asTask = (kind: 'coordinator' | 'task') => ({
+            ...member,
+            scopes: ['factory:read', 'factory:write'] as const,
+            task: { jobId: JOB, rootJobId: JOB, claimSeq: 1, kind },
+        });
+        const names = (caller: Parameters<typeof toolsForCaller>[0]) => toolsForCaller(caller).map((tool) => tool.name);
+        expect(names(asTask('task'))).toContain('start_subtask');
+        expect(names(asTask('task'))).not.toContain('create_task');
+        expect(names(asTask('coordinator'))).toEqual(expect.arrayContaining(['create_task', 'start_subtask']));
+        expect(names(member)).not.toContain('start_subtask');
+        // Every other tool a coordinator has, a task has: follow up, retry, stop, wait and read its result.
+        for (const name of ['follow_up_task', 'retry_task', 'stop_task', 'wait_task', 'get_task_result']) {
+            expect(names(asTask('task'))).toContain(name);
+        }
     });
 });

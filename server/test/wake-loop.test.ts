@@ -19,6 +19,38 @@ describe('the orchestration pass', () => {
         expect(calls).toEqual(['cascade', 'wakes']);
     });
 
+    it('a failing archive pass holds back no wake', async () => {
+        const deliver = vi.fn(async () => ({ delivered: 0, waiting: 0, dropped: 0 }));
+        const stop = vi.fn(async () => undefined);
+        const pass = createOrchestrationWaker({
+            orgs: orgsOf({
+                stopCascade: { run: stop },
+                archiveCascade: {
+                    run: async () => {
+                        throw new Error('the read failed');
+                    },
+                },
+                orchestrationWakes: { deliver },
+            }),
+        });
+        await expect(pass()).resolves.toBeUndefined();
+        expect(stop).toHaveBeenCalledOnce();
+        expect(deliver).toHaveBeenCalledOnce();
+    });
+
+    it('runs the archive cascade after the stop cascade and before the wakes', async () => {
+        const calls: string[] = [];
+        const pass = createOrchestrationWaker({
+            orgs: orgsOf({
+                stopCascade: { run: async () => void calls.push('stop') },
+                archiveCascade: { run: async () => void calls.push('archive') },
+                orchestrationWakes: { deliver: async () => void calls.push('wakes') },
+            }),
+        });
+        await pass();
+        expect(calls).toEqual(['stop', 'archive', 'wakes']);
+    });
+
     it('delivers the wakes when the cascade fails, and never throws', async () => {
         const deliver = vi.fn(async () => ({ delivered: 0, waiting: 0, dropped: 0 }));
         const pass = createOrchestrationWaker({
@@ -49,5 +81,25 @@ describe('the orchestration pass', () => {
         });
         await expect(pass()).resolves.toBeUndefined();
         expect(calls).toEqual(['wakes', 'results']);
+    });
+
+    it('a failing asker pass holds back no wake', async () => {
+        const calls: string[] = [];
+        const deliver = vi.fn(async () => ({ delivered: 0, waiting: 0, dropped: 0 }));
+        const pass = createOrchestrationWaker({
+            orgs: orgsOf({
+                stopCascade: { run: async () => void calls.push('cascade') },
+                askerCascade: {
+                    run: async () => {
+                        calls.push('asker');
+                        throw new Error('the read failed');
+                    },
+                },
+                orchestrationWakes: { deliver },
+            }),
+        });
+        await expect(pass()).resolves.toBeUndefined();
+        expect(calls).toEqual(['cascade', 'asker']);
+        expect(deliver).toHaveBeenCalledOnce();
     });
 });

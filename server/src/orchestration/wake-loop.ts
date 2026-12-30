@@ -14,25 +14,13 @@ import type { Track } from '../shutdown.js';
 export const ORCHESTRATION_WAKE_INTERVAL_MS = 5_000;
 export const PARENTS_PER_PASS = 25;
 
-type Runtime = NonNullable<Awaited<ReturnType<Pick<OrgRegistry, 'for'>['for']>>>;
-
-/** One step of an org's pass, in a try of its own: a failure is logged and never holds back the steps after it. */
-async function step(orgId: string, what: string, work: () => Promise<unknown> | undefined): Promise<void> {
+/** Runs one step of an org's pass in a try of its own: its failure is logged and never holds back what follows. */
+async function guarded(orgId: string, what: string, pass: (() => Promise<unknown>) | undefined): Promise<void> {
     try {
-        await work();
+        await pass?.();
     } catch (e) {
         logger('orchestration').error({ orgId, err: e }, `${what} pass failed`);
     }
-}
-
-/**
- * One org's pass. The stop cascade first: a cancellation unfinished by a restart is finished here. The wakes next. The
- * leftovers of request results last: the wakes delivered above may have ended what it would write.
- */
-async function passOf(orgId: string, runtime: Runtime): Promise<void> {
-    await step(orgId, 'stop cascade', () => runtime.stopCascade?.run());
-    await runtime.orchestrationWakes?.deliver(PARENTS_PER_PASS);
-    await step(orgId, 'request result', () => runtime.requestResults?.finalizeLeftovers(REQUESTS_PER_PASS));
 }
 
 /** One delivery pass over every org; one org's failure is logged, not thrown. */
@@ -41,7 +29,28 @@ export function createOrchestrationWaker({ orgs }: { orgs: Pick<OrgRegistry, 'li
         for (const org of await orgs.list()) {
             try {
                 const runtime = await orgs.for(org.id);
-                if (runtime) await passOf(org.id, runtime);
+                // The stop cascade first, then the archive cascade, each in a try of its own: a cancellation unfinished
+                // by a restart is finished here, and a failure of either never holds back the wakes.
+                await guarded(org.id, 'stop cascade', runtime?.stopCascade && (() => runtime.stopCascade!.run()));
+                await guarded(
+                    org.id,
+                    'archive cascade',
+                    runtime?.archiveCascade && (() => runtime.archiveCascade!.run())
+                );
+                // The subtasks whose asker ended, last of the cascades.
+                await guarded(org.id, 'asker cascade', runtime?.askerCascade && (() => runtime.askerCascade!.run()));
+                // Every step below is guarded as well: one parent whose delivery always throws ends nothing behind it.
+                await guarded(
+                    org.id,
+                    'wake delivery',
+                    runtime?.orchestrationWakes && (() => runtime.orchestrationWakes!.deliver(PARENTS_PER_PASS))
+                );
+                // Last: the wakes delivered above may have ended what the leftovers pass would write.
+                await guarded(
+                    org.id,
+                    'request result',
+                    runtime?.requestResults && (() => runtime.requestResults!.finalizeLeftovers(REQUESTS_PER_PASS))
+                );
             } catch (e) {
                 logger('orchestration').error({ orgId: org.id, err: e }, 'orchestration wake pass failed');
             }

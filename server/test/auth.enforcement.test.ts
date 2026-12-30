@@ -211,6 +211,7 @@ const ROUTE_TABLE: readonly (readonly [string, string])[] = [
     ['/settings/integrations/jira/00000000-0000-4000-8000-000000000001', 'open'],
     ['/api/stats', 'user'],
     ['/api/jobs', 'user'],
+    ['/api/jobs/subtasks', 'user'],
     ['/api/jobs/preflight', 'user'],
     // Published artifact versions: a person's read of any version, and a task's own through its principal.
     ['/api/artifact-versions', 'user'],
@@ -244,6 +245,8 @@ const ROUTE_TABLE: readonly (readonly [string, string])[] = [
     ['/api/jobs/:id/stop', 'user'],
     ['/api/jobs/:id/archive', 'user'],
     ['/api/jobs/:id/unarchive', 'user'],
+    // The count an archive announces is a person's read, like the archive it precedes.
+    ['/api/jobs/:id/archive-preview', 'user'],
     // Both control a thread parked on a durable PR wait — person's actions on
     // the wait a worker holds no lease on, so they fall through to 'user' like the above.
     ['/api/jobs/:id/wait/cancel', 'user'],
@@ -267,6 +270,8 @@ const ROUTE_TABLE: readonly (readonly [string, string])[] = [
     ['/api/jobs/:id/phase-checkpoint', 'worker'],
     ['/api/jobs/:id/phase-checkpoints', 'worker'],
     ['/api/jobs/:id/start-revision', 'worker'],
+    ['/api/jobs/:id/source-volume', 'worker'],
+    ['/api/jobs/:id/source-fingerprint', 'worker'],
     // The gate-run record: the driver's own writes and its one read, under the lease.
     ['/api/jobs/:id/gate-run', 'worker'],
     ['/api/jobs/:id/gate-runs', 'worker'],
@@ -308,6 +313,8 @@ const ROUTE_TABLE: readonly (readonly [string, string])[] = [
     // The driver's one use for it (the worktree-reclaim terminality) rides the
     // lease-guarded complete response as 'threadDone' instead.
     ['/api/jobs/:id/thread', 'user'],
+    // The budget of the tree a task belongs to: a person's read, answered to a task caller for its own share only.
+    ['/api/jobs/:id/tree-budget', 'user'],
     ['/api/replays', 'user'],
     ['/api/replays/:id', 'user'],
     ['/api/replays/:id/bundle', 'user'],

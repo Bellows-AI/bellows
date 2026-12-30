@@ -68,7 +68,7 @@ export function validateWorkerField(raw: unknown): { ok: true; value: string } |
 export function validateClaimBody(
     fields: Record<string, unknown>
 ):
-    | { ok: true; value: { worker: string; lease: number; readOnlyRuns: boolean } }
+    | { ok: true; value: { worker: string; lease: number; readOnlyRuns: boolean; subtasks: boolean } }
     | { ok: false; code: string; message: string } {
     const workerResult = validateWorkerField(fields.worker);
     if (!workerResult.ok) return { ok: false, code: ERROR_CODES.BAD_WORKER, message: workerResult.message };
@@ -81,7 +81,9 @@ export function validateClaimBody(
         };
     }
     // Anything but true is a driver that does not know a read-only run, so it is offered none.
-    return { ok: true, value: { worker: workerResult.value, lease, readOnlyRuns: fields.readOnlyRuns === true } };
+    // Anything but true is a driver that does not know a subtask's source volume (204), as for a read-only run.
+    const capabilities = { readOnlyRuns: fields.readOnlyRuns === true, subtasks: fields.subtasks === true };
+    return { ok: true, value: { worker: workerResult.value, lease, ...capabilities } };
 }
 
 export function validateCommandField(raw: unknown): { ok: true; value: string } | { ok: false; message: string } {

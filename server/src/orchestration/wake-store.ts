@@ -1,6 +1,6 @@
 import type { Sql, TransactionSql } from 'postgres';
 import { lockThreadRootInTx } from '../db/connection-bindings.js';
-import { derivedFromStopped, nullOnBusy } from '../db/jobs/caller-claim.js';
+import { derivedState, nullOnBusy } from '../db/jobs/caller-claim.js';
 import { followUpInTx } from '../db/jobs/job-store-thread-actions.js';
 import { renderWakeCommand, type SettledChild } from './wake-command.js';
 
@@ -87,11 +87,20 @@ async function deliverParent(
             `;
         }
     };
-    // A coordinator a stop above covers, or that was asked to stop, starts nothing: the follow-up would derive from it.
+    // A coordinator a stop above covers starts nothing: the follow-up would derive from it. One that was only asked to
+    // stop keeps its wakes (those of children the stop does not cover, `dropStoppedWakes`): they wait for it to end.
     // The roots above are held first, so a stop not yet committed is a busy root and the wakes wait for the next pass.
-    if (await derivedFromStopped(tx, orgId, parent.head_id)) {
+    const state = await derivedState(tx, orgId, parent.head_id);
+    if (state === 'covered') {
         await settle(wakes, 'dropped', { reason: 'task_stopped' });
         return 'dropped';
+    }
+    if (state === 'asked') {
+        await tx`
+            update orchestration_wake set tried_at = now()
+            where org_id = ${orgId} and parent_root_job_id = ${parentRootId} and state = 'pending'
+        `;
+        return 'waiting';
     }
     const { command, count } = renderWakeCommand(wakes);
     const carried = wakes.slice(0, count);
@@ -150,6 +159,14 @@ export function createOrchestrationWakeStore({
                 const outcome = await sql
                     .begin((tx) => deliverParent(tx, { orgId, parentRootId, githubApp }))
                     .catch(nullOnBusy);
+                // A parent that could not be worked (a busy root, a root that is gone or being deleted) is marked tried
+                // like one that is not idle: it goes behind the others and never holds the first places of every pass.
+                if (outcome === null || outcome === 'waiting') {
+                    await sql`
+                        update orchestration_wake set tried_at = now()
+                        where org_id = ${orgId} and parent_root_job_id = ${parentRootId} and state = 'pending'
+                    `;
+                }
                 tally[outcome ?? 'waiting'] += 1;
             }
             return tally;

@@ -61,7 +61,13 @@ export async function resolveClaimRoute<K extends keyof JobStore = keyof JobStor
     orgs: OrgRegistry,
     request: FastifyRequest,
     reply: FastifyReply
-): Promise<{ boards: Pick<JobStore, K>[]; worker: string; lease: number; readOnlyRuns: boolean } | null> {
+): Promise<{
+    boards: Pick<JobStore, K>[];
+    worker: string;
+    lease: number;
+    readOnlyRuns: boolean;
+    subtasks: boolean;
+} | null> {
     const boards = await boardsFor<K>(orgs, request);
     if (!boards.length) {
         await noBoard(reply);

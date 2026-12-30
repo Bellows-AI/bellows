@@ -24,12 +24,10 @@ import {
     handleReclaimsAck,
     handleReclaimsClaim,
     handleReclaimsRenew,
-    handleArchive,
-    handleUnarchive,
     handleReopen,
     handleRetry,
     handleStop,
-    handleThread,
+    registerThreadReadRoutes,
     handleWaitCancel,
     handleWaitPoke,
 } from './job-handlers-actions.js';
@@ -58,6 +56,7 @@ import {
 } from './job-limits.js';
 import type { ClaimPollOutcome } from '../../metrics.js';
 import type { GitIdentity } from '../../github/git-identity.js';
+import { handleArchive, handleArchivePreview, handleUnarchive } from './job-handlers-archive.js';
 import type { OrgRegistry } from '../../orgs.js';
 
 // A session report may carry the claim's gate configuration, which outgrows the control limit.
@@ -73,7 +72,7 @@ export interface JobRouteDeps {
     gitIdentity?: () => Promise<GitIdentity>;
 }
 
-/** Archive and its inverse: a person's action on a thread, registered beside stop/done like them. */
+/** Archive and its inverse: a person's action on a thread, registered beside stop/done like them, and the count it announces. */
 function archiveRoutes(app: FastifyInstance, orgs: OrgRegistry): void {
     app.post('/api/jobs/:id/archive', { bodyLimit: CONTROL_BODY_LIMIT }, (request, reply) =>
         handleArchive(orgs, request, reply)
@@ -81,6 +80,7 @@ function archiveRoutes(app: FastifyInstance, orgs: OrgRegistry): void {
     app.post('/api/jobs/:id/unarchive', { bodyLimit: CONTROL_BODY_LIMIT }, (request, reply) =>
         handleUnarchive(orgs, request, reply)
     );
+    app.get('/api/jobs/:id/archive-preview', (request, reply) => handleArchivePreview(orgs, request, reply));
 }
 
 /** The worktree-reclaim queue's routes: the driver's claim, ack and renew, and the reaper's holds lookup. */
@@ -224,7 +224,7 @@ export const jobRoutes =
             );
         });
         app.get('/api/jobs/:id', (request, reply) => handleGetJob(orgs, request, reply));
-        app.get('/api/jobs/:id/thread', (request, reply) => handleThread(orgs, request, reply));
+        registerThreadReadRoutes(app, orgs);
         app.get('/api/jobs/:id/activity', (request, reply) => handleJobActivity(orgs, request, reply));
         // The analysis reads over the artifact index: person routes, no worker or lease.
         app.get('/api/jobs/:id/artifacts', (request, reply) => handleListArtifacts(orgs, request, reply));

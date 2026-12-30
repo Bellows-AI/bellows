@@ -42,6 +42,8 @@ export function buildOrgStores(
     | 'orchestrationWakes'
     | 'requestResults'
     | 'stopCascade'
+    | 'archiveCascade'
+    | 'askerCascade'
     | 'prs'
     | 'jobs'
     | 'modelRequired'

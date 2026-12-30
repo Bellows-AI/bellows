@@ -104,6 +104,8 @@ export interface JobActionStore {
             orchestratorRootJobId?: string | undefined;
             /** The task caller's own claim, held by the writing transaction; absent for everyone else. */
             callerClaim?: TaskClaim | undefined;
+            /** A subtask (204): the thread whose volume the new root reads, read-only. Only `createSubtask` sets it. */
+            sourceRootJobId?: string | undefined;
         }
     ): Promise<{ id: string; replayed?: boolean }>;
 
@@ -245,12 +247,16 @@ export interface JobActionStore {
      * and attachments stay readable. Every live member is stopped first (the stop a Stop does), then the stamp lands
      * on the whole thread; the thread's open PR wait is cancelled. Idempotent.
      * An archived thread takes no follow-up or retry until `unarchiveThread`, and plan retention skips it.
-     * `archivedBy` is the authenticated caller's id, passed by the route.
+     * `archivedBy` is the authenticated caller's id, passed by the route. The archive also records the person's act and the
+     * stop fence, always, for the tasks below the thread (`task_archive`, 207).
      */
     archiveThread(id: string, archivedBy: string | null): Promise<ArchiveResult>;
 
-    /** Archive's inverse: the thread returns to the bucket it left. `not_archived` for a thread no one archived. */
-    unarchiveThread(id: string): Promise<UnarchiveResult>;
+    /**
+     * Archive's inverse: the thread returns to the bucket it left, and the act is recorded for the tasks that were
+     * archived with it. No run starts again. `not_archived` for a thread no one archived.
+     */
+    unarchiveThread(id: string, unarchivedBy: string | null): Promise<UnarchiveResult>;
 
     /**
      * Deletes the WHOLE thread — the root and every follow-up — in one
@@ -508,4 +514,17 @@ export interface StopBelowStore {
      * leaves a run that already carries a stop request as it is. `stoppedBy` is the person of the fence.
      */
     stopBelow(id: string, stoppedBy: string | null): Promise<StopResult>;
+}
+
+/** What the archive cascade needs of the job store: one thread at a time, the decision made under its lock. */
+export interface ArchiveBelowStore {
+    /**
+     * Brings the thread rooted at `rootJobId` in line with the acts of people above it (`task_archive`, 207): archives it
+     * (stopping what still runs), brings it back, or leaves it as it is. The question is asked again under the thread's
+     * lock. `gone`: the thread is being deleted. A read that could not be confirmed throws and changes nothing.
+     */
+    followArchive(rootJobId: string): Promise<'archive' | 'unarchive' | 'none' | 'gone'>;
+
+    /** How many tasks an archive of `id` takes along and how many of them have an unfinished run; a failed read throws. */
+    archivePreview(id: string): Promise<{ below: number; running: number } | 'missing'>;
 }

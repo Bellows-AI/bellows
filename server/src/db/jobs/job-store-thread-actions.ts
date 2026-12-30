@@ -3,10 +3,10 @@
  * and reopen — and the reclaim a thread queues once its last member is done.
  */
 
-import { callerRootOf, onTarget, type TaskClaim } from './caller-claim.js';
-import type { JobActionStore } from './job-store-action-types.js';
+import { beginRetrying, callerRootOf, onTarget, type TaskClaim } from './caller-claim.js';
+import type { ArchiveBelowStore, JobActionStore } from './job-store-action-types.js';
 import { waitAdvisoryXactLock } from '../pool.js';
-import { refuseOrchestrationOf, type OrchestrationLimits } from './job-store-orchestration.js';
+import { refuseCreateLimits, refuseOverBudget, type OrchestrationLimits } from './job-store-orchestration.js';
 import { replayColumns } from './job-store-replay-insert.js';
 import type { Sql, TransactionSql } from 'postgres';
 import { type DeploymentMode, OBJECTIVE_MODE, USER_SCOPE, WORKFLOW_MODE } from '@factory-ai/core/contract';
@@ -16,9 +16,11 @@ import { cancelWaitsWithEvent, insertAdminActionEvent } from './job-store-admin-
 import { addFollowUpBindings, bindOnCreate } from './job-store-connections.js';
 import { bindAttachmentsInTx, revokeThreadAttachmentsInTx } from './job-store-attachments.js';
 import * as grants from '../artifact-grant-store.js';
-import { exists, hasRunningMember, stopReviewsOf, stopRows, workspacePathFor } from './job-store-rows.js';
+import { exists, hasRunningMember, workspacePathFor } from './job-store-rows.js';
 import { stopJob } from './job-store-run-control.js';
-import { queueReclaimIfThreadDone } from './job-store-reclaim-queue.js';
+import * as archive from './job-store-archive.js';
+import { holdSubtaskSource } from './job-store-source.js';
+import { queueReclaimIfThreadDone, reclaimSourceIfFree } from './job-store-reclaim-queue.js';
 import { recordCreateDecisionInTx, recordFollowUpDecisionInTx } from './job-store-skill-pin.js';
 import { threadRefusalOf } from './job-store-thread-refusal.js';
 import { type IdempotencyInput, keyOfCaller, replayOf, stampKey } from './job-store-idempotency.js';
@@ -123,7 +125,7 @@ export async function insertJobInTx(
     if (deploymentMode) await refuseInactiveOrg(tx, orgId, deploymentMode);
     await refuseOverTokens(tx, orgId, tokenAllowance);
     await refuseAtQueuedCap(tx, orgId, queuedCap);
-    await refuseOrchestrationOf(tx, orgId, target.orchestratorRootJobId, ctx.orchestration);
+    const { askedBy: askedByRun, source } = await refuseCreateLimits(tx, orgId, target, ctx.orchestration);
     // id and root_job_id are the SAME uuid, computed once in the select so the column can
     // be not null from insert — the root's root is itself (022). The workflow triple rides
     // the same insert when a workflow was named: workflow_id names what the task walks,
@@ -140,7 +142,7 @@ export async function insertJobInTx(
                 workflow_id, workflow_name, workflow_node, workflow_snapshot, workflow_params, mode,
                 execution_user_id, skills, base_branch, skill_pin, skill_hidden, agent_model, gate_fix_rounds,
                 agent_id, agent_snapshot, orchestrator_root_job_id, request_parent_root_job_id,
-                is_replay, replay_of, replay_overrides, replay_start_revision, replay_start_exact, expected_result
+                source_root_job_id, asked_by_job_id, is_replay, replay_of, replay_overrides, replay_start_revision, replay_start_exact, expected_result
             )
             select ${orgId}, ${command}, ${createdBy}, ${target.repo}, ${target.executor}, ${target.executorScope ?? USER_SCOPE}, x, x,
                    ${target.workflow?.id ?? null},
@@ -159,6 +161,7 @@ export async function insertJobInTx(
                    ${jsonOrNull(sql, target.agent?.snapshot)}::jsonb,
                    ${askedBy}::uuid,
                    ${askedBy}::uuid,
+                   ${source}::uuid, ${askedByRun}::uuid,
                    ${replayValues.isReplay},
                    ${replayValues.of}::uuid,
                    ${sql.json(replayValues.overrides as never)}::jsonb,
@@ -222,6 +225,7 @@ export interface FollowUpRowInput {
     model?: string | null | undefined;
     /** The task caller's own claim, held by the writing transaction; absent for everyone else. */
     callerClaim?: TaskClaim | undefined;
+    orchestration?: OrchestrationLimits | undefined;
     /** The board continues the parent's request (an orchestration wake) instead of starting a new one. */
     continuation?: boolean | undefined;
     expectedResult?: string | null | undefined; // the request's required result (205); a continuation has its own
@@ -358,11 +362,20 @@ export async function followUpInTx(tx: TransactionSql, input: FollowUpRowInput):
     const admitted = await admitThreadInsert(tx, { orgId, parentId, createdBy, admin, idem });
     if ('answer' in admitted) return admitted.answer;
     const { rootJobId } = admitted;
+    await holdSubtaskSource(tx, orgId, rootJobId, { wait: input.callerClaim === undefined });
+    await refuseOverBudget(tx, orgId, askedBy, input.orchestration);
     const fallback = await defaultOfExecutorlessJob(tx, orgId, { id: parentId }, createdBy);
     const rows = await tx<{ id: string }[]>`
             with parent as (
-                select id, repo, executor, executor_scope, agent_model, session_id, root_job_id, workflow_name, mode, agent_id, agent_snapshot,
-                       ${requestIdFragment(tx, 'job')} as request_id
+                select id, repo, executor, executor_scope, agent_model, root_job_id,
+                       -- A session is taken over only from a run that saw the source the thread has now (204): a run created
+                       -- before the attempt the root names as the one that reported a replaced source read an older volume.
+                       case when exists (
+                           select 1 from job r join job replaced on replaced.org_id = r.org_id and replaced.id = r.source_replaced_job_id
+                           where r.org_id = ${orgId} and r.id = job.root_job_id
+                             and (job.created_at, job.id) < (replaced.created_at, replaced.id)
+                       ) then null else session_id end as session_id, workflow_name, mode, agent_id, agent_snapshot,
+                       asked_by_job_id, ${requestIdFragment(tx, 'job')} as request_id
                 from job
                 where org_id = ${orgId} and id = ${parentId}
                   and ${terminalFragment(tx)}
@@ -396,7 +409,7 @@ export async function followUpInTx(tx: TransactionSql, input: FollowUpRowInput):
                     end as session_id
                 from parent, root
             )
-            insert into job (org_id, command, created_by, repo, executor, executor_scope, agent_model, parent_job_id, session_id, root_job_id, workflow_name, mode, skill_pin, skill_hidden, agent_id, agent_snapshot, request_parent_root_job_id, request_job_id, expected_result)
+            insert into job (org_id, command, created_by, repo, executor, executor_scope, agent_model, parent_job_id, session_id, root_job_id, workflow_name, mode, skill_pin, skill_hidden, agent_id, agent_snapshot, request_parent_root_job_id, request_job_id, asked_by_job_id, expected_result)
             select ${orgId}, ${command}, ${createdBy}, parent.repo, coalesce(parent.executor, ${fallback?.name ?? null}::text),
                    case when parent.executor is null then ${fallback?.scope ?? null}::text else parent.executor_scope end,
                    coalesce(${input.model ?? null}::text, parent.agent_model), parent.id,
@@ -404,6 +417,7 @@ export async function followUpInTx(tx: TransactionSql, input: FollowUpRowInput):
                    parent.root_job_id, parent.workflow_name, parent.mode, '[]'::jsonb, '[]'::jsonb,
                    parent.agent_id, parent.agent_snapshot, ${askedBy}::uuid,
                    case when ${input.continuation === true}::boolean then parent.request_id end,
+                   coalesce(${input.callerClaim?.jobId ?? null}::uuid, case when ${input.continuation === true}::boolean then parent.asked_by_job_id end),
                    case when ${input.continuation === true}::boolean then null else ${orNull(input.expectedResult)}::text end
             from parent, root, primary_session
             -- Eligibility is the THREAD's, as a retry's is: a finished parent whose thread
@@ -472,14 +486,11 @@ export async function createRetryRow(sql: Sql, input: RetryRowInput): Promise<Re
     return onTarget(sql, { orgId, id, claim }, (tx) => retryInTx(tx, input));
 }
 
-export interface RetryRowInput {
-    orgId: string;
+/** A retry takes of a follow-up's input what they share (same meaning), the task it re-runs and the admin verdict. */
+export interface RetryRowInput
+    extends Pick<FollowUpRowInput, 'orgId' | 'createdBy' | 'idempotency' | 'callerClaim' | 'orchestration'> {
     id: string;
-    createdBy: string | null;
-    idempotency?: IdempotencyInput | undefined;
-    /** The route's org-admin verdict; ignored for a null caller. */
     admin?: boolean | undefined;
-    callerClaim?: TaskClaim | undefined;
 }
 
 export type RetryRowResult = CreatedRef | 'missing' | 'not_finished' | 'task_done' | 'task_archived' | 'forbidden';
@@ -492,6 +503,8 @@ async function retryInTx(tx: TransactionSql, input: RetryRowInput): Promise<Retr
     const admin = adminActs(createdBy, input.admin);
     const admitted = await admitThreadInsert(tx, { orgId, parentId: id, createdBy, admin, idem });
     if ('answer' in admitted) return admitted.answer;
+    await holdSubtaskSource(tx, orgId, admitted.rootJobId, { wait: input.callerClaim === undefined });
+    await refuseOverBudget(tx, orgId, askedBy, input.orchestration);
     const fallback = await defaultOfExecutorlessJob(tx, orgId, { rootJobId: admitted.rootJobId }, createdBy);
     const rows = await tx<{ id: string; head_id: string; root_job_id: string }[]>`
             with named as (
@@ -516,11 +529,11 @@ async function retryInTx(tx: TransactionSql, input: RetryRowInput): Promise<Retr
                 limit 1
             )
             -- The pin is the head's, as the command is: a retry re-runs the head with the versions it was locked to.
-            insert into job (org_id, command, created_by, repo, executor, executor_scope, agent_model, root_job_id, workflow_name, mode, skill_pin, skill_hidden, agent_id, agent_snapshot, request_parent_root_job_id, expected_result)
+            insert into job (org_id, command, created_by, repo, executor, executor_scope, agent_model, root_job_id, workflow_name, mode, skill_pin, skill_hidden, agent_id, agent_snapshot, request_parent_root_job_id, asked_by_job_id, expected_result)
             select ${orgId}, head.command, ${createdBy}, head.repo, coalesce(head.executor, ${fallback?.name ?? null}::text),
                    case when head.executor is null then ${fallback?.scope ?? null}::text else head.executor_scope end,
                    head.agent_model, head.root_job_id, head.workflow_name, head.mode, head.skill_pin, head.skill_hidden, head.agent_id, head.agent_snapshot,
-                   ${askedBy}::uuid, head.expected_result
+                   ${askedBy}::uuid, ${input.callerClaim?.jobId ?? null}::uuid, head.expected_result
             from named, head
             where ${threadIdleFragment(tx, orgId, 'head.root_job_id')}
             returning id, root_job_id, (select id from head) as head_id
@@ -572,19 +585,16 @@ export async function markJobDone(
 }
 
 /**
- * The user's archive: the thread leaves the active list and stays readable. A live member is stopped first (the
- * stop the Stop button does, its reviews included — a running one settles on its next heartbeat), then the stamp
- * lands on every member under the thread's root row and lock, so a follow-up racing it is refused one way or the
- * other. First writer wins like done's stamp, which makes a repeat idempotent. The thread's open PR wait is
- * cancelled: nothing may wake an archived thread. No worktree reclaim is queued — archive is orthogonal to Done,
- * and an unarchive returns the thread to the bucket it left.
+ * The user's archive: the thread leaves the active list and stays readable. A live member is stopped first (as the Stop
+ * button does), then, under the thread's root row and lock, the stamp, the act and the stop fence are written
+ * (`archiveLockedThreadInTx`); a repeat is idempotent and the thread's open PR wait is cancelled.
  */
 export async function archiveJobThread(
     ctx: JobStoreContext,
     id: string,
     archivedBy: string | null
 ): ReturnType<JobStore['archiveThread']> {
-    const { sql, orgId, prs } = ctx;
+    const { sql, orgId } = ctx;
     const [named] = await sql<{ root_job_id: string }[]>`
         select root_job_id from job where org_id = ${orgId} and id = ${id}
     `;
@@ -595,41 +605,28 @@ export async function archiveJobThread(
           and status in ('queued', 'running')
     `;
     for (const member of live) await stopJob(ctx, member.id, archivedBy);
-    return sql.begin(async (tx) => {
+    // Retried while a live row is busy: a settle holds its row and waits for the root, so this one lets go of the root.
+    return beginRetrying(sql, async (tx) => {
         const rootJobId = await lockThreadOf(tx, orgId, id);
         if (!rootJobId) return 'missing';
-        // Stop again under the lock every writer of this thread takes: a follow-up or retry that committed after the
-        // stop phase above must not survive the stamp as a queued row the driver would claim.
-        const stop = { orgId, wallTick: ctx.wallTick, stoppedBy: archivedBy };
-        const stopped = await stopRows(tx, {
-            ...stop,
-            where: tx`root_job_id = ${rootJobId} and review_of is null`,
-        });
-        await stopReviewsOf(
-            tx,
-            stop,
-            stopped.map((row) => row.id)
-        );
-        await tx`
-            update job set archived_at = coalesce(archived_at, now()), archived_by = coalesce(archived_by, ${archivedBy})
-            where org_id = ${orgId} and root_job_id = ${rootJobId}
-        `;
-        if (prs) await prs.cancelWaitsForRoot(rootJobId, 'task archived', tx);
+        await archive.archiveLockedThreadInTx(tx, ctx, rootJobId, { archivedBy, from: null });
         return { result: 'ok', rootJobId };
     });
 }
 
-/** Archive's inverse: clears the stamp on every member, so the thread is in the bucket it left and takes work again. */
-export async function unarchiveJobThread(ctx: JobStoreContext, id: string): ReturnType<JobStore['unarchiveThread']> {
+/** Archive's inverse: clears the stamp on every member and records the act. It starts no run. */
+export async function unarchiveJobThread(
+    ctx: JobStoreContext,
+    id: string,
+    actedBy: string | null
+): ReturnType<JobStore['unarchiveThread']> {
     const { sql, orgId } = ctx;
     return sql.begin(async (tx) => {
         const rootJobId = await lockThreadOf(tx, orgId, id);
         if (!rootJobId) return 'missing';
         if (!(await threadArchivedInTx(tx, orgId, rootJobId))) return 'not_archived';
-        await tx`
-            update job set archived_at = null, archived_by = null
-            where org_id = ${orgId} and root_job_id = ${rootJobId}
-        `;
+        await archive.unarchiveLockedThreadInTx(tx, orgId, rootJobId);
+        await archive.recordArchiveAct(tx, { orgId, rootJobId, archived: false, actedBy });
         return { result: 'ok' };
     });
 }
@@ -666,8 +663,8 @@ export async function removeLockedThreadInTx(
     // The thread's ROOT row carries the labels the reclaim is addressed by — the repo
     // the worktree was checked out from and the author whose checkout root it lives
     // under.
-    const [root] = await tx<{ id: string; repo: string | null; owner: string | null }[]>`
-        select id, repo, coalesce(execution_user_id, created_by) as owner from job
+    const [root] = await tx<{ id: string; repo: string | null; owner: string | null; source: string | null }[]>`
+        select id, repo, coalesce(execution_user_id, created_by) as owner, source_root_job_id as source from job
         where org_id = ${orgId} and id = ${rootJobId}
     `;
     if (!root) return 'missing';
@@ -711,9 +708,7 @@ export async function removeLockedThreadInTx(
 
     // The thread is gone, and with it every PR wait folded for it — the webhook's
     // next redelivery folds into nothing, which is the point: no ghost thread wakes.
-    if (prs) {
-        await prs.cancelWaitsForRoot(rootJobId, 'task removed', tx);
-    }
+    if (prs) await prs.cancelWaitsForRoot(rootJobId, 'task removed', tx);
     // Any parked or already-woken block-wait round is this thread's audit data
     // too — cancelWaitsForRoot above already makes it permanently unwakeable, this is just not
     // leaving it behind forever.
@@ -737,6 +732,7 @@ export async function removeLockedThreadInTx(
         `;
     }
 
+    if (root.source) await reclaimSourceIfFree(tx, orgId, root.source);
     return { result: 'ok', rootJobId, repo: root.repo, workspacePath };
 }
 
@@ -936,8 +932,11 @@ export async function reopenJob(ctx: JobStoreContext, id: string): ReturnType<Jo
 /** The thread-action slice of the store: follow up, retry, edit, done, reopen, archive, remove, and the wait pair. */
 export function threadActionMethods(
     ctx: JobStoreContext
-): Omit<JobActionStore, 'create' | 'bindConnection' | 'dismissRequirement' | 'stop' | 'suspend' | 'interrupt'> {
+): Omit<JobActionStore, 'create' | 'bindConnection' | 'dismissRequirement' | 'stop' | 'suspend' | 'interrupt'> &
+    ArchiveBelowStore {
     return {
+        ...archive.archiveBelowMethods(ctx),
+
         // The rest tuple keeps the interface's five parameters (the params ceiling is for hand-written signatures).
         async createFollowUp(
             ...[
@@ -968,13 +967,15 @@ export function threadActionMethods(
                 artifactIds,
                 expectedResult,
                 githubApp: ctx.githubApp,
+                orchestration: ctx.orchestration,
             });
         },
 
         async createRetry(
             ...[id, createdBy, idempotency, admin, callerClaim]: Parameters<JobActionStore['createRetry']>
         ) {
-            return createRetryRow(ctx.sql, { orgId: ctx.orgId, id, createdBy, idempotency, admin, callerClaim });
+            const { orgId, orchestration } = ctx;
+            return createRetryRow(ctx.sql, { orgId, id, createdBy, idempotency, admin, callerClaim, orchestration });
         },
 
         async editCommand(id, command, caller) {
@@ -989,8 +990,8 @@ export function threadActionMethods(
             return archiveJobThread(ctx, id, archivedBy);
         },
 
-        async unarchiveThread(id) {
-            return unarchiveJobThread(ctx, id);
+        async unarchiveThread(id, unarchivedBy) {
+            return unarchiveJobThread(ctx, id, unarchivedBy);
         },
 
         async removeThread(id, removedBy) {

@@ -1,3 +1,4 @@
+import type { TaskPrincipal } from './task-principal.js';
 import { ADMIN_ROLE, MEMBER_ROLE, type Role } from '@factory-ai/core/contract';
 import type { Sql } from 'postgres';
 import type { GitHubIdentity } from './github.js';
@@ -100,7 +101,7 @@ export interface Caller {
      */
     scopes: readonly Scope[] | 'all';
     /** The attempt behind a task principal (a repository-free task's gwt_ on the MCP endpoint); absent for every other credential. */
-    task?: { jobId: string; rootJobId: string; claimSeq: number } | undefined;
+    task?: TaskPrincipal | undefined;
     /** The OAuth grant family an MCP access token belongs to; absent for every other credential. */
     grantFamilyId?: string | undefined;
     /** The hash of the web session behind this request; absent for every other credential. */

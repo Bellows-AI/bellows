@@ -59,9 +59,12 @@ export const bodyOf = (fields: Record<string, unknown>): Record<string, unknown>
 
 const queuedSummary = (verb: string) => (data: z.infer<typeof QueuedSchema>) => `${verb} ${data.id} (${data.status})`;
 
+const LIMIT_NOTE =
+    ' When a task of yours is refused with ORCHESTRATION_TREE_TOKENS, ORCHESTRATION_DESCENDANTS, ORCHESTRATION_CHILDREN or ORCHESTRATION_DEPTH, the budget is used up: do not retry, finish with what is there and tell the person which limit was reached (the refusal names it, and the branch of yours that used most).';
+
 export const createTask = defineTool({
     name: 'create_task',
-    description: `Queue a new task (a run of an agent) on the board, as you. ${KEY_NOTE} Check the selection first with preflight_task; the board rechecks at create and at claim. A missing or lapsed integration is surfaced on the task as an integration requirement (see get_task_result), never completed here. Returns the task id.`,
+    description: `Queue a new task (a run of an agent) on the board, as you. ${KEY_NOTE} Check the selection first with preflight_task; the board rechecks at create and at claim. A missing or lapsed integration is surfaced on the task as an integration requirement (see get_task_result), never completed here. Returns the task id.${LIMIT_NOTE}`,
     scope: 'factory:write',
     routes: [['POST', '/api/jobs']],
     annotations: WRITES,
@@ -114,9 +117,50 @@ export const createTask = defineTool({
         ),
 });
 
+export const startSubtask = defineTool({
+    name: 'start_subtask',
+    description: `Start a read-only subtask on the board: a separate run, in its own container, that reads this task's files as they are at each moment, in /source, and can build and run tests in scratch space of its own. It cannot change your files, push or open a pull request, and it starts nothing. Write its prompt yourself: say what to check and what to answer. A subtask ends when the run that started it ends, so wait for it within this run (wait_task) to get its result. The result of get_task_result says whether your files changed while it ran (\`sourceChanged\`: yes, no or unknown). Files you save while it runs can read cut off for about a second: tell it to read a file again when it looks cut off, and to copy files to its own space when it needs a stable view. Executor and model default to yours; if you name another executor and no model, it runs that executor's own default model, because yours may not exist there. ${KEY_NOTE} Returns the subtask's id.`,
+    scope: 'factory:write',
+    routes: [['POST', '/api/jobs/subtasks']],
+    annotations: WRITES,
+    input: z.object({
+        command: command('What the subtask should do.'),
+        repo: z
+            .string()
+            .min(1)
+            .max(MAX_NAME_CHARS)
+            .optional()
+            .describe(
+                'Only for a task without a repository: the repository (list_repos) the subtask gets as a read-only checkout. A task with a repository always starts it on its own repository; naming another is refused.'
+            ),
+        executor: z
+            .string()
+            .max(MAX_NAME_CHARS)
+            .optional()
+            .describe('An executor profile name (list_executors) you may use; omit for yours.'),
+        executorScope: z.enum(['user', 'org']).optional().describe('Which profile list `executor` names.'),
+        model: model(
+            "The model the subtask runs. Omit it for yours on your own executor, or the named executor's own default."
+        ),
+        idempotencyKey,
+    }),
+    output: QueuedSchema,
+    run: ({ idempotencyKey: key, ...fields }, ctx) =>
+        ctx.call(
+            {
+                method: 'POST',
+                url: '/api/jobs/subtasks',
+                body: bodyOf(fields),
+                ...(key === undefined ? {} : { idempotencyKey: key }),
+            },
+            QueuedSchema,
+            queuedSummary('queued subtask')
+        ),
+});
+
 export const followUpTask = defineTool({
     name: 'follow_up_task',
-    description: `Queue a follow-up run on a finished task's thread, in its session and checkout. ${KEY_NOTE} Returns the new run id.`,
+    description: `Queue a follow-up run on a finished task's thread, in its session and checkout. ${KEY_NOTE} Returns the new run id.${LIMIT_NOTE}`,
     scope: 'factory:write',
     routes: [['POST', '/api/jobs/:id/follow-up']],
     annotations: WRITES,
@@ -317,7 +361,7 @@ const ArchivedSchema = z.object({ id: z.string(), archived: z.boolean() });
 export const archiveTask = defineTool({
     name: 'archive_task',
     description:
-        'Archive a task: it leaves the active list, and its thread, runs, logs, PR links and attachments stay readable (list_tasks with state archived). A queued or running task is stopped first, and its open PR wait is cancelled. Archived tasks are not subject to plan retention, and take no follow-up or retry until unarchived (unarchive_task). A repeat changes nothing. Requires confirm: true because it stops a running task.',
+        'Archive a task: it leaves the active list, and its thread, runs, logs, PR links and attachments stay readable (list_tasks with state archived). A queued or running task is stopped first, and its open PR wait is cancelled. Everything below it is archived with it, at any depth (the tasks it started, and theirs), and their unfinished runs are stopped, also when the task itself had none; the board counts them before an archive (GET /api/jobs/:id/archive-preview), the dashboard and the CLI say how many. Archived tasks are not subject to plan retention, and take no follow-up or retry until unarchived (unarchive_task). A repeat changes nothing. Requires confirm: true because it stops running tasks.',
     scope: 'factory:write',
     routes: [['POST', '/api/jobs/:id/archive']],
     annotations: { ...DESTRUCTIVE, idempotentHint: true },
@@ -331,7 +375,7 @@ export const archiveTask = defineTool({
 export const unarchiveTask = defineTool({
     name: 'unarchive_task',
     description:
-        'Bring an archived task back to the active list, in the bucket it left. The board refuses a task that is not archived (TASK_NOT_ARCHIVED, so a second call answers that).',
+        'Bring an archived task back to the active list, in the bucket it left. The tasks that were archived with it come back too (a task a person archived by itself stays archived), and no run starts again. The board refuses a task that is not archived (TASK_NOT_ARCHIVED, so a second call answers that).',
     scope: 'factory:write',
     routes: [['POST', '/api/jobs/:id/unarchive']],
     annotations: WRITES,
@@ -347,6 +391,7 @@ export const unarchiveTask = defineTool({
 
 export const TASK_WRITE_TOOLS = [
     createTask,
+    startSubtask,
     followUpTask,
     retryTask,
     editTask,

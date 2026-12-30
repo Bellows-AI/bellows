@@ -46,6 +46,10 @@ export interface ClaimCandidateRow {
     replay_start_revision: string | null;
     /** The thread root's recorded start commit (190); null until the first starting sync reports it. */
     start_revision: string | null;
+    /** The thread the root reads the volume of (204), read in the same RETURNING; null for any run that is no subtask. */
+    source_root_job_id: string | null;
+    /** The source volume's identity the driver reported (204); null until its first mount is recorded. */
+    source_identity: string | null;
     /** The thread root's access (199), read in the same RETURNING: `read` is a run that may write nothing outside. */
     access: AgentAccess;
     /** The result schema the run's request requires (205), read from the request's first run in the same RETURNING; null when none. */
@@ -75,12 +79,16 @@ export type ClaimWorkflowRow = Pick<
 
 export const rootRowClaimFields = (
     row: ClaimCandidateRow
-): Pick<Claim, 'finishRounds' | 'replayStartRevision' | 'startRevision' | 'access'> => ({
+): Pick<Claim, 'finishRounds' | 'replayStartRevision' | 'startRevision' | 'access' | 'sourceVolume'> => ({
     ...(row.finish_rounds !== null ? { finishRounds: row.finish_rounds } : {}),
     ...(row.replay_start_revision !== null ? { replayStartRevision: row.replay_start_revision } : {}),
     ...(row.start_revision !== null ? { startRevision: row.start_revision } : {}),
     // A read-only claim always says which commit, an explicit null while none is recorded.
     ...(row.access === 'write' ? {} : { access: row.access, startRevision: row.start_revision }),
+    // Present only for a subtask: its absence is how the driver knows the run reads no other volume.
+    ...(row.source_root_job_id === null
+        ? {}
+        : { sourceVolume: { rootJobId: row.source_root_job_id, identity: row.source_identity } }),
 });
 
 /**

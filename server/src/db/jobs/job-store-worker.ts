@@ -15,13 +15,13 @@ import type { EvidencePolicy } from '../evidence-policy.js';
 import { type RequireConnectionResult, requireConnectionRow } from './job-store-connections.js';
 import { enforceCompletionPolicy } from './job-store-evidence.js';
 import { type OutcomeTally, reportCommitted, withTally } from './job-store-outcome-tally.js';
-import { ignoresPublication } from './job-store-read-only.js';
+import { ignoresPublication, sourceChangedFragment } from './job-store-read-only.js';
 import { recordReportedSession, recordRunEnvironment, type SessionEvidence } from './job-store-provenance.js';
 import { answeredQuestionsOf } from './job-store-questions.js';
 import { fingerprintOf, missedSettle, recordReceipt, type SettleKey } from './job-store-receipts.js';
 import { stagedFingerprint } from './job-store-staged.js';
 import { exists, insertWorkflowSuccessor, runtimePatch, stopReviewsOf } from './job-store-rows.js';
-import { issueVerdictReclaim, liveVerdictReclaim } from './job-store-reclaim-queue.js';
+import { liveVerdictReclaim, verdictReclaimOf } from './job-store-reclaim-queue.js';
 import type {
     FailureCause,
     FailureKind,
@@ -32,6 +32,7 @@ import type {
     RuntimeVitals,
     SettleRefusal,
 } from './job-store-job-types.js';
+import type { SourceChanged } from './source-changed.js';
 import type { JobStore } from './job-store-types.js';
 import type { JobStoreContext, JobStorePrs } from './job-store-context.js';
 import { type CompletedRun, nextTransition, primarySessionId } from '../workflows/workflow-engine.js';
@@ -175,6 +176,8 @@ export interface JobWorkerStore {
             failureKind?: FailureKind | null;
             /** The cause under a `gate`/`publish`/`helper` kind; absent overwrites to null. */
             failureCause?: FailureCause | null;
+            /** A subtask's answer to "did the files change" (204); stored only on a thread that has a source. */
+            sourceChanged?: SourceChanged | null;
             /**
              * The attempt's evidence record: the tree it started from, the tree its gates assessed
              * and how they ended. Stored on the row under the lease guard; absent overwrites to
@@ -510,6 +513,7 @@ export async function completeInTx(
             -- The attempt's evidence record, same overwrite rule: a retry never inherits the
             -- killed attempt's tree or gate outcome.
             evidence = ${evidencePatch},
+            source_changed = ${sourceChangedFragment(tx, result.sourceChanged ?? null)},
             runtime     = ${runtimeUpdate}
         where org_id = ${orgId} and id = ${id}
           and status = 'running' and lease_token = ${leaseToken}
@@ -641,9 +645,8 @@ async function settleVerdict(
     // and acks the row, and the ack — not this verdict — stamps `worktree_reclaimed_at`, so
     // reopen never reads "tree gone" for a tree still on the volume, and a driver that dies
     // mid-removal leaves the row to the queue once its lease expires.
-    const reclaimId = threadDone
-        ? await issueVerdictReclaim(tx, ctx, rootJobId, { worker: row.claimed_by, leaseToken: key.leaseToken })
-        : null;
+    const lease = { worker: row.claimed_by, leaseToken: key.leaseToken };
+    const reclaimId = await verdictReclaimOf(tx, ctx, rootJobId, { threadDone, ...lease });
     const answer = { result: 'ok', threadDone, reclaimId } as const;
     await recordReceipt(tx, key, answer);
     return answer;

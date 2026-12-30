@@ -181,6 +181,11 @@ export interface Claim {
     /** The thread's access, present only when it is not `write` (docs/agents.md). */
     access?: AgentAccess;
     /**
+     * Present only for a subtask (204): the thread whose volume it reads, read-only, and the identity the board recorded for
+     * that volume at its first mount (`null` before the first one). Absent: the run reads no other volume.
+     */
+    sourceVolume?: { rootJobId: string; identity: string | null };
+    /**
      * The ROOT job's command — `command` itself unless this is a follow-up. The driver's publisher
      * closes the issue it names: the run that publishes is often a follow-up whose own command
      * ("both OK") names none.

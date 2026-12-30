@@ -39,6 +39,7 @@ describe('attempt of gateway token', () => {
             claim_seq: '1',
             review: false,
             agent: false,
+            subtask: false,
             read_only_run: false,
             delegation: true,
             replay_scope: false,
@@ -75,6 +76,7 @@ describe('attempt of gateway token', () => {
             claim_seq: '1',
             review: false,
             agent: false,
+            subtask: false,
             read_only_run: false,
             delegation: true,
             current: true,
@@ -100,6 +102,7 @@ describe('attempt of gateway token', () => {
             claim_seq: '1',
             review: false,
             agent: true,
+            subtask: false,
             replay_scope: false,
             delegation: true,
             current: true,
@@ -120,6 +123,7 @@ describe('attempt of gateway token', () => {
             claim_seq: '1',
             review: false,
             agent: false,
+            subtask: false,
             replay_scope: false,
             read_only_run: false,
             current: true,
@@ -130,6 +134,26 @@ describe('attempt of gateway token', () => {
         await expect(answer({ delegation: true })).resolves.toMatchObject({ ok: true, delegation: true });
         await expect(answer({ delegation: false })).resolves.toMatchObject({ ok: true, delegation: false });
         for (const over of [{}, { delegation: null }, { delegation: 'off' }]) {
+            await expect(answer(over)).rejects.toThrow('non-boolean');
+        }
+    });
+
+    it('answers subtask from the thread root, and throws on a missing or non-boolean flag (204)', async () => {
+        const row = {
+            claim_seq: '1',
+            review: false,
+            agent: false,
+            replay_scope: false,
+            read_only_run: true,
+            delegation: true,
+            current: true,
+            running: true,
+            live: true,
+        };
+        const answer = (over: object) => createAttemptOfGatewayToken({ sql: stubOf([{ ...row, ...over }]).sql })(TOKEN);
+        await expect(answer({ subtask: true })).resolves.toMatchObject({ ok: true, subtask: true });
+        await expect(answer({ subtask: false })).resolves.toMatchObject({ ok: true, subtask: false });
+        for (const over of [{}, { subtask: null }, { subtask: 'yes' }]) {
             await expect(answer(over)).rejects.toThrow('non-boolean');
         }
     });

@@ -270,6 +270,17 @@ function createManifestOps({
                               where holder.org_id = ${c.org_id} and holder.id = ${c.job_id}::uuid
                                 and holder.claim_seq = ${c.claim_seq}
                           )
+                          -- A manifest that lands late from an attempt before the one that reported a replaced
+                          -- source (204) never sets the pointer again: its files belong to the old volume. Ordered
+                          -- as restoreScopeOf orders attempts: (created_at, id, claim_seq).
+                          and not exists (
+                              select 1 from job replacing
+                              join job manifest_job on manifest_job.org_id = replacing.org_id
+                                                   and manifest_job.id = ${c.job_id}::uuid
+                              where replacing.org_id = job.org_id and replacing.id = job.source_replaced_job_id
+                                and (manifest_job.created_at, manifest_job.id, ${c.claim_seq}::bigint)
+                                    < (replacing.created_at, replacing.id, job.source_replaced_claim_seq)
+                          )
                     `;
                 }
                 return rows;

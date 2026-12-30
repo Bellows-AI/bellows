@@ -163,7 +163,7 @@ export {
     USER_SCOPE,
 } from '../executors.js';
 export { CONTENT_TYPE_HEADER, JSON_CONTENT_TYPE, JSON_HEADERS, OCTET_STREAM_CONTENT_TYPE } from '../http.js';
-export { COMMAND_LIMIT } from '../limits.js';
+export { COMMAND_LIMIT, ORCHESTRATION_ANCESTOR_LIMIT } from '../limits.js';
 export type { Role } from '../roles.js';
 export { ADMIN_ROLE, MEMBER_ROLE, ROLES } from '../roles.js';
 export {

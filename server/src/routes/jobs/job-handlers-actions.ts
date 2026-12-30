@@ -1,21 +1,17 @@
 import { ADMIN_ROLE, ERROR_CODES } from '@factory-ai/core/contract';
 import { emptyBlock } from '@factory-ai/core/usage';
-import type { FastifyReply, FastifyRequest } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { setTimeout as delay } from 'node:timers/promises';
 import { callerOf } from '../../auth/plugin.js';
 import type { OrgRegistry } from '../../orgs.js';
-import { type BoardScanner, stopCascadeFor, storeFor, telemetryFor } from './job-context.js';
+import { type archiveCascadeFor, type BoardScanner, stopCascadeFor, storeFor, telemetryFor } from './job-context.js';
 import { TelemetryError } from '../../db/telemetry-errors.js';
 import { buildRunActivity, gateActivityOf, prActivityOf } from '../../telemetry/run-activity.js';
 import { retryRefusal, waitControlRefusal } from './job-refusals.js';
 import { guardKeyed, idempotencyOf, sendQueued } from './job-idempotency.js';
-import {
-    validateCommandField,
-    validateListQuery,
-    validateVerdictBody,
-    validateWaitQuery,
-} from './job-field-validation.js';
+import { validateCommandField, validateListQuery, validateWaitQuery } from './job-field-validation.js';
 import { bad, body } from '../helpers.js';
+import { validateVerdict } from './job-verdict-body.js';
 import { guard } from '../../error-handler.js';
 import { refuseOutsideSubtree, resolveLeasedRoute, resolveClaimRoute, resolveJobRoute } from '../route-guards.js';
 import { UUID } from '../../identifiers.js';
@@ -182,21 +178,26 @@ export async function handleDone(orgs: OrgRegistry, request: FastifyRequest, rep
     return reply.code(HTTP_OK).send({ id, status: result.value.status, doneAt: result.value.doneAt });
 }
 
-/** How long a stop request waits for the cascade of its own fence before it answers. */
+/** How long a stop or archive request waits for the cascade of its own act before it answers. */
 export const STOP_CASCADE_BUDGET_MS = 1_000;
 
-/** Runs the cascade of the stopped run's fence alone and waits for it at most `STOP_CASCADE_BUDGET_MS`; it never throws. */
-async function cascadeWithinBudget(orgs: OrgRegistry, request: FastifyRequest, runId: string): Promise<void> {
+/** Runs the cascade of the request's own fence or act alone and waits for it at most `STOP_CASCADE_BUDGET_MS`; it never throws. */
+export async function cascadeWithinBudget(
+    orgs: OrgRegistry,
+    request: FastifyRequest,
+    runId: string,
+    which: typeof stopCascadeFor | typeof archiveCascadeFor = stopCascadeFor
+): Promise<void> {
     const timer = new AbortController();
     try {
-        const cascade = await stopCascadeFor(orgs, request);
+        const cascade = await which(orgs, request);
         if (!cascade) return;
         const work = cascade.runFor(runId).catch((e: unknown) => {
-            request.log.error({ err: e }, 'stop cascade failed');
+            request.log.error({ err: e }, 'task cascade failed');
         });
         await Promise.race([work, delay(STOP_CASCADE_BUDGET_MS, undefined, { signal: timer.signal })]);
     } catch (e) {
-        request.log.error({ err: e }, 'stop cascade failed');
+        request.log.error({ err: e }, 'task cascade failed');
     } finally {
         timer.abort();
     }
@@ -239,45 +240,6 @@ export async function handleStop(orgs: OrgRegistry, request: FastifyRequest, rep
             .send({ id, status: 'running', cancelRequestedAt: result.value.cancelRequestedAt });
     }
     return reply.code(HTTP_OK).send({ id, status: 'stopped' });
-}
-
-// The user's archive: the thread leaves the active list and stays readable; a running task is stopped first.
-// Person-gated like every job write here — a driver credential has no use for it, and the actor
-// comes from the session, never a body, as on create.
-export async function handleArchive(orgs: OrgRegistry, request: FastifyRequest, reply: FastifyReply) {
-    const route = await resolveJobRoute<keyof JobActionStore>(orgs, request, reply);
-    if (!route) return reply;
-    const { store, id } = route;
-
-    const result = await guard(
-        reply,
-        (e) => request.log.error({ err: e }, 'job archive failed'),
-        () => store.archiveThread(id, callerOf(request)?.user.id ?? null)
-    );
-    if (!result.ok) return reply;
-    if (result.value === 'missing') return notFoundJob(reply);
-    return reply.code(HTTP_OK).send({ id, archived: true });
-}
-
-// Archive's inverse. Not idempotent, like reopen: a thread nobody archived answers the state it is in.
-export async function handleUnarchive(orgs: OrgRegistry, request: FastifyRequest, reply: FastifyReply) {
-    const route = await resolveJobRoute<keyof JobActionStore>(orgs, request, reply);
-    if (!route) return reply;
-    const { store, id } = route;
-
-    const result = await guard(
-        reply,
-        (e) => request.log.error({ err: e }, 'job unarchive failed'),
-        () => store.unarchiveThread(id)
-    );
-    if (!result.ok) return reply;
-    if (result.value === 'missing') return notFoundJob(reply);
-    if (result.value === 'not_archived') {
-        return reply
-            .code(HTTP_CONFLICT)
-            .send({ error: 'The task is not archived', code: ERROR_CODES.TASK_NOT_ARCHIVED });
-    }
-    return reply.code(HTTP_OK).send({ id, archived: false });
 }
 
 // The user's wait-cancel: ends the durable PR wait a thread is parked on, so a
@@ -445,7 +407,7 @@ export async function handleCompleteJob(orgs: OrgRegistry, request: FastifyReque
     const route = await resolveLeasedRoute<keyof JobWorkerStore>(orgs, request, reply);
     if (!route) return reply;
     const { store, id, fields, leaseToken } = route;
-    const parsed = validateVerdictBody(fields);
+    const parsed = validateVerdict(fields);
     if (!parsed.ok) return bad(reply, parsed.code, parsed.message);
 
     const result = await guard(
@@ -576,7 +538,7 @@ async function tokenActivity(telemetry: Awaited<ReturnType<typeof telemetryFor>>
 // The whole follow-up chain containing this task, oldest first. ANY member resolves to the same
 // conversation — the UI keeps one task per thread, so the URL may name the root or any adjustment
 // and the page must not change identity underneath the reader.
-export async function handleThread(orgs: OrgRegistry, request: FastifyRequest, reply: FastifyReply) {
+async function handleThread(orgs: OrgRegistry, request: FastifyRequest, reply: FastifyReply) {
     const route = await resolveJobRoute<keyof JobReadStore>(orgs, request, reply);
     if (!route) return reply;
     const { store, id } = route;
@@ -590,6 +552,32 @@ export async function handleThread(orgs: OrgRegistry, request: FastifyRequest, r
     if (!jobs.ok) return reply;
     if (jobs.value === null) return notFoundJob(reply);
     return reply.code(HTTP_OK).send({ jobs: jobs.value });
+}
+
+/**
+ * The budget of the tree the task belongs to: both limits, what is used, and the branch that used most. A task caller is
+ * judged like a thread read and answered for its own share (`treeBudgetOf`).
+ */
+async function handleTreeBudget(orgs: OrgRegistry, request: FastifyRequest, reply: FastifyReply) {
+    const route = await resolveJobRoute<keyof JobReadStore | 'relationToTask'>(orgs, request, reply);
+    if (!route) return reply;
+    const { store, id } = route;
+    if (await refuseOutsideSubtree(store, request, reply, { id })) return reply;
+
+    const budget = await guard(
+        reply,
+        (e) => request.log.error({ err: e }, 'tree budget read failed'),
+        () => store.treeBudget(id, callerOf(request)?.task?.rootJobId ?? null)
+    );
+    if (!budget.ok) return reply;
+    if (budget.value === null) return notFoundJob(reply);
+    return reply.code(HTTP_OK).send(budget.value);
+}
+
+/** Registers the person's reads of one task's thread: its conversation and its tree's budget; `jobRoutes` calls it once. */
+export function registerThreadReadRoutes(app: FastifyInstance, orgs: OrgRegistry) {
+    app.get('/api/jobs/:id/thread', (request, reply) => handleThread(orgs, request, reply));
+    app.get('/api/jobs/:id/tree-budget', (request, reply) => handleTreeBudget(orgs, request, reply));
 }
 
 export async function handleListJobs(orgs: OrgRegistry, request: FastifyRequest, reply: FastifyReply) {

@@ -19,6 +19,7 @@ import type {
 } from '../src/db/jobs/job-store-job-types.js';
 import { TelemetryError } from '../src/db/telemetry-errors.js';
 import type { ActivityRecords } from '../src/telemetry/run-activity.js';
+import { SubtaskSourceGoneError, type TreeBudget } from '../src/db/jobs/job-store-orchestration.js';
 import { activityWorld, minute } from './helpers-activity.js';
 import { trackApps } from './helpers-http.js';
 import type {
@@ -54,6 +55,9 @@ import type { WorkflowDefinition } from '../src/db/workflows/workflow-schema.js'
 import { buildJobsApp } from './harness-area.js';
 import type { UserExecutorStore } from '../src/db/user-executor-store.js';
 import { memoryAuthStore } from './helpers-auth-store-credentials.js';
+import { bridgedRequestClass } from '../src/bridge-binding.js';
+import type { Caller } from '../src/auth/store.js';
+import { SUBTASK_CALLER_MESSAGE, TASK_CREATE_MESSAGE } from '../src/routes/jobs/job-handlers-subtask.js';
 import { makeClaim } from './helpers-claim.js';
 import { githubAuth, testConfig, TEST_DRIVER_CREDENTIAL, testDriverCredentials } from './helpers-config.js';
 import { memoryEnvVarStore } from './helpers-env-var-store.js';
@@ -210,6 +214,8 @@ function stubStore(
         reclaimId?: string | null;
         job?: Job | null;
         thread?: Job[] | null;
+        /** What `treeBudget` answers; null (no such task) when absent. */
+        treeBudget?: TreeBudget | null;
         /** What `activityRecords` answers (issue #983 S4); empty when absent. */
         records?: ActivityRecords;
         /** What `taskJobIds` answers: the canonical task's job ids, from board records; just the asked id when absent. */
@@ -228,6 +234,7 @@ function stubStore(
         stop?: StopResult;
         archive?: ArchiveResult;
         unarchive?: UnarchiveResult;
+        archivePreview?: { below: number; running: number } | 'missing';
         remove?: RemoveResult;
         cancelWait?: CancelWaitResult;
         pokeWait?: PokeWaitResult;
@@ -443,6 +450,14 @@ function stubStore(
             boom();
             return options.stop ?? { result: 'stopped' };
         },
+        async followArchive() {
+            boom();
+            return 'none';
+        },
+        async archivePreview() {
+            boom();
+            return options.archivePreview ?? { below: 0, running: 0 };
+        },
         async archiveThread(id, archivedBy) {
             boom();
             stub.archived.push({ id, archivedBy: archivedBy ?? null });
@@ -602,6 +617,10 @@ function stubStore(
             boom();
             return options.job ?? null;
         },
+        async treeBudget() {
+            boom();
+            return options.treeBudget ?? null;
+        },
         async relationToTask() {
             // A person's read is never judged, so no route test asks.
             throw new Error('relationToTask is not stubbed');
@@ -649,6 +668,22 @@ function stubStore(
         async recordStartRevision() {
             boom();
             return { result: 'ok' };
+        },
+        async subtaskDefaultsOf() {
+            boom();
+            return { repo: null, executor: null, executorScope: null, agentModel: null };
+        },
+        async recordSourceVolume() {
+            boom();
+            return { result: 'ok', state: 'recorded' };
+        },
+        async recordSourceFingerprint(_id, _lease, fingerprint) {
+            boom();
+            return { result: 'ok', fingerprint };
+        },
+        async createSubtask() {
+            boom();
+            return { id: 'subtask-id' };
         },
         async list(filter) {
             boom();
@@ -1479,6 +1514,105 @@ describe('POST /api/jobs/claim', () => {
             const instance = await harnessWith(stubStore({ claim, claimed }));
             await post(instance, '/api/jobs/claim', { worker: 'w1', leaseSeconds: 300, ...said });
             expect(claimed).toEqual([['w1', 300, expect.objectContaining({ readOnlyRuns: told })]]);
+        }
+    });
+
+    it('tells the store whether the driver can mount a source: only an explicit true counts, as for a read-only run', async () => {
+        for (const [said, told] of [
+            [{ subtasks: true }, true],
+            [{}, false],
+            [{ subtasks: false }, false],
+            [{ subtasks: 'true' }, false],
+            [{ subtasks: 1 }, false],
+        ] as const) {
+            const claimed: unknown[][] = [];
+            const instance = await harnessWith(stubStore({ claim, claimed }));
+            await post(instance, '/api/jobs/claim', { worker: 'w1', leaseSeconds: 300, ...said });
+            expect(claimed).toEqual([['w1', 300, expect.objectContaining({ subtasks: told })]]);
+        }
+    });
+
+    it('refuses a create by a task that has a repository, and answers a subtask create only for a running task', async () => {
+        const caller = (kind: 'coordinator' | 'task'): Caller => ({
+            ...memoryAuthStore().seedMember('org-a', 'octocat', 'member'),
+            scopes: ['factory:read', 'factory:write'],
+            task: { jobId: ID, rootJobId: ID, claimSeq: 1, kind },
+        });
+        const config = testConfig({ auth: githubAuth() });
+        const instance = track(
+            await buildJobsApp({
+                config,
+                auth: memoryAuthStore(),
+                orgs: staticRegistry({ config, jobs: stubStore({}) }),
+            })
+        );
+        const as = (who: Caller, url: string) =>
+            instance.inject({
+                Request: bridgedRequestClass(who as never),
+                method: 'POST',
+                url,
+                payload: { command: 'do it' },
+            });
+        const refused = await as(caller('task'), '/api/jobs');
+        expect(refused.statusCode).toBe(403);
+        expect(refused.json()).toMatchObject({ code: 'FORBIDDEN', error: TASK_CREATE_MESSAGE });
+        // A person has no volume for a subtask to read.
+        const person = await as({ ...caller('task'), task: undefined }, '/api/jobs/subtasks');
+        expect(person.statusCode).toBe(403);
+        expect(person.json()).toMatchObject({ error: SUBTASK_CALLER_MESSAGE });
+    });
+
+    it('gives a subtask the caller’s model only on the caller’s own executor', async () => {
+        const made: unknown[] = [];
+        const jobs = stubStore({});
+        jobs.subtaskDefaultsOf = async () => ({
+            repo: null,
+            executor: 'main',
+            executorScope: 'user',
+            agentModel: 'm1',
+        });
+        jobs.createSubtask = async (_command, _by, target) => {
+            made.push(target.agentModel);
+            return { id: 'subtask-id' };
+        };
+        const config = testConfig({ auth: githubAuth() });
+        const instance = track(
+            await buildJobsApp({ config, auth: memoryAuthStore(), orgs: staticRegistry({ config, jobs }) })
+        );
+        const caller: Caller = {
+            ...memoryAuthStore().seedMember('org-a', 'octocat', 'member'),
+            scopes: ['factory:read', 'factory:write'],
+            task: { jobId: ID, rootJobId: ID, claimSeq: 1, kind: 'coordinator' },
+        };
+        const ask = (payload: object) =>
+            instance.inject({
+                Request: bridgedRequestClass(caller as never),
+                method: 'POST',
+                url: '/api/jobs/subtasks',
+                payload,
+            });
+        expect((await ask({ command: 'look' })).statusCode).toBe(201);
+        expect((await ask({ command: 'look', executor: 'other' })).statusCode).toBe(201);
+        expect((await ask({ command: 'look', executor: 'other', model: 'm2' })).statusCode).toBe(201);
+        expect(made).toEqual(['m1', null, 'm2']);
+    });
+
+    it('answers a follow-up of a subtask whose source is gone 409 with its own code', async () => {
+        const jobs = stubStore({});
+        jobs.createFollowUp = async () => {
+            throw new SubtaskSourceGoneError();
+        };
+        jobs.createRetry = async () => {
+            throw new SubtaskSourceGoneError();
+        };
+        const instance = await harnessWith(jobs);
+        for (const [url, payload] of [
+            [`/api/jobs/${ID}/follow-up`, { command: 'more' }],
+            [`/api/jobs/${ID}/retry`, {}],
+        ] as const) {
+            const response = await post(instance, url, payload);
+            expect(response.statusCode, url).toBe(409);
+            expect(response.json()).toMatchObject({ code: 'SUBTASK_SOURCE_GONE' });
         }
     });
 
@@ -2839,6 +2973,22 @@ describe('POST /api/jobs/:id/archive and /unarchive', () => {
         expect(store.unarchived).toEqual([ID]);
     });
 
+    it('says how many tasks an archive takes along, before it', async () => {
+        const instance = await harnessWith(stubStore({ archivePreview: { below: 7, running: 2 } }));
+        const response = await instance.inject({ method: 'GET', url: `/api/jobs/${ID}/archive-preview` });
+        expect(response.statusCode).toBe(200);
+        expect(response.json()).toEqual({ below: 7, running: 2 });
+    });
+
+    it('answers a preview of an unknown task 404, and a failed read 503, never zero', async () => {
+        const missing = await harnessWith(stubStore({ archivePreview: 'missing' }));
+        expect((await missing.inject({ method: 'GET', url: `/api/jobs/${ID}/archive-preview` })).statusCode).toBe(404);
+        const failing = await harnessWith(stubStore({ fail: true }));
+        const response = await failing.inject({ method: 'GET', url: `/api/jobs/${ID}/archive-preview` });
+        expect(response.statusCode).toBe(503);
+        expect(response.json()).not.toHaveProperty('below');
+    });
+
     it('refuses to unarchive a task that is not archived', async () => {
         const instance = await harnessWith(stubStore({ unarchive: 'not_archived' }));
         const response = await post(instance, `/api/jobs/${ID}/unarchive`, {});
@@ -3823,6 +3973,23 @@ describe('GET /api/jobs', () => {
             expect(response.statusCode).toBe(200);
             expect(response.json().jobs).toHaveLength(2);
         }
+    });
+
+    it('reads the budget of the tree a task belongs to, and 404s a task that does not exist', async () => {
+        const budget = {
+            rootTaskId: ID,
+            descendants: { used: 3, max: 100, branch: { taskId: FOLLOW_UP_ID, used: 2 } },
+            tokens: { used: 900, max: null, branch: { taskId: FOLLOW_UP_ID, used: 800 } },
+        };
+        const instance = await harnessWith(stubStore({ treeBudget: budget }));
+        const response = await instance.inject({ method: 'GET', url: `/api/jobs/${FOLLOW_UP_ID}/tree-budget` });
+        expect(response.statusCode).toBe(200);
+        expect(response.json()).toEqual(budget);
+        const missing = await (await harnessWith(stubStore({}))).inject({
+            method: 'GET',
+            url: `/api/jobs/${ID}/tree-budget`,
+        });
+        expect(missing.statusCode).toBe(404);
     });
 
     it('lists jobs', async () => {
@@ -4988,6 +5155,7 @@ describe('error-path mapping', () => {
         ['a done mark on a missing task', POST(`${JOB}/done`, {}), { done: 'missing' }, [404, null]],
         ['a read of an unknown job', GET(JOB), { job: null }, [404, null]],
         ['a thread read of a missing job', GET(`${JOB}/thread`), { thread: null }, [404, null]],
+        ['a tree budget read of a missing job', GET(`${JOB}/tree-budget`), { treeBudget: null }, [404, null]],
         ['an activity read of an unknown job', GET(`${JOB}/activity`), { job: null }, [404, null]],
     ])('maps %s', async (_label, request, options, [status, code]) => {
         const instance = await harnessWith(stubStore(options));

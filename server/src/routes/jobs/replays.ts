@@ -197,6 +197,8 @@ type CreateAnswer = Awaited<ReturnType<JobStore['createReplay']>>;
 
 const REFUSED_MESSAGE = {
     [ERROR_CODES.REPLAY_SOURCE_UNAVAILABLE]: 'The source task has no recorded or derivable start commit',
+    [ERROR_CODES.REPLAY_SOURCE_SUBTASK]:
+        'A subtask cannot be replayed: its files are not kept in the state its first run saw',
     [ERROR_CODES.REPLAY_SOURCE_INVALID]:
         'Only the root turn of a task that is not itself a replay or a review can be replayed',
 } as const;

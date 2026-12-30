@@ -50,7 +50,7 @@ const EXPECTED: string[] = [
     'follow_up_task | factory:write | FFFF | 0b2144d1955f | 2ebd99310448',
     'get_agent_invocation | factory:read | TFTF | 00af030a1ec7 | 7747a13d1cba',
     'get_task | factory:read | TFTF | 2fdf7e6a8ae9 | 994a80de46b8',
-    'get_task_result | factory:read | TFTF | 2fdf7e6a8ae9 | 9791ab58294f',
+    'get_task_result | factory:read | TFTF | 2fdf7e6a8ae9 | ce045364aa54',
     'investigate_job | factory:read | TFTF | 8d0cb9539b48 | aa3377b4fac4',
     'invoke_agent | factory:write | FFFF | e667fc4d7bb9 | aebc99fcde98',
     'job_activity | factory:read | TFTF | 8d0cb9539b48 | 75e92f2ea840',
@@ -72,10 +72,11 @@ const EXPECTED: string[] = [
     'read_result | factory:read | TFTF | e7f0beec6ba2 | e94ebade80ec',
     'reopen_task | factory:write | FFTF | 8d0cb9539b48 | 8a4d3e663f7b',
     'retry_task | factory:write | FFFF | 178f76e58a2f | 2ebd99310448',
+    'start_subtask | factory:write | FFFF | 917e7bb68372 | 2ebd99310448',
     'stop_task | factory:write | FTFF | 8d0cb9539b48 | fe46880c0bac',
     'submit_result | factory:write | FFFF | acc5ff75c0e0 | e2d97a5fc2f2',
     'unarchive_task | factory:write | FFFF | 8d0cb9539b48 | f7b3d9825b3e',
-    'wait_task | factory:read | TFTF | bafb22317ae6 | 6f6be05b6a31',
+    'wait_task | factory:read | TFTF | bafb22317ae6 | ab52512def78',
     'whoami | factory:read | TFTF | 71fc596a20f2 | ca0dcfcb18f0',
 ];
 

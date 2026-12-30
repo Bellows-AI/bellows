@@ -171,6 +171,8 @@ test.describe('the task detail actions', () => {
         await expect(dialog.getByText(/leaves the task list/)).toBeVisible();
         await expect(dialog.getByText(/stay readable under Archived/)).toBeVisible();
         await expect(dialog.getByText(/Unarchive brings it back/)).toBeVisible();
+        // The board counts what goes with it: the seed task started nothing.
+        await expect(dialog.getByText('No task it started is archived with it.')).toBeVisible();
         await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
         await page.screenshot({ path: `${SHOTS}/task-archive-dialog.png`, fullPage: true });
 
@@ -191,6 +193,24 @@ test.describe('the task detail actions', () => {
         await expect(dialog).toBeHidden();
         await expect(trigger).toBeFocused();
         await expect(page).toHaveURL(new RegExp(`${taskId}$`));
+
+        // A count that cannot be read is said so, never shown as zero, and the archive stays on offer.
+        await page.route(`**/api/jobs/${taskId}/archive-preview`, (route) =>
+            route.fulfill({
+                status: 503,
+                contentType: 'application/json',
+                body: JSON.stringify({ error: 'The board is unavailable', code: 'UNAVAILABLE' }),
+            })
+        );
+        await trigger.click();
+        await page.getByRole('menuitem', { name: 'Archive task' }).click();
+        await expect(
+            dialog.getByText('The tasks it started are archived too, and their number is not known.')
+        ).toBeVisible();
+        await expect(dialog.getByRole('button', { name: 'Archive task' })).toBeEnabled();
+        await dialog.getByRole('button', { name: 'Cancel' }).click();
+        await expect(dialog).toBeHidden();
+        await page.unroute(`**/api/jobs/${taskId}/archive-preview`);
 
         // The board's refusal stays authoritative: fed a 409, the dialog holds its place, the
         // reason is announced once as an alert, and the page stays usable.
@@ -245,12 +265,14 @@ test.describe('the task detail actions', () => {
         await page.screenshot({ path: `${SHOTS}/task-archived-inbox.png`, fullPage: true });
 
         for (const token of FORBIDDEN) expect(problems.join('\n'), token).not.toContain(token);
-        // The 409 the spec feeds the archive request is the test's own doing — the browser logs
-        // the refused status itself, and the app's handling of it is what the assertions above
-        // verified. It is the one console line this flow may produce.
-        const real = problems.filter(
-            (p) => p !== 'console: Failed to load resource: the server responded with a status of 409 (Conflict)'
-        );
+        // The 409 the spec feeds the archive request and the 503 it feeds the count are the test's own doing — the
+        // browser logs the refused status itself, and the app's handling of each is what the assertions above
+        // verified. They are the console lines this flow may produce.
+        const fed = [
+            'console: Failed to load resource: the server responded with a status of 409 (Conflict)',
+            'console: Failed to load resource: the server responded with a status of 503 (Service Unavailable)',
+        ];
+        const real = problems.filter((p) => !fed.includes(p));
         expect(real.join('\n')).toBe('');
     });
 
@@ -339,6 +361,37 @@ test.describe('the task detail page', () => {
         await expect(page.locator('.task-outcome .task-section-aside')).toHaveText('PR #1');
         await expect(page.locator('.task-outcome').getByRole('link', { name: '#1' })).toBeVisible();
         await page.screenshot({ path: `${SHOTS}/task-detail-thread.png`, fullPage: true });
+    });
+
+    test('the header of a top task names a used-up tree budget and links the branch, and says nothing when the read fails', async ({
+        page,
+    }) => {
+        const top = followUpThread[0]!;
+        const branchId = '0b9b1c1e-2f5a-4c8e-9d0a-1a2b3c4d5e6f';
+        await routeThread(page, followUpThread);
+        await page.route('**/api/jobs/*/tree-budget', (route) =>
+            route.fulfill({
+                json: {
+                    rootTaskId: top.id,
+                    descendants: { used: 3, max: 100, branch: { taskId: branchId, used: 2 } },
+                    tokens: { used: 1200, max: 1000, branch: { taskId: branchId, used: 900 } },
+                },
+            })
+        );
+        await page.goto(`/tasks/${top.id}`);
+        const note = page.locator('.tree-budget-note');
+        await expect(note).toContainText('1,200 of 1,000 tokens');
+        await expect(note.getByRole('link')).toHaveAttribute('href', `/tasks/${branchId}`);
+        await page.screenshot({ path: `${SHOTS}/task-detail-tree-budget.png`, fullPage: true });
+
+        await page.unroute('**/api/jobs/*/tree-budget');
+        await page.route('**/api/jobs/*/tree-budget', (route) =>
+            route.fulfill({ status: 503, json: { error: 'down', code: 'UNAVAILABLE' } })
+        );
+        await page.reload();
+        await expect(page.locator('.task-conversation').getByRole('article', { name: 'Run 1' })).toBeVisible();
+        await expect(page.locator('.tree-budget-note')).toHaveCount(0);
+        await expect(page.getByText(/within budget/i)).toHaveCount(0);
     });
 
     test('the statistics modal reads the task tokens by type, "—" for unmeasured, and the review note', async ({

@@ -128,6 +128,7 @@ export const ORCHESTRATION_TOOL_NAMES: readonly string[] = [
     'list_repos',
     'preflight_task',
     'create_task',
+    'start_subtask',
     'list_tasks',
     'get_task',
     'get_task_result',
@@ -141,15 +142,25 @@ export const ORCHESTRATION_TOOL_NAMES: readonly string[] = [
     'submit_result',
 ];
 
-/** The tools one caller is offered: a task principal only the orchestration tools its scopes allow, so a replay reads. */
+/** What only a running task is offered: a person has no volume for a subtask to read. */
+const TASK_ONLY_TOOLS: readonly string[] = ['start_subtask'];
+
+/** What a task with a repository is never offered: it starts subtasks, never tasks (R26). The route refuses a create too. */
+const TASK_WITHOUT_TOOLS: readonly string[] = ['create_task'];
+
+/**
+ * The tools one caller is offered: a task principal only the orchestration tools its scopes allow, so a replay reads; a
+ * task with a repository also not `create_task`.
+ */
 export const toolsForCaller = (caller: Caller | null): readonly Tool[] =>
     caller?.task
         ? TOOLS.filter(
               (tool) =>
                   ORCHESTRATION_TOOL_NAMES.includes(tool.name) &&
+                  !(caller.task?.kind === 'task' && TASK_WITHOUT_TOOLS.includes(tool.name)) &&
                   requiredScopes(tool).every((scope) => holds(caller, scope))
           )
-        : TOOLS;
+        : TOOLS.filter((tool) => !TASK_ONLY_TOOLS.includes(tool.name));
 
 /** Registers every tool on a per-request server. */
 export function registerTools(

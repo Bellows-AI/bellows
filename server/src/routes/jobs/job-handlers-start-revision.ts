@@ -5,6 +5,7 @@ import type { OrgRegistry } from '../../orgs.js';
 import { bad } from '../helpers.js';
 import { guard } from '../../error-handler.js';
 import { resolveLeasedRoute } from '../route-guards.js';
+import { subtaskRoutes } from './job-handlers-subtask.js';
 import { CONTROL_BODY_LIMIT, HTTP_OK, leaseLost, notFoundJob } from './job-limits.js';
 
 /** A full git object name: 40 lowercase hex digits (sha-1) or 64 (sha-256). */
@@ -43,4 +44,6 @@ export function startRevisionRoute(app: FastifyInstance, orgs: OrgRegistry): voi
     app.post('/api/jobs/:id/start-revision', { bodyLimit: CONTROL_BODY_LIMIT }, (request, reply) =>
         handleStartRevision(orgs, request, reply)
     );
+    // The start of a subtask and the driver's reports of its source ride with the start commit's: one family of routes.
+    subtaskRoutes(app, orgs);
 }

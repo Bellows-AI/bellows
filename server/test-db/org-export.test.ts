@@ -395,6 +395,7 @@ describe.skipIf(!enabled)('GET /api/org/export', () => {
             // Counts of model tokens (the plan's allowance and the usage rollup), not credentials.
             'org_plan.max_tokens',
             'org_token_usage.tokens',
+            'task_token_usage.tokens',
         ]);
         const columns = await sql<{ table_name: string; column_name: string }[]>`
             select table_name, column_name from information_schema.columns

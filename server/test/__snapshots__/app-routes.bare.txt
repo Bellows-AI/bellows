@@ -250,6 +250,9 @@
 │   ├── /leases (POST)
 │   │   • (onRequest) ["anonymous()"]
 │   │   • (onSend) ["anonymous()"]
+│   ├── /subtasks (POST)
+│   │   • (onRequest) ["anonymous()"]
+│   │   • (onSend) ["anonymous()"]
 │   ├── /preflight (POST)
 │   │   • (onRequest) ["anonymous()"]
 │   │   • (onSend) ["anonymous()"]
@@ -290,6 +293,12 @@
 │       │   • (onRequest) ["anonymous()"]
 │       │   • (onSend) ["anonymous()"]
 │       ├── /start-revision (POST)
+│       │   • (onRequest) ["anonymous()"]
+│       │   • (onSend) ["anonymous()"]
+│       ├── /source-volume (POST)
+│       │   • (onRequest) ["anonymous()"]
+│       │   • (onSend) ["anonymous()"]
+│       ├── /source-fingerprint (POST)
 │       │   • (onRequest) ["anonymous()"]
 │       │   • (onSend) ["anonymous()"]
 │       ├── /skills/:versionId/content (POST)
@@ -343,6 +352,12 @@
 │       ├── /archive (POST)
 │       │   • (onRequest) ["anonymous()"]
 │       │   • (onSend) ["anonymous()"]
+│       │   └── -preview (GET)
+│       │       • (onRequest) ["anonymous()"]
+│       │       • (onSend) ["anonymous()"]
+│       │       -preview (HEAD)
+│       │       • (onRequest) ["anonymous()"]
+│       │       • (onSend) ["anonymous()","headRouteOnSendHandler()"]
 │       ├── /artifacts (GET)
 │       │   • (onRequest) ["anonymous()"]
 │       │   • (onSend) ["anonymous()"]
@@ -403,6 +418,12 @@
 │       │   └── /chunk (POST)
 │       │       • (onRequest) ["anonymous()"]
 │       │       • (onSend) ["anonymous()"]
+│       ├── /tree-budget (GET)
+│       │   • (onRequest) ["anonymous()"]
+│       │   • (onSend) ["anonymous()"]
+│       │   /tree-budget (HEAD)
+│       │   • (onRequest) ["anonymous()"]
+│       │   • (onSend) ["anonymous()","headRouteOnSendHandler()"]
 │       ├── /thread (GET)
 │       │   • (onRequest) ["anonymous()"]
 │       │   • (onSend) ["anonymous()"]
