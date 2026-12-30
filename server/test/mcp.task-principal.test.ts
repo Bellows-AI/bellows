@@ -144,7 +144,7 @@ describe('the task principal on the MCP endpoint', () => {
             new StreamableHTTPClientTransport(board.url, { requestInit: { headers: bearer('gwt_TASK') } })
         );
         const expected = TOOLS.filter((tool) => ORCHESTRATION_TOOL_NAMES.includes(tool.name)).map((tool) => tool.name);
-        expect(expected).toHaveLength(15);
+        expect(expected).toHaveLength(16);
         expect((await client.listTools()).tools.map((tool) => tool.name)).toEqual(expected);
         await client.close();
     });
@@ -229,6 +229,7 @@ const READS = [
     'wait_task',
 ];
 const WRITES = [
+    'await_children',
     'create_task',
     'follow_up_task',
     'publish_artifact',
@@ -452,6 +453,10 @@ describe('a task that has a repository, and a subtask (204)', () => {
         expect(names(asTask('task'))).not.toContain('create_task');
         expect(names(asTask('coordinator'))).toEqual(expect.arrayContaining(['create_task', 'start_subtask']));
         expect(names(member)).not.toContain('start_subtask');
+        // A request is awaited by the coordinator that asked for it: a person has no run, a task only subtasks.
+        expect(names(asTask('coordinator'))).toContain('await_children');
+        expect(names(asTask('task'))).not.toContain('await_children');
+        expect(names(member)).not.toContain('await_children');
         // Every other tool a coordinator has, a task has: follow up, retry, stop, wait and read its result.
         for (const name of ['follow_up_task', 'retry_task', 'stop_task', 'wait_task', 'get_task_result']) {
             expect(names(asTask('task'))).toContain(name);

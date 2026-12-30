@@ -582,6 +582,7 @@ describe.skipIf(!enabled)('a task caller whose claim changed after its request a
             ['create_task', { command: 'late', repo: REPO }],
             ['follow_up_task', { jobId: finished, command: 'late' }],
             ['retry_task', { jobId: failed }],
+            ['await_children', { requestIds: [queued] }],
             ['stop_task', { jobId: queued, confirm: true }],
         ];
         return { url, id, writes };
@@ -598,6 +599,7 @@ describe.skipIf(!enabled)('a task caller whose claim changed after its request a
             expect(answer.data.message, tool).toMatch(/Nothing was written/);
         }
         expect(await states()).toEqual(before);
+        expect(await sql`select 1 from task_wait where org_id = ${ORG}`).toHaveLength(0);
     });
 
     it('is never refused for good while its lease is moving, and nothing is written', async () => {
@@ -608,6 +610,7 @@ describe.skipIf(!enabled)('a task caller whose claim changed after its request a
             expect((await call(url, TOKEN, tool, args)).data, tool).toMatchObject({ outcome: 'inconclusive' });
         }
         expect(await states()).toEqual(before);
+        expect(await sql`select 1 from task_wait where org_id = ${ORG}`).toHaveLength(0);
     });
 
     it('makes them all while its claim is live', async () => {
@@ -1423,10 +1426,213 @@ describe.skipIf(!enabled)('published artifact versions — database', () => {
             expect(answer.data).toMatchObject({ outcome: 'inconclusive', reason: expect.stringMatching(/503/) });
         });
     });
+
+    describe('waiting for several requests (210)', () => {
+        const waitsOf = (root: string) =>
+            sql<
+                {
+                    id: string;
+                    state: string;
+                    cancel_reason: string | null;
+                    awaited: string[];
+                    mode: string;
+                    deadline_at: Date;
+                    created_at: Date;
+                }[]
+            >`
+                select id, state, cancel_reason, awaited, mode, deadline_at, created_at from task_wait
+                where org_id = ${ORG} and parent_root_job_id = ${root} order by created_at, id`;
+        const wakesOf = (root: string) =>
+            sql<{ child_job_id: string; state: string; follow_up_job_id: string | null }[]>`
+                select child_job_id, state, follow_up_job_id from orchestration_wake
+                where org_id = ${ORG} and parent_root_job_id = ${root} order by created_at, child_job_id`;
+        /** A request the coordinator asks of a new task: queued, not claimed. */
+        const ask = async (url: URL, token: string) => {
+            const made = await call(url, token, 'create_task', { command: `child ${randomUUID()}` });
+            expect(made.isError, JSON.stringify(made.data)).toBeFalsy();
+            return made.data.id as string;
+        };
+        const finish = async (id: string, status: 'succeeded' | 'failed' = 'succeeded') => {
+            await sql`update job set status = 'running' where org_id = ${ORG} and id = ${id} and status = 'queued'`;
+            await settle(id, status);
+        };
+        const wait = (url: URL, token: string, args: Record<string, unknown>) =>
+            call(url, token, 'await_children', args);
+
+        it('refuses an id that is unknown or of another organization with 404, and stores nothing', async () => {
+            const r = await rig();
+            const parent = await r.run();
+            const theirs = await otherJobs.create('theirs', (await buildWorld(sql, OTHER_ORG)).caller.user.id, {
+                repo: null,
+                executor: null,
+            });
+            for (const id of [randomUUID(), theirs.id]) {
+                const refused = await wait(r.url, parent.token, { requestIds: [id] });
+                expect(refused.data).toMatchObject({ outcome: 'refused', code: 'REQUEST_NOT_FOUND', status: 404 });
+                expect(refused.data.message).toContain(id);
+            }
+            expect(await waitsOf(parent.id)).toEqual([]);
+        });
+
+        it('refuses a request that another task or a person asked with 403, and tells nothing of it', async () => {
+            const r = await rig();
+            const parent = await r.run();
+            const stranger = await r.run();
+            const theirs = await ask(r.url, stranger.token);
+            const persons = (await jobs.create('by a person', r.user, { repo: null, executor: null })).id;
+            const own = await ask(r.url, parent.token);
+            for (const id of [theirs, persons]) {
+                const refused = await wait(r.url, parent.token, { requestIds: [own, id] });
+                expect(refused.data).toMatchObject({ outcome: 'refused', code: 'FORBIDDEN', status: 403 });
+                expect(refused.data.message).toContain(id);
+            }
+            expect(await waitsOf(parent.id)).toEqual([]);
+        });
+
+        it('refuses a later run of a request with 409 and names the request', async () => {
+            const r = await rig();
+            const parent = await r.run();
+            const first = await ask(r.url, parent.token);
+            await finish(first);
+            const later = await call(r.url, parent.token, 'follow_up_task', { jobId: first, command: 'again' });
+            await sql`update job set request_job_id = ${first} where org_id = ${ORG} and id = ${later.data.id}`;
+            const refused = await wait(r.url, parent.token, { requestIds: [later.data.id as string] });
+            expect(refused.data).toMatchObject({ outcome: 'refused', code: 'WAIT_REQUEST_NOT_FIRST', status: 409 });
+            expect(refused.data.message).toContain(first);
+            expect(await waitsOf(parent.id)).toEqual([]);
+        });
+
+        it('the answers came before the wait: they are returned, nothing is stored and no wake follows', async () => {
+            const r = await rig();
+            const parent = await r.run();
+            const [a, b] = [await ask(r.url, parent.token), await ask(r.url, parent.token)];
+            await finish(a);
+            await finish(b, 'failed');
+            expect((await wakesOf(parent.id)).map((w) => w.state)).toEqual(['pending', 'pending']);
+
+            const out = await wait(r.url, parent.token, { requestIds: [b, a] });
+            expect(out.isError, JSON.stringify(out.data)).toBeFalsy();
+            expect(out.data).toMatchObject({
+                result: 'satisfied',
+                mode: 'all',
+                answered: 2,
+                expected: 2,
+                answers: [
+                    { requestId: b, answered: true, status: 'failed' },
+                    { requestId: a, answered: true, status: 'succeeded' },
+                ],
+            });
+            expect(await waitsOf(parent.id)).toEqual([]);
+            // The caller was just told: left pending, the wakes would start it again for what it has read.
+            expect(await wakesOf(parent.id)).toEqual([
+                expect.objectContaining({ state: 'delivered', follow_up_job_id: parent.id }),
+                expect.objectContaining({ state: 'delivered', follow_up_job_id: parent.id }),
+            ]);
+        });
+
+        it('any with one answer there returns at once, and the others still wake', async () => {
+            const r = await rig();
+            const parent = await r.run();
+            const [a, b] = [await ask(r.url, parent.token), await ask(r.url, parent.token)];
+            await finish(a);
+            const out = await wait(r.url, parent.token, { requestIds: [a, b], mode: 'any' });
+            expect(out.data).toMatchObject({
+                result: 'satisfied',
+                answered: 1,
+                expected: 2,
+                answers: [{ answered: true }, { requestId: b, answered: false, status: null }],
+            });
+            expect(await waitsOf(parent.id)).toEqual([]);
+            await finish(b);
+            expect(await wakesOf(parent.id)).toEqual(
+                expect.arrayContaining([
+                    expect.objectContaining({ child_job_id: a, state: 'delivered' }),
+                    expect.objectContaining({ child_job_id: b, state: 'pending' }),
+                ])
+            );
+        });
+
+        it('stores a wait that is not met yet, and tells the caller to end its turn', async () => {
+            const r = await rig();
+            const parent = await r.run();
+            const [a, b] = [await ask(r.url, parent.token), await ask(r.url, parent.token)];
+            await finish(a);
+            const out = await wait(r.url, parent.token, { requestIds: [a, b], timeoutSeconds: 120 });
+            expect(out.data).toMatchObject({ result: 'waiting', mode: 'all', answered: 1, expected: 2 });
+            expect(JSON.stringify((out as { content?: unknown }).content)).toMatch(/end your turn/);
+            const [stored] = await waitsOf(parent.id);
+            expect(stored).toMatchObject({ id: out.data.waitId, state: 'pending', mode: 'all', awaited: [a, b] });
+            expect(stored!.deadline_at.getTime() - stored!.created_at.getTime()).toBe(120_000);
+            // The answered request's wake is left for the run that will be told, not delivered to this one.
+            expect((await wakesOf(parent.id)).map((w) => w.state)).toEqual(['pending']);
+        });
+
+        it('the same call twice leaves one pending wait', async () => {
+            const r = await rig();
+            const parent = await r.run();
+            const [a, b] = [await ask(r.url, parent.token), await ask(r.url, parent.token)];
+            const first = await wait(r.url, parent.token, { requestIds: [a, b] });
+            const again = await wait(r.url, parent.token, { requestIds: [a, b] });
+            expect(first.data.waitId).not.toBe(again.data.waitId);
+            const rows = await waitsOf(parent.id);
+            expect(rows.filter((w) => w.state === 'pending')).toEqual([
+                expect.objectContaining({ id: again.data.waitId }),
+            ]);
+            expect(rows.filter((w) => w.state === 'cancelled')).toEqual([
+                expect.objectContaining({ id: first.data.waitId, cancel_reason: 'replaced' }),
+            ]);
+        });
+
+        it('a new wait of the same request replaces the pending one', async () => {
+            const r = await rig();
+            const parent = await r.run();
+            const [a, b, c] = [
+                await ask(r.url, parent.token),
+                await ask(r.url, parent.token),
+                await ask(r.url, parent.token),
+            ];
+            await wait(r.url, parent.token, { requestIds: [a, b] });
+            const four = await wait(r.url, parent.token, { requestIds: [a, b, c], mode: 'any' });
+            const pending = (await waitsOf(parent.id)).filter((w) => w.state === 'pending');
+            expect(pending).toEqual([
+                expect.objectContaining({ id: four.data.waitId, awaited: [a, b, c], mode: 'any' }),
+            ]);
+        });
+
+        it('a stopped or taken-over caller registers nothing', async () => {
+            const r = await rig();
+            const parent = await r.run();
+            const a = await ask(r.url, parent.token);
+            await sql`update job set claim_seq = claim_seq + 1 where org_id = ${ORG} and id = ${parent.id}`;
+            const taken = await wait(r.url, parent.token, { requestIds: [a] });
+            expect(taken.isError).toBe(true);
+            const other = await r.run();
+            const b = await ask(r.url, other.token);
+            await jobs.stop(other.id, null);
+            expect((await wait(r.url, other.token, { requestIds: [b] })).data).toMatchObject({
+                outcome: 'refused',
+                status: 403,
+            });
+            expect(await sql`select 1 from task_wait where org_id = ${ORG}`).toHaveLength(0);
+        });
+
+        it('a failed read is 503 and stores nothing', async () => {
+            const failing: JobStore = {
+                ...jobs,
+                registerWait: () => Promise.reject(Object.assign(new Error('gone'), { code: 'ECONNRESET' })),
+            };
+            const { url, run } = await rig(failing);
+            const parent = await run();
+            const out = await wait(url, parent.token, { requestIds: [randomUUID()] });
+            expect(out.data).toMatchObject({ outcome: 'inconclusive', reason: expect.stringMatching(/503/) });
+            expect(await waitsOf(parent.id)).toEqual([]);
+        });
+    });
 });
 
 describe.skipIf(!enabled)('a task that has a repository starts subtasks (204)', () => {
     const TOKEN = 'gwt_TASK';
+    const AWAITER = 'gwt_AWAIT';
     const DRIVER = { readOnlyRuns: true, subtasks: true } as const;
 
     async function repositoryTask() {
@@ -1440,6 +1646,12 @@ describe.skipIf(!enabled)('a task that has a repository starts subtasks (204)', 
         const run = await claimed(id);
         const task = { jobId: id, rootJobId: id, claimSeq: run.claimSeq, kind: 'task' as const };
         callers.set(TOKEN, { ...alice, scopes: ['factory:read', 'factory:write'], task });
+        // The same thread read as a coordinator's run: the board judges a wait on the request, not on the tool list.
+        callers.set(AWAITER, {
+            ...alice,
+            scopes: ['factory:read', 'factory:write'],
+            task: { ...task, kind: 'coordinator' as const },
+        });
         return { url, id, run };
     }
     const subtasksOf = (id: string) =>
@@ -1529,6 +1741,14 @@ describe.skipIf(!enabled)('a task that has a repository starts subtasks (204)', 
                 status: 'succeeded',
                 payload: { summary: 'the change reads well' },
             });
+        });
+
+        it('is not waited for with await_children: it ends with this run, wait_task is for it', async () => {
+            const { url, subtask } = await startedWithResult();
+            const refused = await call(url, AWAITER, 'await_children', { requestIds: [subtask] });
+            expect(refused.data).toMatchObject({ outcome: 'refused', code: 'WAIT_REQUEST_SUBTASK', status: 409 });
+            expect(refused.data.message).toMatch(/wait_task/);
+            expect(await sql`select 1 from task_wait where org_id = ${ORG}`).toHaveLength(0);
         });
 
         it('ends with its asker, and its result says so', async () => {

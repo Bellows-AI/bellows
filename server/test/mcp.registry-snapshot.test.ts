@@ -44,6 +44,7 @@ const rows = (): string[] =>
 const EXPECTED: string[] = [
     'answer_question | factory:write | FFFF | 88681098d683 | 16603f19b2ae',
     'archive_task | factory:write | FTTF | 8d0cb9539b48 | f7b3d9825b3e',
+    'await_children | factory:write | FFFF | 1dc56a6d48d0 | a0745d4a3e04',
     'create_attachment_upload | factory:write | FFFF | 8f5a783aa090 | fff71c9bde4b',
     'create_task | factory:write | FFFF | 00d45393d591 | 2ebd99310448',
     'edit_task | factory:write | FFFF | 168c15bf3a98 | b7cd8656b730',

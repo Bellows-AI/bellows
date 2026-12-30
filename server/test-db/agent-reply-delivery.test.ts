@@ -10,6 +10,7 @@ import { readMethods } from '../src/db/jobs/job-store-reads.js';
 import { runControlMethods } from '../src/db/jobs/job-store-run-control.js';
 import { followUpInTx, threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js';
 import { titleMethods } from '../src/db/jobs/job-store-title.js';
+import { waitMethods } from '../src/db/jobs/job-store-waits.js';
 import { workerMethods } from '../src/db/jobs/job-store-worker.js';
 import { startOrchestrationWakes } from '../src/orchestration/wake-loop.js';
 import { createStopCascadeStore } from '../src/orchestration/stop-cascade.js';
@@ -33,7 +34,16 @@ vi.mock('../src/db/jobs/job-store-thread-actions.js', async (importOriginal) => 
 });
 
 const jobStoreOf = (deps: CreateJobStoreDeps) =>
-    jobSlices(deps, claimMethods, readMethods, runControlMethods, threadActionMethods, titleMethods, workerMethods);
+    jobSlices(
+        deps,
+        claimMethods,
+        readMethods,
+        runControlMethods,
+        threadActionMethods,
+        titleMethods,
+        waitMethods,
+        workerMethods
+    );
 
 /** Delivery of agent replies: the real store and comment client against a fake GitHub, on an injected clock. */
 const enabled = Boolean(process.env.DATABASE_URL);
@@ -855,6 +865,65 @@ describe.skipIf(!enabled)('orchestration wakes — database', () => {
         await wakes.deliver(1);
         expect((await wakeRows(other))[0]!.state).toBe('delivered');
         await stopping.commit();
+    });
+});
+
+describe.skipIf(!enabled)('durable waits — database', () => {
+    /** A request the coordinator `p` asked of a new task: the board counts only these. */
+    async function asked(p: string): Promise<string> {
+        const c = await create(p);
+        await sql`update job set request_parent_root_job_id = ${p} where org_id = ${ORG} and id = ${c}`;
+        return c;
+    }
+    /** Claims queued rows until `id` is running: a run that may register a wait under the claim it holds. */
+    async function running(id: string) {
+        for (;;) {
+            const claim = await jobs.claim(WORKER, 300);
+            if (!claim) throw new Error(`${id} was not claimable`);
+            if (claim.id === id) return claim;
+        }
+    }
+    const resultOf = async (id: string) =>
+        sql<{ job_id: string }[]>`select job_id from request_result where org_id = ${ORG} and request_job_id = ${id}`;
+    const pendingOf = (root: string) =>
+        sql<{ id: string; request_job_id: string }[]>`
+            select id, request_job_id from task_wait
+            where org_id = ${ORG} and parent_root_job_id = ${root} and state = 'pending' order by created_at`;
+
+    it('a person’s follow-up that registers its own wait leaves the first request’s wait and answer intact', async () => {
+        const p = await create();
+        const first = await running(p);
+        const c1 = await asked(p);
+        const w1 = await jobs.registerWait({
+            claim: { jobId: p, claimSeq: Number(first.claimSeq) },
+            requestIds: [c1],
+            mode: 'all',
+            timeoutSeconds: 3600,
+        });
+        expect(w1.result).toBe('waiting');
+        await jobs.complete(p, first.leaseToken, succeeded);
+        // The run that only registered the wait is not the answer of its request.
+        expect(await resultOf(p)).toEqual([]);
+
+        const f = await jobs.createFollowUp(p, 'another thing', USER.id);
+        if (typeof f === 'string') throw new Error(f);
+        const second = await running(f.id);
+        const c2 = await asked(p);
+        const w2 = await jobs.registerWait({
+            claim: { jobId: f.id, claimSeq: Number(second.claimSeq) },
+            requestIds: [c2],
+            mode: 'all',
+            timeoutSeconds: 3600,
+        });
+        expect(w2.result).toBe('waiting');
+        await jobs.complete(f.id, second.leaseToken, succeeded);
+
+        expect(await pendingOf(p)).toEqual([
+            expect.objectContaining({ request_job_id: p }),
+            expect.objectContaining({ request_job_id: f.id }),
+        ]);
+        expect(await resultOf(p)).toEqual([]);
+        expect(await resultOf(f.id)).toEqual([]);
     });
 });
 

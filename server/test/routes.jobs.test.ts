@@ -646,6 +646,9 @@ function stubStore(
         async submitResultLeased() {
             throw new Error('submitResultLeased is not stubbed: routes.artifact-versions.test.ts covers it');
         },
+        async registerWait() {
+            throw new Error('registerWait is not stubbed: the database suites cover it');
+        },
         async waitForSettle(id, timeoutMs) {
             boom();
             stub.waits.push({ id, timeoutMs });
