@@ -6,8 +6,8 @@
 # U1 to U4 and U11 were answered by the owner's own statement of the feature and not asked again.
 format: 1
 id: task-delegation
-revision: 13
-review: approved
+revision: 14
+review: pending
 origin: >-
   A running task without a repository can start and steer other tasks, and any task of the organization can be stopped
   that way. A task with a repository cannot ask another one for a review. Saved agents are kept out only because each
@@ -78,6 +78,13 @@ inputs:
       above it, so that no stop and no claim can come between it and the write. The values mean what they mean for
       attempt.seen, and ended is also a run during which a task above was stopped or archived, before the cascade
       reached it.
+  - id: org.delegation
+    type: enum
+    values: [on, off, unreadable]
+    meaning: >-
+      The organization's setting for task delegation, which an administrator changes. on: a repository-free task may call
+      the board. off: it may not. unreadable: the read failed or answered something that proves nothing, or the
+      organization has no row. It is read in the same lookup as the attempt, so a failure of either fails both.
   - id: attempt.kind
     type: enum
     values: [turn, review, replay]
@@ -193,7 +200,12 @@ events:
     changes: [attempt.seen, attempt.at_commit, user.allowed]
   - id: board_unreadable
     meaning: The database does not answer, or answers something that proves nothing.
-    changes: [attempt.seen, attempt.at_commit, call.target, above.stop, above.archive, asker.run, subtree.state]
+    changes: [attempt.seen, attempt.at_commit, org.delegation, call.target, above.stop, above.archive, asker.run, subtree.state]
+  - id: delegation_changed
+    meaning: >-
+      An administrator turns delegation off or on. A call the gate admitted just before may still write, and tasks that are
+      already running go on: the setting is not a stop.
+    changes: [org.delegation]
   - id: asker_ended
     meaning: The run that asked for a subtask ends without a stop.
     changes: [asker.run]
@@ -325,8 +337,18 @@ guarantees:
   - id: R7
     statement: The gate SHALL admit a live coordinator or task that is no review.
     sources: [S1, U10, U13]
-    when: { call.door: mcp, attempt.seen: live, root.role: [coordinator, task], attempt.kind: [turn, replay] }
+    when: { call.door: mcp, attempt.seen: live, org.delegation: on, root.role: [coordinator, task], attempt.kind: [turn, replay] }
     must: admit
+  - id: R49
+    statement: The gate SHALL NOT admit a coordinator or a task while its organization has delegation off, and SHALL refuse it for good.
+    sources: U10
+    when: { call.door: mcp, attempt.seen: live, org.delegation: off, root.role: [coordinator, task], attempt.kind: [turn, replay] }
+    must: refuse_token
+  - id: R50
+    statement: The gate SHALL NOT refuse for good while the setting could not be read.
+    sources: [S4, S6, S8]
+    when: { call.door: mcp, org.delegation: unreadable }
+    must: ask_retry
   - id: R8
     statement: The board SHALL NOT perform a write for a replay.
     sources: [S5, U3]
@@ -369,10 +391,10 @@ guarantees:
     when: { caller.kind: person, user.allowed: true }
     must: perform
   - id: R16
-    statement: A coordinator or a task whose runner was lost SHALL eventually be admitted again, through its next attempt, unless it was stopped, removed or has no attempts left or its user left the organization.
+    statement: A coordinator or a task, of an organization that allows delegation, whose runner was lost SHALL eventually be admitted again, through its next attempt, unless it was stopped, removed or has no attempts left or its user left the organization.
     sources: S8
     assumes: A2
-    when: { call.door: mcp, attempt.seen: moving, root.role: [coordinator, task], attempt.kind: turn }
+    when: { call.door: mcp, attempt.seen: moving, org.delegation: on, root.role: [coordinator, task], attempt.kind: turn }
     eventually: admit
   - id: R17
     statement: The board SHALL let a coordinator or a task follow up, stop and retry a task of its subtree.
@@ -553,7 +575,7 @@ scenarios:
   - id: R2.S1
     name: A stopped coordinator calls with the token it still holds
     after: attempt_stopped
-    when: { call.door: mcp, attempt.seen: ended }
+    when: { call.door: mcp, attempt.seen: ended, org.delegation: [on, off] }
     then: refuse_token
   - id: R3.S1
     name: The coordinator calls while its lease is moving to another driver
@@ -562,25 +584,35 @@ scenarios:
     then: ask_retry
   - id: R5.S1
     name: A saved agent started by a comment tries to start a task
-    when: { call.door: mcp, attempt.seen: live, root.role: agent }
+    when: { call.door: mcp, attempt.seen: live, root.role: agent, org.delegation: [on, off] }
     then: refuse_token
   - id: R5.S2
     name: A reviewing subtask tries to start a subtask of its own
-    when: { call.door: mcp, attempt.seen: live, root.role: subtask }
+    when: { call.door: mcp, attempt.seen: live, root.role: subtask, org.delegation: [on, off] }
     then: refuse_token
   - id: R6.S1
     name: A reviewer of a repository-free task calls the board
-    when: { call.door: mcp, attempt.seen: live, root.role: coordinator, attempt.kind: review }
+    when: { call.door: mcp, attempt.seen: live, root.role: coordinator, attempt.kind: review, org.delegation: [on, off] }
     then: refuse_token
   - id: R6.S2
     name: A reviewer of a replayed task reads the board
-    when: { call.door: mcp, attempt.seen: live, root.role: task, attempt.kind: review }
+    when: { call.door: mcp, attempt.seen: live, root.role: task, attempt.kind: review, org.delegation: [on, off] }
     then: refuse_token
   - id: R7.S1
     name: The next attempt of a coordinator calls after a takeover
     after: [runner_lost, taken_over]
-    when: { call.door: mcp, attempt.seen: live, root.role: [coordinator, task], attempt.kind: turn }
+    when: { call.door: mcp, attempt.seen: live, org.delegation: on, root.role: [coordinator, task], attempt.kind: turn }
     then: admit
+  - id: R49.S1
+    name: An administrator turns delegation off while a coordinator runs, and it calls again
+    after: delegation_changed
+    when: { call.door: mcp, attempt.seen: live, org.delegation: off, root.role: coordinator, attempt.kind: turn }
+    then: refuse_token
+  - id: R50.S1
+    name: The database fails while the gate reads the organization's setting
+    after: board_unreadable
+    when: { call.door: mcp, attempt.seen: live, org.delegation: unreadable, root.role: coordinator, attempt.kind: turn }
+    then: ask_retry
   - id: R8.S1
     name: A replayed coordinator repeats the create of the original run
     when: { caller.kind: [coordinator, task], attempt.kind: replay, call.kind: create }
@@ -773,29 +805,39 @@ decisions:
     because: R1
   - id: D2
     by: gate
-    when: { call.door: mcp, attempt.seen: [moving, unreadable] }
+    when: { call.door: mcp, attempt.seen: [moving, unreadable], org.delegation: [on, off] }
     then: ask_retry
     because: [R2, R3]
   - id: D3
     by: gate
-    when: { call.door: mcp, attempt.seen: ended }
+    when: { call.door: mcp, attempt.seen: ended, org.delegation: [on, off] }
     then: refuse_token
     because: R2
   - id: D5
     by: gate
-    when: { call.door: mcp, attempt.seen: live, root.role: [agent, subtask] }
+    when: { call.door: mcp, attempt.seen: live, org.delegation: [on, off], root.role: [agent, subtask] }
     then: refuse_token
     because: R5
   - id: D6
     by: gate
-    when: { call.door: mcp, attempt.seen: live, root.role: [coordinator, task], attempt.kind: review }
+    when: { call.door: mcp, attempt.seen: live, org.delegation: [on, off], root.role: [coordinator, task], attempt.kind: review }
     then: refuse_token
     because: R6
   - id: D7
     by: gate
-    when: { call.door: mcp, attempt.seen: live, root.role: [coordinator, task], attempt.kind: [turn, replay] }
+    when: { call.door: mcp, attempt.seen: live, org.delegation: on, root.role: [coordinator, task], attempt.kind: [turn, replay] }
     then: admit
     because: R7
+  - id: D69
+    by: gate
+    when: { call.door: mcp, attempt.seen: live, org.delegation: off, root.role: [coordinator, task], attempt.kind: [turn, replay] }
+    then: refuse_token
+    because: R49
+  - id: D70
+    by: gate
+    when: { call.door: mcp, org.delegation: unreadable }
+    then: ask_retry
+    because: R50
   - id: D8
     by: board
     when: { caller.kind: person, user.allowed: true }
@@ -1158,7 +1200,7 @@ unknowns:
       - No setting, as today.
       - A setting for administrators, on by default.
       - A setting for administrators, off by default.
-    decided: No setting, as today. A setting for administrators is a separate follow-up.
+    decided: A setting for administrators, on by default, so that an upgrade changes nothing. It was first left out and asked for as a follow-up.
   - id: U11
     question: Do these rules change what a person may do over MCP?
     today: No. A person's grant is judged by its scopes, the route's role and the person's own rights.

@@ -1,5 +1,6 @@
 import type { BoardJob, ConnectionOutcome } from './board/board.js';
 import type { ClaimAttachment } from './board/board-attachments.js';
+import { JSON_CONTENT_TYPE } from './http.js';
 import { attachmentsDir } from './task-volume.js';
 
 const CONTINUATION_LEAD =
@@ -34,6 +35,7 @@ const EXTENSIONS: Readonly<Record<string, string>> = {
     'application/vnd.openxmlformats-officedocument.wordprocessingml.document': '.docx',
     'text/plain': '.txt',
     'text/markdown': '.md',
+    [JSON_CONTENT_TYPE]: '.json',
     'text/csv': '.csv',
 };
 

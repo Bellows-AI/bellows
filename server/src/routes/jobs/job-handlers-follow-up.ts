@@ -48,13 +48,14 @@ export async function handleFollowUp(orgs: OrgRegistry, request: FastifyRequest,
 
     const refs = taskRefsOf(reply, fields);
     if (!refs) return reply;
-    const { connectionIds, attachmentIds } = refs;
+    const { connectionIds, attachmentIds, artifactIds } = refs;
 
     const fingerprint = {
         id,
         command: commandResult.value,
         connections: fields.connections,
         attachments: fields.attachments,
+        artifacts: fields.artifacts,
         model: model.value,
     };
     const idempotency = idempotencyOf(request, reply, 'follow-up', fingerprint);
@@ -74,7 +75,8 @@ export async function handleFollowUp(orgs: OrgRegistry, request: FastifyRequest,
                 admin,
                 attachmentIds,
                 model.value,
-                callerClaimOf(request)
+                callerClaimOf(request),
+                artifactIds
             )
     );
     if (!created.ok) return reply;

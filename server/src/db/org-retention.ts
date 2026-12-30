@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { Fragment, Sql, TransactionSql } from 'postgres';
 import { LIST_LIMIT, type ObjectStore } from '../artifacts/object-store.js';
 import { startIntervalLoop } from '../interval-loop.js';
+import { removingVersionsInTx } from './artifact-grant-store.js';
 import { recordAudit } from './audit-log.js';
 import { lockThreadInTx } from './connection-bindings.js';
 import { terminalFragment } from './jobs/job-store-sql-fragments.js';
@@ -247,26 +248,73 @@ async function stampEligible(pass: OrgPass, days: number): Promise<void> {
     const bound = deps.threadsPerPass ?? THREADS_PER_PASS;
     const cutoff = cutoffOf(sql, days);
     // A thread's newest finish is never before its root's creation, so only roots created before the cutoff qualify.
+    // The subtree condition sits before the limit: a tree held by a task below (unsettled, or stamped by another unit)
+    // takes no place, or a bound's worth of them would be chosen on every pass and no later task would ever expire.
+    // The locked re-check in `stampSubtree` still decides.
     const roots = await sql<{ id: string }[]>`
         select r.id from job r
         where r.org_id = ${orgId} and r.root_job_id = r.id and r.review_of is null and r.created_at < ${cutoff}
           and not exists (select 1 from thread_expiry e where e.org_id = r.org_id and e.root_job_id = r.id)
           and ${settledBefore(sql, orgId, sql`r.id`, cutoff)}
+          and not exists (
+              with recursive below (id) as (
+                  select j.id from job j
+                  where j.org_id = ${orgId} and j.orchestrator_root_job_id = r.id and j.id = j.root_job_id
+                  union
+                  select j.id from below b join job j on j.org_id = ${orgId} and j.orchestrator_root_job_id = b.id
+                  where j.id = j.root_job_id
+              )
+              select 1 from below b
+              where exists (select 1 from thread_expiry e where e.org_id = ${orgId} and e.root_job_id = b.id)
+                 or not ${settledBefore(sql, orgId, sql`b.id`, cutoff)}
+          )
         order by r.created_at, r.id limit ${bound}
     `;
     for (const { id } of roots) {
         if (pass.expired()) return;
-        const stamped = await fencedStep(pass, async (ftx, window) => {
-            if ((await lockStampedRoots(ftx, orgId, [id])).length !== 1) return false;
-            const [still] = await ftx<{ ok: boolean }[]>`
-                select ${settledBefore(ftx, orgId, ftx`${id}::uuid`, window.cutoff)} as ok
-            `;
-            if (still?.ok !== true) return false;
-            await stampInTx(ftx, orgId, [id], `thread:${id}`);
-            return true;
-        });
+        const stamped = await fencedStep(pass, (ftx, window) => stampSubtree(ftx, orgId, id, window.cutoff));
         if (stamped) counts.stamped += 1;
     }
+}
+
+/** The thread roots of `top` and every task below it (`orchestrator_root_job_id`), ascending; a list without `top` is a broken read. */
+async function subtreeOf(tx: TransactionSql, orgId: string, top: string): Promise<string[]> {
+    const rows = await tx<{ id: string }[]>`
+        with recursive subtree (id) as (
+            select id from job where org_id = ${orgId} and id = ${top} and id = root_job_id
+            union
+            select j.id from subtree s join job j on j.org_id = ${orgId} and j.orchestrator_root_job_id = s.id
+            where j.id = j.root_job_id
+        )
+        select id::text as id from subtree order by id
+    `;
+    if (!rows.some((row) => row.id === top)) throw new Error('subtree read without its root');
+    return rows.map((row) => row.id);
+}
+
+/**
+ * A unit is a root and everything below it, judged and stamped in this one transaction, before any object is touched.
+ * The subtree is listed, every root locked in ascending order, and listed again: a changed set stamps nothing. Every
+ * root must be settled before `cutoff` (an archived, running, waiting or recent one keeps the whole unit) and none may
+ * carry a stamp of another unit: that one is finished first. Every root of the unit gets the unit `thread:<top>`.
+ */
+async function stampSubtree(ftx: FencedTx, orgId: string, top: string, cutoff: Fragment): Promise<boolean> {
+    const listed = await subtreeOf(ftx, orgId, top);
+    const locked = await lockStampedRoots(ftx, orgId, listed);
+    if (locked.length !== listed.length) return false;
+    const again = await subtreeOf(ftx, orgId, top);
+    if (again.length !== listed.length || again.some((id, at) => id !== listed[at])) return false;
+    const [judged] = await ftx<{ n: number; ok: boolean | null }[]>`
+        select count(*)::int as n, bool_and(${settledBefore(ftx, orgId, ftx`r.id`, cutoff)}) as ok
+        from job r where r.org_id = ${orgId} and r.id = any(${listed}::uuid[])
+    `;
+    if (judged?.n !== listed.length || judged.ok !== true) return false;
+    const [foreign] = await ftx`
+        select 1 from thread_expiry e where e.org_id = ${orgId} and e.root_job_id = any(${listed}::uuid[]) limit 1
+    `;
+    if (foreign) return false;
+    await stampInTx(ftx, orgId, listed, `thread:${top}`);
+    return true;
 }
 
 interface Unit {
@@ -356,14 +404,32 @@ async function expireObjects(pass: OrgPass, unit: Unit, jobIds: readonly string[
     return null;
 }
 
-/** Every thread root of the unit (not its reviews) is settled before `cutoff`; false when one is not. */
+/**
+ * The unit still stands as judged: every thread root of it (not its reviews) is settled before `cutoff`, and no task
+ * below one of them is outside the unit. False revives it. Only a confirmed answer decides: no row, a null verdict or
+ * a malformed count throws and destroys nothing; no root left at all (a row step that committed before its stamp was
+ * marked) is nothing to keep.
+ */
 async function unitSettled(sql: Sql | TransactionSql, orgId: string, unit: Unit, cutoff: Fragment): Promise<boolean> {
-    const [row] = await sql<{ ok: boolean | null }[]>`
-        select bool_and(${settledBefore(sql, orgId, sql`r.id`, cutoff)}) as ok
+    const [row] = await sql<{ n: number | null; ok: boolean | null }[]>`
+        select count(*)::int as n, bool_and(${settledBefore(sql, orgId, sql`r.id`, cutoff)}) as ok
         from job r where r.org_id = ${orgId} and r.id = any(${unit.roots}::uuid[]) and r.review_of is null
     `;
-    // No thread root left (a row step that committed before its stamp was marked) is nothing to keep.
-    return row?.ok !== false;
+    if (typeof row?.n !== 'number') throw new Error('unconfirmed unit read');
+    if (row.n === 0) return true;
+    if (typeof row.ok !== 'boolean') throw new Error('unconfirmed unit read');
+    if (!row.ok) return false;
+    const [outside] = await sql<{ n: number }[]>`
+        with recursive below (id) as (
+            select id from job where org_id = ${orgId} and id = any(${unit.roots}::uuid[]) and review_of is null
+            union
+            select j.id from below b join job j on j.org_id = ${orgId} and j.orchestrator_root_job_id = b.id
+            where j.id = j.root_job_id
+        )
+        select count(*)::int as n from below where id <> all(${unit.roots}::uuid[])
+    `;
+    if (typeof outside?.n !== 'number') throw new Error('unconfirmed unit read');
+    return outside.n === 0;
 }
 
 /**
@@ -395,22 +461,60 @@ async function lockUnitThreads(tx: TransactionSql, orgId: string, unit: Unit): P
         `;
         if (still?.ok !== true) throw new ThreadRefusedError();
     }
-    return roots;
+    return deepestFirst(tx, orgId, unit, roots);
 }
+
+/** `roots` ordered by depth in the unit's tree, the deepest first, so no row is removed while a task below it stays. */
+async function deepestFirst(
+    tx: TransactionSql,
+    orgId: string,
+    unit: Unit,
+    roots: readonly string[]
+): Promise<string[]> {
+    const rows = await tx<{ id: string }[]>`
+        with recursive tree (id, depth) as (
+            select id, 0 from job
+            where org_id = ${orgId} and id = any(${unit.roots}::uuid[]) and review_of is null
+              and (orchestrator_root_job_id is null or orchestrator_root_job_id <> all(${unit.roots}::uuid[]))
+            union
+            select j.id, t.depth + 1 from tree t join job j on j.org_id = ${orgId} and j.orchestrator_root_job_id = t.id
+            where j.id = j.root_job_id and j.id = any(${unit.roots}::uuid[])
+        )
+        select id::text as id from tree order by depth desc, id
+    `;
+    const ordered = rows.map((row) => row.id).filter((id) => roots.includes(id));
+    return [...ordered, ...roots.filter((id) => !ordered.includes(id))];
+}
+
+const logOf = (deps: OrgRetentionDeps) => deps.log ?? ((line: string) => logger('org-retention').info(line));
 
 /** The Remove path refused a stamped thread, or one is no longer settled: the whole row step rolls back. */
 class ThreadRefusedError extends Error {}
 
 /** Step 3c: the unit's rows, in one fenced step under its locks. Past the deletion start, so no window re-check. */
 async function expireRows(pass: OrgPass, unit: Unit): Promise<RetentionError | null> {
-    const { orgId } = pass;
+    const { deps, orgId } = pass;
+    let cleared = 0;
     const step = fencedStep(pass, async (ftx) => {
         const roots = await lockUnitThreads(ftx, orgId, unit);
-        const jobIds = await unitJobIds(ftx, orgId, unit.roots);
-        for (const root of roots) {
-            const removed = await removeLockedThreadInTx(ftx, { orgId, prs: undefined }, root, null);
-            if (typeof removed === 'string' && removed !== 'missing') throw new ThreadRefusedError();
+        // Only a unit whose deletion an older board began can have a task below it outside the unit: this code judges
+        // the whole tree before the deletion starts and nothing is added after the stamp. It may only be finished.
+        if (unit.deleting) {
+            const freed = await ftx`
+                update job set orchestrator_root_job_id = null
+                where org_id = ${orgId} and orchestrator_root_job_id = any(${unit.roots}::uuid[])
+                  and id <> all(${unit.roots}::uuid[])
+            `;
+            cleared = freed.count;
         }
+        const jobIds = await unitJobIds(ftx, orgId, unit.roots);
+        // The versions of every thread of the unit are locked once, after the removals (artifact-grant-store.ts).
+        await removingVersionsInTx(ftx, orgId, roots, async () => {
+            for (const root of roots) {
+                const removed = await removeLockedThreadInTx(ftx, { orgId, prs: undefined }, root, null);
+                if (typeof removed === 'string' && removed !== 'missing') throw new ThreadRefusedError();
+            }
+        });
         const stamped = ftx`${unit.roots}::uuid[]`;
         await ftx`delete from artifact_chunk where org_id = ${orgId} and job_id = any(${jobIds})`;
         await ftx`delete from artifact_manifest where org_id = ${orgId} and job_id = any(${jobIds})`;
@@ -423,13 +527,23 @@ async function expireRows(pass: OrgPass, unit: Unit): Promise<RetentionError | n
         `;
         return null;
     });
-    return step.catch((e: unknown) => {
-        if (e instanceof ThreadRefusedError) return 'thread-refused' as const;
-        throw e;
-    });
+    return step.then(
+        (result) => {
+            if (cleared > 0)
+                logOf(deps)(`[retention] ${JSON.stringify({ event: 'retention.links_cleared', cleared })}`);
+            return result;
+        },
+        (e: unknown) => {
+            if (e instanceof ThreadRefusedError) return 'thread-refused' as const;
+            throw e;
+        }
+    );
 }
 
-/** Step 3: each stamped unit whose writes have drained, in stamp order, up to the bound. */
+/**
+ * Step 3: each stamped unit whose writes have drained, in stamp order, up to the bound. A unit that keeps failing
+ * (`attempts`) goes behind the others, so a bound's worth of them never holds the places of every later unit.
+ */
 async function expireStamped(pass: OrgPass, days: number | null): Promise<void> {
     const { deps, orgId, counts } = pass;
     const drainSecs = (deps.writeDrainMs ?? OBJECT_WRITE_DRAIN_MS) / MS_PER_SECOND;
@@ -438,7 +552,7 @@ async function expireStamped(pass: OrgPass, days: number | null): Promise<void> 
                bool_and(now() >= stamped_at + make_interval(secs => ${drainSecs})) as drained,
                bool_or(deleting_at is not null) as deleting
         from thread_expiry where org_id = ${orgId} and rows_deleted_at is null
-        group by unit order by min(stamped_at), unit limit ${deps.threadsPerPass ?? THREADS_PER_PASS}
+        group by unit order by max(attempts), min(stamped_at), unit limit ${deps.threadsPerPass ?? THREADS_PER_PASS}
     `;
     for (const unit of units) {
         if (pass.expired()) {
@@ -613,7 +727,7 @@ async function retainOrg(
 
 /** One pass over every active org, least recently served first; never throws for one org's failure. */
 export async function runRetentionPass(deps: OrgRetentionDeps, signal?: AbortSignal): Promise<void> {
-    const log = deps.log ?? ((line: string) => logger('org-retention').info(line));
+    const log = logOf(deps);
     const until = Date.now() + (deps.passMs ?? RETENTION_PASS_MS);
     const expired = () => signal?.aborted === true || Date.now() > until;
     // The pass reads absence: under the request role a missing setting reads no rows, so it never runs there.

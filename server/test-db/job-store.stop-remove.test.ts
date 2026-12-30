@@ -199,6 +199,17 @@ describe.skipIf(!enabled)('removing a task', () => {
         expect(await store.claimReclaim('w1', LEASE_SECONDS)).toBeNull();
     });
 
+    it('refuses while a task it started stays, deleting nothing', async () => {
+        const root = await craft({ status: 'succeeded' });
+        const child = await craft({ status: 'succeeded' });
+        await sql`update job set orchestrator_root_job_id = ${root} where org_id = ${ORG} and id = ${child}`;
+
+        expect(await store.removeThread(root, null)).toBe('conflict');
+
+        expect(await store.thread(root)).not.toBeNull();
+        expect(await store.thread(child)).not.toBeNull();
+    });
+
     it('also notices a running FOLLOW-UP when asked about the root', async () => {
         const root = await craft({ status: 'succeeded' });
         await craft({ parent: root, status: 'running', lease: 'live' });

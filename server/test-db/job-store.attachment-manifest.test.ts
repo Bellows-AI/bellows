@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Sql } from 'postgres';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { publishArtifactVersion } from '../src/db/artifact-version-store.js';
 import { effectiveAttachments } from '../src/db/jobs/job-store-attachments.js';
 import { reviewRefOf, reviewMethods } from '../src/db/jobs/job-store-reviews.js';
 import { insertWorkflowSuccessor } from '../src/db/jobs/job-store-rows.js';
@@ -15,7 +16,7 @@ import { jobSlices } from './job-slices.js';
 import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
 import { claimMethods } from '../src/db/jobs/job-store-claim.js';
 import { replayMethods } from '../src/db/jobs/job-store-replays.js';
-import { threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js';
+import { followUpInTx, threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js';
 import { titleMethods } from '../src/db/jobs/job-store-title.js';
 import { workerMethods } from '../src/db/jobs/job-store-worker.js';
 
@@ -104,6 +105,37 @@ const followUp = async (rootId: string, files: { id: string }[]) =>
             [],
             undefined,
             files.map((f) => f.id)
+        )
+    );
+
+/** A published version of `name`, made by a plain root that ran and finished. */
+const version = async (name: string, body = '# text') => {
+    const producer = unwrap(await store.create('produce', ALICE.id, { repo: 'acme/web', executor: null }));
+    await finish(await claimNext());
+    return publishArtifactVersion(sql, {
+        orgId: ORG,
+        producerJobId: producer.id,
+        name,
+        mediaType: 'text/markdown',
+        body,
+    });
+};
+
+const artifactIdsOf = (claim: { attachments: { id: string }[] }) => claim.attachments.map((file) => file.id);
+
+const followUpNaming = async (parent: string, versions: { id: string }[], by = ALICE.id) =>
+    unwrap(
+        await store.createFollowUp(
+            parent,
+            'again',
+            by,
+            undefined,
+            [],
+            undefined,
+            [],
+            null,
+            undefined,
+            versions.map((v) => v.id)
         )
     );
 
@@ -409,5 +441,144 @@ describe.runIf(enabled)('replay claim', () => {
 
         expect(await isReplay(replayReview.id)).toBe(true);
         expect(await isReplay(ordinaryReview.id)).toBe(false);
+    });
+
+    it('hands a follow-up on a replay what it names, not the source’s, and a review of it the same', async () => {
+        const [one, two] = [await version('one'), await version('two')];
+        const source = unwrap(
+            await store.create('work', ALICE.id, { repo: 'acme/web', executor: null, artifactIds: [one.id] })
+        );
+        await recordStart(sql, ORG, source.id, SHA_A);
+        await finish(await claimNext());
+        await startReplayOf(source);
+        const replayClaim = await claimNext();
+        expect(artifactIdsOf(replayClaim)).toEqual([one.id]);
+        await finish(replayClaim);
+
+        const next = await followUpNaming(replayClaim.id, [two], BOB.id);
+        const claim = await claimNext();
+        expect(claim.id).toBe(next.id);
+        expect(artifactIdsOf(claim)).toEqual([two.id]);
+        const review = await reviewOf(claim.id, claim, 'k-artifacts');
+        expect(artifactIdsOf(review)).toEqual([two.id]);
+        await store.complete(review.id, review.leaseToken, { status: 'succeeded', exitCode: 0, output: 'ok' });
+        await finish(claim);
+    });
+
+    it('keeps a queued replay’s versions when its source and the producer both expire', async () => {
+        const one = await version('one', '# kept');
+        const source = unwrap(
+            await store.create('work', ALICE.id, { repo: 'acme/web', executor: null, artifactIds: [one.id] })
+        );
+        await recordStart(sql, ORG, source.id, SHA_A);
+        await finish(await claimNext());
+        const replay = await startReplayOf(source);
+
+        await store.removeThread(source.id, null);
+        await store.removeThread(one.producerRootJobId, null);
+
+        const claim = await claimNext();
+        expect(claim.id).toBe(replay.id);
+        expect(artifactIdsOf(claim)).toEqual([one.id]);
+        const [row] = await sql<
+            { body: string }[]
+        >`select body from artifact_version where org_id = ${ORG} and id = ${one.id}`;
+        expect(row?.body).toBe('# kept');
+        await finish(claim);
+    });
+
+    it('a replay whose copy of the grants fails leaves no run behind', async () => {
+        const one = await version('one');
+        const source = unwrap(
+            await store.create('work', ALICE.id, { repo: 'acme/web', executor: null, artifactIds: [one.id] })
+        );
+        await recordStart(sql, ORG, source.id, SHA_A);
+        await finish(await claimNext());
+        const count = async () =>
+            (await sql<{ n: number }[]>`select count(*)::int as n from job where org_id = ${ORG}`)[0]!.n;
+        const before = await count();
+        await sql`create or replace function artifact_grant_copy_fails() returns trigger language plpgsql as
+            $$ begin raise exception 'copy refused'; end; $$`;
+        await sql`create trigger artifact_grant_copy_fails before insert on artifact_grant
+            for each row execute function artifact_grant_copy_fails()`;
+        try {
+            await expect(
+                store.createReplay(
+                    { source: source.id, requesterId: BOB.id, overrides: {} },
+                    readersAnswering(null, null)
+                )
+            ).rejects.toThrow(/copy refused/);
+            expect(await count()).toBe(before);
+        } finally {
+            await sql`drop trigger artifact_grant_copy_fails on artifact_grant`;
+        }
+    });
+});
+
+describe.runIf(enabled)('published artifact versions in the claim', () => {
+    it('a claim lists only its own request’s versions', async () => {
+        const [one, two] = [await version('one'), await version('two')];
+        const root = unwrap(
+            await store.create('work', ALICE.id, { repo: 'acme/web', executor: null, artifactIds: [one.id] })
+        );
+        const first = await claimNext();
+        expect(first.id).toBe(root.id);
+        expect(first.attachments).toEqual([
+            expect.objectContaining({ id: one.id, name: 'one v1', mediaType: 'text/markdown', sha256: one.sha256 }),
+        ]);
+        await finish(first);
+
+        const next = await followUpNaming(root.id, [two]);
+        const claim = await claimNext();
+        expect(claim.id).toBe(next.id);
+        expect(artifactIdsOf(claim)).toEqual([two.id]);
+        await finish(claim);
+    });
+
+    it('a wake keeps the versions of the request it continues', async () => {
+        const one = await version('one');
+        const root = unwrap(
+            await store.create('work', ALICE.id, { repo: 'acme/web', executor: null, artifactIds: [one.id] })
+        );
+        await finish(await claimNext());
+        const woken = unwrap(
+            await sql.begin((tx) =>
+                followUpInTx(tx, {
+                    orgId: ORG,
+                    parentId: root.id,
+                    command: 'carry on',
+                    createdBy: ALICE.id,
+                    continuation: true,
+                })
+            )
+        );
+        const claim = await claimNext();
+        expect(claim.id).toBe(woken.id);
+        expect(artifactIdsOf(claim)).toEqual([one.id]);
+        await finish(claim);
+    });
+
+    it('a retry holds the versions of the request it repeats, after a create and after a follow-up', async () => {
+        const [one, two] = [await version('one'), await version('two')];
+        const root = unwrap(
+            await store.create('work', ALICE.id, { repo: 'acme/web', executor: null, artifactIds: [one.id] })
+        );
+        const failed = await claimNext();
+        await store.complete(failed.id, failed.leaseToken, { status: 'failed', exitCode: 1, output: 'no' });
+        const retry = unwrap(await store.createRetry(root.id, ALICE.id));
+        const again = await claimNext();
+        expect(again.id).toBe(retry.id);
+        expect(artifactIdsOf(again)).toEqual([one.id]);
+        await finish(again);
+
+        const next = await followUpNaming(root.id, [two]);
+        const second = await claimNext();
+        expect(second.id).toBe(next.id);
+        await store.complete(second.id, second.leaseToken, { status: 'failed', exitCode: 1, output: 'no' });
+        const secondRetry = unwrap(await store.createRetry(next.id, ALICE.id));
+        const last = await claimNext();
+        expect(last.id).toBe(secondRetry.id);
+        expect(artifactIdsOf(last)).toEqual([two.id]);
+        await finish(last);
     });
 });

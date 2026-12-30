@@ -4,7 +4,7 @@ import type { AttachmentStore } from '../src/attachments/attachment-store.js';
 import type { OrgRegistry } from '../src/orgs.js';
 import type { JobActionStore } from '../src/db/jobs/job-store-action-types.js';
 import type { JobReadStore } from '../src/db/jobs/job-store-reads.js';
-import { OrchestrationLimitError } from '../src/db/jobs/job-store-orchestration.js';
+import { OrchestrationLimitError, ParentExpiringError } from '../src/db/jobs/job-store-orchestration.js';
 import { PlanLimitError } from '../src/db/plan-limits.js';
 import { orchestratorRootOf } from '../src/routes/jobs/job-handlers-worker.js';
 import type { Caller } from '../src/auth/store.js';
@@ -114,6 +114,31 @@ describe('POST /api/attachments past the plan', () => {
 const HTTP_CONFLICT = 409;
 
 describe('POST /api/jobs past an orchestration cap', () => {
+    it('answers 404 as a missing task when the parent task is being deleted', async () => {
+        const auth = memoryAuthStore();
+        const member = auth.seedMember('test-org', 'octocat');
+        const jobs = jobStoreSlice<JobActionStore & JobReadStore>({
+            async create() {
+                throw new ParentExpiringError();
+            },
+        });
+        const config = testConfig({ auth: githubAuth() });
+        const app = await buildJobsApp({
+            config,
+            orgs: staticRegistry({ config, repos: staticRepoSource([{ owner: 'acme', name: 'web' }]), jobs }),
+            auth,
+        });
+        track(app);
+        const res = await app.inject({
+            method: 'POST',
+            url: '/api/jobs',
+            headers: { cookie: await signedIn(auth, member) },
+            payload: { repo: 'acme/web', command: 'x' },
+        });
+        expect(res.statusCode).toBe(404);
+        expect(res.json()).toMatchObject({ code: 'NOT_FOUND' });
+    });
+
     it.each([
         { limit: 'children', max: 10, code: 'ORCHESTRATION_CHILDREN' },
         { limit: 'depth', max: 1, code: 'ORCHESTRATION_DEPTH' },

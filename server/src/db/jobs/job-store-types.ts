@@ -4,6 +4,7 @@
  */
 
 import type { JobActionStore } from './job-store-action-types.js';
+import type { JobArtifactStore } from './job-store-artifacts.js';
 import type { JobAdmissionStore } from './job-store-admission.js';
 import type { JobClaimStore } from './job-store-claim.js';
 import type { JobConclusionStore } from './job-store-conclusions.js';
@@ -29,6 +30,7 @@ export type JobStore = AgentInvokeStore &
     AgentThreadStore &
     JobActionStore &
     JobAdmissionStore &
+    JobArtifactStore &
     JobClaimStore &
     JobConclusionStore &
     JobMergeStore &
