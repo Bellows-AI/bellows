@@ -603,6 +603,42 @@ describe('a read-only run', () => {
     });
 });
 
+describe('resolveTurnContext: a request another task asked for', () => {
+    const asked = { ...OBJECTIVE, askedByTask: true };
+
+    it('says how to hand an answer over, without requiring one', () => {
+        const text = resolveTurnContext(asked)!;
+        expect(text).toContain('asked for by another task');
+        expect(text).toContain('factory-artifact submit-result');
+        expect(text).toContain('submit_result');
+        expect(text).not.toMatch(/error|require|must/i);
+        expect(text).not.toContain('verdict');
+        expect(text.length).toBeLessThan(MASTER_PROMPT_LIMIT);
+    });
+
+    it('is absent for a request nobody asked for, and never touches the thread-invariant master prompt', () => {
+        expect(resolveTurnContext(OBJECTIVE)).not.toContain('submit_result');
+        expect(resolveMasterPrompt(asked)).toBe(resolveMasterPrompt(OBJECTIVE));
+    });
+
+    it('is left out of a replay, which is sealed and submits nothing', () => {
+        expect(resolveTurnContext({ ...asked, isReplay: true })).not.toContain('submit_result');
+    });
+
+    it('is read from the claimed row by claimPromptInput', () => {
+        const row = {
+            mode: OBJECTIVE.mode,
+            workflow_node: null,
+            workflow_name: null,
+            skills: [],
+            command: 'x',
+            repo: 'a/b',
+        };
+        expect(claimPromptInput({ ...row, asked_by_task: true }, null, undefined).askedByTask).toBe(true);
+        expect(claimPromptInput({ ...row, asked_by_task: false }, null, undefined)).not.toHaveProperty('askedByTask');
+    });
+});
+
 /** A subtask (204): a read-only run that reads the files of the task that started it, at /source. */
 describe('a subtask', () => {
     const SUBTASK = { ...OBJECTIVE, readOnly: true };

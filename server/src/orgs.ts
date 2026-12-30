@@ -13,6 +13,7 @@ import type { ArtifactBackend } from './artifacts/backend.js';
 import type { AppConfig } from './config.js';
 import type { PrFollower } from './pr-follower.js';
 import type { ConnectionGrants } from './db/connection-grants.js';
+import type { RequestResultStore } from './orchestration/result-pass.js';
 import type { AskerCascadeStore } from './orchestration/asker-cascade.js';
 import type { ArchiveCascadeStore } from './orchestration/archive-cascade.js';
 import type { StopCascadeStore } from './orchestration/stop-cascade.js';
@@ -127,6 +128,8 @@ export interface OrgRuntime {
     agentReplyComments?: IssueCommentClient | undefined;
     /** The org's orchestration wakes (189); present with the other stores. */
     orchestrationWakes?: OrchestrationWakeStore | undefined;
+    /** The final results of requests nothing settles again (205); present with the other stores. */
+    requestResults?: RequestResultStore | undefined;
     /** The stop of everything below a stopped task (200); present with the other stores. */
     stopCascade?: StopCascadeStore | undefined;
     /** The end of a subtask with the run that asked for it (204); present with the other stores. */

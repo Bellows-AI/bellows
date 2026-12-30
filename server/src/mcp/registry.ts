@@ -15,6 +15,7 @@ import { listExecutors, listRepos } from './tools/discovery.js';
 import { listJobStreams, readJobLog } from './tools/logs.js';
 import { preflightTask } from './tools/preflight.js';
 import { investigateJob, jobActivity, listQuestions } from './tools/runs.js';
+import { readResult, submitResult } from './tools/results.js';
 import { listSkills } from './tools/skills.js';
 import { listJobs, listTasks } from './tools/tasks.js';
 import { getTask, getTaskResult } from './tools/task-detail.js';
@@ -45,6 +46,8 @@ export const TOOLS: readonly Tool[] = [
     createAttachmentUpload,
     publishArtifact,
     readArtifact,
+    readResult,
+    submitResult,
     listAgents,
     invokeAgent,
     getAgentInvocation,
@@ -120,7 +123,7 @@ const openOutput = <S extends z.ZodType>(schema: S): S => {
     } as unknown as S;
 };
 
-/** The tools a task principal sees: discover repos, start, read, wait on, follow up, retry and stop tasks, and publish and read artifact versions (docs/mcp.md). */
+/** The tools a task principal sees: discover repos, start, read, wait on, follow up, retry and stop tasks, publish and read artifact versions, and submit the result of their own request (docs/mcp.md). */
 export const ORCHESTRATION_TOOL_NAMES: readonly string[] = [
     'list_repos',
     'preflight_task',
@@ -135,6 +138,8 @@ export const ORCHESTRATION_TOOL_NAMES: readonly string[] = [
     'stop_task',
     'publish_artifact',
     'read_artifact',
+    'read_result',
+    'submit_result',
 ];
 
 /** What only a running task is offered: a person has no volume for a subtask to read. */

@@ -24,6 +24,11 @@ export const BAD_ARTIFACT_VERSION_CODE = 'BAD_ARTIFACT_VERSION';
 export const ARTIFACT_VERSION_NOT_AUTHORIZED_CODE = 'ARTIFACT_VERSION_NOT_AUTHORIZED';
 export const ARTIFACT_VERSION_TOO_LARGE_CODE = 'ARTIFACT_VERSION_TOO_LARGE';
 export const ARTIFACT_VERSION_NOT_PUBLISHABLE_CODE = 'ARTIFACT_VERSION_NOT_PUBLISHABLE';
+/** The result submission route's codes (`POST /api/jobs/:id/result`); an unreadable artifact answers with `ARTIFACT_VERSION_NOT_AUTHORIZED`. */
+export const BAD_RESULT_CODE = 'BAD_RESULT';
+export const RESULT_TOO_LARGE_CODE = 'RESULT_TOO_LARGE';
+export const RESULT_NOT_SUBMITTABLE_CODE = 'RESULT_NOT_SUBMITTABLE';
+export const RESULT_SUBMIT_STOPPING_CODE = 'RESULT_SUBMIT_STOPPING';
 /** A body the board will never take. */
 export const BAD_BODY_CODE = 'BAD_BODY';
 /** A settle under a lease whose attempt staged a different conclusion. */

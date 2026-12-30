@@ -67,6 +67,22 @@ describe('the orchestration pass', () => {
         expect(deliver).toHaveBeenCalledOnce();
     });
 
+    it('finalizes the leftovers after the wakes, and a failure of it never throws', async () => {
+        const calls: string[] = [];
+        const finalizeLeftovers = vi.fn(async () => {
+            calls.push('results');
+            throw new Error('the read failed');
+        });
+        const pass = createOrchestrationWaker({
+            orgs: orgsOf({
+                orchestrationWakes: { deliver: async () => void calls.push('wakes') },
+                requestResults: { finalizeLeftovers },
+            }),
+        });
+        await expect(pass()).resolves.toBeUndefined();
+        expect(calls).toEqual(['wakes', 'results']);
+    });
+
     it('a failing asker pass holds back no wake', async () => {
         const calls: string[] = [];
         const deliver = vi.fn(async () => ({ delivered: 0, waiting: 0, dropped: 0 }));
@@ -85,5 +101,33 @@ describe('the orchestration pass', () => {
         await expect(pass()).resolves.toBeUndefined();
         expect(calls).toEqual(['cascade', 'asker']);
         expect(deliver).toHaveBeenCalledOnce();
+    });
+
+    it('a failing wake delivery does not stop the results of the same organization, nor its other wakes', async () => {
+        const calls: string[] = [];
+        const orgs = {
+            list: async () => [
+                { id: 'one', name: 'one', installationId: null },
+                { id: 'two', name: 'two', installationId: null },
+            ],
+            for: async (id: string) =>
+                ({
+                    orchestrationWakes: {
+                        deliver: async () => {
+                            calls.push(`wakes:${id}`);
+                            if (id === 'one') throw new Error('the parent could not be woken');
+                            return { delivered: 0, waiting: 0, dropped: 0 };
+                        },
+                    },
+                    requestResults: {
+                        finalizeLeftovers: async () => {
+                            calls.push(`results:${id}`);
+                            return { written: 0, failed: 0 };
+                        },
+                    },
+                }) as never,
+        };
+        await expect(createOrchestrationWaker({ orgs })()).resolves.toBeUndefined();
+        expect(calls).toEqual(['wakes:one', 'results:one', 'wakes:two', 'results:two']);
     });
 });

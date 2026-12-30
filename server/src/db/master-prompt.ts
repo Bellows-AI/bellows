@@ -181,6 +181,8 @@ export interface MasterPromptClaimInput {
     repoless?: boolean;
     /** The thread is a subtask (it reads another thread's volume): what its rules say depends on its kind. */
     subtask?: SubtaskKind;
+    /** Another task asked for this run's request (205): the turn context says how to hand an answer over. Absent is no. */
+    askedByTask?: boolean;
 }
 
 /** The prompt input of one claimed row: the row's snake_case columns, the thread's snapshot and this claim's helper plans. */
@@ -198,6 +200,7 @@ export function claimPromptInput(
         source_root_job_id?: string | null;
         source_repo?: string | null;
         source_found?: boolean;
+        asked_by_task?: boolean;
     },
     snapshot: WorkflowDefinition | null,
     helperPlans: ClaimHelperPlan[] | undefined
@@ -214,6 +217,7 @@ export function claimPromptInput(
         ...(row.access === undefined || row.access === 'write' ? {} : { readOnly: true }),
         repoless: row.repo === null,
         ...subtaskOf(row),
+        ...(row.asked_by_task === true ? { askedByTask: true } : {}),
     };
 }
 
@@ -245,6 +249,7 @@ interface RenderContext {
     readOnly: boolean;
     repoless: boolean;
     subtask: SubtaskKind | null;
+    askedByTask: boolean;
 }
 
 function workflowNameLine(name: string): string {
@@ -267,6 +272,10 @@ function renderContextBlock(ctx: RenderContext): string {
     return lines.join('\n');
 }
 
+/** Another task asked for this request (205): how a run hands an answer over, whichever way it reaches the board. */
+const RESULT_HINT =
+    '- This request was asked for by another task. To hand it an answer, submit a JSON object with a "summary" and, if useful, "artifacts" (published version ids) and structured "data": write it to a file and run `factory-artifact submit-result <file>`, or call submit_result where you have that tool. The last submission before you end is what it reads.';
+
 function renderTurnContext(ctx: RenderContext): string {
     const lines = ['Factory turn context'];
     if (ctx.workflowNode !== null) {
@@ -281,6 +290,7 @@ function renderTurnContext(ctx: RenderContext): string {
         `- Factory-managed capabilities: ${ctx.capabilities.length ? ctx.capabilities.join(', ') : '(none declared for this run)'}`
     );
     if (ctx.capabilities.includes('declared gates')) lines.push(GATES_RULE);
+    if (ctx.askedByTask) lines.push(RESULT_HINT);
     return lines.join('\n');
 }
 
@@ -353,6 +363,8 @@ function renderContext(input: MasterPromptClaimInput): RenderContext | null {
         readOnly: input.readOnly === true,
         repoless: input.repoless === true,
         subtask: input.subtask ?? null,
+        // A replay is sealed: it submits nothing, so it is not told how to hand an answer over.
+        askedByTask: input.isReplay !== true && input.askedByTask === true,
     };
 }
 

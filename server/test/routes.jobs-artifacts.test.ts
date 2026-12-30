@@ -21,20 +21,29 @@ const ID = '11111111-1111-4111-8111-111111111111';
 const VERSION_A = '22222222-2222-4222-8222-222222222222';
 const VERSION_B = '33333333-3333-4333-8333-333333333333';
 
-type CreateTarget = { artifactIds?: string[]; idempotency?: { fingerprint: string } | undefined };
+type CreateTarget = {
+    artifactIds?: string[];
+    idempotency?: { fingerprint: string } | undefined;
+};
 
 async function boot(overrides: Record<string, unknown> = {}) {
     const auth = memoryAuthStore();
     const member = auth.seedMember('test-org', 'octocat');
     const creates: CreateTarget[] = [];
-    const followUps: { artifactIds: string[] | undefined }[] = [];
+    const followUps: {
+        artifactIds: string[] | undefined;
+        fingerprint: string | undefined;
+    }[] = [];
     const jobs = jobStoreSlice<JobActionStore & JobReadStore>({
         async create(_command: string, _by: string | null, target: CreateTarget) {
             creates.push(target);
             return { id: crypto.randomUUID() };
         },
         async createFollowUp(...args: unknown[]) {
-            followUps.push({ artifactIds: args[9] as string[] | undefined });
+            followUps.push({
+                artifactIds: args[9] as string[] | undefined,
+                fingerprint: (args[3] as { fingerprint: string } | undefined)?.fingerprint,
+            });
             return { id: crypto.randomUUID() };
         },
         ...overrides,
@@ -138,5 +147,42 @@ describe('POST /api/jobs/:id/follow-up artifacts', () => {
         const res = await followUp(b, { artifacts: [VERSION_A] });
         expect(res.statusCode).toBe(HTTP_FORBIDDEN);
         expect(res.json()).toMatchObject({ code: 'ARTIFACT_VERSION_NOT_AUTHORIZED' });
+    });
+});
+
+describe('the fingerprint of a create, a follow-up and a retry', () => {
+    // The sha256 of what each request was fingerprinted as before the typed results existed: a repeat of a request saved
+    // then is the same request now, and is never answered IDEMPOTENCY_KEY_REUSED.
+    const BEFORE = {
+        create: 'af494c2965933dd78577036ec2b1536b34b61a59e1adff9df069ddedc4e00f1c',
+        followUp: '6823f03b3417ac4e92cdb3f9184a721829afe6f04e4a051de058687cf2c98bfe',
+        retry: '3e36e7f0bc9dd7304c24ed409c26df6134745426daa15423ba359e82510df0af',
+    };
+
+    it('is the one from before the typed results', async () => {
+        const retries: { fingerprint: string }[] = [];
+        const b = await boot({
+            async createRetry(_id: string, _by: string | null, idempotency: { fingerprint: string }) {
+                retries.push(idempotency);
+                return { id: crypto.randomUUID() };
+            },
+        });
+        const key = 'pinned-key-0001';
+        await create(b, {}, key);
+        await b.instance.inject({
+            method: 'POST',
+            url: `/api/jobs/${ID}/follow-up`,
+            headers: { cookie: b.cookie, 'idempotency-key': key },
+            payload: { command: 'again' },
+        });
+        await b.instance.inject({
+            method: 'POST',
+            url: `/api/jobs/${ID}/retry`,
+            headers: { cookie: b.cookie, 'idempotency-key': key },
+            payload: {},
+        });
+        expect(b.creates[0]?.idempotency?.fingerprint).toBe(BEFORE.create);
+        expect(b.followUps[0]?.fingerprint).toBe(BEFORE.followUp);
+        expect(retries[0]?.fingerprint).toBe(BEFORE.retry);
     });
 });

@@ -1,4 +1,4 @@
-import type { ArtifactInput } from '../board/board-artifact.js';
+import type { ArtifactInput, ResultInput } from '../board/board-artifact.js';
 import type { BoardJob } from '../board/board.js';
 import { withBoardRetry } from '../board/board-retry.js';
 import type { ArtifactRelay } from '../artifact-control.js';
@@ -17,18 +17,36 @@ export const ARTIFACT_PUBLISH_BUDGET_MS = 8_000;
  * publishes nothing, and says `stopping`: the publish is refused, never taken for a lost lease, so the stop still settles.
  */
 export function createArtifactRelay(rt: LoopRuntime, job: BoardJob, state: JobState): ArtifactRelay {
+    /** An attempt that is over asks nothing: gone for a lost lease or a removed thread, else this call alone is refused. */
+    const over = (): 'gone' | { kind: 'stopping' } | null => {
+        if (state.phase !== 'ended' && !down(state)) return null;
+        return state.ending?.kind === 'lost' || state.ending?.kind === 'removed' ? 'gone' : { kind: 'stopping' };
+    };
     return {
         async publish(input: ArtifactInput) {
-            if (state.phase === 'ended' || down(state)) {
-                // A lost lease or a removed thread is gone; a stop being settled refuses only this publish.
-                return state.ending?.kind === 'lost' || state.ending?.kind === 'removed'
-                    ? 'gone'
-                    : { kind: 'stopping' };
-            }
+            const finished = over();
+            if (finished) return finished;
             const verdict = await withBoardRetry(
                 rt,
                 `job ${job.id}: the artifact publish was not accepted`,
                 () => rt.board.publishArtifact(job, input),
+                { budgetMs: ARTIFACT_PUBLISH_BUDGET_MS }
+            );
+            if (verdict.kind === 'lost' || verdict.kind === 'removed') {
+                await applyHeartbeatVerdict(rt, job, state, verdict.kind);
+                return 'gone';
+            }
+            return verdict;
+        },
+
+        /** The typed result of the request the run answers: asked under the lease, replaced by a repeat, never decided on silence. */
+        async submitResult(input: ResultInput) {
+            const finished = over();
+            if (finished) return finished;
+            const verdict = await withBoardRetry(
+                rt,
+                `job ${job.id}: the result submission was not accepted`,
+                () => rt.board.submitResult(job, input),
                 { budgetMs: ARTIFACT_PUBLISH_BUDGET_MS }
             );
             if (verdict.kind === 'lost' || verdict.kind === 'removed') {

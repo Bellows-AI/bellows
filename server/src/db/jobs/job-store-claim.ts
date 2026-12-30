@@ -462,6 +462,8 @@ async function acquireCandidate(
                       (select r.replay_start_revision from job r where r.org_id = job.org_id and r.id = job.root_job_id) as replay_start_revision,
                       (select r.start_revision from job r where r.org_id = job.org_id and r.id = job.root_job_id) as start_revision,
                       (select r.access from job r where r.org_id = job.org_id and r.id = job.root_job_id) as access,
+                      -- Whether another task asked for the run's request (205): the turn context says how to hand an answer over.
+                      (select q.request_parent_root_job_id is not null from job q where q.org_id = job.org_id and q.id = coalesce(job.request_job_id, job.id)) as asked_by_task,
                       (select r.source_root_job_id from job r where r.org_id = job.org_id and r.id = job.root_job_id) as source_root_job_id,
                       (select r.source_identity from job r where r.org_id = job.org_id and r.id = job.root_job_id) as source_identity,
                       (select s.repo from job s where s.org_id = job.org_id and s.id =
