@@ -10,6 +10,7 @@ import { boardsFor, storeFor } from './jobs/job-context.js';
 import { validateClaimBody } from './jobs/job-field-validation.js';
 import { noBoard, notFoundJob } from './jobs/job-limits.js';
 import { guard } from '../error-handler.js';
+import { DELEGATION_OFF } from '../db/board-access.js';
 
 /**
  * The preambles the `:id` and CLAIM routes open with.
@@ -126,18 +127,33 @@ export async function resolveLeasedRoute<K extends keyof JobStore = keyof JobSto
     return leaseToken === null ? null : { ...route, fields, leaseToken };
 }
 
+/** Whether a repository-free task caller was admitted while delegation was off: a person and a repository task never are. */
+export const delegationOffFor = (request: FastifyRequest): boolean => {
+    const task = callerOf(request)?.task;
+    return task !== undefined && task.kind === 'coordinator' && !task.delegation;
+};
+
+/** The 403 every call that starts or steers a task answers a coordinator with while delegation is off; true once sent. */
+export async function refuseDelegationOff(request: FastifyRequest, reply: FastifyReply): Promise<boolean> {
+    if (!delegationOffFor(request)) return false;
+    await bad(reply, ERROR_CODES.DELEGATION_DISABLED, DELEGATION_OFF, HTTP_FORBIDDEN);
+    return true;
+}
+
 /**
  * The one judgment of what a task caller asks of task `id`, made before anything of it is read: true once the refusal is
  * sent. `read` reaches its own thread and its subtree; `steer` (follow-up, stop, retry) its subtree alone, and answers
  * the same for every other task, so a refusal tells nothing of the task's state. A person (no `task` on the caller) is never judged and costs no query. A task of another organization or none
  * is a 404, one outside the caller's thread and subtree a 403, and a lookup that fails is the `guard`'s retryable 503 —
- * never a refusal, never a 404.
+ * never a refusal, never a 404. `delegation` (follow-up and retry): a coordinator admitted while delegation is off is
+ * refused for a task below it and allowed for a subtask below it, judged after the check on the caller's tree so a
+ * stranger's task is refused as before and nothing is told of it.
  */
 export async function refuseOutsideSubtree(
     store: Pick<JobStore, 'relationToTask'>,
     request: FastifyRequest,
     reply: FastifyReply,
-    { id, to = 'read' }: { id: string; to?: 'read' | 'steer' }
+    { id, to = 'read', delegation = false }: { id: string; to?: 'read' | 'steer'; delegation?: boolean }
 ): Promise<boolean> {
     const task = callerOf(request)?.task;
     if (!task) return false;
@@ -151,10 +167,11 @@ export async function refuseOutsideSubtree(
         await notFoundJob(reply);
         return true;
     }
-    if (relation.value === 'other' || (to === 'steer' && relation.value === 'own')) {
+    const { relation: how, hasSource } = relation.value;
+    if (how === 'other' || (to === 'steer' && how === 'own')) {
         const message = to === 'steer' ? TASK_STEER_MESSAGE : TASK_SCOPE_MESSAGE;
         await bad(reply, ERROR_CODES.FORBIDDEN, message, HTTP_FORBIDDEN);
         return true;
     }
-    return false;
+    return delegation && !hasSource ? refuseDelegationOff(request, reply) : false;
 }

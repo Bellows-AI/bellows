@@ -28,7 +28,7 @@ import { abortableSleep } from '../../abortable-sleep.js';
 import { questionsOfJobs } from './job-store-questions.js';
 import { type TaskCursor, decodeCursor, encodeCursor } from '../task-summary.js';
 import { terminalFragment, doneFragment, subtaskUnfinishedFragment } from './job-store-sql-fragments.js';
-import { subtreeRelation, subtreeRoots, treeBudgetOf, type SubtreeRelation } from './job-store-orchestration.js';
+import { subtreeRelation, subtreeRoots, treeBudgetOf, type TaskRelation } from './job-store-orchestration.js';
 import type { ExecutorScope, TaskTitleOrigin, UserRef } from '@factory-ai/core/contract';
 import type { JobStatus } from './job-store-job-types.js';
 
@@ -85,7 +85,7 @@ export interface JobReadStore {
      * How `id` stands to the thread `callerRootId`: its own, started by it at any depth, or neither; null when the
      * organization has no such task. A read that fails throws — never `other`, never null.
      */
-    relationToTask(callerRootId: string, id: string): Promise<SubtreeRelation | null>;
+    relationToTask(callerRootId: string, id: string): Promise<TaskRelation | null>;
 
     /**
      * The budget of the tree task `id` belongs to (`GET /api/jobs/:id/tree-budget`), computed when read; for a task

@@ -26,7 +26,7 @@ import { validateGates } from './job-gate-validation.js';
 import { bad, body } from '../helpers.js';
 import { validateVerdict } from './job-verdict-body.js';
 import { guard } from '../../error-handler.js';
-import { resolveLeasedRoute, resolveClaimRoute, resolveJobRoute } from '../route-guards.js';
+import { refuseDelegationOff, resolveLeasedRoute, resolveClaimRoute, resolveJobRoute } from '../route-guards.js';
 import { UUID } from '../../identifiers.js';
 import type { ClaimPollOutcome } from '../../metrics.js';
 import { markClaimed, markIdlePoll } from '../../board-span.js';
@@ -112,6 +112,7 @@ export async function handleCreateJob(orgs: OrgRegistry, request: FastifyRequest
     if (callerOf(request)?.task?.kind === 'task') {
         return bad(reply, ERROR_CODES.FORBIDDEN, TASK_CREATE_MESSAGE, HTTP_FORBIDDEN);
     }
+    if (await refuseDelegationOff(request, reply)) return reply;
     const store = await storeFor<keyof JobActionStore>(orgs, request);
     if (!store) return noBoard(reply);
     const fields = body(request.body);

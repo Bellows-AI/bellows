@@ -20,11 +20,14 @@ const REFUSED: Record<ThreadRole | 'review' | 'readOnly', string> = {
     coordinator: 'This task may not call the board',
 };
 
-/** Said when an administrator turned delegation off: the refusal names the setting a person can change. */
-const DELEGATION_OFF =
+/**
+ * Said when an administrator turned delegation off and a repository-free task asks to start or steer another task: the
+ * refusal names the setting a person can change.
+ */
+export const DELEGATION_OFF =
     'Task delegation is turned off for this organization. An administrator can allow it under Settings → Organization';
 
-/** A refusal's `code`: `DELEGATION_DISABLED` for the setting, `FORBIDDEN` for the rest. */
+/** A refusal's `code`; the delegation setting is judged at the calls it covers, not here (`DELEGATION_OFF`). */
 export type BoardAccess =
     | { ok: true; readOnly: boolean; role: 'coordinator' | 'task' }
     | { ok: false; message: string; code: string };
@@ -41,10 +44,7 @@ export function threadRoleOf(attempt: Pick<GatewayAttempt, 'agent' | 'rootRepo' 
  * and of the board's MCP gate. A review and a read-only run never may, on any thread; a replay reads and changes nothing.
  */
 export function boardAccessOf(
-    attempt: Pick<
-        GatewayAttempt,
-        'agent' | 'delegation' | 'isReplay' | 'readOnlyRun' | 'review' | 'rootRepo' | 'subtask'
-    >
+    attempt: Pick<GatewayAttempt, 'agent' | 'isReplay' | 'readOnlyRun' | 'review' | 'rootRepo' | 'subtask'>
 ): BoardAccess {
     if (attempt.review) return { ok: false, message: REFUSED.review, code: ERROR_CODES.FORBIDDEN };
     if (attempt.readOnlyRun) return { ok: false, message: REFUSED.readOnly, code: ERROR_CODES.FORBIDDEN };
@@ -52,6 +52,5 @@ export function boardAccessOf(
     if (role === 'subtask' || role === 'agent' || !BOARD_ROLES.has(role)) {
         return { ok: false, message: REFUSED[role], code: ERROR_CODES.FORBIDDEN };
     }
-    if (!attempt.delegation) return { ok: false, message: DELEGATION_OFF, code: ERROR_CODES.DELEGATION_DISABLED };
     return { ok: true, readOnly: attempt.isReplay, role };
 }

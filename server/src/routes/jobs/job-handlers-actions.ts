@@ -90,7 +90,7 @@ export async function handleRetry(orgs: OrgRegistry, request: FastifyRequest, re
     const route = await resolveJobRoute<keyof JobActionStore | 'relationToTask'>(orgs, request, reply);
     if (!route) return reply;
     const { store, id } = route;
-    if (await refuseOutsideSubtree(store, request, reply, { id, to: 'steer' })) return reply;
+    if (await refuseOutsideSubtree(store, request, reply, { id, to: 'steer', delegation: true })) return reply;
 
     // Read off the authenticated request, never off the body — the create route's rule about
     // impersonation applies word for word here.

@@ -567,7 +567,7 @@ describe.skipIf(!enabled)('a task caller whose claim changed after its request a
         });
         const { id } = await jobs.create('coordinate', userOf('alice'), { repo: null, executor: null });
         const run = await claimed(id);
-        const task = { jobId: id, rootJobId: id, claimSeq: run.claimSeq, kind: 'coordinator' as const };
+        const task = { jobId: id, rootJobId: id, claimSeq: run.claimSeq, kind: 'coordinator' as const, delegation: true };
         callers.set(TOKEN, { ...alice, scopes: ['factory:read', 'factory:write'], task });
         const child = async () =>
             (await call(url, TOKEN, 'create_task', { command: 'child', repo: REPO })).data.id as string;
@@ -661,7 +661,7 @@ describe.skipIf(!enabled)('what a task that starts tasks reads — database', ()
                     {
                         ...people.alice,
                         scopes: readOnly.includes(name) ? ['factory:read'] : ['factory:read', 'factory:write'],
-                        task: { jobId: root, rootJobId: root, claimSeq: 1, kind: 'coordinator' as const },
+                        task: { jobId: root, rootJobId: root, claimSeq: 1, kind: 'coordinator' as const, delegation: true },
                     },
                 ])
             );
@@ -831,7 +831,7 @@ describe.skipIf(!enabled)('what a task that starts tasks may steer — database'
     }
 
     /** A running coordinator that some other task started, holding `TOKEN`. */
-    async function coordinator(boardJobs?: JobStore) {
+    async function coordinator(boardJobs?: JobStore, delegation = true) {
         const callers = new Map<string, Caller>();
         let alice!: Caller;
         const { url, userOf } = await boot((people) => {
@@ -849,7 +849,7 @@ describe.skipIf(!enabled)('what a task that starts tasks may steer — database'
         callers.set(TOKEN, {
             ...alice,
             scopes: ['factory:read', 'factory:write'],
-            task: { jobId: id, rootJobId: id, claimSeq, kind: 'coordinator' as const },
+            task: { jobId: id, rootJobId: id, claimSeq, kind: 'coordinator' as const, delegation },
         });
         return { url, user, userOf, parent, id };
     }
@@ -977,6 +977,81 @@ describe.skipIf(!enabled)('what a task that starts tasks may steer — database'
         expect(await rows()).toEqual(before);
     });
 
+    describe('with delegation turned off', () => {
+        const REFUSED = { outcome: 'refused', code: 'DELEGATION_DISABLED', status: 403 };
+        const DRIVER = { readOnlyRuns: true, subtasks: true } as const;
+
+        /** The coordinator's subtask, started through the tool and settled by a driver that serves subtasks. */
+        async function settledSubtask(url: URL, state: 'succeeded' | 'failed') {
+            const started = await call(url, TOKEN, 'start_subtask', { command: 'look' });
+            expect(started.isError, JSON.stringify(started.data)).toBeFalsy();
+            const claim = await jobs.claim(`w-${randomUUID()}`, LEASE_SECONDS, DRIVER);
+            expect(claim?.id).toBe(started.data.id);
+            await jobs.complete(claim!.id, claim!.leaseToken, {
+                status: state,
+                exitCode: state === 'failed' ? 1 : 0,
+                output: 'done',
+                ...(state === 'failed' ? { failureKind: 'config' } : {}),
+            } as never);
+            return started.data.id as string;
+        }
+
+        it('refuses a create, and a follow-up and a retry of a task below it, one case per row', async () => {
+            const { url, user, id } = await coordinator(undefined, false);
+            const done = await task('succeeded', user, id);
+            const broken = await task('failed', user, id);
+            const before = await countJobs();
+            expect((await call(url, TOKEN, 'create_task', { command: 'x' })).data).toMatchObject(REFUSED);
+            expect((await call(url, TOKEN, 'follow_up_task', { jobId: done, command: 'more' })).data).toMatchObject(
+                REFUSED
+            );
+            expect((await call(url, TOKEN, 'retry_task', { jobId: broken })).data).toMatchObject(REFUSED);
+            expect(await countJobs()).toBe(before);
+        });
+
+        it('allows a subtask below it to be started, followed up, retried and stopped, and a task to be stopped', async () => {
+            const { url, user, id } = await coordinator(undefined, false);
+            const done = await settledSubtask(url, 'succeeded');
+            const followed = await call(url, TOKEN, 'follow_up_task', { jobId: done, command: 'again' });
+            expect(followed.isError, JSON.stringify(followed.data)).toBeFalsy();
+            const queued = await task('queued', user, id);
+            expect((await call(url, TOKEN, 'stop_task', { jobId: queued, confirm: true })).isError).toBeFalsy();
+            expect((await call(url, TOKEN, 'stop_task', { jobId: followed.data.id, confirm: true })).isError).toBeFalsy();
+        });
+
+        it('retries a failed subtask below it', async () => {
+            const { url } = await coordinator(undefined, false);
+            const failed = await settledSubtask(url, 'failed');
+            const retried = await call(url, TOKEN, 'retry_task', { jobId: failed });
+            expect(retried.isError, JSON.stringify(retried.data)).toBeFalsy();
+        });
+
+        it('answers a stranger’s task as before, without telling the setting', async () => {
+            const { url, user } = await coordinator(undefined, false);
+            const stranger = await task('failed', user);
+            const answer = await call(url, TOKEN, 'retry_task', { jobId: stranger });
+            expect(answer.data).toMatchObject({ outcome: 'refused', code: 'FORBIDDEN', status: 403 });
+        });
+
+        it('answers a target that cannot be read 503, not a refusal for the setting', async () => {
+            const failing: JobStore = {
+                ...jobs,
+                relationToTask: () => Promise.reject(Object.assign(new Error('gone'), { code: 'ECONNRESET' })),
+            };
+            const { url, user, id } = await coordinator(failing, false);
+            const child = await task('failed', user, id);
+            expect((await call(url, TOKEN, 'retry_task', { jobId: child })).data).toMatchObject({
+                outcome: 'inconclusive',
+            });
+        });
+
+        it('never refuses a person, whatever the setting', async () => {
+            const { url, user } = await coordinator(undefined, false);
+            const target = await task('failed', user);
+            expect((await call(url, 'alice', 'retry_task', { jobId: target })).isError).toBeFalsy();
+        });
+    });
+
     describe('at the tree’s spend limit', () => {
         const LIMIT = 1000;
         const limited = () =>
@@ -1091,7 +1166,7 @@ describe.skipIf(!enabled)('published artifact versions — database', () => {
             callers.set(token, {
                 ...alice,
                 scopes: ['factory:read', 'factory:write'],
-                task: { jobId: id, rootJobId: id, claimSeq, kind: 'coordinator' as const },
+                task: { jobId: id, rootJobId: id, claimSeq, kind: 'coordinator' as const, delegation: true },
             });
             return { id, token };
         };
@@ -1415,7 +1490,7 @@ describe.skipIf(!enabled)('a task that has a repository starts subtasks (204)', 
         });
         const { id } = await jobs.create('change it', userOf('alice'), { repo: REPO, executor: null });
         const run = await claimed(id);
-        const task = { jobId: id, rootJobId: id, claimSeq: run.claimSeq, kind: 'task' as const };
+        const task = { jobId: id, rootJobId: id, claimSeq: run.claimSeq, kind: 'task' as const, delegation: true };
         callers.set(TOKEN, { ...alice, scopes: ['factory:read', 'factory:write'], task });
         return { url, id, run };
     }

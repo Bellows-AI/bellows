@@ -1536,7 +1536,7 @@ describe('POST /api/jobs/claim', () => {
         const caller = (kind: 'coordinator' | 'task'): Caller => ({
             ...memoryAuthStore().seedMember('org-a', 'octocat', 'member'),
             scopes: ['factory:read', 'factory:write'],
-            task: { jobId: ID, rootJobId: ID, claimSeq: 1, kind },
+            task: { jobId: ID, rootJobId: ID, claimSeq: 1, kind, delegation: true },
         });
         const config = testConfig({ auth: githubAuth() });
         const instance = track(
@@ -1582,7 +1582,7 @@ describe('POST /api/jobs/claim', () => {
         const caller: Caller = {
             ...memoryAuthStore().seedMember('org-a', 'octocat', 'member'),
             scopes: ['factory:read', 'factory:write'],
-            task: { jobId: ID, rootJobId: ID, claimSeq: 1, kind: 'coordinator' },
+            task: { jobId: ID, rootJobId: ID, claimSeq: 1, kind: 'coordinator', delegation: true },
         };
         const ask = (payload: object) =>
             instance.inject({

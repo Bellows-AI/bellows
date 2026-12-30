@@ -51,10 +51,9 @@ describe('the bellows gateway route', () => {
         expect(await refusalOf(requestOf(), FREE, null)).toEqual([409, 'NO_BOARD_URL']);
     });
 
-    it("refuses with the setting's code when the organization turned delegation off", async () => {
+    it('off admits a coordinator: the setting is judged at the calls it covers', async () => {
         const answer = await bellowsRoute.resolve(requestOf(), { ...FREE, delegation: false }, depsOf(BOARD));
-        if (!isRefusal(answer)) throw new Error('expected a refusal');
-        expect([answer.status, answer.code]).toEqual([403, 'DELEGATION_DISABLED']);
+        expect(isRefusal(answer)).toBe(false);
     });
 
     it('lets the other refusals come first, with their own code', async () => {

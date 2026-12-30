@@ -68,7 +68,7 @@ async function boot(
                 caller: {
                     ...member,
                     scopes: ['factory:read', 'factory:write'],
-                    task: { jobId: JOB, rootJobId: JOB, claimSeq: 1, kind: 'coordinator' },
+                    task: { jobId: JOB, rootJobId: JOB, claimSeq: 1, kind: 'coordinator', delegation: true },
                 },
             };
         }
@@ -300,7 +300,7 @@ describe('which run may use the board, through the gateway and the board', () =>
         ['agent_replay', HTTP_FORBIDDEN],
         ['agent_with_repo', HTTP_FORBIDDEN],
         ['read_only', HTTP_FORBIDDEN],
-        ['delegation_off', HTTP_FORBIDDEN],
+        ['delegation_off', HTTP_OK],
         ['task', HTTP_FORBIDDEN],
         ['subtask', HTTP_FORBIDDEN],
         ['subtask_without_repo', HTTP_FORBIDDEN],
@@ -312,11 +312,19 @@ describe('which run may use the board, through the gateway and the board', () =>
         expect([await statusOf(kind, 'gateway'), await statusOf(kind, 'board')]).toEqual([status, status]);
     });
 
-    it.each(['gateway', 'board'] as const)('names the setting when delegation is off, at the %s', async (door) => {
-        const { bodyOf } = await runner();
-        const body = await bodyOf('delegation_off', door);
-        expect(body.code).toBe('DELEGATION_DISABLED');
-        expect(body.error).toMatch(/Settings/);
+    it('puts the setting on the principal, and off admits a coordinator at both doors (judged at the calls)', async () => {
+        const store = memoryAuthStore();
+        const executionUserId = store.seedMember(ORG, 'octocat', 'member').user.id;
+        const check = await createTaskCallerOf({
+            attemptOf: async () => attempt({ delegation: false, executionUserId }),
+            store,
+        })(tokenOf('delegation_off'));
+        expect(check).toMatchObject({ ok: true, caller: { task: { kind: 'coordinator', delegation: false } } });
+        const on = await createTaskCallerOf({
+            attemptOf: async () => attempt({ executionUserId }),
+            store,
+        })(tokenOf('coordinator'));
+        expect(on).toMatchObject({ ok: true, caller: { task: { delegation: true } } });
     });
 
     it.each(['gateway', 'board'] as const)(
@@ -385,7 +393,7 @@ describe('createTaskCallerOf', () => {
             caller: {
                 ...member,
                 scopes: ['factory:read', 'factory:write'],
-                task: { jobId: JOB, rootJobId: 'root-1', claimSeq: 1, kind: 'coordinator' },
+                task: { jobId: JOB, rootJobId: 'root-1', claimSeq: 1, kind: 'coordinator', delegation: true },
             },
         });
         expect(await resolve('bound')).toMatchObject({ ok: false, reason: 'forbidden' });
@@ -400,7 +408,6 @@ describe('createTaskCallerOf', () => {
 
 describe('a task that has a repository, and a subtask (204)', () => {
     const task = attempt({ repo: 'acme/web', rootRepo: 'acme/web' });
-    const OFF = 'DELEGATION_DISABLED';
 
     it('refuses a subtask with and without a repository, with its own text, whichever check comes first', async () => {
         for (const over of [{ rootRepo: 'acme/web' }, { rootRepo: null }]) {
@@ -419,16 +426,12 @@ describe('a task that has a repository, and a subtask (204)', () => {
         expect(boardAccessOf(task as GatewayAttempt)).toMatchObject({ ok: false, code: 'FORBIDDEN' });
     });
 
-    it('with the switch on, admits a task as one that starts subtasks, and delegation off refuses it as well', async () => {
+    it('with the switch on, admits a task as one that starts subtasks', async () => {
         vi.resetModules();
         vi.doMock('../src/db/board-roles.js', () => ({ TASK_ROLE_OPEN: true }));
         try {
             const open = await import('../src/db/board-access.js');
             expect(open.boardAccessOf(task as GatewayAttempt)).toEqual({ ok: true, readOnly: false, role: 'task' });
-            expect(open.boardAccessOf({ ...(task as GatewayAttempt), delegation: false })).toMatchObject({
-                ok: false,
-                code: OFF,
-            });
             // A subtask, an agent and a review stay refused with the switch on.
             expect(open.boardAccessOf(attempt({ subtask: true }) as GatewayAttempt)).toMatchObject({ ok: false });
             expect(open.boardAccessOf(attempt({ agent: true, rootRepo: 'acme/web' }) as GatewayAttempt)).toMatchObject({
@@ -445,7 +448,7 @@ describe('a task that has a repository, and a subtask (204)', () => {
         const asTask = (kind: 'coordinator' | 'task') => ({
             ...member,
             scopes: ['factory:read', 'factory:write'] as const,
-            task: { jobId: JOB, rootJobId: JOB, claimSeq: 1, kind },
+            task: { jobId: JOB, rootJobId: JOB, claimSeq: 1, kind, delegation: true },
         });
         const names = (caller: Parameters<typeof toolsForCaller>[0]) => toolsForCaller(caller).map((tool) => tool.name);
         expect(names(asTask('task'))).toContain('start_subtask');

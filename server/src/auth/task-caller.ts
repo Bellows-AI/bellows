@@ -21,7 +21,7 @@ const REPLAY_SCOPES = ['factory:read'] as const;
 /**
  * A repository-free attempt's gwt_ as its execution user in its organization. The attempt lookup already requires the
  * current claim, a running job, no stop request, a live lease and a member execution user; `boardAccessOf` then refuses
- * a thread with a repository, a saved agent's thread and a review, so none of them drives other tasks.
+ * a saved agent's thread, a subtask and a review. The delegation setting rides on the principal: the calls it covers judge it.
  */
 export function createTaskCallerOf(deps: {
     attemptOf: AttemptOfGatewayToken;
@@ -45,6 +45,7 @@ export function createTaskCallerOf(deps: {
                     rootJobId: attempt.rootJobId,
                     claimSeq: attempt.claimSeq,
                     kind: access.role,
+                    delegation: attempt.delegation,
                 },
             },
         };

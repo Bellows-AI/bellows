@@ -4,4 +4,9 @@ export interface TaskPrincipal {
     rootJobId: string;
     claimSeq: number;
     kind: 'coordinator' | 'task';
+    /**
+     * The organization's delegation setting as of the call's admission, from the same lookup as the token: only a
+     * repository-free task is judged by it (`refuseDelegationOff`), and never a second read when it writes.
+     */
+    delegation: boolean;
 }
