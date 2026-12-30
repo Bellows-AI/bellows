@@ -59,7 +59,7 @@ function* textsIn(value: unknown): Generator<string> {
     while (pending.length > 0) {
         const next = pending.pop();
         if (typeof next === 'string') yield next;
-        else if (Array.isArray(next)) pending.push(...next);
+        else if (Array.isArray(next)) for (const inner of next) pending.push(inner);
         else if (typeof next === 'object' && next !== null) {
             for (const [key, inner] of Object.entries(next)) {
                 yield key;
@@ -119,12 +119,6 @@ export function validateResult(schema: string, payload: unknown): ResultValidati
     }
     const wrong = fieldsRefusal(payload);
     if (wrong) return wrong;
-    if (holdsUnstorableText(payload)) {
-        return refuse(
-            'invalid-text',
-            'a result holds text that cannot be stored: no NUL (\\u0000) and no unpaired surrogate, in a string or a key'
-        );
-    }
     const { summary, artifacts, data } = payload;
     const normal: ResultV1 = {
         summary: summary as string,
@@ -133,8 +127,15 @@ export function validateResult(schema: string, payload: unknown): ResultValidati
             : { artifacts: [...new Set((artifacts as string[]).map((id) => id.toLowerCase()))] }),
         ...(data === undefined ? {} : { data: data as Record<string, unknown> }),
     };
+    // The size first: a payload over it is refused before its text is walked, however long its arrays are.
     const bytes = new TextEncoder().encode(JSON.stringify(normal)).length;
     if (bytes > MAX_RESULT_BYTES) return refuse('too-large', `a result is at most ${MAX_RESULT_BYTES} bytes`);
+    if (holdsUnstorableText(payload)) {
+        return refuse(
+            'invalid-text',
+            'a result holds text that cannot be stored: no NUL (\\u0000) and no unpaired surrogate, in a string or a key'
+        );
+    }
     return { ok: true, payload: normal, bytes };
 }
 
@@ -147,9 +148,10 @@ export type RequestResultStatus = (typeof REQUEST_RESULT_STATUSES)[number];
 
 /**
  * What a read of a request's result answers: `pending` while the request is not over (every other field empty), or its
- * final, written-once row. `reason` is `internal` for a `none` the board could not write better. `jobId` and `claimSeq`
- * name the run, and the claim of it, that produced the answer. `submitted` is false unless a run handed an answer over;
- * then `summary` is the summary of the run that ended the request (the text `get_task_result` shows), read when the
+ * final, written-once row. `reason` is `internal` for a `none` the board could not write better. `jobId` is the
+ * run that ended the request and `claimSeq` the claim of the answer: the submission's, the run's when there is none, so it
+ * says which attempt gave the answer. `submitted` is false unless a run handed an answer over;
+ * then `summary` is the summary of the newest run that has an agent (the text `get_task_result` shows), read when the
  * result is read, never part of the row, and null for a run that left none. It is not an answer the run submitted.
  */
 export interface RequestResultAnswer {

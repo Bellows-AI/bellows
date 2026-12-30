@@ -14,7 +14,7 @@ import { refuseOutsideSubtree, resolveLeasedRoute } from '../route-guards.js';
 import { leaseLost, notFoundJob } from './job-limits.js';
 
 /**
- * A request's typed result (205, docs/orchestration.md): the two doors that submit it. `POST /api/results` is a task's own,
+ * A request's typed result (205, docs/request-results.md): the two doors that submit it. `POST /api/results` is a task's own,
  * under the claim its token was minted for (held by the writing transaction); `POST /api/jobs/:id/result` is the runner's,
  * under its lease, through the driver. Both take `{ schema, payload }` and use one store, so one payload is judged one way.
  * `GET /api/requests/:id/result` reads one request's answer: `pending`, or the final row, whatever came after the request.

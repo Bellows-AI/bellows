@@ -41,7 +41,6 @@ import type { ClaimWorkflowRow } from './job-store-claim-row.js';
 import { settleFencedRun } from './job-store-claim-fence.js';
 import { lockCandidate } from './job-store-claim-lock.js';
 import { claimCommandAndReports } from '../follow-up-recap.js';
-import { carrySubmission } from './job-store-result-carry.js';
 import { claimPromptInput, resolveMasterPrompt, resolveTurnContext } from '../master-prompt.js';
 import { activeOrgOf } from '../org-status.js';
 import { isCancelledContinuation, sweepRuntimeWakes } from '../workflows/workflow-blocks/runtime.js';
@@ -479,8 +478,6 @@ async function acquireCandidate(
             return NEXT_CANDIDATE;
         }
         probe.aged(locked.status === 'queued' ? 'new' : 'takeover', row.queue_age, row.takeover_refunded);
-        // The conversation goes on (a hand-back, or a takeover the budgets refund): so does a result submitted in it (205).
-        await carrySubmission(tx, { orgId, row, queued: locked.status === 'queued' });
         if (await settleFencedRun(ctx, tx, row, rootJobId)) return NEXT_CANDIDATE;
         await recordExecution(tx, orgId, row.id);
         const connections = await claimConnectionsInTx(tx, { orgId, rootJobId }, row, locked.status === 'running');

@@ -1255,6 +1255,24 @@ describe.skipIf(!enabled)('published artifact versions — database', () => {
         const withSummary = (id: string, summary: string | null) =>
             sql`update job set summary = ${summary} where org_id = ${ORG} and id = ${id}`;
 
+        it('says that the answer could not be stored when the board wrote `internal`, not that nothing was submitted', async () => {
+            const r = await rig();
+            const parent = await r.run();
+            const child = await requested(r, parent);
+            await settle(child.id, 'succeeded');
+            await sql`alter table request_result disable trigger request_result_immutable`;
+            try {
+                await sql`update request_result set reason = 'internal' where request_job_id = ${child.id}`;
+            } finally {
+                await sql`alter table request_result enable trigger request_result_immutable`;
+            }
+            const answer = await read(r.url, parent.token, child.id);
+            expect(answer.data).toMatchObject({ state: 'none', reason: 'internal' });
+            const text = JSON.stringify((answer as { content?: unknown }).content);
+            expect(text).toMatch(/could not be stored/);
+            expect(text).not.toMatch(/nothing submitted/);
+        });
+
         it('gives a parent the summary of a run that submitted nothing, marked as not submitted', async () => {
             const r = await rig();
             const parent = await r.run();

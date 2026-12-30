@@ -77,6 +77,20 @@ describe('validateResult: result/v1', () => {
         });
     });
 
+    it('checks the size before the text, and walks a long array without a call stack of its own', () => {
+        const long = { summary: 'x', data: { list: new Array(400_000).fill(1) } };
+        expect(validateResult('result/v1', long)).toMatchObject({ ok: false, reason: 'too-large' });
+        // Within the size, a long array of text is still walked for text the database cannot store.
+        const dense = { summary: 'x', data: { list: new Array(15_000).fill('a') } };
+        expect(validateResult('result/v1', dense)).toMatchObject({ ok: true });
+        expect(
+            validateResult('result/v1', { ...dense, data: { list: [...dense.data.list, 'b\u0000'] } })
+        ).toMatchObject({
+            ok: false,
+            reason: 'invalid-text',
+        });
+    });
+
     it('counts bytes, not characters', () => {
         const wide = 'é'.repeat(MAX_RESULT_BYTES / 2 - 5);
         expect(validateResult('result/v1', { summary: 'x', data: { t: wide } })).toMatchObject({

@@ -110,7 +110,8 @@ export async function readRequestResult(
         select q.job_id, q.claim_seq::int as claim_seq, q.status, q.state, q.reason, q.schema, q.payload,
                q.created_at::text as created_at, j.summary
         from request_result q
-        left join job j on j.org_id = q.org_id and j.id = q.job_id
+        -- The summary is the newest agent run's (the rule the submission follows); the status stays the last run's.
+        left join job j on j.org_id = q.org_id and j.id = request_result_agent_run(q.org_id, q.request_job_id)
         where q.org_id = ${orgId} and q.request_job_id = ${id}
     `;
     if (!row) {
@@ -139,7 +140,7 @@ export async function readRequestResult(
             reason: row.reason,
             schema: row.schema,
             payload: row.payload,
-            // Of the run that ended the request, read now, never part of the row; an answer that was submitted has its own.
+            // Of the newest run that has an agent, read now, never part of the row; an answer that was submitted has its own.
             summary: row.state === 'submitted' ? null : row.summary,
             createdAt: row.created_at,
         },

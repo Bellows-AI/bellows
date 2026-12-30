@@ -126,12 +126,26 @@ describe.skipIf(!process.env.DATABASE_URL)('the final result of a request — da
         expect(await resultsOf(id)).toEqual([]);
     });
 
-    it('a stale claim’s submission is ignored', async () => {
-        const id = await request();
-        await submit(id);
-        await db.sql`update job set claim_seq = claim_seq + 1 where org_id = ${ORG} and id = ${id}`;
+    it('a late write by a stale claim is refused, and the newest submission of the run stands', async () => {
+        const { id, lease } = await (async () => {
+            const run = await request();
+            const [row] = await db.sql<{ lease_token: string }[]>`
+                update job set lease_token = gen_random_uuid(), claim_seq = 1 where org_id = ${ORG} and id = ${run}
+                returning lease_token`;
+            return { id: run, lease: row!.lease_token };
+        })();
+        const first = { jobId: id, claimSeq: 1 };
+        await store().submitResult({ claim: first, schema: 'result/v1', payload: { summary: 'old' } });
+        await db.sql`update job set claim_seq = 2 where org_id = ${ORG} and id = ${id}`;
+        await expect(
+            store().submitResult({ claim: first, schema: 'result/v1', payload: { summary: 'late' } })
+        ).rejects.toBeInstanceOf(CallerClaimError);
+        expect(lease).toBeTruthy();
+
         await settle(id, 'succeeded');
-        expect(await resultsOf(id)).toMatchObject([{ state: 'none', reason: null, payload: null }]);
+        expect(await resultsOf(id)).toMatchObject([
+            { state: 'submitted', claim_seq: '1', payload: { summary: 'old' } },
+        ]);
 
         const current = await request();
         await submit(current, { summary: 'old' });
@@ -231,7 +245,7 @@ describe.skipIf(!process.env.DATABASE_URL)('the final result of a request — da
             }
         });
 
-        it('a submission of another schema is never an answer', async () => {
+        it('a submission of another schema is an answer like any other', async () => {
             const id = await request();
             await submit(id, PAYLOAD, 'other/v1');
             await settle(id, 'succeeded');
@@ -521,6 +535,25 @@ describe.skipIf(!process.env.DATABASE_URL)('the final result of a request — da
             expect(await resultsOf(first)).toMatchObject([
                 { job_id: verify, status: 'failed', state: 'submitted', payload: PAYLOAD },
             ]);
+        });
+
+        it('reads the summary from the newest run that has an agent, the status staying the last run’s', async () => {
+            const { first, step } = await walk();
+            const verify = await step('verify');
+            await db.sql`update job set summary = 'repaired the conflict' where org_id = ${ORG} and id = ${first}`;
+            await db.sql`update job set summary = 'verify ran' where org_id = ${ORG} and id = ${verify}`;
+            await settle(first, 'succeeded');
+            await settle(verify, 'failed');
+            expect(await store().requestResult(first)).toMatchObject({
+                result: 'ok',
+                answer: {
+                    state: 'none',
+                    submitted: false,
+                    status: 'failed',
+                    jobId: verify,
+                    summary: 'repaired the conflict',
+                },
+            });
         });
 
         it('an agent step followed by another agent step does not answer for it', async () => {

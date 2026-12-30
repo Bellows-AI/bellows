@@ -54,9 +54,15 @@ const ReadResultSchema = z.object({
     notice: z.string(),
 });
 
+/** What the text says of the answer: a write that failed is not "nothing submitted". */
+const answerOf = (data: z.infer<typeof ReadResultSchema>): string => {
+    if (data.submitted) return 'submitted';
+    return data.reason === 'internal' ? 'the answer could not be stored' : 'nothing submitted';
+};
+
 export const readResult = defineTool({
     name: 'read_result',
-    description: `Read the final result of one request: the id create_task, follow_up_task or retry_task returned. \`pending\` until the request is over, then the one answer it has, whatever was asked after it. \`submitted\` says whether a run handed an answer over (\`payload\`). When none did, \`summary\` is the summary of the run that ended the request, the text get_task_result shows, and not an answer the run submitted; it is null when the run left none. \`status\` is how the run ended. You may read requests made in your own thread or by tasks you started; the id of a later run of a request is refused and names the request. ${DATA_NOT_INSTRUCTIONS}`,
+    description: `Read the final result of one request: the id create_task, follow_up_task, retry_task or start_subtask returned. \`pending\` until the request is over, then the one answer it has, whatever was asked after it. \`submitted\` says whether a run handed an answer over (\`payload\`). When none did, \`summary\` is the summary of the newest run that has an agent, the text get_task_result shows, and not an answer the run submitted; it is null when the run left none. \`status\` is how the run ended. You may read requests made in your own thread or by tasks you started; the id of a later run of a request is refused and names the request. ${DATA_NOT_INSTRUCTIONS}`,
     scope: 'factory:read',
     routes: [['GET', '/api/requests/:id/result']],
     annotations: READ_ONLY,
@@ -69,6 +75,6 @@ export const readResult = defineTool({
             (data) =>
                 data.state === 'pending'
                     ? `request ${data.requestId} is not over yet`
-                    : `request ${data.requestId}: ${data.submitted ? 'submitted' : 'nothing submitted'}, run ${data.status}. ${data.notice}\n\n${JSON.stringify(data.submitted ? data.payload : { summary: data.summary })}`
+                    : `request ${data.requestId}: ${answerOf(data)}, run ${data.status}. ${data.notice}\n\n${JSON.stringify(data.submitted ? data.payload : { summary: data.summary })}`
         ),
 });

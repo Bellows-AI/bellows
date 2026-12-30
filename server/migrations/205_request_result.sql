@@ -1,8 +1,9 @@
 -- Typed results of a request (205). A request (198) is one create, follow-up or retry; its id is the id of its FIRST run.
 --   result_submission: what a run submitted, one row per (run, claim sequence). A later submission of the same claim
---     replaces it while the run runs; a claim the run no longer holds keeps its row and is never read.
+--     replaces it while the run runs. A submission is accepted only under the claim the run holds, so an old claim's late write is
+--     refused; the answer of a run is its newest submission, whichever claim made it, so a takeover never drops it.
 --   request_result: the request's final result, written once by a deferred trigger in the transaction that settles the last
---     run of the request: the run and claim that produced it, the execution status, the state (`submitted` or `none`)
+--     run of the request: the run that ended it and the claim of the answer, the execution status, the state (`submitted` or `none`)
 --     and the payload. A trigger refuses an update.
 --
 -- request_result_producer answers the run whose claim answers a request, or null while the request is not over: another run
@@ -167,8 +168,8 @@ begin
         return null;
     end if;
     if first_run.request_parent_root_job_id is null and not exists (
-        select 1 from job a join result_submission s on s.org_id = a.org_id and s.job_id = a.id and s.claim_seq = a.claim_seq
-        where a.org_id = p_org and a.id = request_result_agent_run(p_org, p_request)
+        select 1 from result_submission s
+        where s.org_id = p_org and s.job_id = request_result_agent_run(p_org, p_request)
     ) then
         return null;
     end if;
@@ -177,7 +178,8 @@ end;
 $$;
 
 -- Writes the request's final row when it is over; true when this call wrote it. Never raises. The row's run and status are
--- the last run's; its payload is the submission of the newest run that has an agent, under the claim that run ended on.
+-- the last run's; its payload is the newest submission, whichever claim made it, of the newest run that has an agent, and
+-- `claim_seq` is the claim of that submission (the run's, when there is none): it says which attempt gave the answer.
 -- An error that passes (a deadlock, a serialization failure, a busy row, a lack of resources) writes nothing: the request
 -- is left to the pass over leftovers. Any other error writes a `none` row with the reason `internal` and warns.
 create or replace function request_result_write(p_org text, p_request uuid) returns boolean
@@ -191,14 +193,18 @@ begin
             return false;
         end if;
         insert into request_result (org_id, request_job_id, job_id, claim_seq, status, state, reason, schema, payload)
-        select p_org, p_request, j.id, j.claim_seq, j.status,
-               case when s.job_id is not null then 'submitted' else 'none' end,
+        select p_org, p_request, j.id, coalesce(s.claim_seq, j.claim_seq), j.status,
+               case when s.claim_seq is not null then 'submitted' else 'none' end,
                null::text,
                s.schema,
                s.payload
         from job j
         left join job a on a.org_id = j.org_id and a.id = request_result_agent_run(p_org, p_request)
-        left join result_submission s on s.org_id = a.org_id and s.job_id = a.id and s.claim_seq = a.claim_seq
+        left join lateral (
+            select x.claim_seq, x.schema, x.payload from result_submission x
+            where x.org_id = a.org_id and x.job_id = a.id
+            order by x.claim_seq desc limit 1
+        ) s on true
         where j.org_id = p_org and j.id = producer
         on conflict (org_id, request_job_id) do nothing;
         return found;

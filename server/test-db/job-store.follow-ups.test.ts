@@ -9,10 +9,11 @@ import { expectStillLocked, holdLock } from './fixtures-locks.js';
 import { jobSlices } from './job-slices.js';
 import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
 import { claimMethods } from '../src/db/jobs/job-store-claim.js';
+import { resultMethods } from '../src/db/jobs/job-store-results.js';
 import { readMethods } from '../src/db/jobs/job-store-reads.js';
 import { reclaimMethods } from '../src/db/jobs/job-store-reclaims.js';
 import { runControlMethods } from '../src/db/jobs/job-store-run-control.js';
-import { threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js';
+import { createFollowUpRow, threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js';
 import { titleMethods } from '../src/db/jobs/job-store-title.js';
 import { workerMethods } from '../src/db/jobs/job-store-worker.js';
 
@@ -20,6 +21,7 @@ const jobStoreOf = (deps: CreateJobStoreDeps) =>
     jobSlices(
         deps,
         claimMethods,
+        resultMethods,
         readMethods,
         reclaimMethods,
         runControlMethods,
@@ -136,7 +138,7 @@ describe.skipIf(!enabled)('follow-ups and done', () => {
         });
     });
 
-    describe('a submitted result goes on with the conversation (205)', () => {
+    describe('an accepted answer stands across claims (205)', () => {
         const PAYLOAD = { summary: 'kept' };
         const OK = { status: 'succeeded', exitCode: 0, output: 'ok' } as const;
         /** A task asked for by another, claimed, that submitted under its claim (and reported a session when asked). */
@@ -145,9 +147,9 @@ describe.skipIf(!enabled)('follow-ups and done', () => {
             await sql`update job set request_parent_root_job_id = ${randomUUID()} where id = ${id}`;
             const first = await store.claim('w1', LEASE_SECONDS);
             if (withSession) await store.session(id, first!.leaseToken, randomUUID());
-            await sql`
-                insert into result_submission (org_id, job_id, claim_seq, schema, payload, size_bytes)
-                values (${ORG}, ${id}, ${first!.claimSeq}, 'result/v1', ${sql.json(PAYLOAD)}, 20)`;
+            expect(
+                await store.submitResultLeased(id, first!.leaseToken, { schema: 'result/v1', payload: PAYLOAD })
+            ).toMatchObject({ result: 'ok' });
             return { id, first: first! };
         };
         const finalOf = async (id: string) =>
@@ -161,44 +163,95 @@ describe.skipIf(!enabled)('follow-ups and done', () => {
                     { claim_seq: string }[]
                 >`select claim_seq::text from result_submission where job_id = ${id} order by claim_seq`
             ).map((r) => r.claim_seq);
+        const later = { schema: 'result/v1', payload: { summary: 'newer' } };
 
         it.each([
             ['a takeover that resumes the reported session', true],
             ['an adopted run that never reported a session', false],
-        ])('is carried through %s, and a late write by the old claim stays refused', async (_name, withSession) => {
+        ])('stands through %s, and a late write by the old claim is refused', async (_name, withSession) => {
             const { id, first } = await submitted(withSession);
             await expireLease(sql, id);
             const second = await store.claim('w2', LEASE_SECONDS);
             expect(second!.claimSeq).toBeGreaterThan(first.claimSeq);
-            expect(await submissionClaims(id)).toEqual([String(first.claimSeq), String(second!.claimSeq)]);
+            // The old claim's late write is refused, and writes nothing.
+            expect(await store.submitResultLeased(id, first.leaseToken, later)).toEqual({ result: 'lost' });
+            expect(await submissionClaims(id)).toEqual([String(first.claimSeq)]);
 
             await store.complete(id, second!.leaseToken, OK);
-            expect(await finalOf(id)).toMatchObject({ state: 'submitted', payload: { summary: 'kept' } });
-            expect((await finalOf(id))!.claim_seq).toBe(String(second!.claimSeq));
+            expect(await finalOf(id)).toMatchObject({ state: 'submitted', payload: PAYLOAD });
+            // The claim is the one of the submission: it says which attempt gave the answer.
+            expect((await finalOf(id))!.claim_seq).toBe(String(first.claimSeq));
         });
 
-        it('is carried through a hand-back that resumes the session, and a later submission still replaces it', async () => {
+        it('stands through a hand-back that resumes the session, and a later submission replaces it', async () => {
             const { id, first } = await submitted(true);
             await store.interrupt(id, first.leaseToken, { reason: 'stop', release: true });
             const second = await store.claim('w2', LEASE_SECONDS);
             expect(second).toMatchObject({ id, resumeSessionId: expect.any(String) });
-            await sql`
-                update result_submission set payload = '{"summary":"newer"}'::jsonb
-                where job_id = ${id} and claim_seq = ${second!.claimSeq}`;
+            expect(await store.submitResultLeased(id, second!.leaseToken, later)).toMatchObject({ result: 'ok' });
             await store.complete(id, second!.leaseToken, OK);
-            expect(await finalOf(id)).toMatchObject({ state: 'submitted', payload: { summary: 'newer' } });
+            expect(await finalOf(id)).toMatchObject({ state: 'submitted', payload: later.payload });
+            expect((await finalOf(id))!.claim_seq).toBe(String(second!.claimSeq));
         });
 
-        it('is not inherited by a claim that starts a new conversation', async () => {
-            const { id } = await submitted(true);
+        it('an accepted answer stands when the run starts over and submits nothing', async () => {
+            const { id, first } = await submitted(true);
             await spendInterruptionBudget(sql, id);
             await expireLease(sql, id);
             const second = await store.claim('w2', LEASE_SECONDS);
             expect(second).toMatchObject({ id, resumeSessionId: null });
-            expect(await submissionClaims(id)).toHaveLength(1);
 
             await store.complete(id, second!.leaseToken, OK);
-            expect(await finalOf(id)).toMatchObject({ state: 'none', payload: null });
+            expect(await finalOf(id)).toMatchObject({ state: 'submitted', payload: PAYLOAD });
+            expect((await finalOf(id))!.claim_seq).toBe(String(first.claimSeq));
+        });
+
+        it('a new submission replaces it when the run starts over', async () => {
+            const { id } = await submitted(true);
+            await spendInterruptionBudget(sql, id);
+            await expireLease(sql, id);
+            const second = await store.claim('w2', LEASE_SECONDS);
+            expect(await store.submitResultLeased(id, second!.leaseToken, later)).toMatchObject({ result: 'ok' });
+            await store.complete(id, second!.leaseToken, OK);
+            expect(await finalOf(id)).toMatchObject({ state: 'submitted', payload: later.payload });
+            expect((await finalOf(id))!.claim_seq).toBe(String(second!.claimSeq));
+        });
+
+        it('a claim that knows nothing of submissions, as an older replica makes it, loses none', async () => {
+            const { id, first } = await submitted(true);
+            const [taken] = await sql<{ lease_token: string }[]>`
+                update job set claim_seq = claim_seq + 1, lease_token = gen_random_uuid(),
+                               lease_expires_at = now() + interval '5 minutes'
+                where id = ${id} returning lease_token`;
+            await store.complete(id, taken!.lease_token, OK);
+            expect(await finalOf(id)).toMatchObject({ state: 'submitted', payload: PAYLOAD });
+            expect((await finalOf(id))!.claim_seq).toBe(String(first.claimSeq));
+        });
+
+        it('a continuation of a request another task asked for is told how to hand an answer over, a person’s is not', async () => {
+            const asked = await mustCreate(store.create('check it', null, { repo: null, executor: null }));
+            await sql`update job set request_parent_root_job_id = ${randomUUID()} where id = ${asked.id}`;
+            const person = await mustCreate(store.create('check it too', null, { repo: null, executor: null }));
+            for (const id of [asked.id, person.id]) {
+                const claim = await store.claim('w1', LEASE_SECONDS);
+                expect(claim!.id).toBe(id);
+                expect(claim!.turnContext?.includes('asked for by another task')).toBe(id === asked.id);
+                await store.complete(id, claim!.leaseToken, OK);
+            }
+            for (const id of [asked.id, person.id]) {
+                const continued = await createFollowUpRow(sql, {
+                    orgId: ORG,
+                    parentId: id,
+                    command: 'woken',
+                    createdBy: null,
+                    continuation: true,
+                });
+                if (typeof continued === 'string') throw new Error(`continuation refused: ${continued}`);
+                const claim = await store.claim('w1', LEASE_SECONDS);
+                expect(claim!.id).toBe(continued.id);
+                expect(claim!.turnContext?.includes('asked for by another task')).toBe(id === asked.id);
+                await store.complete(continued.id, claim!.leaseToken, OK);
+            }
         });
     });
 

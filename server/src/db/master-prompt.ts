@@ -300,7 +300,7 @@ function renderContext(input: MasterPromptClaimInput): RenderContext | null {
         isReplay: input.isReplay === true,
         readOnly: input.readOnly === true,
         repoless: input.repoless === true,
-        // A replay is sealed: it submits nothing, so it is told of no requirement.
+        // A replay is sealed: it submits nothing, so it is not told how to hand an answer over.
         askedByTask: input.isReplay !== true && input.askedByTask === true,
     };
 }
