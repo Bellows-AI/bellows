@@ -509,3 +509,13 @@ export interface StopBelowStore {
      */
     stopBelow(id: string, stoppedBy: string | null): Promise<StopResult>;
 }
+
+/** What the archive cascade needs of the job store: one thread at a time, the decision made under its lock. */
+export interface ArchiveBelowStore {
+    /**
+     * Brings the thread rooted at `rootJobId` in line with the acts of people above it (`task_archive`, 207): archives it
+     * (stopping what still runs), brings it back, or leaves it as it is. The question is asked again under the thread's
+     * lock. `gone`: the thread is being deleted. A read that could not be confirmed throws and changes nothing.
+     */
+    followArchive(rootJobId: string): Promise<'archive' | 'unarchive' | 'none' | 'gone'>;
+}

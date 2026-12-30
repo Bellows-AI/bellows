@@ -4,7 +4,7 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import { setTimeout as delay } from 'node:timers/promises';
 import { callerOf } from '../../auth/plugin.js';
 import type { OrgRegistry } from '../../orgs.js';
-import { type BoardScanner, stopCascadeFor, storeFor, telemetryFor } from './job-context.js';
+import { archiveCascadeFor, type BoardScanner, stopCascadeFor, storeFor, telemetryFor } from './job-context.js';
 import { TelemetryError } from '../../db/telemetry-errors.js';
 import { buildRunActivity, gateActivityOf, prActivityOf } from '../../telemetry/run-activity.js';
 import { retryRefusal, waitControlRefusal } from './job-refusals.js';
@@ -182,21 +182,26 @@ export async function handleDone(orgs: OrgRegistry, request: FastifyRequest, rep
     return reply.code(HTTP_OK).send({ id, status: result.value.status, doneAt: result.value.doneAt });
 }
 
-/** How long a stop request waits for the cascade of its own fence before it answers. */
+/** How long a stop or archive request waits for the cascade of its own act before it answers. */
 export const STOP_CASCADE_BUDGET_MS = 1_000;
 
-/** Runs the cascade of the stopped run's fence alone and waits for it at most `STOP_CASCADE_BUDGET_MS`; it never throws. */
-async function cascadeWithinBudget(orgs: OrgRegistry, request: FastifyRequest, runId: string): Promise<void> {
+/** Runs the cascade of the request's own fence or act alone and waits for it at most `STOP_CASCADE_BUDGET_MS`; it never throws. */
+async function cascadeWithinBudget(
+    orgs: OrgRegistry,
+    request: FastifyRequest,
+    runId: string,
+    which: typeof stopCascadeFor | typeof archiveCascadeFor = stopCascadeFor
+): Promise<void> {
     const timer = new AbortController();
     try {
-        const cascade = await stopCascadeFor(orgs, request);
+        const cascade = await which(orgs, request);
         if (!cascade) return;
         const work = cascade.runFor(runId).catch((e: unknown) => {
-            request.log.error({ err: e }, 'stop cascade failed');
+            request.log.error({ err: e }, 'task cascade failed');
         });
         await Promise.race([work, delay(STOP_CASCADE_BUDGET_MS, undefined, { signal: timer.signal })]);
     } catch (e) {
-        request.log.error({ err: e }, 'stop cascade failed');
+        request.log.error({ err: e }, 'task cascade failed');
     } finally {
         timer.abort();
     }
@@ -256,6 +261,9 @@ export async function handleArchive(orgs: OrgRegistry, request: FastifyRequest, 
     );
     if (!result.ok) return reply;
     if (result.value === 'missing') return notFoundJob(reply);
+    // Everything below the task is archived with it. The act is committed: the answer does not wait for the cascade past
+    // a small budget, and a failure of it never changes the answer. The loop finishes the rest.
+    await cascadeWithinBudget(orgs, request, id, archiveCascadeFor);
     return reply.code(HTTP_OK).send({ id, archived: true });
 }
 
@@ -277,6 +285,7 @@ export async function handleUnarchive(orgs: OrgRegistry, request: FastifyRequest
             .code(HTTP_CONFLICT)
             .send({ error: 'The task is not archived', code: ERROR_CODES.TASK_NOT_ARCHIVED });
     }
+    await cascadeWithinBudget(orgs, request, id, archiveCascadeFor);
     return reply.code(HTTP_OK).send({ id, archived: false });
 }
 

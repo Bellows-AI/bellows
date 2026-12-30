@@ -1,4 +1,7 @@
 import type { TransactionSql } from 'postgres';
+import { lockThreadRootInTx } from '../connection-bindings.js';
+import { beginRetrying, holdRootsAbove } from './caller-claim.js';
+import { archiveAsk, type ArchiveAsked } from './task-archive-fence.js';
 import { stopReviewsOf, stopRows } from './job-store-rows.js';
 import { recordStopFence } from './job-store-run-control.js';
 import type { JobStoreContext } from './job-store-context.js';
@@ -97,4 +100,34 @@ export async function unarchiveLockedThreadInTx(tx: TransactionSql, orgId: strin
         update job set archived_from = null, archive_settled_at = clock_timestamp()
         where org_id = ${orgId} and id = ${rootJobId}
     `;
+}
+
+/** What `followArchiveAbove` did: `gone` is a thread that is being deleted or no longer exists. */
+export type ArchiveFollowed = ArchiveAsked | 'gone';
+
+/**
+ * The archive cascade's step on one thread (`orchestration/archive-cascade.ts`): in one transaction, the thread's root
+ * row and lock, then every root above `for share nowait` (an archive or unarchive above that is written and not
+ * committed is a busy root, retried, and is never skipped for good by the time `archive_settled_at` moves past it),
+ * then the question `archiveAsk` in a statement of its own, and only then the write. So a late archive does not undo a
+ * person's unarchive of this thread, nor the other way round. `archive` stops what still runs and keeps whatever
+ * archived the thread already (`archiveLockedThreadInTx`); `unarchive` brings back a thread that was taken along.
+ * A read that could not be confirmed throws and changes nothing.
+ */
+export function followArchiveAbove(
+    ctx: Pick<JobStoreContext, 'sql' | 'orgId' | 'wallTick' | 'prs'>,
+    rootJobId: string
+): Promise<ArchiveFollowed> {
+    const { sql, orgId } = ctx;
+    return beginRetrying(sql, async (tx) => {
+        if (!(await lockThreadRootInTx(tx, orgId, rootJobId))) return 'gone';
+        await holdRootsAbove(tx, orgId, rootJobId);
+        const ask = await archiveAsk(tx, orgId, rootJobId);
+        if (ask.asked === 'archive') {
+            await archiveLockedThreadInTx(tx, ctx, rootJobId, { archivedBy: ask.by, from: ask.root });
+        } else if (ask.asked === 'unarchive') {
+            await unarchiveLockedThreadInTx(tx, orgId, rootJobId);
+        }
+        return ask.asked;
+    });
 }

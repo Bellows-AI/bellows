@@ -9,6 +9,8 @@ import { jobSlices } from './job-slices.js';
 import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
 import { readMethods } from '../src/db/jobs/job-store-reads.js';
 import { threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js';
+import { createArchiveCascadeStore } from '../src/orchestration/archive-cascade.js';
+import { archiveAct, uncommittedArchive } from './fixtures-stop.js';
 
 const jobStoreOf = (deps: CreateJobStoreDeps) => jobSlices(deps, readMethods, threadActionMethods);
 type JobSlices = ReturnType<typeof jobStoreOf>;
@@ -196,5 +198,274 @@ describe.skipIf(!enabled)('the act of a person on a task', () => {
             select archived_from, archived_by from job where id = ${id}`;
         expect(root).toEqual({ archived_from: null, archived_by: AUTHOR });
         expect(await actOf(id)).toMatchObject({ archived: true, acted_by: AUTHOR });
+    });
+});
+
+describe.skipIf(!enabled)('the archive cascade', () => {
+    const cascadeOf = (followArchive = (root: string) => store.followArchive(root)) =>
+        createArchiveCascadeStore({ sql, orgId: ORG, followArchive });
+    /** A task below `parent`: a root of its own whose orchestrator is the parent's thread. */
+    const below = async (parent: string, shape: CraftShape = { status: 'succeeded', finishedMinutesAgo: 1 }) => {
+        const id = await craft(shape);
+        await sql`update job set orchestrator_root_job_id = ${parent} where org_id = ${ORG} and id = ${id}`;
+        return id;
+    };
+    const stateOf = async (id: string) =>
+        (
+            await sql<
+                {
+                    archived_at: Date | null;
+                    archived_from: string | null;
+                    archived_by: string | null;
+                    status: string;
+                    cancel_requested_at: Date | null;
+                }[]
+            >`select archived_at, archived_from, archived_by, status, cancel_requested_at from job where org_id = ${ORG} and id = ${id}`
+        )[0]!;
+    const archivedOf = async (id: string) => (await stateOf(id)).archived_at !== null;
+    const actOpen = async (root: string) =>
+        (
+            await sql<{ cascaded_at: Date | null }[]>`
+                select cascaded_at from task_archive where org_id = ${ORG} and root_job_id = ${root}`
+        )[0]!.cascaded_at === null;
+
+    it('A archived, T below untouched: T archived, taken along from A', async () => {
+        const a = await finished();
+        const t = await below(a);
+        await store.archiveThread(a, AUTHOR);
+
+        expect(await cascadeOf().run()).toMatchObject({ changed: 1, closed: 1, open: 0 });
+
+        expect(await stateOf(t)).toMatchObject({ archived_from: a, archived_by: AUTHOR });
+        expect(await archivedOf(t)).toBe(true);
+        expect(await actOpen(a)).toBe(false);
+    });
+
+    it('A archived and unarchived before the cascade reached T: nothing (guard)', async () => {
+        const a = await finished();
+        const t = await below(a);
+        await store.archiveThread(a, AUTHOR);
+        await store.unarchiveThread(a, AUTHOR);
+
+        await cascadeOf().run();
+
+        expect(await archivedOf(t)).toBe(false);
+        expect(await actOpen(a)).toBe(false);
+    });
+
+    it('T archived by a person first, then A archived and unarchived: T stays archived (guard)', async () => {
+        const a = await finished();
+        const t = await below(a);
+        await store.archiveThread(t, AUTHOR);
+        await store.archiveThread(a, AUTHOR);
+        await cascadeOf().run();
+        await store.unarchiveThread(a, AUTHOR);
+        await cascadeOf().run();
+
+        expect(await archivedOf(t)).toBe(true);
+        expect((await stateOf(t)).archived_from).toBeNull();
+    });
+
+    it('A took M and T along, a person unarchives M: M and T come back, A stays', async () => {
+        const a = await finished();
+        const m = await below(a);
+        const t = await below(m);
+        await store.archiveThread(a, AUTHOR);
+        await cascadeOf().run();
+        expect([await archivedOf(m), await archivedOf(t)]).toEqual([true, true]);
+
+        await store.unarchiveThread(m, AUTHOR);
+        await cascadeOf().run();
+
+        expect([await archivedOf(a), await archivedOf(m), await archivedOf(t)]).toEqual([true, false, false]);
+    });
+
+    it('M archived by a person took T, then A archived and unarchived: M and T stay archived (guard)', async () => {
+        const a = await finished();
+        const m = await below(a);
+        const t = await below(m);
+        await store.archiveThread(m, AUTHOR);
+        await cascadeOf().run();
+        await store.archiveThread(a, AUTHOR);
+        await cascadeOf().run();
+        await store.unarchiveThread(a, AUTHOR);
+        await cascadeOf().run();
+
+        expect([await archivedOf(m), await archivedOf(t)]).toEqual([true, true]);
+        expect([(await stateOf(m)).archived_from, (await stateOf(t)).archived_from]).toEqual([null, m]);
+    });
+
+    it('a person unarchives T alone while A stays archived: T stays on the list, also after later passes', async () => {
+        const a = await finished();
+        const t = await below(a);
+        await store.archiveThread(a, AUTHOR);
+        await cascadeOf().run();
+
+        await store.unarchiveThread(t, AUTHOR);
+        await sql`update task_archive set cascaded_at = null where org_id = ${ORG} and root_job_id = ${a}`;
+        await cascadeOf().run();
+        await cascadeOf().run();
+
+        expect(await archivedOf(t)).toBe(false);
+        expect(await archivedOf(a)).toBe(true);
+    });
+
+    it('A is archived again after that: T is archived again, it is a new act', async () => {
+        const a = await finished();
+        const t = await below(a);
+        await store.archiveThread(a, AUTHOR);
+        await cascadeOf().run();
+        await store.unarchiveThread(t, AUTHOR);
+        await store.unarchiveThread(a, AUTHOR);
+        await cascadeOf().run();
+        expect(await archivedOf(t)).toBe(false);
+
+        await store.archiveThread(a, AUTHOR);
+        await cascadeOf().run();
+
+        expect(await archivedOf(t)).toBe(true);
+    });
+
+    it('archives and stops three levels down, subtasks and tasks alike', async () => {
+        const a = await finished();
+        const running = await below(a, { status: 'running', lease: 'live' });
+        const queued = await below(running, { status: 'queued' });
+        const deep = await below(queued, { status: 'succeeded', finishedMinutesAgo: 1 });
+        await store.archiveThread(a, AUTHOR);
+
+        await cascadeOf().run();
+
+        expect(await stateOf(running)).toMatchObject({ cancel_requested_at: expect.any(Date), archived_from: a });
+        expect(await stateOf(queued)).toMatchObject({ status: 'stopped', archived_from: a });
+        expect(await archivedOf(deep)).toBe(true);
+        expect(await actOpen(a)).toBe(false);
+    });
+
+    it('a crash between two tasks: the next pass finishes', async () => {
+        const a = await finished();
+        const first = await below(a);
+        const second = await below(a);
+        await store.archiveThread(a, AUTHOR);
+        const crashing = cascadeOf(async (root) => {
+            if (root === second) throw new Error('the board went away');
+            return store.followArchive(root);
+        });
+
+        expect(await crashing.run()).toMatchObject({ closed: 0, open: 1 });
+        expect([await archivedOf(first), await archivedOf(second)]).toEqual([true, false]);
+        expect(await actOpen(a)).toBe(true);
+
+        expect(await cascadeOf().run()).toMatchObject({ closed: 1, open: 0 });
+        expect(await archivedOf(second)).toBe(true);
+    });
+
+    it('two replicas archive each task once', async () => {
+        const a = await finished();
+        const ids = [await below(a), await below(a), await below(a)];
+        await store.archiveThread(a, AUTHOR);
+        const seen: string[] = [];
+        const counting = () =>
+            cascadeOf(async (root) => {
+                const done = await store.followArchive(root);
+                if (done === 'archive') seen.push(root);
+                return done;
+            });
+
+        await Promise.all([counting().runFor(a), counting().runFor(a)]);
+
+        for (const id of ids) {
+            expect(await archivedOf(id)).toBe(true);
+            expect(await stateOf(id)).toMatchObject({ archived_from: a });
+        }
+        expect(seen.sort()).toEqual([...ids].sort());
+        expect(await actOpen(a)).toBe(false);
+    });
+
+    it('a person unarchives a task while the pass holds its old list: it stays', async () => {
+        const a = await finished();
+        const t = await below(a);
+        await store.archiveThread(a, AUTHOR);
+        let acted = false;
+        const stale = cascadeOf(async (root) => {
+            if (!acted) {
+                acted = true;
+                // The pass listed T as asked to be archived; the person archives and unarchives it alone meanwhile.
+                await store.archiveThread(t, AUTHOR);
+                await store.unarchiveThread(t, AUTHOR);
+            }
+            return store.followArchive(root);
+        });
+
+        await stale.run();
+
+        expect(await archivedOf(t)).toBe(false);
+    });
+
+    it('a failed read changes nothing and leaves the act open', async () => {
+        const a = await finished();
+        const t = await below(a);
+        await store.archiveThread(a, AUTHOR);
+        const failing = cascadeOf(async () => {
+            throw new Error('the read failed');
+        });
+
+        expect(await failing.run()).toMatchObject({ changed: 0, closed: 0, open: 1 });
+
+        expect(await archivedOf(t)).toBe(false);
+        expect(await actOpen(a)).toBe(true);
+    });
+
+    it('a chain past the limit is not confirmed: nothing changes and the act stays open', async () => {
+        const a = await finished();
+        let parent = a;
+        for (let level = 0; level < 34; level += 1) parent = await below(parent);
+        await store.archiveThread(a, AUTHOR);
+
+        await cascadeOf().run();
+
+        expect(await archivedOf(parent)).toBe(false);
+        expect(await actOpen(a)).toBe(true);
+    });
+
+    it('an archive an older board undid without a row goes no further', async () => {
+        const a = await finished();
+        const t = await below(a);
+        await store.archiveThread(a, AUTHOR);
+        await sql`update job set archived_at = null, archived_by = null where org_id = ${ORG} and root_job_id = ${a}`;
+
+        await cascadeOf().run();
+
+        expect(await archivedOf(t)).toBe(false);
+        expect(await actOpen(a)).toBe(false);
+    });
+
+    it('a task being deleted is skipped and does not keep the act open', async () => {
+        const a = await finished();
+        const t = await below(a);
+        await sql`insert into thread_expiry (org_id, root_job_id, unit) values (${ORG}, ${t}, 'task')`;
+        await store.archiveThread(a, AUTHOR);
+
+        expect(await cascadeOf().run()).toMatchObject({ closed: 1, open: 0 });
+
+        expect(await archivedOf(t)).toBe(false);
+    });
+
+    it('an archive above that is not committed yet: the task below ends archived', async () => {
+        const a = await finished();
+        const m = await below(a);
+        const t = await below(m);
+        // T was taken along by M's archive; a person unarchived M, and an archive of A is being written right now.
+        await sql`update job set archived_at = now(), archived_from = ${m}, archive_settled_at = now() - interval '1 hour'
+                  where org_id = ${ORG} and root_job_id = ${t}`;
+        await archiveAct(sql, ORG, m, false);
+        const archiving = await uncommittedArchive(sql, ORG, a);
+
+        expect(await cascadeOf().run()).toMatchObject({ closed: 0 });
+        expect(await archivedOf(t)).toBe(true);
+
+        await archiving.commit();
+        await cascadeOf().run();
+        expect(await archivedOf(t)).toBe(true);
+        expect(await archivedOf(m)).toBe(true);
     });
 });

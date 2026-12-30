@@ -16,10 +16,11 @@ export type ArchiveAsked = 'archive' | 'unarchive' | 'none';
  * The cascade, the claim, the caller's write and retention all ask it, so they cannot disagree.
  *
  * `thread` is the alias of the thread's ROOT row in the caller's FROM, which must carry `org_id`, `id`,
- * `archived_at`, `archived_from` and `archive_settled_at`. A scalar: `'archive'`, `'unarchive'` or null. A chain
- * the walk cannot confirm is not seen here: `archiveAsked` checks it.
+ * `archived_at`, `archived_from` and `archive_settled_at`. A scalar: the first act that applies as
+ * `{ kind, root, by }` (the root it was written on and its person), or null. A chain the walk cannot confirm is not
+ * seen here: `archiveAsk` checks it.
  */
-export function archiveAskedOf(sql: Sql | TransactionSql, thread: string): Fragment {
+export function archiveAskOf(sql: Sql | TransactionSql, thread: string): Fragment {
     const t = sql(thread);
     return sql`(
         with recursive above(id, depth) as (
@@ -30,7 +31,9 @@ export function archiveAskedOf(sql: Sql | TransactionSql, thread: string): Fragm
             from above join job a on a.org_id = ${t}.org_id and a.id = above.id
             where a.orchestrator_root_job_id is not null and above.depth <= ${ORCHESTRATION_ANCESTOR_LIMIT}
         )
-        select case when act.archived then 'archive' else 'unarchive' end
+        select jsonb_build_object(
+            'kind', case when act.archived then 'archive' else 'unarchive' end,
+            'root', act.root_job_id, 'by', act.acted_by)
         from above
         join task_archive act on act.org_id = ${t}.org_id and act.root_job_id = above.id
         join job named on named.org_id = ${t}.org_id and named.id = above.id
@@ -45,18 +48,32 @@ export function archiveAskedOf(sql: Sql | TransactionSql, thread: string): Fragm
     )`;
 }
 
+/** `archiveAskOf`'s kind alone: `'archive'`, `'unarchive'` or null, for a caller that asks only what is asked. */
+export function archiveAskedOf(sql: Sql | TransactionSql, thread: string): Fragment {
+    return sql`(${archiveAskOf(sql, thread)} ->> 'kind')`;
+}
+
+/** What the acts above ask of a thread, and the act that asks it. */
+export interface ArchiveAsk {
+    asked: ArchiveAsked;
+    /** The root the act was written on, and the person who wrote it; null when nothing is asked. */
+    root: string | null;
+    by: string | null;
+}
+
 /**
  * What the acts above ask of the thread whose root is `rootJobId`. Three answers or a throw: a missing thread, a
  * missing link above or a chain past `ORCHESTRATION_ANCESTOR_LIMIT` is not confirmed, and is never "nothing is asked".
  * Run it under the thread's lock, in a statement of its own, when a write depends on it.
  */
-export async function archiveAsked(tx: Sql | TransactionSql, orgId: string, rootJobId: string): Promise<ArchiveAsked> {
-    const [row] = await tx<{ link: string | null; asked: string | null }[]>`
-        select x.orchestrator_root_job_id as link, ${archiveAskedOf(tx, 'x')} as asked
+export async function archiveAsk(tx: Sql | TransactionSql, orgId: string, rootJobId: string): Promise<ArchiveAsk> {
+    const [row] = await tx<{ link: string | null; ask: { kind: unknown; root: unknown; by: unknown } | null }[]>`
+        select x.orchestrator_root_job_id as link, ${archiveAskOf(tx, 'x')} as ask
         from job x where x.org_id = ${orgId} and x.id = ${rootJobId} and x.root_job_id = x.id
     `;
     if (row === undefined) throw new Error('the thread whose archive is asked could not be read');
-    if (row.link === null) return 'none';
+    const none = { asked: 'none', root: null, by: null } as const;
+    if (row.link === null) return none;
     const chain = await tx<{ depth: number; present: boolean }[]>`
         with recursive above(id, depth) as (
             select ${row.link}::uuid, 1
@@ -71,9 +88,17 @@ export async function archiveAsked(tx: Sql | TransactionSql, orgId: string, root
     if (chain.some((link) => !link.present || link.depth > ORCHESTRATION_ANCESTOR_LIMIT)) {
         throw new Error('the tasks above a task could not be confirmed');
     }
-    if (row.asked === null) return 'none';
-    if (row.asked === 'archive' || row.asked === 'unarchive') return row.asked;
-    throw new Error('the archive asked of a task is not an answer');
+    if (row.ask === null) return none;
+    const { kind, root, by } = row.ask;
+    if ((kind !== 'archive' && kind !== 'unarchive') || typeof root !== 'string') {
+        throw new Error('the archive asked of a task is not an answer');
+    }
+    return { asked: kind, root, by: typeof by === 'string' ? by : null };
+}
+
+/** `archiveAsk`'s answer alone. */
+export async function archiveAsked(tx: Sql | TransactionSql, orgId: string, rootJobId: string): Promise<ArchiveAsked> {
+    return (await archiveAsk(tx, orgId, rootJobId)).asked;
 }
 
 /**

@@ -4,7 +4,7 @@
  */
 
 import { beginRetrying, callerRootOf, onTarget, type TaskClaim } from './caller-claim.js';
-import type { JobActionStore } from './job-store-action-types.js';
+import type { ArchiveBelowStore, JobActionStore } from './job-store-action-types.js';
 import { waitAdvisoryXactLock } from '../pool.js';
 import { refuseOrchestrationOf, type OrchestrationLimits } from './job-store-orchestration.js';
 import { replayColumns } from './job-store-replay-insert.js';
@@ -18,7 +18,12 @@ import { bindAttachmentsInTx, revokeThreadAttachmentsInTx } from './job-store-at
 import * as grants from '../artifact-grant-store.js';
 import { exists, hasRunningMember, workspacePathFor } from './job-store-rows.js';
 import { stopJob } from './job-store-run-control.js';
-import { archiveLockedThreadInTx, recordArchiveAct, unarchiveLockedThreadInTx } from './job-store-archive.js';
+import {
+    archiveLockedThreadInTx,
+    followArchiveAbove,
+    recordArchiveAct,
+    unarchiveLockedThreadInTx,
+} from './job-store-archive.js';
 import { queueReclaimIfThreadDone } from './job-store-reclaim-queue.js';
 import { recordCreateDecisionInTx, recordFollowUpDecisionInTx } from './job-store-skill-pin.js';
 import { threadRefusalOf } from './job-store-thread-refusal.js';
@@ -969,8 +974,11 @@ export async function reopenJob(ctx: JobStoreContext, id: string): ReturnType<Jo
 /** The thread-action slice of the store: follow up, retry, edit, done, reopen, archive, remove, and the wait pair. */
 export function threadActionMethods(
     ctx: JobStoreContext
-): Omit<JobActionStore, 'create' | 'bindConnection' | 'dismissRequirement' | 'stop' | 'suspend' | 'interrupt'> {
+): Omit<JobActionStore, 'create' | 'bindConnection' | 'dismissRequirement' | 'stop' | 'suspend' | 'interrupt'> &
+    ArchiveBelowStore {
     return {
+        followArchive: (rootJobId) => followArchiveAbove(ctx, rootJobId),
+
         // The rest tuple keeps the interface's five parameters (the params ceiling is for hand-written signatures).
         async createFollowUp(
             ...[

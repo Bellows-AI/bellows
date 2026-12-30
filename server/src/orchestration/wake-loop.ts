@@ -13,19 +13,29 @@ import type { Track } from '../shutdown.js';
 export const ORCHESTRATION_WAKE_INTERVAL_MS = 5_000;
 export const PARENTS_PER_PASS = 25;
 
+/** Runs one cascade of an org's pass in a try of its own: its failure is logged and never holds back what follows. */
+async function guarded(orgId: string, what: string, pass: (() => Promise<unknown>) | undefined): Promise<void> {
+    try {
+        await pass?.();
+    } catch (e) {
+        logger('orchestration').error({ orgId, err: e }, `${what} pass failed`);
+    }
+}
+
 /** One delivery pass over every org; one org's failure is logged, not thrown. */
 export function createOrchestrationWaker({ orgs }: { orgs: Pick<OrgRegistry, 'list' | 'for'> }): () => Promise<void> {
     return async () => {
         for (const org of await orgs.list()) {
             try {
                 const runtime = await orgs.for(org.id);
-                // The stop cascade first, in a try of its own: a cancellation unfinished by a restart is finished here,
-                // and a failure of it never holds back the wakes.
-                try {
-                    if (runtime?.stopCascade) await runtime.stopCascade.run();
-                } catch (e) {
-                    logger('orchestration').error({ orgId: org.id, err: e }, 'stop cascade pass failed');
-                }
+                // The stop cascade first, then the archive cascade, each in a try of its own: a cancellation unfinished
+                // by a restart is finished here, and a failure of either never holds back the wakes.
+                await guarded(org.id, 'stop cascade', runtime?.stopCascade && (() => runtime.stopCascade!.run()));
+                await guarded(
+                    org.id,
+                    'archive cascade',
+                    runtime?.archiveCascade && (() => runtime.archiveCascade!.run())
+                );
                 if (runtime?.orchestrationWakes) await runtime.orchestrationWakes.deliver(PARENTS_PER_PASS);
             } catch (e) {
                 logger('orchestration').error({ orgId: org.id, err: e }, 'orchestration wake pass failed');

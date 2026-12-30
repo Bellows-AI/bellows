@@ -443,6 +443,10 @@ function stubStore(
             boom();
             return options.stop ?? { result: 'stopped' };
         },
+        async followArchive() {
+            boom();
+            return 'none';
+        },
         async archiveThread(id, archivedBy) {
             boom();
             stub.archived.push({ id, archivedBy: archivedBy ?? null });
