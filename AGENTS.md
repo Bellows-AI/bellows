@@ -8,6 +8,14 @@ Under initial construction: **no backward compatibility.** No deprecation shims,
 aliases, no preserved payload or config shapes. Update the callers and delete the old path in the
 same change.
 
+**Bellows is a platform: it provides primitives, infrastructure and security, and does not prescribe how
+to work.** Approvals, review rounds, required roles, fixed stages and what an answer has to look like
+belong to the skills a repository defines and to the agent harness (Claude Code, OpenCode). Never build
+them into the board, the driver or a tool: add the primitive a skill needs instead. Avoid restrictions.
+One belongs in the product only when security needs it (credentials, access, isolation between tasks and
+organizations) or the infrastructure does (no lost work, shared capacity), and the change that adds it
+says which.
+
 **Kubernetes is the primary executor; docker is for development and a dedicated single-tenant VM
 ([docs/docker-vm-runbook.md](docs/docker-vm-runbook.md)).** Anything built for the docker executor — runner
 behavior, gates, services, publish/sync, env forwarding, any `RUNNER_*` feature — lands its kubernetes
