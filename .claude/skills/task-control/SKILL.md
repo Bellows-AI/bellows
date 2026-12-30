@@ -77,6 +77,18 @@ When the answer is lost — exit `7`, or exit `1` with the "may have been applie
 same command with the same key: the board returns the task the first attempt made. Never repeat
 an unkeyed create; check the task list instead.
 
+**A task that implements behaviour a contract covers** (`specs/<name>/requirements.yaml`, this repo only): print what is
+proved, bounded or unresolved first, and show it to the user. It is advice; every other task starts as before.
+
+```bash
+node scripts/spec-evidence.mjs --brief <file> specs/<name>/requirements.yaml
+```
+
+Put the brief at the top of the task's command: it carries the approved revision and its content hash, and tells the
+agent to stop when they moved. When the user asked for enforcement, add `--enforce` and start nothing unless it exits 0.
+An unresolved item is the owner's to settle: revise the contract with the `spec-contract` skill, get the approval, then
+run it again. Never approve, or drop a rule with `--require`, on your own.
+
 ## 4. Wait
 
 ```bash
