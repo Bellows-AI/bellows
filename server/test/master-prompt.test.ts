@@ -602,3 +602,32 @@ describe('a read-only run', () => {
         expect('readOnly' in claimPromptInput({ ...row, access: 'write' }, null, undefined)).toBe(false);
     });
 });
+
+describe('resolveTurnContext: a request that requires a result', () => {
+    const required = { ...OBJECTIVE, expectedResult: 'result/v1' };
+
+    it('states the schema, both ways to submit it, and that a run without one is a contract error', () => {
+        const text = resolveTurnContext(required)!;
+        expect(text).toContain('requires a typed result (result/v1)');
+        expect(text).toContain('factory-artifact submit-result');
+        expect(text).toContain('submit_result');
+        expect(text).toContain('contract error');
+        expect(text.length).toBeLessThan(MASTER_PROMPT_LIMIT);
+    });
+
+    it('is absent when none is required, and never touches the thread-invariant master prompt', () => {
+        expect(resolveTurnContext(OBJECTIVE)).not.toContain('typed result');
+        expect(resolveMasterPrompt(required)).toBe(resolveMasterPrompt(OBJECTIVE));
+    });
+
+    it('is left out of a replay, which is sealed and submits nothing', () => {
+        expect(resolveTurnContext({ ...required, isReplay: true })).not.toContain('typed result');
+    });
+
+    it('is read from the claimed row’s request by claimPromptInput', () => {
+        const row = { mode: OBJECTIVE_MODE, workflow_node: null, workflow_name: null, skills: [], command: 'x', repo: 'a/b' };
+        expect(claimPromptInput({ ...row, expected_result: 'result/v1' }, null, undefined).expectedResult).toBe('result/v1');
+        expect(claimPromptInput({ ...row, expected_result: null }, null, undefined)).not.toHaveProperty('expectedResult');
+    });
+});
+

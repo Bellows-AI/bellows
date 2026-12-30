@@ -142,6 +142,8 @@ export interface MasterPromptClaimInput {
      * Absent is a repository-backed claim.
      */
     repoless?: boolean;
+    /** The result schema this run's request requires (205): the turn context says how to submit it. Absent is none. */
+    expectedResult?: string;
 }
 
 /** The prompt input of one claimed row: the row's snake_case columns, the thread's snapshot and this claim's helper plans. */
@@ -155,6 +157,7 @@ export function claimPromptInput(
         replay_start_revision?: string | null;
         repo: string | null;
         access?: AgentAccess;
+        expected_result?: string | null;
     },
     snapshot: WorkflowDefinition | null,
     helperPlans: ClaimHelperPlan[] | undefined
@@ -170,6 +173,7 @@ export function claimPromptInput(
         ...(row.replay_start_revision ? { isReplay: true } : {}),
         ...(row.access === undefined || row.access === 'write' ? {} : { readOnly: true }),
         repoless: row.repo === null,
+        ...(row.expected_result ? { expectedResult: row.expected_result } : {}),
     };
 }
 
@@ -183,6 +187,7 @@ interface RenderContext {
     isReplay: boolean;
     readOnly: boolean;
     repoless: boolean;
+    expectedResult: string | null;
 }
 
 function workflowNameLine(name: string): string {
@@ -205,6 +210,10 @@ function renderContextBlock(ctx: RenderContext): string {
     return lines.join('\n');
 }
 
+/** The request requires a typed result (205): what it is and how a run submits it, whichever way it reaches the board. */
+const resultRule = (schema: string): string =>
+    `- This request requires a typed result (${schema}): before you finish, submit it as a JSON object with a "summary", and optionally a "verdict" (approved or changes_requested), the "artifacts" (published version ids) that carry the work and structured "data". Write it to a file and run \`factory-artifact submit-result <file>\`, or call submit_result where you have that tool; the last submission before you end stands. A run that succeeds without one is recorded as a contract error.`;
+
 function renderTurnContext(ctx: RenderContext): string {
     const lines = ['Factory turn context'];
     if (ctx.workflowNode !== null) {
@@ -219,6 +228,7 @@ function renderTurnContext(ctx: RenderContext): string {
         `- Factory-managed capabilities: ${ctx.capabilities.length ? ctx.capabilities.join(', ') : '(none declared for this run)'}`
     );
     if (ctx.capabilities.includes('declared gates')) lines.push(GATES_RULE);
+    if (ctx.expectedResult !== null) lines.push(resultRule(ctx.expectedResult));
     return lines.join('\n');
 }
 
@@ -290,6 +300,8 @@ function renderContext(input: MasterPromptClaimInput): RenderContext | null {
         isReplay: input.isReplay === true,
         readOnly: input.readOnly === true,
         repoless: input.repoless === true,
+        // A replay is sealed: it submits nothing, so it is told of no requirement.
+        expectedResult: input.isReplay === true ? null : (input.expectedResult ?? null),
     };
 }
 

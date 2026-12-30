@@ -21,20 +21,28 @@ const ID = '11111111-1111-4111-8111-111111111111';
 const VERSION_A = '22222222-2222-4222-8222-222222222222';
 const VERSION_B = '33333333-3333-4333-8333-333333333333';
 
-type CreateTarget = { artifactIds?: string[]; idempotency?: { fingerprint: string } | undefined };
+type CreateTarget = {
+    artifactIds?: string[];
+    expectedResult?: string;
+    idempotency?: { fingerprint: string } | undefined;
+};
 
 async function boot(overrides: Record<string, unknown> = {}) {
     const auth = memoryAuthStore();
     const member = auth.seedMember('test-org', 'octocat');
     const creates: CreateTarget[] = [];
-    const followUps: { artifactIds: string[] | undefined }[] = [];
+    const followUps: { artifactIds: string[] | undefined; expectedResult: string | null | undefined; fingerprint: string | undefined }[] = [];
     const jobs = jobStoreSlice<JobActionStore & JobReadStore>({
         async create(_command: string, _by: string | null, target: CreateTarget) {
             creates.push(target);
             return { id: crypto.randomUUID() };
         },
         async createFollowUp(...args: unknown[]) {
-            followUps.push({ artifactIds: args[9] as string[] | undefined });
+            followUps.push({
+                artifactIds: args[9] as string[] | undefined,
+                expectedResult: args[10] as string | null | undefined,
+                fingerprint: (args[3] as { fingerprint: string } | undefined)?.fingerprint,
+            });
             return { id: crypto.randomUUID() };
         },
         ...overrides,
@@ -138,5 +146,58 @@ describe('POST /api/jobs/:id/follow-up artifacts', () => {
         const res = await followUp(b, { artifacts: [VERSION_A] });
         expect(res.statusCode).toBe(HTTP_FORBIDDEN);
         expect(res.json()).toMatchObject({ code: 'ARTIFACT_VERSION_NOT_AUTHORIZED' });
+    });
+});
+
+describe('the result a request requires (`expectResult`)', () => {
+    it('hands the store the schema on a create, and nothing when none is asked', async () => {
+        const b = await boot();
+        expect((await create(b, { expectResult: 'result/v1' })).statusCode).toBe(HTTP_CREATED);
+        expect((await create(b, {})).statusCode).toBe(HTTP_CREATED);
+        expect(b.creates.map((c) => c.expectedResult)).toEqual(['result/v1', undefined]);
+    });
+
+    it('hands the store the schema on a follow-up', async () => {
+        const b = await boot();
+        expect((await followUp(b, { expectResult: 'result/v1' })).statusCode).toBe(HTTP_CREATED);
+        expect((await followUp(b, {})).statusCode).toBe(HTTP_CREATED);
+        expect(b.followUps.map((f) => f.expectedResult)).toEqual(['result/v1', null]);
+    });
+
+    it.each([
+        ['a schema that does not exist', 'plan-review/v9'],
+        ['a boolean', true],
+        ['a list', ['result/v1']],
+    ])('refuses %s with BAD_BODY on both routes and queues nothing', async (_name, expectResult) => {
+        const b = await boot();
+        for (const res of [await create(b, { expectResult }), await followUp(b, { expectResult })]) {
+            expect(res.statusCode).toBe(HTTP_BAD_REQUEST);
+            expect(res.json()).toMatchObject({ code: 'BAD_BODY' });
+        }
+        expect(b.creates).toEqual([]);
+        expect(b.followUps).toEqual([]);
+    });
+
+    it('is part of the idempotency fingerprint: the same key with another requirement is another request', async () => {
+        const b = await boot();
+        const key = 'expect-key-0001';
+        await create(b, { expectResult: 'result/v1' }, key);
+        await create(b, {}, key);
+        await create(b, { expectResult: 'result/v1' }, key);
+        const prints = b.creates.map((c) => c.idempotency?.fingerprint);
+        expect(prints[0]).toBe(prints[2]);
+        expect(prints[0]).not.toBe(prints[1]);
+
+        const withKey = (extra: Record<string, unknown>) =>
+            b.instance.inject({
+                method: 'POST',
+                url: `/api/jobs/${ID}/follow-up`,
+                headers: { cookie: b.cookie, 'idempotency-key': key },
+                payload: { command: 'again', ...extra },
+            });
+        await withKey({ expectResult: 'result/v1' });
+        await withKey({});
+        const kept = b.followUps.map((f) => f.fingerprint);
+        expect(kept[0]).not.toBe(kept[1]);
     });
 });

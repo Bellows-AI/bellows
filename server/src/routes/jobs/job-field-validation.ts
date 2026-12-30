@@ -4,11 +4,13 @@ import {
     ERROR_CODES,
     MAX_FILES_PER_REQUEST,
     EXECUTOR_SCOPES,
+    isResultSchema,
     normalizeTaskTitle,
+    RESULT_SCHEMAS,
     USER_SCOPE,
 } from '@factory-ai/core/contract';
 import { MAX_TASK_SKILLS, SKILL_NAME, SKILL_NAME_LIMIT } from '@factory-ai/core/integrations';
-import type { ExecutorScope } from '@factory-ai/core/contract';
+import type { ExecutorScope, ResultSchema } from '@factory-ai/core/contract';
 import { UUID } from '../../identifiers.js';
 import { GATES_OUTCOMES, type RecordedEvidence } from '../../db/evidence-policy.js';
 import type {
@@ -623,4 +625,13 @@ export function validateWaitQuery(query: {
         };
     }
     return { ok: true, value: { timeoutMs: Math.min(Number(timeout), WAIT_TIMEOUT_MAX_S) * MS_PER_SECOND } };
+}
+
+/** The `expectResult` a create or follow-up carries: the schema the request requires, or null when it requires none. */
+export function validateExpectResultField(
+    raw: unknown
+): { ok: true; value: ResultSchema | null } | { ok: false; message: string } {
+    if (raw === undefined || raw === null) return { ok: true, value: null };
+    if (isResultSchema(raw)) return { ok: true, value: raw };
+    return { ok: false, message: `expectResult must be one of ${RESULT_SCHEMAS.join(', ')}` };
 }

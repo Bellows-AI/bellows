@@ -462,6 +462,8 @@ async function acquireCandidate(
                       (select r.replay_start_revision from job r where r.org_id = job.org_id and r.id = job.root_job_id) as replay_start_revision,
                       (select r.start_revision from job r where r.org_id = job.org_id and r.id = job.root_job_id) as start_revision,
                       (select r.access from job r where r.org_id = job.org_id and r.id = job.root_job_id) as access,
+                      -- The schema the run's request requires (205), kept on the request's first run.
+                      (select q.expected_result from job q where q.org_id = job.org_id and q.id = coalesce(job.request_job_id, job.id)) as expected_result,
                       (interruptions -> -1 ->> 'refunded')::boolean as takeover_refunded, ${locked.status === 'running'} as takeover
         `;
         const row = rows[0];

@@ -229,6 +229,41 @@ describe.skipIf(!process.env.DATABASE_URL)('the final result of a request — da
         expect(await db.sql`select 1 from result_submission where org_id = ${ORG} and job_id = ${id}`).toHaveLength(0);
     });
 
+    describe('a required result', () => {
+        it('changes_requested on a succeeded run is a normal result', async () => {
+            const id = await request({ expected: 'result/v1' });
+            await submit(id, { verdict: 'changes_requested', summary: 'two files need work' });
+            await settle(id, 'succeeded');
+            expect(await resultsOf(id)).toMatchObject([
+                { status: 'succeeded', state: 'submitted', reason: null, payload: { verdict: 'changes_requested' } },
+            ]);
+        });
+
+        it('a missing one is visible as a contract error, and the run stays succeeded', async () => {
+            const id = await request({ expected: 'result/v1' });
+            await settle(id, 'succeeded');
+            expect(await resultsOf(id)).toMatchObject([
+                { status: 'succeeded', state: 'contract_error', reason: 'missing', payload: null },
+            ]);
+            expect((await db.sql`select status from job where org_id = ${ORG} and id = ${id}`)[0]).toMatchObject({
+                status: 'succeeded',
+            });
+        });
+
+        it('a submission of another schema than the one required is a contract error, not an answer', async () => {
+            const id = await request({ expected: 'result/v1' });
+            await submit(id, PAYLOAD, 'other/v1');
+            await settle(id, 'succeeded');
+            expect(await resultsOf(id)).toMatchObject([{ state: 'contract_error', reason: 'schema', payload: null }]);
+        });
+
+        it('a failed run that required one and submitted none is `none`: its status already says what happened', async () => {
+            const id = await request({ expected: 'result/v1' });
+            await settle(id, 'failed');
+            expect(await resultsOf(id)).toMatchObject([{ status: 'failed', state: 'none', reason: null }]);
+        });
+    });
+
     describe('the pass over leftovers', () => {
         const pass = (sql = db.sql) => createRequestResultStore({ sql, orgId: ORG });
         const openWait = (root: string) =>

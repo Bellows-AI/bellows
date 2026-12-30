@@ -20,6 +20,10 @@ export const MAX_RESULT_ARTIFACTS = 20;
 export const RESULT_VERDICTS = ['approved', 'changes_requested'] as const;
 export type ResultVerdict = (typeof RESULT_VERDICTS)[number];
 
+/** Whether `value` names a schema a request may require. */
+export const isResultSchema = (value: unknown): value is ResultSchema =>
+    (RESULT_SCHEMAS as readonly unknown[]).includes(value);
+
 /** `result/v1`: an optional verdict, a summary, the versions that carry the work and free structured data. */
 export interface ResultV1 {
     verdict?: ResultVerdict;

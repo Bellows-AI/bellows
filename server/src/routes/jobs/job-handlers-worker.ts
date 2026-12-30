@@ -17,6 +17,7 @@ import {
     validateCommandField,
     validateExecutorField,
     validateExecutorScopeField,
+    validateExpectResultField,
     validateModelField,
     validateRepoField,
     validateTitleField,
@@ -97,7 +98,10 @@ function checkedFields(reply: FastifyReply, fields: Record<string, unknown>) {
     if (!scope.ok) return void bad(reply, ERROR_CODES.BAD_EXECUTOR_SCOPE, scope.message);
     const model = validateModelField(fields.model);
     if (!model.ok) return void bad(reply, ERROR_CODES.BAD_BODY, model.message);
+    const expectResult = validateExpectResultField(fields.expectResult);
+    if (!expectResult.ok) return void bad(reply, ERROR_CODES.BAD_BODY, expectResult.message);
     return {
+        expectResult: expectResult.value,
         title: title.value,
         repo: repo.value,
         executor: executor.value,
@@ -182,6 +186,7 @@ export async function handleCreateJob(orgs: OrgRegistry, request: FastifyRequest
                 executorScope,
                 // A chosen model overrides the profile's `config.model`.
                 ...(simple.model !== null ? { agentModel: simple.model } : {}),
+                ...(simple.expectResult !== null ? { expectedResult: simple.expectResult } : {}),
                 skills,
                 baseBranch,
                 title,

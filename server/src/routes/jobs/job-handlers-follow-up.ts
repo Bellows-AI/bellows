@@ -6,7 +6,7 @@ import type { JobActionStore } from '../../db/jobs/job-store-action-types.js';
 import type { OrgRegistry } from '../../orgs.js';
 import { bad, body } from '../helpers.js';
 import { refuseOutsideSubtree, resolveJobRoute } from '../route-guards.js';
-import { validateCommandField, validateModelField } from './job-field-validation.js';
+import { validateCommandField, validateExpectResultField, validateModelField } from './job-field-validation.js';
 import { guardKeyed, idempotencyOf, sendQueued } from './job-idempotency.js';
 import { followUpRefusal } from './job-refusals.js';
 import { taskRefsOf } from './job-task-refs.js';
@@ -41,6 +41,8 @@ export async function handleFollowUp(orgs: OrgRegistry, request: FastifyRequest,
     // A follow-up may choose the model its run gets, never the agent: the agent never changes in a thread.
     const model = validateModelField(fields.model);
     if (!model.ok) return bad(reply, ERROR_CODES.BAD_BODY, model.message);
+    const expectResult = validateExpectResultField(fields.expectResult);
+    if (!expectResult.ok) return bad(reply, ERROR_CODES.BAD_BODY, expectResult.message);
 
     // Read off the authenticated request, never off the body — the create route's rule about
     // impersonation applies word for word here.
@@ -57,6 +59,7 @@ export async function handleFollowUp(orgs: OrgRegistry, request: FastifyRequest,
         attachments: fields.attachments,
         artifacts: fields.artifacts,
         model: model.value,
+        expectResult: expectResult.value,
     };
     const idempotency = idempotencyOf(request, reply, 'follow-up', fingerprint);
     if (!idempotency.ok) return reply;
@@ -76,7 +79,8 @@ export async function handleFollowUp(orgs: OrgRegistry, request: FastifyRequest,
                 attachmentIds,
                 model.value,
                 callerClaimOf(request),
-                artifactIds
+                artifactIds,
+                expectResult.value
             )
     );
     if (!created.ok) return reply;

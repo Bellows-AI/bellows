@@ -139,7 +139,7 @@ export async function insertJobInTx(
                 workflow_id, workflow_name, workflow_node, workflow_snapshot, workflow_params, mode,
                 execution_user_id, skills, base_branch, skill_pin, skill_hidden, agent_model, gate_fix_rounds,
                 agent_id, agent_snapshot, orchestrator_root_job_id, request_parent_root_job_id,
-                is_replay, replay_of, replay_overrides, replay_start_revision, replay_start_exact
+                is_replay, replay_of, replay_overrides, replay_start_revision, replay_start_exact, expected_result
             )
             select ${orgId}, ${command}, ${createdBy}, ${target.repo}, ${target.executor}, ${target.executorScope ?? USER_SCOPE}, x, x,
                    ${target.workflow?.id ?? null},
@@ -162,7 +162,8 @@ export async function insertJobInTx(
                    ${replayValues.of}::uuid,
                    ${sql.json(replayValues.overrides as never)}::jsonb,
                    ${replayValues.startRevision}::text,
-                   ${replayValues.startExact}::boolean
+                   ${replayValues.startExact}::boolean,
+                   ${target.expectedResult ?? null}::text
             from (select gen_random_uuid() as x) s
             returning id, access
         `;
@@ -223,6 +224,8 @@ export interface FollowUpRowInput {
     callerClaim?: TaskClaim | undefined;
     /** The board continues the parent's request (an orchestration wake) instead of starting a new one. */
     continuation?: boolean | undefined;
+    /** The result schema the request this follow-up starts requires (205); never set on a continuation, which has its request's. */
+    expectedResult?: string | null | undefined;
 }
 
 /**
@@ -394,14 +397,15 @@ export async function followUpInTx(tx: TransactionSql, input: FollowUpRowInput):
                     end as session_id
                 from parent, root
             )
-            insert into job (org_id, command, created_by, repo, executor, executor_scope, agent_model, parent_job_id, session_id, root_job_id, workflow_name, mode, skill_pin, skill_hidden, agent_id, agent_snapshot, request_parent_root_job_id, request_job_id)
+            insert into job (org_id, command, created_by, repo, executor, executor_scope, agent_model, parent_job_id, session_id, root_job_id, workflow_name, mode, skill_pin, skill_hidden, agent_id, agent_snapshot, request_parent_root_job_id, request_job_id, expected_result)
             select ${orgId}, ${command}, ${createdBy}, parent.repo, coalesce(parent.executor, ${fallback?.name ?? null}::text),
                    case when parent.executor is null then ${fallback?.scope ?? null}::text else parent.executor_scope end,
                    coalesce(${input.model ?? null}::text, parent.agent_model), parent.id,
                    coalesce(primary_session.session_id, parent.session_id),
                    parent.root_job_id, parent.workflow_name, parent.mode, '[]'::jsonb, '[]'::jsonb,
                    parent.agent_id, parent.agent_snapshot, ${askedBy}::uuid,
-                   case when ${input.continuation === true}::boolean then parent.request_id end
+                   case when ${input.continuation === true}::boolean then parent.request_id end,
+                   case when ${input.continuation === true}::boolean then null else ${input.expectedResult ?? null}::text end
             from parent, root, primary_session
             -- Eligibility is the THREAD's, as a retry's is: a finished parent whose thread
             -- still holds unfinished work, or carries a done on any member, refuses — so a repeat
@@ -506,18 +510,19 @@ async function retryInTx(tx: TransactionSql, input: RetryRowInput): Promise<Retr
             ),
             head as (
                 select id, command, repo, executor, executor_scope, agent_model, root_job_id, workflow_name, mode, agent_id, agent_snapshot,
-                       skill_pin, skill_hidden
+                       skill_pin, skill_hidden,
+                       (select f.expected_result from job f where f.org_id = job.org_id and f.id = coalesce(job.request_job_id, job.id)) as expected_result
                 from job
                 where org_id = ${orgId} and root_job_id = (select root_job_id from named)
                 order by created_at desc, id desc
                 limit 1
             )
             -- The pin is the head's, as the command is: a retry re-runs the head with the versions it was locked to.
-            insert into job (org_id, command, created_by, repo, executor, executor_scope, agent_model, root_job_id, workflow_name, mode, skill_pin, skill_hidden, agent_id, agent_snapshot, request_parent_root_job_id)
+            insert into job (org_id, command, created_by, repo, executor, executor_scope, agent_model, root_job_id, workflow_name, mode, skill_pin, skill_hidden, agent_id, agent_snapshot, request_parent_root_job_id, expected_result)
             select ${orgId}, head.command, ${createdBy}, head.repo, coalesce(head.executor, ${fallback?.name ?? null}::text),
                    case when head.executor is null then ${fallback?.scope ?? null}::text else head.executor_scope end,
                    head.agent_model, head.root_job_id, head.workflow_name, head.mode, head.skill_pin, head.skill_hidden, head.agent_id, head.agent_snapshot,
-                   ${askedBy}::uuid
+                   ${askedBy}::uuid, head.expected_result
             from named, head
             where ${threadIdleFragment(tx, orgId, 'head.root_job_id')}
             returning id, root_job_id, (select id from head) as head_id
@@ -992,6 +997,7 @@ export function threadActionMethods(
                 model,
                 callerClaim,
                 artifactIds,
+                expectedResult,
             ]: Parameters<JobActionStore['createFollowUp']>
         ) {
             return createFollowUpRow(ctx.sql, {
@@ -1006,6 +1012,7 @@ export function threadActionMethods(
                 model,
                 callerClaim,
                 artifactIds,
+                expectedResult,
                 githubApp: ctx.githubApp,
             });
         },
