@@ -1,0 +1,71 @@
+# A draft as it looks before the owner answered: one allowed cleanup, one forbidden, one nobody decided.
+format: 1
+id: cleanup-draft
+revision: 1
+review: pending
+origin: A cleaner removes folders nobody uses.
+scope: One folder.
+sources:
+  - id: S1
+    path: AGENTS.md
+    quote: An unconfirmed read never licenses a delete or a negative verdict.
+inputs:
+  - id: folder.use
+    type: enum
+    values: [free, busy, unknown]
+    meaning: What the cleaner read.
+  - id: folder.pinned
+    type: bool
+    meaning: Whether a person pinned the folder.
+events:
+  - id: reads_fail
+    meaning: The answer does not come.
+    changes: folder.use
+actions:
+  - id: remove
+    by: cleaner
+    meaning: Remove the folder.
+    changes: folder.use
+  - id: keep
+    by: cleaner
+    meaning: Leave the folder.
+assumptions:
+  - id: A1
+    statement: Only the cleaner removes folders.
+guarantees:
+  - id: R1
+    statement: The cleaner SHALL NOT remove a folder it could not read.
+    sources: S1
+    assumes: A1
+    when: { folder.use: [busy, unknown] }
+    must_not: remove
+scenarios:
+  - id: R1.S1
+    name: The read fails
+    after: reads_fail
+    when: { folder.use: unknown }
+    then: keep
+decisions:
+  - id: D1
+    by: cleaner
+    when: { folder.use: free, folder.pinned: false }
+    then: remove
+    because: R1
+  - id: D2
+    by: cleaner
+    when: { folder.use: [busy, unknown] }
+    then: keep
+    because: R1
+  - id: D3
+    by: cleaner
+    when: { folder.use: free, folder.pinned: true }
+    then: remove
+    because: R1
+    open: U1
+unknowns:
+  - id: U1
+    question: Does a pin protect a free folder?
+    today: It does not.
+    options:
+      - Remove it, as today.
+      - Keep it until it is unpinned.
