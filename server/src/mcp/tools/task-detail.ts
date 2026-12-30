@@ -13,6 +13,7 @@ import {
     RunStateSchema,
     stateOfRun,
     type BoardRun,
+    WaitingForSchema,
 } from './run-state.js';
 import { jobPath } from './runs.js';
 
@@ -118,6 +119,11 @@ export const getTask = defineTool({
         pullRequest: PullRequestView.nullable(),
         openQuestions: z.number(),
         integrationRequirements: z.array(RequirementView),
+        waitingFor: z
+            .array(WaitingForSchema)
+            .describe(
+                'The waits for several requests this task registered with await_children and has not ended: what each waits for, how many are answered, and its deadline. Empty when none.'
+            ),
         runs: z.array(
             z.object({
                 id: z.string(),
@@ -171,6 +177,7 @@ export const getTask = defineTool({
             pullRequest: pullRequestOf(head),
             openQuestions: (head.questions ?? []).filter((q) => q.status === 'pending' && q.answerable).length,
             integrationRequirements: requirementsOf(own),
+            waitingFor: head.waitingFor ?? [],
             runs: jobs.map((run) => ({
                 id: run.id,
                 followUpTo: run.followUpTo,

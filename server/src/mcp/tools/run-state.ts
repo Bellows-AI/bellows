@@ -107,6 +107,16 @@ const AttachmentSchema = z.object({
 });
 
 /** The fields of a run (`GET /api/jobs`, `/api/jobs/:id`, `/api/jobs/:id/thread`) these tools read. */
+/** One pending wait of the thread: `answered` of the `expected` requests it names have their results. */
+export const WaitingForSchema = z.object({
+    waitId: z.string(),
+    requestId: z.string(),
+    answered: z.number().int(),
+    expected: z.number().int(),
+    mode: z.enum(['all', 'any']),
+    deadlineAt: z.string(),
+});
+
 export const BoardRunSchema = z.object({
     id: z.string(),
     rootJobId: z.string(),
@@ -145,6 +155,8 @@ export const BoardRunSchema = z.object({
         .partial()
         .nullish(),
     doneAt: text,
+    /** The pending waits for the answers of several requests (210); an older board sends none. */
+    waitingFor: z.array(WaitingForSchema).optional(),
     /** File metadata only; the schema drops everything else a board row may carry (content, links). */
     attachments: z.array(AttachmentSchema).optional(),
     questions: z.array(QuestionSchema).optional(),

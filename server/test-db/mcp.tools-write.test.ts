@@ -1565,6 +1565,19 @@ describe.skipIf(!enabled)('published artifact versions — database', () => {
             expect(stored!.deadline_at.getTime() - stored!.created_at.getTime()).toBe(120_000);
             // The answered request's wake is left for the run that will be told, not delivered to this one.
             expect((await wakesOf(parent.id)).map((w) => w.state)).toEqual(['pending']);
+            // The task read says what it waits for and how far it is; a task that waits for nothing has none.
+            const read = await call(r.url, 'alice', 'get_task', { taskId: parent.id });
+            expect(read.data.waitingFor).toEqual([
+                {
+                    waitId: out.data.waitId,
+                    requestId: parent.id,
+                    answered: 1,
+                    expected: 2,
+                    mode: 'all',
+                    deadlineAt: expect.any(String),
+                },
+            ]);
+            expect((await call(r.url, 'alice', 'get_task', { taskId: a })).data.waitingFor).toEqual([]);
         });
 
         it('the same call twice leaves one pending wait', async () => {

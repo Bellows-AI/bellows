@@ -18,7 +18,7 @@ import {
     userRef,
     workspacePathFor,
 } from './job-store-rows.js';
-import type { Job, JobArtifactScope, SettleOutcome } from './job-store-job-types.js';
+import type { Job, JobArtifactScope, JobWaitingFor, SettleOutcome } from './job-store-job-types.js';
 import type { JobStore } from './job-store-types.js';
 import type { JobStoreContext } from './job-store-context.js';
 import type { RestoreScopeResult } from '../restore-types.js';
@@ -160,6 +160,35 @@ export interface JobReadStore {
     listTasks(filters: TaskListFilters): Promise<TaskListResponse>;
 }
 
+/** The pending waits of a thread (210), oldest first, with how many of the requests each names have their results. */
+async function waitingForOf(ctx: JobStoreContext, rootJobId: string): Promise<JobWaitingFor[]> {
+    const rows = await ctx.sql<
+        {
+            id: string;
+            request_job_id: string;
+            mode: 'all' | 'any';
+            deadline_at: Date;
+            expected: number;
+            answered: number;
+        }[]
+    >`
+        select t.id, t.request_job_id, t.mode, t.deadline_at, cardinality(t.awaited)::int as expected,
+               (select count(*) from request_result q
+                where q.org_id = t.org_id and q.request_job_id = any(t.awaited))::int as answered
+        from task_wait t
+        where t.org_id = ${ctx.orgId} and t.parent_root_job_id = ${rootJobId} and t.state = 'pending'
+        order by t.created_at, t.id
+    `;
+    return rows.map((row) => ({
+        waitId: row.id,
+        requestId: row.request_job_id,
+        answered: row.answered,
+        expected: row.expected,
+        mode: row.mode,
+        deadlineAt: row.deadline_at.toISOString(),
+    }));
+}
+
 export async function threadOf(ctx: JobStoreContext, id: string): Promise<Job[] | null> {
     const {
         sql,
@@ -209,9 +238,11 @@ export async function threadOf(ctx: JobStoreContext, id: string): Promise<Job[] 
     );
     const integrations = await integrationsOf(ctx, first.root_job_id);
     const attachments = await attachmentsOfThread(sql, orgId, first.root_job_id);
+    const waitingFor = await waitingForOf(ctx, first.root_job_id);
     return rows.map((row) => ({
         ...toJobRow(ctx, row),
         questions: questions.get(row.id) ?? [],
+        waitingFor,
         attachments: attachments.get(row.id) ?? [],
         ...ownedBy(ctx.orgId, row.created_by, integrations),
     }));
@@ -320,6 +351,7 @@ export async function getJob(ctx: JobStoreContext, id: string): Promise<Job | nu
     return {
         ...toJobRow(ctx, row),
         questions: questions.get(row.id) ?? [],
+        waitingFor: await waitingForOf(ctx, row.root_job_id),
         ...ownedBy(ctx.orgId, row.created_by, integrations),
     };
 }

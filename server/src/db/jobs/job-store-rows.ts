@@ -304,6 +304,7 @@ export function toJob(orgId: string, row: JobRow): Job {
                   },
         // The detail reads (get/thread) attach the stored questions; every other read has none.
         questions: [],
+        waitingFor: [],
         attachments: [],
         connections: [],
         bindingRevision: 0,

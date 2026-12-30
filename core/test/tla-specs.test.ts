@@ -122,6 +122,9 @@ const SPECS: Spec[] = [
         models: [
             'server/src/orchestration/wake-store.ts',
             'server/src/orchestration/wake-loop.ts',
+            'server/src/orchestration/wait-pass.ts',
+            'server/src/orchestration/continue-parent.ts',
+            'server/src/db/task-wait-store.ts',
             'server/src/db/jobs/caller-claim.ts',
             'server/src/db/jobs/job-store-claim.ts',
             'server/src/db/jobs/job-store-run-control.ts',

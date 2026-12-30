@@ -206,6 +206,17 @@ export interface JobInterruption {
     refunded?: boolean;
 }
 
+/** One pending wait of a thread: `answered` of the `expected` requests it names have their results. */
+export interface JobWaitingFor {
+    waitId: string;
+    /** The request that waits: the one whose run registered the wait. */
+    requestId: string;
+    answered: number;
+    expected: number;
+    mode: 'all' | 'any';
+    deadlineAt: string;
+}
+
 export interface Job {
     id: string;
     command: string;
@@ -446,6 +457,12 @@ export interface Job {
      * follow.
      */
     publication: PublicationState | null;
+    /**
+     * The thread's pending waits for the answers of several requests (210), oldest first: what each waits for and how
+     * far it is. Carried on every member of the thread alike. Served by `get()` and `thread()`; every other read
+     * answers an empty array, as does a thread that waits for nothing.
+     */
+    waitingFor: JobWaitingFor[];
     /**
      * The questions the agent asked during THIS run (050), oldest first. Served by
      * `get()` and `thread()`; the per-run lists answer an empty array.
