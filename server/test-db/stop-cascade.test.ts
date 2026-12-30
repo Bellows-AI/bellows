@@ -8,6 +8,7 @@ import { workerMethods } from '../src/db/jobs/job-store-worker.js';
 import { createPrLifecycleStore } from '../src/db/pr-lifecycle-store.js';
 import { createAskerCascadeStore } from '../src/orchestration/asker-cascade.js';
 import { createStopCascadeStore } from '../src/orchestration/stop-cascade.js';
+import { createTaskWaitStore } from '../src/orchestration/wait-pass.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
 import { craftJob, expireLease } from './fixtures-jobs.js';
 import { useTestDb } from './harness.js';
@@ -415,6 +416,107 @@ describe.skipIf(!process.env.DATABASE_URL)('the stop cascade — database', () =
 
             expect(outside).toEqual([]);
             expect(await waitCancelled(thread)).toBe(true);
+        });
+    });
+
+    describe('a stop cancels the durable waits of the thread (210)', () => {
+        /** A pending wait of `root`'s coordinator, registered by `by` (its run), for the requests `awaited`. */
+        const waitOf = async (root: string, awaited: string[], by = root) =>
+            (
+                await db.sql<{ id: string }[]>`
+                    insert into task_wait (org_id, parent_root_job_id, parent_job_id, request_job_id, awaited, mode, deadline_at)
+                    values (${ORG}, ${root}, ${by}, ${root}, ${awaited}::uuid[], 'all', now() + interval '1 hour')
+                    returning id`
+            )[0]!.id;
+        /** A request the coordinator asked, already answered: the wait would resolve if nothing cancelled it. */
+        const answered = async (coordinator: string) => {
+            const id = await childOf(coordinator, { status: 'running', lease: 'live' });
+            await db.sql`update job set request_parent_root_job_id = ${coordinator} where org_id = ${ORG} and id = ${id}`;
+            await db.sql`update job set status = 'succeeded', finished_at = now() where org_id = ${ORG} and id = ${id}`;
+            return id;
+        };
+        const stateOf = async (id: string) =>
+            (
+                await db.sql<{ state: string; cancel_reason: string | null }[]>`
+                    select state, cancel_reason from task_wait where org_id = ${ORG} and id = ${id}`
+            )[0]!;
+        const waits = () => createTaskWaitStore({ sql: db.sql, orgId: ORG, githubApp: false });
+        const runsOf = async (root: string) =>
+            (await db.sql<{ id: string }[]>`select id from job where org_id = ${ORG} and root_job_id = ${root}`).length;
+        const leased = async (id: string) =>
+            (
+                await db.sql<{ lease_token: string }[]>`
+                    update job set lease_token = gen_random_uuid() where org_id = ${ORG} and id = ${id}
+                    returning lease_token`
+            )[0]!.lease_token;
+
+        it('a stop of a coordinator that still runs cancels its waits, and nothing starts after it parks', async () => {
+            const top = await runningTop();
+            const lease = await leased(top);
+            const wait = await waitOf(top, [await answered(top)]);
+
+            expect(await store().stop(top, USER.id)).toMatchObject({ result: 'requested' });
+            expect(await stateOf(wait)).toEqual({ state: 'cancelled', cancel_reason: 'stopped' });
+
+            expect(await store().suspend(top, lease)).toMatchObject({ result: 'ok' });
+            expect(await waits().resolve(25)).toMatchObject({ resolved: 0 });
+            expect(await runsOf(top)).toBe(1);
+            expect(await stateOf(wait)).toEqual({ state: 'cancelled', cancel_reason: 'stopped' });
+        });
+
+        it('the same with the wait left pending, as an older replica leaves it', async () => {
+            const top = await runningTop();
+            const lease = await leased(top);
+            const wait = await waitOf(top, [await answered(top)]);
+            expect(await store().stop(top, USER.id)).toMatchObject({ result: 'requested' });
+            // An older replica knows no wait: it stops the run and leaves the wait as it was.
+            await db.sql`
+                update task_wait set state = 'pending', cancel_reason = null, settled_at = null
+                where org_id = ${ORG} and id = ${wait}`;
+            await store().suspend(top, lease);
+
+            expect(await waits().resolve(25)).toMatchObject({ resolved: 0, cancelled: 1 });
+            expect(await stateOf(wait)).toEqual({ state: 'cancelled', cancel_reason: 'stopped' });
+            expect(await runsOf(top)).toBe(1);
+        });
+
+        it('a stop of a waiting coordinator cancels its waits and reaches the tasks below', async () => {
+            const top = await craft({ status: 'succeeded', finishedMinutesAgo: 1 });
+            const below = await childOf(top, { status: 'running', lease: 'live' });
+            const wait = await waitOf(top, [below]);
+
+            expect(await store().stop(top, USER.id)).toEqual({ result: 'stopped' });
+
+            expect(await stateOf(wait)).toEqual({ state: 'cancelled', cancel_reason: 'stopped' });
+            expect(await fenceOf(top)).toMatchObject({ cascaded_at: null });
+            await cascadeOf().run();
+            expect((await statusOf(below)).cancel_requested_at).not.toBeNull();
+        });
+
+        it('an earlier run of a thread that has a running one: the stop answers as before', async () => {
+            const root = await craft({ status: 'succeeded', finishedMinutesAgo: 1 });
+            await craft({ root, parent: root, status: 'running', lease: 'live' });
+            const wait = await waitOf(root, [randomUUID()]);
+
+            expect(await store().stop(root, USER.id)).toEqual({ result: 'conflict', status: 'succeeded' });
+            expect(await stateOf(wait)).toEqual({ state: 'pending', cancel_reason: null });
+        });
+
+        it('a stop that commits first: the pass resolves nothing', async () => {
+            const top = await craft({ status: 'succeeded', finishedMinutesAgo: 1 });
+            const wait = await waitOf(top, [await answered(top)]);
+            expect(await store().stop(top, USER.id)).toEqual({ result: 'stopped' });
+            expect(await waits().resolve(25)).toMatchObject({ resolved: 0 });
+            expect(await runsOf(top)).toBe(1);
+            expect(await stateOf(wait)).toEqual({ state: 'cancelled', cancel_reason: 'stopped' });
+        });
+
+        it('a stop of a finished task without a wait is still a conflict (guard)', async () => {
+            const done = await craft({ status: 'succeeded', finishedMinutesAgo: 1 });
+            expect(await store().stop(done, USER.id)).toEqual({ result: 'conflict', status: 'succeeded' });
+            expect((await db.sql`select 1 from task_stop where org_id = ${ORG} and root_job_id = ${done}`).length).toBe(
+                0
+            );
         });
     });
 

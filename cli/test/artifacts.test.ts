@@ -284,6 +284,29 @@ describe('bellows job investigate evidence', () => {
         expect(JSON.parse(machine.out).data.job.publication.prNumber).toBe(7);
     });
 
+    it('prints a wait for several requests with how far it is', async () => {
+        const waiting = {
+            ...job,
+            waitReason: null,
+            waitingSince: null,
+            waitingFor: [
+                {
+                    waitId: 'w-1',
+                    requestId: 'job-1',
+                    answered: 1,
+                    expected: 3,
+                    mode: 'all',
+                    deadlineAt: '2026-01-02T00:00:00.000Z',
+                },
+            ],
+        };
+        const { out } = await cli(['job', 'investigate', 'job-1'], (url) =>
+            url.endsWith('/thread') ? json({ jobs: [waiting] }) : json(waiting)
+        );
+
+        expect(out).toMatch(/waiting:\s+1 of 3 requests answered \(all\) until 2026-01-02T00:00:00.000Z/);
+    });
+
     it('prints a provider hold as its own line, never as a workflow wait', async () => {
         const held = {
             ...job,

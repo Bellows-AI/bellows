@@ -13,6 +13,7 @@ import { ORGS_ERROR_CODES } from './error-codes/orgs.js';
 import { REPLAYS_ERROR_CODES } from './error-codes/replays.js';
 import { REQUEST_RESULTS_ERROR_CODES } from './error-codes/request-results.js';
 import { SKILLS_ERROR_CODES } from './error-codes/skills.js';
+import { TASK_WAITS_ERROR_CODES } from './error-codes/task-waits.js';
 import { WORKFLOWS_ERROR_CODES } from './error-codes/workflows.js';
 
 /**
@@ -38,6 +39,7 @@ export const ERROR_CODES = {
     ...REPLAYS_ERROR_CODES,
     ...REQUEST_RESULTS_ERROR_CODES,
     ...SKILLS_ERROR_CODES,
+    ...TASK_WAITS_ERROR_CODES,
     ...WORKFLOWS_ERROR_CODES,
 } as const;
 

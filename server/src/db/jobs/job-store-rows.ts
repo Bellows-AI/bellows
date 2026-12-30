@@ -21,12 +21,15 @@ import type { TaskSummary } from './job-store-reads.js';
 import type { JobStoreContext } from './job-store-context.js';
 import { requestIdFragment } from './job-store-sql-fragments.js';
 import { stagedUnderLease } from './job-store-staged.js';
+import { dropWakesOfRunsBefore } from '../task-wait-store.js';
 
 /** The row's interruptions (071); the per-run lists do not select them, and serve none. */
 const interruptionsOf = (row: JobRow): JobInterruption[] => row.interruptions ?? [];
 
 export interface JobRow {
     id: string;
+    /** The request the run belongs to; the detail reads (get/thread) only. */
+    request_id?: string;
     command: string;
     status: JobStatus;
     attempts: number;
@@ -242,6 +245,7 @@ const providerHoldOfRow = (row: JobRow) =>
 export function toJob(orgId: string, row: JobRow): Job {
     return {
         id: row.id,
+        requestId: null,
         command: row.command,
         ...titleOf(row),
         status: row.status,
@@ -304,6 +308,7 @@ export function toJob(orgId: string, row: JobRow): Job {
                   },
         // The detail reads (get/thread) attach the stored questions; every other read has none.
         questions: [],
+        waitingFor: [],
         attachments: [],
         connections: [],
         bindingRevision: 0,
@@ -392,6 +397,8 @@ export async function insertWorkflowSuccessor(tx: TransactionSql, input: Workflo
         returning id
     `;
     if (rows[0] === undefined) throw new Error('the run a successor continues was not found: nothing was inserted');
+    // A step of a request that waits: the runs before it told the task above of something that goes on (210).
+    await dropWakesOfRunsBefore(tx, input.orgId, rows[0].id);
     return rows[0].id;
 }
 

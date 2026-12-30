@@ -20,6 +20,7 @@ import type {
 import { TelemetryError } from '../src/db/telemetry-errors.js';
 import type { ActivityRecords } from '../src/telemetry/run-activity.js';
 import { SubtaskSourceGoneError, type TreeBudget } from '../src/db/jobs/job-store-orchestration.js';
+import { WaitRefusedError } from '../src/db/task-wait-store.js';
 import { activityWorld, minute } from './helpers-activity.js';
 import { trackApps } from './helpers-http.js';
 import type {
@@ -71,6 +72,7 @@ import { storeOutage } from './helpers-outage.js';
 const track = trackApps();
 
 const ID = '11111111-1111-4111-8111-111111111111';
+const OTHER_ID = '22222222-2222-4222-8222-222222222222';
 
 /** The settle answer for the thread rooted at `ID`, headed by `ID` unless told otherwise. */
 const outcomeOf = (result: SettleResult, overrides: Partial<SettleOutcome> = {}): SettleOutcome => ({
@@ -645,6 +647,9 @@ function stubStore(
         },
         async submitResultLeased() {
             throw new Error('submitResultLeased is not stubbed: routes.artifact-versions.test.ts covers it');
+        },
+        async registerWait() {
+            throw new Error('registerWait is not stubbed: the database suites cover it');
         },
         async waitForSettle(id, timeoutMs) {
             boom();
@@ -1595,6 +1600,45 @@ describe('POST /api/jobs/claim', () => {
         const person = await as({ ...caller('task'), task: undefined }, '/api/jobs/subtasks');
         expect(person.statusCode).toBe(403);
         expect(person.json()).toMatchObject({ error: SUBTASK_CALLER_MESSAGE });
+    });
+
+    it('registers a wait only for a running task: a person is refused, a bad body is 400, a refused id keeps its status', async () => {
+        const jobs = stubStore({});
+        const asked: unknown[] = [];
+        jobs.registerWait = async (input) => {
+            asked.push(input);
+            if (input.requestIds[0] === OTHER_ID)
+                throw new WaitRefusedError('subtask', 'it is a subtask: use wait_task');
+            return { result: 'waiting', waitId: 'w-1', deadlineAt: '2026-01-02T00:00:00.000Z', answers: [] };
+        };
+        const config = testConfig({ auth: githubAuth() });
+        const instance = track(
+            await buildJobsApp({ config, auth: memoryAuthStore(), orgs: staticRegistry({ config, jobs }) })
+        );
+        const coordinator: Caller = {
+            ...memoryAuthStore().seedMember('org-a', 'octocat', 'member'),
+            scopes: ['factory:read', 'factory:write'],
+            task: { jobId: ID, rootJobId: ID, claimSeq: 1, kind: 'coordinator' },
+        };
+        const as = (who: Caller, payload: object) =>
+            instance.inject({
+                Request: bridgedRequestClass(who as never),
+                method: 'POST',
+                url: '/api/waits',
+                payload,
+            });
+        const person = await as({ ...coordinator, task: undefined }, { requestIds: [ID] });
+        expect(person.statusCode).toBe(403);
+        expect(asked).toEqual([]);
+        expect((await as(coordinator, { requestIds: [] })).statusCode).toBe(400);
+        expect((await as(coordinator, { requestIds: [ID, ID] })).statusCode).toBe(400);
+        expect((await as(coordinator, { requestIds: [ID], timeoutSeconds: 5 })).statusCode).toBe(400);
+        const made = await as(coordinator, { requestIds: [ID] });
+        expect(made.statusCode).toBe(201);
+        expect(asked).toHaveLength(1);
+        const refused = await as(coordinator, { requestIds: [OTHER_ID] });
+        expect(refused.statusCode).toBe(409);
+        expect(refused.json()).toMatchObject({ code: 'WAIT_REQUEST_SUBTASK' });
     });
 
     it('gives a subtask the caller’s model only on the caller’s own executor', async () => {
@@ -3919,6 +3963,8 @@ describe('GET /api/jobs', () => {
         providerHold: null,
         publication: null,
         questions: [],
+        waitingFor: [],
+        requestId: null,
         attachments: [],
         connections: [],
         bindingRevision: 0,
@@ -4126,6 +4172,8 @@ describe('GET /api/jobs/:id?waitFor=terminal — the settle long-poll (issue #32
         interruptions: [],
         publication: null,
         questions: [],
+        waitingFor: [],
+        requestId: null,
         attachments: [],
         connections: [],
         bindingRevision: 0,
@@ -4362,6 +4410,8 @@ describe('GET /api/jobs/:id/activity — the run-activity read (issue #339)', ()
         providerHold: null,
         publication: null,
         questions: [],
+        waitingFor: [],
+        requestId: null,
         attachments: [],
         connections: [],
         bindingRevision: 0,

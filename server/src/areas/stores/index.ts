@@ -40,6 +40,7 @@ export function buildOrgStores(
     | 'agentReplies'
     | 'agentReplyComments'
     | 'orchestrationWakes'
+    | 'taskWaits'
     | 'requestResults'
     | 'stopCascade'
     | 'archiveCascade'

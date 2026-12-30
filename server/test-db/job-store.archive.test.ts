@@ -85,6 +85,20 @@ describe.skipIf(!enabled)('archiving a task', () => {
         expect(members.every((member) => member.archivedAt !== null)).toBe(true);
     });
 
+    it('an archive cancels the waits', async () => {
+        const root = await finished();
+        const [wait] = await sql<{ id: string }[]>`
+            insert into task_wait (org_id, parent_root_job_id, parent_job_id, request_job_id, awaited, mode, deadline_at)
+            values (${ORG}, ${root}, ${root}, ${root}, array[${randomUUID()}::uuid], 'all', now() + interval '1 hour')
+            returning id`;
+
+        expect(await store.archiveThread(root, AUTHOR)).toMatchObject({ result: 'ok' });
+
+        const [after] = await sql<{ state: string; cancel_reason: string | null }[]>`
+            select state, cancel_reason from task_wait where org_id = ${ORG} and id = ${wait!.id}`;
+        expect(after).toEqual({ state: 'cancelled', cancel_reason: 'closed' });
+    });
+
     it('is idempotent: a second archive keeps the first instant', async () => {
         const id = await finished();
         await store.archiveThread(id, AUTHOR);
