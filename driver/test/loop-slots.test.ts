@@ -74,20 +74,14 @@ describe('subtasks on their asker’s slot', () => {
         jobs: BoardJob[],
         subtasks: (BoardJob | Error)[],
         concurrency: number,
-        run: ReturnType<typeof controlled>,
-        env: NodeJS.ProcessEnv = {},
-        onSubtaskPoll?: () => void
+        run: ReturnType<typeof controlled>
     ) => {
         const log = logTo.current;
-        const { board, attach } = stubBoard(jobs, {
-            idleBeforeStop: 1_000_000,
-            subtasks,
-            ...(onSubtaskPoll ? { onSubtaskPoll } : {}),
-        });
+        const { board, attach } = stubBoard(jobs, { idleBeforeStop: 1_000_000, subtasks });
         const loop = createLoop({
             board,
             runner: run.runner,
-            config: config({ DRIVER_CONCURRENCY: String(concurrency), ...env }),
+            config: config({ DRIVER_CONCURRENCY: String(concurrency) }),
             sleep,
             log,
         });

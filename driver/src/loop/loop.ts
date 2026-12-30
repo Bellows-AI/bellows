@@ -221,6 +221,7 @@ function runSets() {
     const onAskerSlot = new Map<Promise<void>, string>();
     const askers = new Map<string, Promise<void>>();
     return {
+        subtaskPoll: { note: '' },
         active,
         onAskerSlot,
         askers,
@@ -334,8 +335,8 @@ export function createLoop({
     sourceMarkBoundMs,
 }: LoopDeps): Loop {
     let running = true;
-    const { active, onAskerSlot, askers, enter, leave } = runSets();
-    const subtaskPoll = { note: '' };
+    const sets = runSets();
+    const { active, onAskerSlot, enter, leave } = sets;
 
     /*
      * In-flight worktree reclaims, keyed by the thread's ROOT id (`rootJobId ?? id`, the same
@@ -542,11 +543,7 @@ export function createLoop({
 
             while (running) {
                 if (active.size >= config.concurrency) {
-                    const subtask = await waitWhileFull(
-                        rt,
-                        { active, onAskerSlot, askers, subtaskPoll },
-                        () => running
-                    );
+                    const subtask = await waitWhileFull(rt, sets, () => running);
                     if (subtask) await startClaimed(subtask.job, subtask.claimSentAt);
                     continue;
                 }
