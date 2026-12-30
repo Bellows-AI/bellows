@@ -329,6 +329,17 @@ describe('scripts/spec-evidence.mjs', () => {
         RUN_MS
     );
 
+    it('names the present contract in a brief made from older evidence', () => {
+        const { file, saved, brief } = alone(edited('A reaper keeps running its rounds.', 'A reaper runs once.'));
+        const older = { format: 1, commit: null, ...evidenceWith(() => ({})) };
+        writeFileSync(saved, JSON.stringify(older));
+        expect(run(['--reuse', saved, '--brief', brief, file]).code).toBe(0);
+        const handed = readFileSync(brief, 'utf8');
+        expect(handed).toContain(hashOf(parsed(readFileSync(file, 'utf8'))));
+        expect(handed).not.toContain(older.contract.content);
+        expect(handed).toContain('NOT READY');
+    });
+
     it('exits 2 on bad usage, an invalid contract, an unknown rule and evidence it did not save', () => {
         const { file, saved } = alone(edited('SHALL NOT accept', 'does not accept'));
         for (const args of [

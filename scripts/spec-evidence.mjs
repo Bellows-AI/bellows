@@ -273,8 +273,10 @@ function show(contract, evidence, print) {
 }
 
 /** What an implementation agent is given: the approved text, and how to notice that it moved. */
-function briefOf(contract, evidence, blockers, waived) {
-    const { path, content } = evidence.contract;
+function briefOf(contract, file, evidence, blockers, waived) {
+    // From the contract itself: saved evidence may name an older one.
+    const path = relative(ROOT, resolve(file));
+    const content = hashOf(contract);
     const outcome = (id) =>
         evidence.results
             .filter((item) => item.requirement === id)
@@ -403,7 +405,7 @@ export function main(args, print = console.log) {
     for (const blocker of blockers) print(`${enforce ? 'blocked' : 'unresolved'}: ${blocker}`);
     for (const blocker of waived) print(`not required: ${blocker}`);
     if (blockers.length > 0 && enforce) return 1;
-    if (options.brief) writeFileSync(options.brief, briefOf(contract, evidence, blockers, waived));
+    if (options.brief) writeFileSync(options.brief, briefOf(contract, file, evidence, blockers, waived));
     print(blockers.length > 0 ? 'advice only: nothing is blocked without --enforce' : 'ready');
     return 0;
 }
