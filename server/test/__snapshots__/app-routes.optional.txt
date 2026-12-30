@@ -512,6 +512,9 @@
 │   ├── /leases (POST)
 │   │   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()","anonymous()"]
 │   │   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
+│   ├── /subtasks (POST)
+│   │   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()","anonymous()"]
+│   │   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
 │   ├── /preflight (POST)
 │   │   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()","anonymous()"]
 │   │   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
@@ -552,6 +555,12 @@
 │       │   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()","anonymous()"]
 │       │   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
 │       ├── /start-revision (POST)
+│       │   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()","anonymous()"]
+│       │   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
+│       ├── /source-volume (POST)
+│       │   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()","anonymous()"]
+│       │   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
+│       ├── /source-fingerprint (POST)
 │       │   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()","anonymous()"]
 │       │   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
 │       ├── /skills/:versionId/content (POST)

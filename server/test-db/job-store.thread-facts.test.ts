@@ -11,6 +11,8 @@ import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
 import { claimMethods } from '../src/db/jobs/job-store-claim.js';
 import { readMethods } from '../src/db/jobs/job-store-reads.js';
 import { runControlMethods } from '../src/db/jobs/job-store-run-control.js';
+import { withoutTransitionGuard } from './fixtures-jobs.js';
+import { createAskerCascadeStore } from '../src/orchestration/asker-cascade.js';
 import { subtaskMethods } from '../src/db/jobs/job-store-subtasks.js';
 import { threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js';
 import { titleMethods } from '../src/db/jobs/job-store-title.js';
@@ -260,5 +262,52 @@ describe.skipIf(!enabled)('the volume of a thread that a subtask reads (204)', (
         const claimed = await jobs.claim('worker-2', 60, SUBTASK_DRIVER);
         await jobs.complete(sub, claimed!.leaseToken, { status: 'succeeded', exitCode: 0, output: 'ok' });
         expect(await reclaimsOf(root)).toBe(1);
+    });
+
+    describe('is reclaimed, once the thread is done, whichever way the last subtask ends', () => {
+        const passOf = () =>
+            createAskerCascadeStore({ sql, orgId: ORG, stopBelow: (id, by) => jobs.stopBelow(id, by) });
+        const ENDS: [string, (sub: string) => Promise<unknown>][] = [
+            ['stopped while queued by a person', (sub) => jobs.stop(sub, null)],
+            ['stopped by the asker cascade', async () => passOf().run()],
+            ['archived', (sub) => jobs.archiveThread(sub, null)],
+            [
+                'retired dead',
+                (sub) =>
+                    withoutTransitionGuard(
+                        sql,
+                        (tx) => tx`update job set status = 'dead', finished_at = now() where id = ${sub}`
+                    ),
+            ],
+            ['removed', (sub) => jobs.removeThread(sub, null)],
+            [
+                'suspended and stopped',
+                (sub) => sql`update job set status = 'stopped', finished_at = now() where id = ${sub}`,
+            ],
+        ];
+        it.each(ENDS)('%s', async (_name, end) => {
+            const { root, sub } = await withSubtask();
+            expect(await jobs.markDone(root, null)).toMatchObject({ status: 'succeeded' });
+            expect(await reclaimsOf(root)).toBe(0);
+            // The asker ended (the source's run finished), so the cascade has a subtask to stop.
+            await end(sub);
+            expect(await passOf().run()).toMatchObject({ failed: 0 });
+            expect(await reclaimsOf(root)).toBe(1);
+            // A second pass queues nothing more, and one after the ack queues nothing at all.
+            await passOf().run();
+            expect(await reclaimsOf(root)).toBe(1);
+            await sql`update job set worktree_reclaimed_at = now() where id = ${root}`;
+            await sql`delete from task_reclaim where org_id = ${ORG} and root_job_id = ${root}`;
+            await passOf().run();
+            expect(await reclaimsOf(root)).toBe(0);
+        });
+
+        it('waits while a subtask is unfinished', async () => {
+            const { root } = await withSubtask();
+            await jobs.markDone(root, null);
+            // A pass whose stop does nothing leaves the subtask queued: the volume is still read.
+            await createAskerCascadeStore({ sql, orgId: ORG, stopBelow: async () => undefined }).run();
+            expect(await reclaimsOf(root)).toBe(0);
+        });
     });
 });

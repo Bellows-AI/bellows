@@ -423,16 +423,17 @@ describe.skipIf(!enabled)('a subtask’s reports vs its verdict (204)', () => {
     }
 
     /**
-     * The verdict holds the run's row and waits for the thread root; the report takes the root and then tries the run's
-     * row. The root is held until the verdict waits on it, then both run: neither may deadlock.
+     * The report queues for the thread root first, then the verdict takes the run's row and queues behind it. When the root
+     * is let go the report gets it and wants the run's row, which the verdict holds while it waits for the root: waiting for
+     * the row would be the deadlock. Both must finish.
      */
     async function raceWithVerdict(report: (id: string, leaseToken: string) => Promise<unknown>) {
         const { root, followUp, lease } = await runningFollowUp();
         const rootHeld = await holder(sql, (tx) => tx`select id from job where id = ${root} for no key update`);
-        const verdict = jobStoreOf({ sql: claimPool, orgId: ORG }).complete(followUp, lease.leaseToken, succeeded);
-        await waitForLockWait(sql, CLAIMER, Date.now() + DEADLINE_MS);
         const reported = report(followUp, lease.leaseToken);
         await waitForLockWait(sql, WRITER, Date.now() + DEADLINE_MS);
+        const verdict = jobStoreOf({ sql: claimPool, orgId: ORG }).complete(followUp, lease.leaseToken, succeeded);
+        await waitForLockWait(sql, CLAIMER, Date.now() + DEADLINE_MS);
         rootHeld.release();
         await rootHeld.done;
         const [completed, answered] = await settledWithin([verdict, reported]);

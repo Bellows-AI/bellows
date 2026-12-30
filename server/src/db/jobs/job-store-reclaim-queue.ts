@@ -5,10 +5,10 @@
 
 import { waitAdvisoryXactLock } from '../pool.js';
 import { lockThreadRootInTx } from '../connection-bindings.js';
-import type { TransactionSql } from 'postgres';
+import type { Sql, TransactionSql } from 'postgres';
 import { doneFragment, terminalFragment } from './job-store-sql-fragments.js';
 import { workspacePathFor } from './job-store-rows.js';
-import { subtaskHoldsVolume } from './job-store-read-only.js';
+import { subtaskHoldsVolume, subtaskUnfinishedFragment } from './job-store-read-only.js';
 
 /**
  * `markDone`'s second half, shared by every closure that frees a thread's tree (done, remove's
@@ -69,14 +69,44 @@ export async function reclaimSourceOfSubtask(tx: TransactionSql, orgId: string, 
     const [root] = await tx<{ source: string | null }[]>`
         select source_root_job_id as source from job where org_id = ${orgId} and id = ${subtaskRootId}
     `;
-    const source = root?.source;
-    if (!source) return;
+    if (root?.source) await reclaimSourceIfFree(tx, orgId, root.source);
+}
+
+/**
+ * Queues the reclaim of thread `source` when it is done, every run of it ended, no subtask reads its volume and it was not
+ * reclaimed before. Every fact is read under the thread's root lock. This is the one place both the verdict of a subtask
+ * and the pass for sources that no verdict freed (`findFreedSources`) go through.
+ */
+export async function reclaimSourceIfFree(tx: TransactionSql, orgId: string, source: string): Promise<void> {
     if (!(await lockThreadRootInTx(tx, orgId, source))) return;
-    const done = await tx`
-        select 1 from job where org_id = ${orgId} and root_job_id = ${source} and ${doneFragment(tx)} limit 1
+    const [thread] = await tx<{ reclaimed: Date | null; done: boolean }[]>`
+        select r.worktree_reclaimed_at as reclaimed,
+               exists (select 1 from job d where d.org_id = r.org_id and d.root_job_id = r.id and ${doneFragment(tx, 'd')}) as done
+        from job r where r.org_id = ${orgId} and r.id = ${source}
     `;
-    if (done.length === 0) return;
+    if (!thread || thread.reclaimed !== null || !thread.done) return;
     await queueReclaimIfThreadDone(tx, orgId, source);
+}
+
+/**
+ * Thread roots whose volume a subtask held and that are now free: done, every run ended, no unfinished subtask, no
+ * reclaim queued, not reclaimed. A subtask can end in many ways (a stop, the asker cascade, a retirement, an archive, a
+ * removal) and not every one passes a verdict, so a pass finds what none queued. The filter comes before the limit.
+ */
+export async function findFreedSources(sql: Sql, orgId: string, limit: number): Promise<string[]> {
+    const rows = await sql<{ id: string }[]>`
+        select r.id from job r
+        where r.org_id = ${orgId} and r.id = r.root_job_id and r.worktree_reclaimed_at is null
+          and exists (select 1 from job s where s.org_id = r.org_id and s.source_root_job_id = r.id)
+          and exists (select 1 from job d where d.org_id = r.org_id and d.root_job_id = r.id and ${doneFragment(sql, 'd')})
+          and not exists (select 1 from job m where m.org_id = r.org_id and m.root_job_id = r.id
+                          and m.status in ('queued', 'running'))
+          and not ${subtaskUnfinishedFragment(sql, 'r')}
+          and not exists (select 1 from task_reclaim t where t.org_id = r.org_id and t.root_job_id = r.id)
+        order by r.created_at, r.id
+        limit ${limit}
+    `;
+    return rows.map((row) => row.id);
 }
 
 /** The labels a thread's reclaim row is addressed by, read off its ROOT row; the workspace is the root's execution user's (181). */

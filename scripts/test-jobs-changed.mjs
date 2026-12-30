@@ -76,7 +76,7 @@ export const RULES = [
     [/^docker\/init-databases\.sh$/, FULL, 'postgres bootstrap'],
     [/^driver\/src\/(claim|config|index|strip-secret-store-env|runner|runner-plan\/runner-plan|executors|docker\/docker|docker\/docker-runner|docker\/docker-fence|docker\/docker-thread-fence|thread-fence|docker\/docker-runner-support|docker\/docker-create-runner|loop\/loop|loop\/loop-run|loop\/loop-types|loop\/loop-helpers|supervisor\/helpers|http|container-scripts|exec-codes|labels|json-parse|timestamps|runner-classes|quantities|git-identity)\.ts$/, FULL, 'driver core every phase runs through'],
     [/^server\/src\/(route-class|bridge-binding)\.ts$/, FULL, 'authentication every request passes: the route class and the bridged-caller binding'],
-    [/^server\/src\/auth\/(caller-methods|task-caller)\.ts$/, ['mcp'], 'the MCP endpoint\'s task principal'],
+    [/^server\/src\/auth\/(caller-methods|task-caller|task-principal)\.ts$/, ['mcp'], 'the MCP endpoint\'s task principal'],
     [/^server\/src\/db\/board-(access|roles)\.ts$/, ['mcp', 'claude-gateway'], 'which run may call the board, asked by the gateway and the MCP endpoint'],
     [/^server\/src\/(mcp\/|auth\/oauth|routes\/oauth)/, ['mcp'], 'MCP server and its OAuth authorization server'],
     [/^scripts\/mcp-phase-client\.mjs$/, ['mcp'], 'the mcp phase client'],

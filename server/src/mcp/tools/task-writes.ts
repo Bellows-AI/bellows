@@ -108,7 +108,7 @@ export const createTask = defineTool({
 
 export const startSubtask = defineTool({
     name: 'start_subtask',
-    description: `Start a read-only subtask on the board: a separate run, in its own container, that reads this task's files as they are at each moment, in /source, and can build and run tests in scratch space of its own. It cannot change your files, push or open a pull request, and it starts nothing. Write its prompt yourself: say what to check and what to answer. A subtask ends when the run that started it ends, so wait for it within this run (wait_task) to get its result. The result of get_task_result says whether your files changed while it ran (\`sourceChanged\`: yes, no or unknown). Files you save while it runs can read cut off for about a second: tell it to read a file again when it looks cut off, and to copy files to its own space when it needs a stable view. Executor and model default to yours. ${KEY_NOTE} Returns the subtask's id.`,
+    description: `Start a read-only subtask on the board: a separate run, in its own container, that reads this task's files as they are at each moment, in /source, and can build and run tests in scratch space of its own. It cannot change your files, push or open a pull request, and it starts nothing. Write its prompt yourself: say what to check and what to answer. A subtask ends when the run that started it ends, so wait for it within this run (wait_task) to get its result. The result of get_task_result says whether your files changed while it ran (\`sourceChanged\`: yes, no or unknown). Files you save while it runs can read cut off for about a second: tell it to read a file again when it looks cut off, and to copy files to its own space when it needs a stable view. Executor and model default to yours; if you name another executor and no model, it runs that executor's own default model, because yours may not exist there. ${KEY_NOTE} Returns the subtask's id.`,
     scope: 'factory:write',
     routes: [['POST', '/api/jobs/subtasks']],
     annotations: WRITES,
@@ -128,7 +128,9 @@ export const startSubtask = defineTool({
             .optional()
             .describe('An executor profile name (list_executors) you may use; omit for yours.'),
         executorScope: z.enum(['user', 'org']).optional().describe('Which profile list `executor` names.'),
-        model: model('The model the subtask runs; omit for yours.'),
+        model: model(
+            "The model the subtask runs. Omit it for yours on your own executor, or the named executor's own default."
+        ),
         idempotencyKey,
     }),
     output: QueuedSchema,

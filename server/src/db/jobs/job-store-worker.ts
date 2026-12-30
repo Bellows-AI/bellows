@@ -31,8 +31,8 @@ import type {
     ModelUsage,
     RuntimeVitals,
     SettleRefusal,
-    SourceChanged,
 } from './job-store-job-types.js';
+import type { SourceChanged } from './source-changed.js';
 import type { JobStore } from './job-store-types.js';
 import type { JobStoreContext, JobStorePrs } from './job-store-context.js';
 import { type CompletedRun, nextTransition, primarySessionId } from '../workflows/workflow-engine.js';

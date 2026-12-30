@@ -1,5 +1,6 @@
 /** The job record and the vocabulary around it: status, outcome, failure kinds, gate reports, vitals, and the lease/settle results. Types only. */
 
+import type { SourceChanged } from './source-changed.js';
 import type {
     AgentInvocationSource,
     AttachmentMeta,
@@ -204,12 +205,6 @@ export interface JobInterruption {
     /** Whether the interruption's attempt was refunded; absent on entries written before the field existed. */
     refunded?: boolean;
 }
-
-/** The answers a verdict gives to "did the files change" (204). */
-export const SOURCE_CHANGED_ANSWERS = ['yes', 'no', 'unknown'] as const;
-export type SourceChanged = (typeof SOURCE_CHANGED_ANSWERS)[number];
-export const isSourceChanged = (value: unknown): value is SourceChanged =>
-    SOURCE_CHANGED_ANSWERS.includes(value as SourceChanged);
 
 export interface Job {
     id: string;

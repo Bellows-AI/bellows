@@ -401,13 +401,18 @@ describe.skipIf(!enabled)('the request a run belongs to — database', () => {
         expect(row).toEqual({ asked_by: asking!.root_job_id, key: `task/${asking!.root_job_id}/${key}` });
     });
 
-    it('never copies a request from another organization', async () => {
+    it('never copies from, and inserts nothing for, a run of another organization', async () => {
         const foreign = idOf(
             await jobStoreOf({ sql, orgId: OTHER_ORG }).create('theirs', USER.id, { repo: null, executor: null })
         );
+        // A successor of a run its own organization does not have is refused: the request, the skills and the asker of that
+        // run are never read as "none", least of all the asker, where none means "a person asked" (204).
         for (const on of [sql, orgSql(requestPool, ORG)]) {
-            const id = await on.begin(successorOf(foreign));
-            expect(await requestOf(id)).toEqual({ stored: null, request: id });
+            await expect(on.begin(successorOf(foreign))).rejects.toThrow('was not found');
+            const [made] = await sql<{ n: number }[]>`
+                select count(*)::int as n from job where parent_job_id = ${foreign}
+            `;
+            expect(made!.n).toBe(0);
         }
     });
 });

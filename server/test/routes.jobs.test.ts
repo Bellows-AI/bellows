@@ -1537,6 +1537,41 @@ describe('POST /api/jobs/claim', () => {
         expect(person.json()).toMatchObject({ error: SUBTASK_CALLER_MESSAGE });
     });
 
+    it('gives a subtask the caller’s model only on the caller’s own executor', async () => {
+        const made: unknown[] = [];
+        const jobs = stubStore({});
+        jobs.subtaskDefaultsOf = async () => ({
+            repo: null,
+            executor: 'main',
+            executorScope: 'user',
+            agentModel: 'm1',
+        });
+        jobs.createSubtask = async (_command, _by, target) => {
+            made.push(target.agentModel);
+            return { id: 'subtask-id' };
+        };
+        const config = testConfig({ auth: githubAuth() });
+        const instance = track(
+            await buildJobsApp({ config, auth: memoryAuthStore(), orgs: staticRegistry({ config, jobs }) })
+        );
+        const caller: Caller = {
+            ...memoryAuthStore().seedMember('org-a', 'octocat', 'member'),
+            scopes: ['factory:read', 'factory:write'],
+            task: { jobId: ID, rootJobId: ID, claimSeq: 1, kind: 'coordinator' },
+        };
+        const ask = (payload: object) =>
+            instance.inject({
+                Request: bridgedRequestClass(caller as never),
+                method: 'POST',
+                url: '/api/jobs/subtasks',
+                payload,
+            });
+        expect((await ask({ command: 'look' })).statusCode).toBe(201);
+        expect((await ask({ command: 'look', executor: 'other' })).statusCode).toBe(201);
+        expect((await ask({ command: 'look', executor: 'other', model: 'm2' })).statusCode).toBe(201);
+        expect(made).toEqual(['m1', null, 'm2']);
+    });
+
     it('passes a resolved environment through verbatim', async () => {
         const withEnv: Claim = { ...claim, env: { CORE: 'value', SECRET: 'value' } };
         const instance = await harnessWith(stubStore({ claim: withEnv }));

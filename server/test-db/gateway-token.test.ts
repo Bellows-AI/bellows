@@ -117,6 +117,7 @@ describe.skipIf(!enabled)('gateway token', () => {
             isReplay: false,
             readOnlyRun: false,
             agent: false,
+            subtask: false,
             delegation: true,
         });
     });

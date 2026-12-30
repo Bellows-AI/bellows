@@ -18,7 +18,7 @@ import { bindAttachmentsInTx, revokeThreadAttachmentsInTx } from './job-store-at
 import * as grants from '../artifact-grant-store.js';
 import { exists, hasRunningMember, stopReviewsOf, stopRows, workspacePathFor } from './job-store-rows.js';
 import { stopJob } from './job-store-run-control.js';
-import { queueReclaimIfThreadDone } from './job-store-reclaim-queue.js';
+import { queueReclaimIfThreadDone, reclaimSourceIfFree } from './job-store-reclaim-queue.js';
 import { recordCreateDecisionInTx, recordFollowUpDecisionInTx } from './job-store-skill-pin.js';
 import { threadRefusalOf } from './job-store-thread-refusal.js';
 import { type IdempotencyInput, keyOfCaller, replayOf, stampKey } from './job-store-idempotency.js';
@@ -712,8 +712,8 @@ export async function removeLockedThreadInTx(
     // The thread's ROOT row carries the labels the reclaim is addressed by — the repo
     // the worktree was checked out from and the author whose checkout root it lives
     // under.
-    const [root] = await tx<{ id: string; repo: string | null; owner: string | null }[]>`
-        select id, repo, coalesce(execution_user_id, created_by) as owner from job
+    const [root] = await tx<{ id: string; repo: string | null; owner: string | null; source: string | null }[]>`
+        select id, repo, coalesce(execution_user_id, created_by) as owner, source_root_job_id as source from job
         where org_id = ${orgId} and id = ${rootJobId}
     `;
     if (!root) return 'missing';
@@ -783,6 +783,8 @@ export async function removeLockedThreadInTx(
         `;
     }
 
+    // A subtask that read another thread's volume frees it by going: the source's reclaim, if it was held back (204).
+    if (root.source) await reclaimSourceIfFree(tx, orgId, root.source);
     return { result: 'ok', rootJobId, repo: root.repo, workspacePath };
 }
 

@@ -1,4 +1,5 @@
 import type { Sql } from 'postgres';
+import { findFreedSources, reclaimSourceIfFree } from '../db/jobs/job-store-reclaim-queue.js';
 import { logger } from '../log.js';
 
 /**
@@ -20,6 +21,8 @@ export interface AskerCascadeStore {
 /** Runs read per page and pages per pass; what is left waits for the next pass. */
 export const ASKED_RUNS_PER_PAGE = 50;
 export const ASKED_PAGES_PER_PASS = 20;
+/** Sources freed without a verdict that a pass queues the reclaim of; the rest wait for the next pass. */
+export const FREED_SOURCES_PER_PASS = 50;
 /** Whose stop it is, on the run's record: nobody, as for a run the board ends by itself. */
 const NO_ACTOR: string | null = null;
 
@@ -59,6 +62,20 @@ export function createAskerCascadeStore({
           and not exists (select 1 from job a where a.org_id = j.org_id and a.id = j.asked_by_job_id)
     `;
 
+    /**
+     * The reclaim of a source whose last subtask ended some way that queued none: each in a transaction of its own, a failed
+     * one logged and tried again by the next pass, never holding back another.
+     */
+    async function queueFreedSources(): Promise<void> {
+        for (const source of await findFreedSources(sql, orgId, FREED_SOURCES_PER_PASS)) {
+            try {
+                await sql.begin((tx) => reclaimSourceIfFree(tx, orgId, source));
+            } catch (e) {
+                log.error({ orgId, source, err: e }, 'asker cascade: the reclaim of a freed source was not queued');
+            }
+        }
+    }
+
     return {
         async run() {
             await ready;
@@ -78,6 +95,7 @@ export function createAskerCascadeStore({
                     }
                 }
             }
+            await queueFreedSources();
             const missing = (await orphans())[0]?.n ?? 0;
             if (missing > 0)
                 log.warn({ orgId, missing }, 'asker cascade: subtasks whose asker was not found are left alone');

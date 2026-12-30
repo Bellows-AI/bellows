@@ -20,6 +20,9 @@
 -- (docs/persistence.md) holds, for the reason 199 gives.
 --
 -- This file must contain NO `create extension`, per 005's header.
+-- Lock: `add column` without a default and the two partial indexes below take a brief lock on `job` (the indexes are built
+-- in this transaction, as 188, 191 and 192 build theirs): writes to `job` wait while they are built. The migration reads
+-- no rows and rewrites none; the indexes cover only the rows that name a source or an asker, none yet.
 alter table job
     add column if not exists source_root_job_id uuid,
     add column if not exists asked_by_job_id uuid,

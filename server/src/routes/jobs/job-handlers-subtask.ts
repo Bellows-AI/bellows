@@ -122,7 +122,8 @@ export async function handleCreateSubtask(orgs: OrgRegistry, request: FastifyReq
                 repo,
                 executor: selection.executor,
                 executorScope: selection.scope,
-                agentModel: fields.model ?? own.agentModel,
+                // The caller's model is the default only on the caller's own executor: another executor has its own default.
+                agentModel: fields.model ?? (fields.executor === null ? own.agentModel : null),
                 idempotency: idempotency.value,
                 callerClaim: claim,
             })

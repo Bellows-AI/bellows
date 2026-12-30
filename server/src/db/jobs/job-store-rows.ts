@@ -15,7 +15,7 @@ import {
     type UserRef,
 } from '@factory-ai/core/contract';
 import type { Sql, Fragment, TransactionSql } from 'postgres';
-import { isSourceChanged } from './job-store-job-types.js';
+import { isSourceChanged } from './source-changed.js';
 import type { JobStatus, GateReport, RuntimeVitals, Job, JobInterruption } from './job-store-job-types.js';
 import type { TaskSummary } from './job-store-reads.js';
 import type { JobStoreContext } from './job-store-context.js';

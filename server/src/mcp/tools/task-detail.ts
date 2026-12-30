@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { isSourceChanged, SOURCE_CHANGED_ANSWERS } from '../../db/jobs/job-store-job-types.js';
+import { isSourceChanged, SOURCE_CHANGED_ANSWERS } from '../../db/jobs/source-changed.js';
 import { judge, success } from '../result.js';
 import { defineTool, READ_ONLY } from '../tool.js';
 import {
