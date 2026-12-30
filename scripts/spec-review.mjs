@@ -10,11 +10,12 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync, realpathSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
 import { parse } from 'yaml';
 import { approvalOf, checkContract, hashOf, readRepoFile } from './spec-requirements.mjs';
 
 const list = (value) => (value === undefined ? [] : [value].flat());
-const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const same = isDeepStrictEqual;
 /** Text of a contract on one line, safe inside a bullet. */
 const line = (text) => `${text}`.trim().replace(/\s+/g, ' ').replaceAll('<', '\\<');
 const either = (value) => list(value).join(' or ');
@@ -102,7 +103,7 @@ const SECTIONS = [
 /** Every id that is new, gone or different, with its old and new entry. */
 export function changesOf(before, after) {
     const changes = [];
-    for (const field of ['origin', 'scope'])
+    for (const field of ['id', 'origin', 'scope'])
         if (!same(before[field], after[field]))
             changes.push({
                 id: field,
@@ -199,7 +200,8 @@ export function sheetOf(contract, spans, before) {
         }),
         ...undecided.map((item) => {
             const why = list(item.open).join(', ') || `a choice between ${list(item.then).join(' and ')}`;
-            return `  - undecided (${item.id}, ${why}): ${showWhen(item.when)}`;
+            const because = item.because === undefined ? '' : `, because of ${list(item.because).join(', ')}`;
+            return `  - undecided (${item.id}, ${why}${because}): ${showWhen(item.when)}`;
         }),
     ]);
     section('Cases', cases);
@@ -232,7 +234,8 @@ export function sheetOf(contract, spans, before) {
     const changes = (item) => (item.changes === undefined ? '' : ` Changes ${list(item.changes).join(', ')}.`);
     section('Words', [
         ...contract.inputs.map(
-            ({ id, type, values, meaning }) => `- ${id} (${type}: ${(values ?? [true, false]).join(', ')}): ${line(meaning)}`
+            ({ id, type, values, meaning }) =>
+                `- ${id} (${type}: ${(values ?? [true, false]).join(', ')}): ${line(meaning)}`
         ),
         ...contract.events.map((event) => `- ${event.id}, not ours to decide: ${line(event.meaning)}${changes(event)}`),
         ...contract.actions.map(

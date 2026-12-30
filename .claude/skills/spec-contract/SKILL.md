@@ -62,8 +62,9 @@ Conditions are only `input: value` or a list of values. If a rule needs an opera
 ## 5. Ask the owner
 
 - Print the review sheet: `node scripts/spec-review.mjs specs/<name>/requirements.yaml`, with `--since <ref>` when
-  you revise one: the last commit where it was approved. The sheet says NOT approved when the ref is not that. Give the owner its flags, what is not decided, the cases of each action that can do harm (allowed,
-  forbidden, undecided) and, on a revision, every changed guarantee and assumption with its old text.
+  you revise one: the last commit where it was approved. The sheet says NOT approved when the ref is not that. Give
+  the owner its flags, what is not decided, the cases of each action that can do harm (allowed, forbidden,
+  undecided) and, on a revision, every changed guarantee and assumption with its old text.
 - Ask all open questions together, in plain language: what happens to a user, what the code does today, the options.
   `AskUserQuestion` takes 4 per call. With more, ask the rest in a second call; never drop one or default it.
 - A short answer decides only what was asked. If you must fill in a detail (which clock, which date), take the option
