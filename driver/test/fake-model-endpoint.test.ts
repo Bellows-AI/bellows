@@ -83,6 +83,47 @@ describe('the scripted model endpoint', () => {
         expect(endpoint.agentRequests).toBe(3);
     });
 
+    describe('a step names what an earlier tool answered', () => {
+        const ID = '99999999-9999-4999-8999-999999999999';
+        const ask = (url: string, messages: object[]) =>
+            fetch(`${url}/v1/messages?beta=true`, {
+                method: 'POST',
+                body: JSON.stringify({
+                    stream: false,
+                    tools: [{ name: 'mcp__bellows__start_subtask' }, { name: 'mcp__bellows__wait_task' }],
+                    messages,
+                }),
+            }).then(
+                (answer) =>
+                    answer.json() as Promise<{ stop_reason: string; content: { input?: unknown; text?: string }[] }>
+            );
+        const resultOf = (text: string) => [
+            {
+                role: 'user',
+                content: [{ type: 'tool_result', tool_use_id: 'toolu_1', content: [{ type: 'text', text }] }],
+            },
+        ];
+        const steps = [
+            { tool: 'mcp__bellows__start_subtask', input: { command: 'x' } },
+            { tool: 'mcp__bellows__wait_task', input: { taskIds: ['{{uuid:1}}'], budgetSeconds: 5 } },
+        ];
+
+        it('puts the first uuid of the result of step N into a string of a later step', async () => {
+            const { url } = await start({ steps });
+            await ask(url, []);
+            const second = await ask(url, resultOf(`queued ${ID} (queued){"id":"${ID}"}`));
+            expect(second.content[0]!.input).toEqual({ taskIds: [ID], budgetSeconds: 5 });
+        });
+
+        it('ends the turn naming the step when that result had no uuid: nothing is called with an empty id', async () => {
+            const { url } = await start({ steps });
+            await ask(url, []);
+            const second = await ask(url, resultOf('refused'));
+            expect(second.stop_reason).toBe('end_turn');
+            expect(second.content[0]!.text).toContain('no uuid in the result of step 1');
+        });
+    });
+
     it('answers the gateway-wired claude path, a leading /anthropic on the messages route', async () => {
         const { endpoint, url } = await start({ toolSteps: 1 });
 

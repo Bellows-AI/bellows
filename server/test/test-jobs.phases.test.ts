@@ -199,7 +199,7 @@ describe('the subtask lane phases', () => {
     const readerReport = (dir: string) => {
         const scratch = mkdtempSync(join(tmpdir(), 'lane-st-'));
         spawnSync('node', [join(ROOT, 'scripts/lane-subtask-probe.cjs'), 'reader', dir], {
-            env: { ...process.env, LANE_ST_SCRATCH: scratch, LANE_ST_HOLD_S: '1' },
+            env: { ...process.env, LANE_ST_SCRATCH: scratch, LANE_ST_HOLD_S: '1', LANE_ST_ADDR_WAIT_S: '0' },
             encoding: 'utf8',
         });
         return JSON.parse(readFileSync(join(scratch, '.lane-st-report'), 'utf8')) as Record<string, unknown>;
@@ -282,18 +282,103 @@ describe('the subtask lane phases', () => {
         expect(lane).toMatch(/st_no_wake\(\).*?lane_check "\$1" "\$\(st_extra_runs "\$2"\)" 0/s);
     });
 
-    it('the lanes check the relay of the parent against a control, the end with the asker, and delegation off', () => {
+    it('the docker lane never calls the board from a tool: the model calls the tools, and no st_probe role carries the relay key', () => {
+        const lane = read('scripts/lanes/jobs/subtasks.sh');
+        // A tool's environment has no relay key on purpose (docker/executor-common/factory-tool.cjs): a probe run by Bash could
+        // only be refused. The roles that call the board with a key are the kind stub's.
+        expect(lane).not.toMatch(/st_probe (coordinator|coordinator-two)\b/);
+        expect(lane).toContain('st_search start_subtask');
+        expect(lane).toContain('st_mcp start_subtask');
+        expect(lane).toContain('st_mcp wait_task');
+        expect(lane).toContain('st_mcp get_task_result');
+        expect(lane).toContain('st_mcp create_task');
+        // Every script of a model that calls a board tool loads the tools first.
+        for (const script of lane.match(/st_model \S+ "\$\(st_script \\\n(?:.*\\\n)*.*\)"\)?/g) ?? []) {
+            const calls = /st_mcp /.test(script);
+            if (calls) expect(script, script).toMatch(/st_search /);
+        }
+    });
+
+    it('the lanes check the relay of the parent against controls, the end with the asker, and delegation both ways', () => {
         const docker = read('scripts/lanes/jobs/subtasks.sh');
-        expect(docker).toContain('a listener of the caller answers at that address (control)');
-        expect(docker).toContain('the relay of the caller cannot be reached at the caller’s address');
+        expect(docker).toContain('a listener of the caller answers at that address, control');
+        expect(docker).toContain("the relay of the caller is refused at the caller's address");
+        expect(docker).toContain("nothing listens on the relay's port at the caller's address, control");
         expect(docker).toContain('the subtask is stopped with the run that asked');
-        expect(docker).toContain('its create_task answers DELEGATION_DISABLED');
+        expect(docker).toContain('create_task is not an error with delegation on');
+        expect(docker).toContain('create_task answers DELEGATION_DISABLED with delegation off');
         expect(docker).toContain('"enabled":false');
         expect(docker).toContain('"enabled":true');
+        expect(docker).toContain('st_repo_case edited yes');
+        expect(docker).toContain('st_repo_case untouched no');
+        expect(docker).toContain('the file is restored, so the run has nothing to commit');
         const kind = read('scripts/lanes/k8s/subtasks.sh');
-        expect(kind).toContain('the parent and its subtask are on one node');
-        expect(kind).toContain('the relay of the parent cannot be reached at the parent’s address');
-        expect(kind).toContain('the parent’s relay refuses a call without the key (control)');
+        expect(kind).toContain('st_repo_case edited yes');
+        expect(kind).toContain('st_repo_case untouched no');
+        expect(kind).toContain("nothing listens on the relay's port at the parent's own address");
+        expect(kind).toContain("the parent's relay refuses a call without the key, control");
+        expect(kind).toContain('the file is restored, so the run has nothing to commit');
+    });
+
+    it('the kind lane checks one node only where there was a choice, and says skipped otherwise', () => {
+        const kind = read('scripts/lanes/k8s/subtasks.sh');
+        const branch = /if \[ "\$st_nodes" -ge 2 \][^\n]*; then(.*?)\n    else\n(.*?)\n    fi/s.exec(kind);
+        expect(branch).not.toBeNull();
+        expect(branch![1]).toContain('are on one node');
+        expect(branch![2]).toContain('skip subtasks: the parent and its subtask are on one node');
+        expect(branch![2]).not.toMatch(/\bok\b/);
+        // An unread node count is no count: the comparison is made only when it is a number of at least two.
+        expect(kind).toMatch(/st_nodes="\$\(kubectl get nodes/);
+    });
+
+    describe('the helpers that read what the scripted model saw', () => {
+        const lane = read('scripts/lanes/jobs/subtasks.sh');
+        const fn = (name: string) =>
+            new RegExp(`^${name}\\(\\) \\{.*?^\\}|^${name}\\(\\) \\{[^\\n]*\\}[^\\n]*$`, 'ms').exec(lane)?.[0] ?? '';
+        const names = [
+            'st_steps_json',
+            'st_step_result',
+            'st_step_error',
+            'st_step_uuid',
+            'st_step_field',
+            'st_step_code',
+        ];
+        const ID = '99999999-9999-4999-8999-999999999999';
+        const run = async (results: object[], calls: string) => {
+            const server = createServer((_request, reply) => reply.end(JSON.stringify({ results })));
+            await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+            const { port } = server.address() as { port: number };
+            try {
+                const script = `${names.map(fn).join('\n')}\nP=${port}\n${calls}`;
+                return await new Promise<string>((resolve) => {
+                    const child = spawn('bash', ['-c', script], { stdio: ['ignore', 'pipe', 'ignore'] });
+                    let out = '';
+                    child.stdout.on('data', (d: Buffer) => (out += d));
+                    child.on('exit', () => resolve(out));
+                });
+            } finally {
+                server.close();
+            }
+        };
+
+        it('reads an id, a field, an error flag and a refusal code of the result of one step, and "unread" for a step that is not there', async () => {
+            const results = [
+                { id: 'toolu_1', isError: false, text: '' },
+                { id: 'toolu_2', isError: false, text: `queued ${ID} (queued){"id":"${ID}","status":"queued"}` },
+                { id: 'toolu_3', isError: false, text: 'done {"result":"done","tasks":[{"result":"succeeded"}]}' },
+                { id: 'toolu_4', isError: true, text: 'DELEGATION_DISABLED: Task delegation is turned off' },
+            ];
+            const out = await run(
+                results,
+                'echo "$(st_step_uuid $P 2) $(st_step_field $P 2 status) $(st_step_field $P 3 tasks.0.result) $(st_step_error $P 4) $(st_step_code $P 4) $(st_step_error $P 9) $(st_step_field $P 3 nope)"'
+            );
+            expect(out.trim()).toBe(`${ID} queued succeeded true DELEGATION_DISABLED unread unread`);
+        });
+
+        it('says "unread" for every read when nothing answers', async () => {
+            const out = await run([], 'P=1; echo "$(st_step_uuid $P 1) $(st_step_error $P 1) $(st_step_code $P 1)"');
+            expect(out.trim()).toBe('unread unread unread');
+        });
     });
 
     describe('the probe as a caller, against a fake relay', () => {
@@ -371,6 +456,49 @@ describe('the subtask lane phases', () => {
         });
     });
 
+    it('the parent-hold role of a docker case writes what its relay says without the key and what its own address answers, then holds until released', async () => {
+        const scratch = mkdtempSync(join(tmpdir(), 'lane-st-hold-'));
+        writeFileSync(join(scratch, '.lane-st-go-coord'), '');
+        const server = createServer((request, reply) => {
+            request.resume();
+            request.on('end', () =>
+                reply.writeHead(request.headers['x-bellows-relay-key'] === undefined ? 403 : 200).end('{}')
+            );
+        });
+        await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+        const { port } = server.address() as { port: number };
+        try {
+            await new Promise<void>((resolve) =>
+                spawn(
+                    'node',
+                    [join(ROOT, 'scripts/lane-subtask-probe.cjs'), 'parent-hold', '.lane-st-go-coord', '.lane-st-up'],
+                    {
+                        env: {
+                            ...process.env,
+                            BELLOWS_RELAY_KEY: '',
+                            LANE_ST_SCRATCH: scratch,
+                            LANE_ST_HOLD_S: '5',
+                            LANE_ST_RELAY_PORT: String(port),
+                            LANE_BELLOWS_URL: `http://127.0.0.1:${port}/bellows/mcp`,
+                        },
+                        stdio: 'ignore',
+                    }
+                ).on('exit', () => resolve())
+            );
+        } finally {
+            server.close();
+        }
+        const facts = JSON.parse(readFileSync(join(scratch, '.lane-st-parent'), 'utf8')) as Record<
+            string,
+            string | number
+        >;
+        expect(facts.noKey).toBe(403);
+        expect(existsSync(join(scratch, '.lane-st-up'))).toBe(true);
+        // On a host with no address but loopback there is nothing to try: "no address", which no lane check takes for a refusal.
+        if (facts.addr === '') expect([facts.selfRelay, facts.selfControl]).toEqual(['no address', 'no address']);
+        else expect([facts.selfRelay, facts.selfControl]).toEqual(['refused', 'connected']);
+    });
+
     it('a reader that finds no address of the parent never reports its relay as unreachable', () => {
         const scratch = mkdtempSync(join(tmpdir(), 'lane-st-'));
         const source = mkdtempSync(join(tmpdir(), 'lane-st-src-'));
@@ -384,6 +512,7 @@ describe('the subtask lane phases', () => {
                     LANE_ST_SCRATCH: scratch,
                     LANE_ST_SOURCE: source,
                     LANE_ST_RELAY_PORT: '1',
+                    LANE_ST_ADDR_WAIT_S: '0',
                     LANE_ST_HOLD_S: '1',
                 },
                 encoding: 'utf8',
@@ -392,8 +521,8 @@ describe('the subtask lane phases', () => {
         };
         expect(report(null)).toMatchObject({ relayAddr: '', relayParent: 'no address', relayControl: 'no address' });
         expect(report('')).toMatchObject({ relayParent: 'no address' });
-        // With an address, a closed port is "unreachable": the control says whether the way there was open at all.
-        expect(report('127.0.0.1')).toMatchObject({ relayAddr: '127.0.0.1', relayParent: 'unreachable' });
+        // With an address, a closed port on an open way is "refused", never "unreachable", which is what a blocked network gives.
+        expect(report('127.0.0.1')).toMatchObject({ relayAddr: '127.0.0.1', relayParent: 'refused' });
     });
 
     it('the kind install turns MCP on, and the stub gives the relay, not the probe, the control socket', () => {

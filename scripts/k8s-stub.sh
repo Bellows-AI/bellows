@@ -54,8 +54,13 @@ case "$*" in
     subtask_relay=$!
     # The probe's call repeats within a bound while the relay comes up. The hold outlasts the lane's longest check, the loss
     # of a subtask's pod and its replacement included: 900 s, as `factory-stub-patient` holds a wait.
-    LANE_ST_HOLD_S=900 node /usr/local/bin/lane-subtask-probe.cjs coordinator \
-        "${subtask_executor:--}" "${subtask_repo:--}" "$subtask_prompt" $subtask_flags
+    if printf '%s' "$*" | grep -q factory-stub-subtask-two; then
+        # Two subtasks for a driver with one slot (the repository, when named, is not used): both run the same reader.
+        LANE_ST_HOLD_S=900 node /usr/local/bin/lane-subtask-probe.cjs coordinator-two - - "$subtask_prompt"
+    else
+        LANE_ST_HOLD_S=900 node /usr/local/bin/lane-subtask-probe.cjs coordinator \
+            "${subtask_executor:--}" "${subtask_repo:--}" "$subtask_prompt" $subtask_flags
+    fi
     kill "$subtask_relay" 2>/dev/null
     wait "$subtask_relay" 2>/dev/null || true
     ;;

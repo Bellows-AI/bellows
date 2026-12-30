@@ -14,9 +14,12 @@ begin_phase subtasks
 # gateway: the board with MCP_ENABLED on a loopback PUBLIC_URL (the config refuses any other http origin, and a loopback bind
 # is what lets it), the gateway with GATEWAY_BOARD_URL naming it. Only host processes reach the board (the lane, the driver,
 # the gateway), so its base is the loopback address for the phase. The phase puts the ordinary board and gateway back.
-# Part C adds: a repository task as the caller (it waits within its run and reads `sourceChanged`), a subtask that ends with the
-# run that asked while the parent gets no run of its own, delegation off (the subtask still starts, `create_task` is refused),
-# and the parent's relay, which the subtask cannot reach at the parent's address.
+# Part C: a repository task as the caller (it waits within its run, and reads `sourceChanged` yes after an edit and no after none), a
+# subtask that ends with the run that asked while the parent gets no run of its own, delegation (the same create_task is made with
+# it on and refused with it off, while the subtask starts either way), and the parent's relay, which the subtask is refused at the
+# parent's address. A driver with one slot (the end of the phase): a coordinator starts two subtasks, an ordinary task queued
+# beside it waits, the subtasks run one after the other on the coordinator's slot, and the ordinary task starts after it.
+# The board's tools are called by the scripted model itself (mcp__bellows__*), never from Bash: a tool's environment has no relay key.
 # LANE_CLAUDE_IMAGE names the image; the default is the one `make runners` builds.
 
 echo
@@ -124,6 +127,82 @@ st_nonempty() { # st_nonempty <name> <value> -> ok only for a value that was rea
     esac
     ok "$1"
 }
+st_bash() { # st_bash <command> -> a scripted Bash step
+    node -e 'process.stdout.write(JSON.stringify({ tool: "Bash", input: { command: process.argv[1], timeout: 590000, description: "lane" } }))' "$1"
+}
+st_mcp() { # st_mcp <tool of the board> <json input> -> a scripted step that calls mcp__bellows__<tool> itself
+    node -e 'process.stdout.write(JSON.stringify({ tool: "mcp__bellows__" + process.argv[1], input: JSON.parse(process.argv[2]) }))' "$1" "$2"
+}
+st_search() { # st_search <tool of the board>... -> the step that loads those tools (the CLI offers an MCP server of this size on demand)
+    node -e 'process.stdout.write(JSON.stringify({ tool: "ToolSearch", input: { query: "select:" + process.argv.slice(1).map((n) => "mcp__bellows__" + n).join(","), max_results: 10 } }))' "$@"
+}
+st_script() { # st_script <step json>... -> the scripted model's --steps; a step may name `{{uuid:N}}`, the id the result of step N holds
+    node -e 'process.stdout.write(JSON.stringify(process.argv.slice(1).map((s) => JSON.parse(s))))' "$@"
+}
+st_start_input() { # st_start_input <executor|-> <repo|-> <command> -> the input of start_subtask, with a key of its own
+    node -e 'const [executor, repo, command] = process.argv.slice(1);
+        process.stdout.write(JSON.stringify({ command, idempotencyKey: "lane-st-" + Math.random().toString(36).slice(2) + Date.now(),
+            ...(executor === "-" ? {} : { executor, executorScope: "org" }), ...(repo === "-" ? {} : { repo }) }))' "$@"
+}
+st_create_input() { # st_create_input <executor> <command> -> the input of create_task
+    node -e 'const [executor, command] = process.argv.slice(1);
+        process.stdout.write(JSON.stringify({ command, executor, executorScope: "org", idempotencyKey: "lane-st-" + Math.random().toString(36).slice(2) + Date.now() }))' "$@"
+}
+st_subtasks_of() { # st_subtasks_of <root job id> -> the roots of its subtasks, oldest first; nothing when none or when the read failed
+    compose exec -T postgres psql -U factory -d "$DB" -Atc "select id from job where orchestrator_root_job_id = '$1' and source_root_job_id is not null and id = root_job_id order by created_at, id" 2>/dev/null
+}
+st_await_subtasks() { # st_await_subtasks <root job id> <count> <seconds> -> its subtasks' ids once there are that many; what there is at the end
+    local until=$(($(date +%s) + $3)) ids=""
+    while [ "$(date +%s)" -lt "$until" ]; do
+        ids="$(st_subtasks_of "$1")"
+        [ "$(printf '%s\n' "$ids" | grep -c .)" -ge "$2" ] && break
+        sleep 1
+    done
+    printf '%s' "$ids"
+}
+st_await_subtask() { # st_await_subtask <root job id> <seconds> -> the id of its first subtask, from the board; empty when none came
+    st_await_subtasks "$1" 1 "$2" | sed -n 1p
+}
+st_steps_json() { # st_steps_json <port> -> what the scripted endpoint saw come back, or "unread"
+    curl -s --max-time 5 "http://127.0.0.1:$1/steps" 2>/dev/null || printf unread
+}
+st_steps_seen() { # st_steps_seen <port> -> the results of the model's tool calls, one short line, for a failure's evidence
+    st_steps_json "$1" | node -e 'let s="";process.stdin.on("data",(d)=>s+=d).on("end",()=>{try{process.stdout.write(JSON.parse(s).results.map((r)=>(r.isError?"ERR ":"")+String(r.text).replace(/\n/g," ").slice(0,120)).join(" | "))}catch{process.stdout.write("steps unread")}})'
+}
+st_step_result() { # st_step_result <port> <n> <what: error|field:<path>|uuid> -> that of the result of step n; "unread" when it is not there
+    st_steps_json "$1" | node -e '
+        const [n, what] = process.argv.slice(1);
+        let s = "";
+        process.stdin.on("data", (d) => (s += d)).on("end", () => {
+            try {
+                const r = JSON.parse(s).results.find((x) => x.id === "toolu_" + n);
+                if (!r) return process.stdout.write("unread");
+                if (what === "error") return process.stdout.write(String(r.isError));
+                if (what === "code") return process.stdout.write(/^([A-Z][A-Z_]+):/.exec(r.text)?.[1] ?? "unread");
+                if (what === "uuid") return process.stdout.write(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/.exec(r.text)?.[0] ?? "unread");
+                // The tool answers a sentence and then its data as JSON: the data is the first brace that parses to the end.
+                let data;
+                for (let i = r.text.indexOf("{"); i >= 0 && data === undefined; i = r.text.indexOf("{", i + 1)) {
+                    try { data = JSON.parse(r.text.slice(i)); } catch {}
+                }
+                let v = data;
+                for (const key of what.slice(6).split(".")) v = v === undefined || v === null ? undefined : v[key];
+                process.stdout.write(v === undefined ? "unread" : String(v));
+            } catch { process.stdout.write("unread"); }
+        });' "$2" "$3"
+}
+st_step_error() { st_step_result "$1" "$2" error; }
+st_step_code() { st_step_result "$1" "$2" code; } # a refusal's text begins with its code: "DELEGATION_DISABLED: ..."
+st_step_uuid() { st_step_result "$1" "$2" uuid; }
+st_step_field() { st_step_result "$1" "$2" "field:$3"; }
+st_await_step() { # st_await_step <port> <n> <seconds> -> success once the result of step n came back
+    local until=$(($(date +%s) + $3))
+    while [ "$(date +%s)" -lt "$until" ]; do
+        [ "$(st_step_error "$1" "$2")" != unread ] && return 0
+        sleep 1
+    done
+    return 1
+}
 st_refused() { # st_refused <name> <report> <key> -> ok only when the file system said it is read-only: another code (EACCES) is another mount
     lane_check "$1" "$(st_json "$2" "$3")" EROFS
 }
@@ -150,11 +229,19 @@ else
     driver_pid=$!
 
     # --- A coordinator without a repository: /source holds its files ---------------------------------
+    # The model itself calls the board's tools (mcp__bellows__*), as a real agent does: the CLI adds the relay key from its own
+    # configuration, and a tool's environment has none, on purpose. The tools are loaded on demand (ToolSearch, as the pinned CLI
+    # does with an MCP server of this size), so every script begins with the search. The subtask's id is read from the board.
     st_model reader1 "$(st_steps "$(st_probe reader /source)")"
     st_reader1_pid="$st_fake_pid"
     st_executor "st-reader1-$ST_TAG" "$st_fake_port" >/dev/null
-    st_model coord1 "$(st_steps "echo v1 >/task/note.txt; $(st_probe coordinator "st-reader1-$ST_TAG" - 'read /source/note.txt and report')")"
+    st_model coord1 "$(st_script \
+        "$(st_bash 'echo v1 >/task/note.txt')" \
+        "$(st_search start_subtask)" \
+        "$(st_mcp start_subtask "$(st_start_input "st-reader1-$ST_TAG" - 'read /source/note.txt and report')")" \
+        "$(st_bash "$(st_probe parent-hold .lane-st-go-coord)")")"
     st_coord1_pid="$st_fake_pid"
+    st_coord1_port="$st_fake_port"
     st_made="$(st_executor "st-coord1-$ST_TAG" "$st_fake_port")"
     st_job1="$(st_coordinator 'start a subtask' "st-coord1-$ST_TAG")"
     if ! lane_is_uuid "$st_job1"; then
@@ -162,12 +249,11 @@ else
     else
         ok 'subtasks: a coordinator without a repository is created'
         lane_use "$st_job1"
-        lane_await_file 240 /task/.lane-st-sub && ok 'subtasks: the coordinator started its subtask' ||
-            bad 'subtasks: the coordinator started its subtask' "$(body "$(api GET "/api/jobs/$st_job1")" | cut -c1-300)"
-        st_sub1="$(st_cat /task/.lane-st-sub | tr -d '\n')"
-        if ! lane_is_uuid "$st_sub1"; then
-            bad 'subtasks: the subtask was started' "id '$st_sub1'"
-        else
+        st_sub1="$(st_await_subtask "$st_job1" 240)"
+        lane_is_uuid "$st_sub1" && ok 'subtasks: the coordinator started its subtask through the tool' ||
+            bad 'subtasks: the coordinator started its subtask through the tool' "$(st_steps_seen "$st_coord1_port"); $(body "$(api GET "/api/jobs/$st_job1")" | cut -c1-300)"
+        lane_check 'subtasks: the tool call succeeded, with the relay key the CLI added' "$(st_step_error "$st_coord1_port" 3)" false
+        if lane_is_uuid "$st_sub1"; then
             printf '%s\n' "$st_sub1" >>"$work/created-jobs"
             lane_use "$st_sub1"
             lane_await_file 240 /task/.lane-st-report && ok 'subtasks: the subtask reaches its barrier' ||
@@ -214,7 +300,11 @@ else
     st_model reader2 "$(st_steps_resumed "$(st_probe reader "$ST_REPO_DIR")")"
     st_reader2_pid="$st_fake_pid"
     st_executor "st-reader2-$ST_TAG" "$st_fake_port" >/dev/null
-    st_model coord2 "$(st_steps "echo v1 >/task/note.txt; $(st_probe coordinator "st-reader2-$ST_TAG" "$SMOKE_REPO" 'check the checkout and report')")"
+    st_model coord2 "$(st_script \
+        "$(st_bash 'echo v1 >/task/note.txt')" \
+        "$(st_search start_subtask)" \
+        "$(st_mcp start_subtask "$(st_start_input "st-reader2-$ST_TAG" "$SMOKE_REPO" 'check the checkout and report')")" \
+        "$(st_bash "$(st_probe parent-hold .lane-st-go-coord)")")"
     st_coord2_pid="$st_fake_pid"
     st_made="$(st_executor "st-coord2-$ST_TAG" "$st_fake_port")"
     st_job2="$(st_coordinator 'start a subtask on a repository' "st-coord2-$ST_TAG")"
@@ -222,8 +312,8 @@ else
         bad 'subtasks: a coordinator that names a repository is created' "job: $st_job2; executor: $st_made"
     else
         lane_use "$st_job2"
-        lane_await_file 240 /task/.lane-st-sub || bad 'subtasks: the coordinator started its subtask on a repository' "$(body "$(api GET "/api/jobs/$st_job2")" | cut -c1-300)"
-        st_sub2="$(st_cat /task/.lane-st-sub | tr -d '\n')"
+        st_sub2="$(st_await_subtask "$st_job2" 240)"
+        lane_is_uuid "$st_sub2" || bad 'subtasks: the coordinator started its subtask on a repository' "$(body "$(api GET "/api/jobs/$st_job2")" | cut -c1-300)"
         if ! lane_is_uuid "$st_sub2"; then
             bad 'subtasks: the subtask on a repository was started' "id '$st_sub2'"
         else
@@ -296,70 +386,97 @@ else
     lane_endpoint_stop "$st_coord2_pid"
 
     # --- A task WITH a repository starts a subtask on its own repository (part C) --------------------
-    # The caller waits for the subtask within its run and reads its result. Its volume is the subtask's /source (the checkout
-    # is /source/<name>). The caller's own relay must not be reachable from the subtask at the caller's address; the caller
-    # reaches it (control). The file the caller edits while the subtask reads makes `sourceChanged` yes.
+    # The caller waits for the subtask within its run (wait_task, get_task_result: the model calls them) and the lane reads what
+    # they answered from the scripted endpoint. The subtask's /source holds the caller's volume (its checkout is
+    # /source/<name>). A subtask during which the caller edits a tracked file reads `sourceChanged` yes; one during which
+    # nothing is edited reads `no`. A file the lane edited is restored once the result was read, or the run would commit it,
+    # push it and ask GitHub for a pull request, which this phase has none of.
     ST_REPO_NAME="${SMOKE_REPO##*/}"
-    st_model reader3 "$(st_steps "$(st_probe reader "/source/$ST_REPO_NAME")")"
-    st_reader3_pid="$st_fake_pid"
-    st_executor "st-reader3-$ST_TAG" "$st_fake_port" >/dev/null
-    st_model task3 "$(st_steps "$(st_probe coordinator "st-reader3-$ST_TAG" - 'check my change and report' wait)")"
-    st_task3_pid="$st_fake_pid"
-    st_made="$(st_executor "st-task3-$ST_TAG" "$st_fake_port")"
-    st_job3="$(st_task 'start a subtask of a repository task' "st-task3-$ST_TAG")"
-    if ! lane_is_uuid "$st_job3"; then
-        bad 'subtasks: a task with a repository is created' "job: $st_job3; executor: $st_made"
-    else
-        ok 'subtasks: a task with a repository is created'
-        lane_use "$st_job3"
-        lane_await_file 300 /task/.lane-st-sub && ok 'subtasks: the repository task started its subtask' ||
-            bad 'subtasks: the repository task started its subtask' "$(body "$(api GET "/api/jobs/$st_job3")" | cut -c1-300)"
-        st_parent3="$(st_cat /task/.lane-st-parent)"
-        st_sub3="$(st_cat /task/.lane-st-sub | tr -d '\n')"
-        # The control of the relay check: the caller's relay is up and keyed (403 without the key), and the call with it worked.
-        lane_check 'subtasks: the caller’s own relay refuses a call without the key (control)' "$(st_json "$st_parent3" noKey)" 403
-        lane_check 'subtasks: the caller reached the board through its own relay (control)' "$(st_json "$st_parent3" started)" true
-        if ! lane_is_uuid "$st_sub3"; then
-            bad 'subtasks: the repository task’s subtask was started' "id '$st_sub3'"
+    st_repo_case() { # st_repo_case <label> <yes|no> -> one task with a repository, its subtask and what the caller read of it
+        local label="$1" edit="$2" j sub port wait_port rep_pid rep_port task_pid
+        st_model "reader-$label" "$(st_steps "$(st_probe reader "/source/$ST_REPO_NAME")")"
+        rep_pid="$st_fake_pid"
+        st_executor "st-reader-$label-$ST_TAG" "$st_fake_port" >/dev/null
+        st_model "task-$label" "$(st_script \
+            "$(st_search start_subtask wait_task get_task_result)" \
+            "$(st_mcp start_subtask "$(st_start_input "st-reader-$label-$ST_TAG" - 'check my change and report')")" \
+            "$(st_bash "$(st_probe parent-hold .lane-st-go-parent)")" \
+            "$(st_mcp wait_task '{"taskIds":["{{uuid:2}}"],"budgetSeconds":55}')" \
+            "$(st_mcp wait_task '{"taskIds":["{{uuid:2}}"],"budgetSeconds":55}')" \
+            "$(st_mcp wait_task '{"taskIds":["{{uuid:2}}"],"budgetSeconds":55}')" \
+            "$(st_mcp get_task_result '{"taskId":"{{uuid:2}}"}')" \
+            "$(st_bash 'until [ -f /task/.lane-st-go-coord ]; do sleep 1; done')")"
+        task_pid="$st_fake_pid"
+        port="$st_fake_port"
+        st_executor "st-task-$label-$ST_TAG" "$st_fake_port" >/dev/null
+        j="$(st_task "start a subtask of a repository task ($label)" "st-task-$label-$ST_TAG")"
+        if ! lane_is_uuid "$j"; then
+            bad "subtasks: a task with a repository is created ($label)" "job: $j"
         else
-            printf '%s\n' "$st_sub3" >>"$work/created-jobs"
-            lane_use "$st_sub3"
-            lane_await_file 300 /task/.lane-st-report && ok 'subtasks: the repository task’s subtask reaches its barrier' ||
-                bad 'subtasks: the repository task’s subtask reaches its barrier' "$(body "$(api GET "/api/jobs/$st_sub3")" | cut -c1-300)"
-            st_report="$(st_cat /task/.lane-st-report)"
-            lane_check 'subtasks: its reader looked at the caller’s checkout under /source' "$(st_json "$st_report" dir)" "/source/$ST_REPO_NAME"
-            lane_check 'subtasks: it reads the tracked file of the caller’s checkout' "$(st_json "$st_report" read1)" tracked
-            lane_check 'subtasks: a write in its scratch succeeds (control)' "$(st_json "$st_report" scratch)" ok
-            st_refused 'subtasks: a new file in the caller’s checkout is refused' "$st_report" write
-            st_refused 'subtasks: a change of a file in the caller’s checkout is refused' "$st_report" append
-            st_refused 'subtasks: a delete in the caller’s checkout is refused' "$st_report" delete
-            # The relay of the caller: its address was read from the caller's volume, and nothing answers there.
-            st_nonempty 'subtasks: the subtask read the caller’s address' "$(st_json "$st_report" relayAddr)"
-            lane_check 'subtasks: a listener of the caller answers at that address (control)' "$(st_json "$st_report" relayControl)" connected
-            lane_check 'subtasks: the relay of the caller cannot be reached at the caller’s address' "$(st_json "$st_report" relayParent)" unreachable
-            # The caller saves a file of its checkout while the subtask still reads: the result says so.
-            lane_use "$st_job3"
-            lane_run 'echo edited >"/task/$1/note.v2" && mv -f "/task/$1/note.v2" "/task/$1/note.txt"' "$ST_REPO_NAME" &&
-                ok 'subtasks: the caller changes a file of its checkout (control)' ||
-                bad 'subtasks: the caller changes a file of its checkout (control)' 'the write into its volume failed'
-            lane_use "$st_sub3"
-            lane_touch /task/.lane-st-go
-            expect_contains 'subtasks: the subtask of a repository task settles' "$(await_settled "$st_sub3" 240)" succeeded
-            lane_use "$st_job3"
-            lane_await_file 120 /task/.lane-st-result && ok 'subtasks: the caller read the result within its run' ||
-                bad 'subtasks: the caller read the result within its run' 'no result file'
-            st_result="$(st_cat /task/.lane-st-result)"
-            lane_check 'subtasks: wait_task answered done' "$(st_json "$st_result" waited)" done
-            lane_check 'subtasks: its result is succeeded' "$(st_json "$st_result" status)" succeeded
-            lane_check 'subtasks: the result says the files changed while it ran' "$(st_json "$st_result" sourceChanged)" yes
+            ok "subtasks: a task with a repository is created ($label)"
+            lane_use "$j"
+            lane_await_file 300 /task/.lane-st-parent && ok "subtasks: the repository task started its subtask and holds ($label)" ||
+                bad "subtasks: the repository task started its subtask and holds ($label)" "$(st_steps_seen "$port"); $(body "$(api GET "/api/jobs/$j")" | cut -c1-300)"
+            sub="$(st_await_subtask "$j" 120)"
+            st_parent="$(st_cat /task/.lane-st-parent)"
+            # The controls of the relay check, from the caller's own side: its relay is up and keyed (403 without the key), nothing
+            # listens on its relay's port at its own address (refused: the relay is on loopback), and the open test port connects.
+            lane_check "subtasks: the caller's own relay refuses a call without the key, control ($label)" "$(st_json "$st_parent" noKey)" 403
+            lane_check "subtasks: nothing listens on the relay's port at the caller's address, control ($label)" "$(st_json "$st_parent" selfRelay)" refused
+            lane_check "subtasks: the test port at the caller's address connects, control ($label)" "$(st_json "$st_parent" selfControl)" connected
+            lane_check "subtasks: the start_subtask call of the model succeeded ($label)" "$(st_step_error "$port" 2)" false
+            if ! lane_is_uuid "$sub"; then
+                bad "subtasks: the repository task's subtask was started ($label)" "id '$sub'"
+            else
+                printf '%s\n' "$sub" >>"$work/created-jobs"
+                lane_use "$sub"
+                lane_await_file 300 /task/.lane-st-report && ok "subtasks: the repository task's subtask reaches its barrier ($label)" ||
+                    bad "subtasks: the repository task's subtask reaches its barrier ($label)" "$(body "$(api GET "/api/jobs/$sub")" | cut -c1-300)"
+                st_report="$(st_cat /task/.lane-st-report)"
+                lane_check "subtasks: its reader looked at the caller's checkout under /source ($label)" "$(st_json "$st_report" dir)" "/source/$ST_REPO_NAME"
+                lane_check "subtasks: it reads the tracked file of the caller's checkout ($label)" "$(st_json "$st_report" read1)" tracked
+                lane_check "subtasks: a write in its scratch succeeds, control ($label)" "$(st_json "$st_report" scratch)" ok
+                st_refused "subtasks: a new file in the caller's checkout is refused ($label)" "$st_report" write
+                st_refused "subtasks: a change of a file in the caller's checkout is refused ($label)" "$st_report" append
+                st_refused "subtasks: a delete in the caller's checkout is refused ($label)" "$st_report" delete
+                st_nonempty "subtasks: the subtask read the caller's address ($label)" "$(st_json "$st_report" relayAddr)"
+                lane_check "subtasks: a listener of the caller answers at that address, control ($label)" "$(st_json "$st_report" relayControl)" connected
+                lane_check "subtasks: the relay of the caller is refused at the caller's address ($label)" "$(st_json "$st_report" relayParent)" refused
+                if [ "$edit" = yes ]; then
+                    lane_use "$j"
+                    lane_run 'echo edited >"/task/$1/note.v2" && mv -f "/task/$1/note.v2" "/task/$1/note.txt"' "$ST_REPO_NAME" &&
+                        ok "subtasks: the caller changes a file of its checkout, control ($label)" ||
+                        bad "subtasks: the caller changes a file of its checkout, control ($label)" 'the write into its volume failed'
+                fi
+                lane_use "$sub"
+                lane_touch /task/.lane-st-go
+                expect_contains "subtasks: the subtask of a repository task settles ($label)" "$(await_settled "$sub" 240)" succeeded
+                lane_use "$j"
+                lane_touch /task/.lane-st-go-parent
+                # The last wait_task and the get_task_result the model made, within its run.
+                st_await_step "$port" 7 120 && ok "subtasks: the caller read the result within its run ($label)" ||
+                    bad "subtasks: the caller read the result within its run ($label)" "$(st_steps_seen "$port")"
+                lane_check "subtasks: wait_task answered done ($label)" "$(st_step_field "$port" 6 result)" done
+                lane_check "subtasks: wait_task answered succeeded for the subtask ($label)" "$(st_step_field "$port" 6 tasks.0.result)" succeeded
+                lane_check "subtasks: get_task_result says sourceChanged $edit ($label)" "$(st_step_field "$port" 7 sourceChanged)" "$edit"
+                lane_check "subtasks: the board holds the same answer ($label)" "$(st_json "$(body "$(api GET "/api/jobs/$sub")")" sourceChanged)" "$edit"
+                if [ "$edit" = yes ]; then
+                    lane_use "$j"
+                    lane_run 'printf "tracked\n" >"/task/$1/note.txt"' "$ST_REPO_NAME" &&
+                        ok "subtasks: the file is restored, so the run has nothing to commit ($label)" ||
+                        bad "subtasks: the file is restored, so the run has nothing to commit ($label)" 'the write into its volume failed'
+                fi
+            fi
+            lane_use "$j"
+            lane_touch /task/.lane-st-go-coord
+            expect_contains "subtasks: the repository task settles ($label)" "$(await_settled "$j" 240)" succeeded
+            st_no_wake "subtasks: a repository task is not started again by its settled subtask ($label)" "$j"
         fi
-        lane_use "$st_job3"
-        lane_touch /task/.lane-st-go-coord
-        expect_contains 'subtasks: the repository task settles' "$(await_settled "$st_job3" 240)" succeeded
-        st_no_wake 'subtasks: a repository task is not started again by its settled subtask' "$st_job3"
-    fi
-    lane_endpoint_stop "$st_reader3_pid"
-    lane_endpoint_stop "$st_task3_pid"
+        lane_endpoint_stop "$rep_pid"
+        lane_endpoint_stop "$task_pid"
+    }
+    st_repo_case edited yes
+    st_repo_case untouched no
 
     # --- It ends with the run that asked, and wakes nobody ---------------------------------------------
     # The caller does not wait: it ends while the subtask still holds at its barrier. The subtask is stopped with it, and the
@@ -367,18 +484,19 @@ else
     st_model reader4 "$(st_steps "$(st_probe reader "/source/$ST_REPO_NAME")")"
     st_reader4_pid="$st_fake_pid"
     st_executor "st-reader4-$ST_TAG" "$st_fake_port" >/dev/null
-    st_model task4 "$(st_steps "$(st_probe coordinator "st-reader4-$ST_TAG" - 'look and report')")"
+    st_model task4 "$(st_script \
+        "$(st_search start_subtask)" \
+        "$(st_mcp start_subtask "$(st_start_input "st-reader4-$ST_TAG" - 'look and report')")" \
+        "$(st_bash 'until [ -f /task/.lane-st-go-coord ]; do sleep 1; done')")"
     st_task4_pid="$st_fake_pid"
     st_made="$(st_executor "st-task4-$ST_TAG" "$st_fake_port")"
     st_job4="$(st_task 'start a subtask and end first' "st-task4-$ST_TAG")"
     if ! lane_is_uuid "$st_job4"; then
         bad 'subtasks: a task that ends before its subtask is created' "job: $st_job4; executor: $st_made"
     else
-        lane_use "$st_job4"
-        lane_await_file 300 /task/.lane-st-sub || bad 'subtasks: the task started a subtask it will not wait for' "$(body "$(api GET "/api/jobs/$st_job4")" | cut -c1-300)"
-        st_sub4="$(st_cat /task/.lane-st-sub | tr -d '\n')"
+        st_sub4="$(st_await_subtask "$st_job4" 300)"
         if ! lane_is_uuid "$st_sub4"; then
-            bad 'subtasks: the subtask of a task that ends first was started' "id '$st_sub4'"
+            bad 'subtasks: the subtask of a task that ends first was started' "id '$st_sub4'; $(body "$(api GET "/api/jobs/$st_job4")" | cut -c1-300)"
         else
             printf '%s\n' "$st_sub4" >>"$work/created-jobs"
             lane_use "$st_sub4"
@@ -394,53 +512,146 @@ else
     lane_endpoint_stop "$st_reader4_pid"
     lane_endpoint_stop "$st_task4_pid"
 
-    # --- Delegation off: the subtask still starts, a create is refused ---------------------------------
-    st_model reader5 "$(st_steps "$(st_probe reader /source)")"
-    st_reader5_pid="$st_fake_pid"
-    st_executor "st-reader5-$ST_TAG" "$st_fake_port" >/dev/null
-    st_model coord5 "$(st_steps "echo v1 >/task/note.txt; $(st_probe coordinator "st-reader5-$ST_TAG" - 'look and report' create)")"
-    st_coord5_pid="$st_fake_pid"
-    st_made="$(st_executor "st-coord5-$ST_TAG" "$st_fake_port")"
-    st_off="$(api PUT /api/org/delegation '{"enabled":false}')"
-    case "$(status "$st_off")" in
-    2??) ok 'subtasks: delegation is turned off (control)' ;;
-    *) bad 'subtasks: delegation is turned off (control)' "$st_off" ;;
-    esac
-    st_job5="$(st_coordinator 'start a subtask with delegation off' "st-coord5-$ST_TAG")"
-    if ! lane_is_uuid "$st_job5"; then
-        bad 'subtasks: a coordinator is created while delegation is off' "job: $st_job5; executor: $st_made"
-    else
-        lane_use "$st_job5"
-        lane_await_file 300 /task/.lane-st-create && ok 'subtasks: the coordinator asked for a task' ||
-            bad 'subtasks: the coordinator asked for a task' "$(body "$(api GET "/api/jobs/$st_job5")" | cut -c1-300)"
-        st_created="$(st_cat /task/.lane-st-create)"
-        st_parent5="$(st_cat /task/.lane-st-parent)"
-        st_sub5="$(st_cat /task/.lane-st-sub | tr -d '\n')"
-        lane_check 'subtasks: its create_task is refused, as refused' "$(st_json "$st_created" outcome)" refused
-        lane_check 'subtasks: its create_task answers DELEGATION_DISABLED' "$(st_json "$st_created" code)" DELEGATION_DISABLED
-        # The control: the same token, in the same run, started a subtask, so the board and the relay were reachable.
-        lane_check 'subtasks: the same run started its subtask (control)' "$(st_json "$st_parent5" started)" true
-        if lane_is_uuid "$st_sub5"; then
-            printf '%s\n' "$st_sub5" >>"$work/created-jobs"
-            lane_use "$st_sub5"
-            lane_await_file 300 /task/.lane-st-report && ok 'subtasks: the subtask started with delegation off runs' ||
-                bad 'subtasks: the subtask started with delegation off runs' "$(body "$(api GET "/api/jobs/$st_sub5")" | cut -c1-300)"
-            lane_touch /task/.lane-st-go
-            expect_contains 'subtasks: that subtask settles' "$(await_settled "$st_sub5" 240)" succeeded
-        else
-            bad 'subtasks: a subtask starts with delegation off' "id '$st_sub5'"
+    # --- Delegation: the same create_task succeeds with it on and is refused with it off ----------------
+    # Each coordinator starts a subtask (a quick one that settles by itself) and then asks for a task. The setting is read at the
+    # call: on, the create is made; off, it answers DELEGATION_DISABLED while the subtask above still started.
+    st_model quick "$(st_steps 'echo quick')"
+    st_quick_pid="$st_fake_pid"
+    st_executor "st-quick-$ST_TAG" "$st_fake_port" >/dev/null
+    for st_state in on off; do
+        st_model "deleg-$st_state" "$(st_script \
+            "$(st_search start_subtask create_task)" \
+            "$(st_mcp start_subtask "$(st_start_input "st-quick-$ST_TAG" - 'look and report')")" \
+            "$(st_mcp create_task "$(st_create_input "st-quick-$ST_TAG" 'a task a coordinator asks for')")" \
+            "$(st_bash 'until [ -f /task/.lane-st-go-coord ]; do sleep 1; done')")"
+        st_deleg_pid="$st_fake_pid"
+        st_deleg_port="$st_fake_port"
+        st_executor "st-deleg-$st_state-$ST_TAG" "$st_fake_port" >/dev/null
+        if [ "$st_state" = off ]; then
+            st_off="$(api PUT /api/org/delegation '{"enabled":false}')"
+            case "$(status "$st_off")" in
+            2??) ok 'subtasks: delegation is turned off (control)' ;;
+            *) bad 'subtasks: delegation is turned off (control)' "$st_off" ;;
+            esac
         fi
-        lane_use "$st_job5"
+        st_jobd="$(st_coordinator "start a subtask and ask for a task ($st_state)" "st-deleg-$st_state-$ST_TAG")"
+        if ! lane_is_uuid "$st_jobd"; then
+            bad "subtasks: a coordinator is created with delegation $st_state" "job: $st_jobd"
+        else
+            st_subd="$(st_await_subtask "$st_jobd" 300)"
+            lane_is_uuid "$st_subd" && printf '%s\n' "$st_subd" >>"$work/created-jobs"
+            lane_is_uuid "$st_subd" && ok "subtasks: the subtask starts with delegation $st_state" ||
+                bad "subtasks: the subtask starts with delegation $st_state" "$(st_steps_seen "$st_deleg_port")"
+            st_await_step "$st_deleg_port" 3 120 && ok "subtasks: the coordinator asked for a task, delegation $st_state" ||
+                bad "subtasks: the coordinator asked for a task, delegation $st_state" "$(st_steps_seen "$st_deleg_port")"
+            if [ "$st_state" = on ]; then
+                lane_check 'subtasks: create_task is not an error with delegation on' "$(st_step_error "$st_deleg_port" 3)" false
+                st_made_id="$(st_step_uuid "$st_deleg_port" 3)"
+                lane_is_uuid "$st_made_id" && printf '%s\n' "$st_made_id" >>"$work/created-jobs"
+                lane_is_uuid "$st_made_id" && ok 'subtasks: create_task returned the id of a task with delegation on' ||
+                    bad 'subtasks: create_task returned the id of a task with delegation on' "id '$st_made_id'"
+            else
+                lane_check 'subtasks: create_task is an error with delegation off' "$(st_step_error "$st_deleg_port" 3)" true
+                lane_check 'subtasks: create_task answers DELEGATION_DISABLED with delegation off' "$(st_step_code "$st_deleg_port" 3)" DELEGATION_DISABLED
+            fi
+            lane_use "$st_jobd"
+            lane_touch /task/.lane-st-go-coord
+            expect_contains "subtasks: the coordinator settles with delegation $st_state" "$(await_settled "$st_jobd" 240)" succeeded
+        fi
+        lane_endpoint_stop "$st_deleg_pid"
+        if [ "$st_state" = off ]; then
+            st_on="$(api PUT /api/org/delegation '{"enabled":true}')"
+            case "$(status "$st_on")" in
+            2??) ok 'subtasks: delegation is turned on again (control)' ;;
+            *) bad 'subtasks: delegation is turned on again (control)' "$st_on" ;;
+            esac
+        fi
+    done
+    lane_endpoint_stop "$st_quick_pid"
+
+    # --- A driver with one slot: the asker's subtasks use its slot, one at a time -------------------
+    # The coordinator holds the only slot. An ordinary task queued beside it waits, and its two subtasks run one after the other
+    # on the coordinator's slot while it runs; the ordinary task starts once the coordinator has ended.
+    stop_driver
+    env RUNNER_SKIP_PERMISSIONS=1 JOB_BOARD_URL="$BASE" CLAUDE_EXECUTOR_IMAGE="$ST_IMAGE" OPENCODE_EXECUTOR_IMAGE="$ST_IMAGE" \
+        RUNNER_SERVICES=0 REPO_CLONE_BASE="$CLONE_BASE" RUNNER_NETWORK="$NETWORK" DRIVER_POLL_MS=500 DRIVER_CONCURRENCY=1 \
+        DRIVER_LEASE_SECONDS=60 GATE_LISTEN_HOST="$LANE_HOST" GATEWAY_URL="http://host.docker.internal:$GATEWAY_PORT" \
+        node driver/dist/index.js >>"$work/driver.log" 2>&1 &
+    driver_pid=$!
+    st_status() { field "$(body "$(api GET "/api/jobs/$1")")" status; }
+    st_model reader7a "$(st_steps "$(st_probe reader /source)")"
+    st_reader7a_pid="$st_fake_pid"
+    st_executor "st-reader7a-$ST_TAG" "$st_fake_port" >/dev/null
+    st_model reader7b "$(st_steps "$(st_probe reader /source)")"
+    st_reader7b_pid="$st_fake_pid"
+    st_executor "st-reader7b-$ST_TAG" "$st_fake_port" >/dev/null
+    st_model ordinary7 "$(st_steps 'echo ordinary')"
+    st_ordinary7_pid="$st_fake_pid"
+    st_executor "st-ordinary7-$ST_TAG" "$st_fake_port" >/dev/null
+    st_model coord7 "$(st_script \
+        "$(st_bash ': >/task/.lane-st-up; until [ -f /task/.lane-st-go-start ]; do sleep 1; done')" \
+        "$(st_search start_subtask)" \
+        "$(st_mcp start_subtask "$(st_start_input "st-reader7a-$ST_TAG" - 'review the files')")" \
+        "$(st_mcp start_subtask "$(st_start_input "st-reader7b-$ST_TAG" - 'review the files')")" \
+        "$(st_bash 'until [ -f /task/.lane-st-go-coord ]; do sleep 1; done')")"
+    st_coord7_pid="$st_fake_pid"
+    st_executor "st-coord7-$ST_TAG" "$st_fake_port" >/dev/null
+    st_job7="$(st_coordinator 'start two subtasks' "st-coord7-$ST_TAG")"
+    if ! lane_is_uuid "$st_job7"; then
+        bad 'subtasks: a coordinator on a driver with one slot is created' "job: $st_job7"
+    else
+        lane_use "$st_job7"
+        lane_await_file 240 /task/.lane-st-up && ok 'subtasks: the coordinator holds the only slot' ||
+            bad 'subtasks: the coordinator holds the only slot' "$(body "$(api GET "/api/jobs/$st_job7")" | cut -c1-300)"
+        st_ord7="$(st_coordinator 'an ordinary task' "st-ordinary7-$ST_TAG")"
+        sleep 5
+        lane_check 'subtasks: an ordinary task queued beside it waits for the slot' "$(st_status "$st_ord7")" queued
+        lane_touch /task/.lane-st-go-start
+        st_ids="$(st_await_subtasks "$st_job7" 2 240)"
+        st_s1="$(printf '%s\n' "$st_ids" | sed -n 1p)"
+        st_s2="$(printf '%s\n' "$st_ids" | sed -n 2p)"
+        if lane_is_uuid "$st_s1" && lane_is_uuid "$st_s2"; then
+            ok 'subtasks: the coordinator started two subtasks'
+            printf '%s\n%s\n' "$st_s1" "$st_s2" >>"$work/created-jobs"
+            # The one that runs first writes its report; the other is not started on the full driver meanwhile.
+            st_first="" st_other=""
+            for _ in $(seq 1 240); do
+                for st_id in "$st_s1" "$st_s2"; do
+                    lane_use "$st_id"
+                    if [ -n "$(st_cat /task/.lane-st-report)" ]; then
+                        st_first="$st_id"
+                        break 2
+                    fi
+                done
+                sleep 1
+            done
+            if [ -z "$st_first" ]; then
+                bad 'subtasks: a subtask runs on the coordinator’s slot' 'no report from either'
+            else
+                ok 'subtasks: a subtask runs on the coordinator’s slot'
+                if [ "$st_first" = "$st_s1" ]; then st_other="$st_s2"; else st_other="$st_s1"; fi
+                lane_check 'subtasks: the other subtask waits while the first runs' "$(st_status "$st_other")" queued
+                lane_use "$st_first"
+                lane_touch /task/.lane-st-go
+                expect_contains 'subtasks: the first subtask settles' "$(await_settled "$st_first" 240)" succeeded
+                lane_use "$st_other"
+                lane_await_file 240 /task/.lane-st-report && ok 'subtasks: the other subtask runs once the first ended' ||
+                    bad 'subtasks: the other subtask runs once the first ended' "$(body "$(api GET "/api/jobs/$st_other")" | cut -c1-300)"
+                lane_touch /task/.lane-st-go
+                expect_contains 'subtasks: the other subtask settles' "$(await_settled "$st_other" 240)" succeeded
+                lane_check 'subtasks: the coordinator still runs' "$(st_status "$st_job7")" running
+                lane_check 'subtasks: the ordinary task still waits' "$(st_status "$st_ord7")" queued
+            fi
+        else
+            bad 'subtasks: the coordinator started two subtasks' "ids '$st_s1' '$st_s2'"
+        fi
+        lane_use "$st_job7"
         lane_touch /task/.lane-st-go-coord
-        expect_contains 'subtasks: the coordinator settles with delegation off' "$(await_settled "$st_job5" 240)" succeeded
+        expect_contains 'subtasks: the coordinator on one slot settles' "$(await_settled "$st_job7" 240)" succeeded
+        expect_contains 'subtasks: the ordinary task starts after the coordinator' "$(await_settled "$st_ord7" 240)" succeeded
+        st_no_wake 'subtasks: the coordinator on one slot gets no run of its own' "$st_job7"
     fi
-    st_on="$(api PUT /api/org/delegation '{"enabled":true}')"
-    case "$(status "$st_on")" in
-    2??) ok 'subtasks: delegation is turned on again (control)' ;;
-    *) bad 'subtasks: delegation is turned on again (control)' "$st_on" ;;
-    esac
-    lane_endpoint_stop "$st_reader5_pid"
-    lane_endpoint_stop "$st_coord5_pid"
+    for st_pid in "$st_reader7a_pid" "$st_reader7b_pid" "$st_ordinary7_pid" "$st_coord7_pid"; do lane_endpoint_stop "$st_pid"; done
     stop_driver
 
     # The ordinary board and gateway, as the phases after this one expect them.

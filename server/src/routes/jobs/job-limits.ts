@@ -314,6 +314,12 @@ export const WORKER_NAME_LIMIT = 128;
  */
 export const LEASE_BATCH_MAX = 100;
 
+/** How many runs one full driver's `POST /api/jobs/claim-subtask` may name as askers (212); mirrored by the driver, which copies. */
+export const SUBTASK_ASKERS_MAX = 100;
+
+/** The body limit of that route: up to `SUBTASK_ASKERS_MAX` ids do not fit the control limit. */
+export const CLAIM_SUBTASK_BODY_LIMIT = 8192;
+
 /** The body limit shared by every worker/person control route below — no payload, just ids and a token. */
 export const CONTROL_BODY_LIMIT = 4096;
 

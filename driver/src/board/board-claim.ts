@@ -150,6 +150,11 @@ export interface ClaimSource {
         beside?: boolean;
     };
     sourceVolumeFault?: true;
+    /**
+     * The run that asked for this subtask, when the claim uses that run's slot (212). Present only as the board's non-empty
+     * string: anything else is absent, and an absent one counts in the driver's own slots, the side that never over-commits.
+     */
+    askerSlotOf?: string;
 }
 
 /** The claim's source, or its fault: `null` is present and malformed, like every other wrong shape. */
@@ -187,9 +192,10 @@ export function parseClaim(raw: unknown): ParsedClaim {
 
 /** A claim off the wire, read into the shape the loop works with: every optional field defaulted or dropped. */
 export function claimOf(
-    wire: Omit<Partial<BoardJob>, 'startRevision' | 'sourceVolume' | 'sourceVolumeFault'> & {
+    wire: Omit<Partial<BoardJob>, 'startRevision' | 'sourceVolume' | 'sourceVolumeFault' | 'askerSlotOf'> & {
         startRevision?: string | null;
         sourceVolume?: unknown;
+        askerSlotOf?: unknown;
     }
 ): BoardJob {
     // Destructured out rather than left in the base spread: an invalid (non-array) value
@@ -208,6 +214,7 @@ export function claimOf(
         finishRounds,
         startRevision,
         sourceVolume,
+        askerSlotOf,
         ...claimed
     } = wire;
     const plan = servicePlanOf(services);
@@ -224,6 +231,7 @@ export function claimOf(
         // Null, which only a read-only claim may say, is no recorded commit.
         ...startRevisionOf(startRevision),
         ...sourceVolumeOf(sourceVolume),
+        ...askerSlotFields(askerSlotOf),
         // The round cap: a non-negative integer or absent (unknown), never defaulted to 0.
         ...(typeof finishRounds === 'number' && Number.isSafeInteger(finishRounds) && finishRounds >= 0
             ? { finishRounds }
@@ -243,6 +251,9 @@ export function claimOf(
         env: claimed.env ?? {},
     };
 }
+
+const askerSlotFields = (value: unknown): { askerSlotOf?: string } =>
+    typeof value === 'string' && value !== '' ? { askerSlotOf: value } : {};
 
 const startRevisionOf = (value: unknown): { startRevision?: string } =>
     typeof value === 'string' ? { startRevision: value } : {};

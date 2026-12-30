@@ -45,6 +45,9 @@
 // "Base directory for this skill" line of each skill the Skill tool loaded; like --kill-tools it
 // never raises a Stop.
 //
+// A string `{{uuid:N}}` in a step's input is the first uuid in the result of step N (the id a tool of the board returned); a
+// result without one ends the turn saying so.
+//
 // `--skill-sentinel TEXT[,TEXT…]` is the skill mode: whatever else the run does, `GET /skills-seen`
 // returns `{seen, seenSentinels, agentRequests}` — `seenSentinels` lists each TEXT that any agent request's body (system
 // prompt, tool descriptions, messages) carried, i.e. each one the CLI told the model about in a skill description;
@@ -269,6 +272,31 @@ const textOf = (content) =>
           ? content.map((block) => block.text).join('\n')
           : JSON.stringify(content ?? '');
 
+const UUID_IN_TEXT = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/;
+
+/**
+ * A scripted step may name what an earlier tool answered: a string `{{uuid:N}}` becomes the first uuid in the result of step N
+ * (a task id the board's tool returned), wherever it stands in the input. A result that is not there yet, or has no uuid,
+ * answers with the sentence that ends the turn instead (a string): a step is never called with an empty id.
+ */
+function withEarlierIds(input, results) {
+    let missing = null;
+    const walk = (value) => {
+        if (typeof value === 'string') {
+            return value.replace(/\{\{uuid:(\d+)\}\}/g, (_, n) => {
+                const found = UUID_IN_TEXT.exec(results.get(`toolu_${n}`)?.text ?? '')?.[0];
+                if (found === undefined) missing ??= `no uuid in the result of step ${n}`;
+                return found ?? '';
+            });
+        }
+        if (Array.isArray(value)) return value.map(walk);
+        if (value !== null && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, walk(v)]));
+        return value;
+    };
+    const walked = walk(input);
+    return missing ?? walked;
+}
+
 export function createFakeModelEndpoint({ firstDelayMs = 0, toolSteps = 3, ask = false, askProse = false, killTools = false, probeFiles = [], steps = [], skillSentinels = [], finishGate = false, openai = false, holdFirstStreamMs = 0, allowOnly = null } = {}) {
     let agentRequests = 0;
     /** The distinct upstream credentials every request carried, in first-seen order. */
@@ -424,7 +452,9 @@ export function createFakeModelEndpoint({ firstDelayMs = 0, toolSteps = 3, ask =
             if (!tool) {
                 return message(`msg_${step}`, [{ type: 'text', text: `missing tool ${wanted.tool}` }], 'end_turn');
             }
-            return message(`msg_${step}`, [{ type: 'tool_use', id: `toolu_${step}`, name: tool.name, input: wanted.input }], 'tool_use');
+            const input = withEarlierIds(wanted.input, stepResults);
+            if (typeof input === 'string') return message(`msg_${step}`, [{ type: 'text', text: input }], 'end_turn');
+            return message(`msg_${step}`, [{ type: 'tool_use', id: `toolu_${step}`, name: tool.name, input }], 'tool_use');
         }
         const bash = tools.find((tool) => BASH_TOOL.test(tool.name));
         if (step <= toolSteps && bash) {

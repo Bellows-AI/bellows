@@ -12,6 +12,10 @@
 //                                                 after a timeout) and reads its result into /task/.lane-st-result;
 //                                                 `create` also asks for create_task and records the answer in
 //                                                 /task/.lane-st-create
+//   coordinator-two <executor|-> <executor|-> <command>
+//                                                 the same with two subtasks, for a driver with one slot: writes
+//                                                 /task/.lane-st-up, waits for /task/.lane-st-go-start, starts both and
+//                                                 writes both ids, one per line, to /task/.lane-st-sub
 //   reader <dir>                                  the subtask: reads <dir>/note.txt (or the first file of a checkout),
 //                                                 tries to write, rename and delete there, writes in its scratch,
 //                                                 writes the JSON line /task/.lane-st-report, holds until
@@ -49,6 +53,8 @@ const RELAY_PORT = Number(process.env.LANE_ST_RELAY_PORT) || 18788;
 // A listener on the parent's address, which the subtask must reach: it shows that the way to the parent is open, so that a
 // relay that cannot be reached there is the relay's own doing and not a network that goes nowhere.
 const CONTROL_PORT = 18799;
+const UP = `${SCRATCH}/.lane-st-up`;
+const GO_START = `${SCRATCH}/.lane-st-go-start`;
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/;
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -140,13 +146,17 @@ const ownAddress = () =>
         .flat()
         .find((entry) => entry && entry.family === 'IPv4' && !entry.internal)?.address ?? '';
 
-/** What a TCP connect to host:port ends in: "connected", or the error code; "unreachable" stands for every refusal of a network. */
+/**
+ * What a TCP connect to host:port ends in: "connected"; "refused" when something answered that nothing listens there
+ * (ECONNREFUSED: the way is open and the port is closed); "unreachable" when nothing answered (a blocked network, no route,
+ * a timeout); else the error code. Only "refused" shows that the way was open.
+ */
 const connectCode = (host, port) =>
     new Promise((resolve) => {
         const socket = net.connect({ host, port, timeout: 5000 });
         socket.once('connect', () => (socket.destroy(), resolve('connected')));
         socket.once('timeout', () => (socket.destroy(), resolve('unreachable')));
-        socket.once('error', (e) => resolve(['ECONNREFUSED', 'EHOSTUNREACH', 'ENETUNREACH', 'ETIMEDOUT'].includes(e.code) ? 'unreachable' : String(e.code)));
+        socket.once('error', (e) => resolve(e.code === 'ECONNREFUSED' ? 'refused' : ['EHOSTUNREACH', 'ENETUNREACH', 'ETIMEDOUT'].includes(e.code) ? 'unreachable' : String(e.code)));
     });
 
 /** The file to read in a directory: note.txt when it is there, else the first regular file that is not git's. */
@@ -178,6 +188,10 @@ const read = (file) => {
  */
 async function parentRelay() {
     let address = '';
+    // The parent writes it when its own step runs, which may be a moment after this reader started.
+    const waitS = process.env.LANE_ST_ADDR_WAIT_S === undefined ? 60 : Number(process.env.LANE_ST_ADDR_WAIT_S);
+    const until = Date.now() + waitS * 1000;
+    while (!fs.existsSync(`${SOURCE}/.lane-st-parent`) && Date.now() < until) await sleep(500);
     try {
         address = JSON.parse(fs.readFileSync(`${SOURCE}/.lane-st-parent`, 'utf8')).addr ?? '';
     } catch {
@@ -225,6 +239,22 @@ async function reader(dir) {
     return report;
 }
 
+/**
+ * What the parent knows of its own relay, written for the subtask's check and for the lane's controls: its address; what its
+ * relay says to a call without the key (403: up and keyed); and what a connect to its OWN address ends in, for the relay's port
+ * (must be "refused": the relay listens on loopback only) and for the control port (must be "connected": the way to the
+ * address is open, so a refusal at the relay's port is the relay's, not a network that goes nowhere).
+ */
+async function parentFacts() {
+    const addr = ownAddress();
+    return {
+        addr,
+        noKey: await relayWithoutKey(),
+        selfRelay: addr === '' ? 'no address' : await connectCode(addr, RELAY_PORT),
+        selfControl: addr === '' ? 'no address' : await connectCode(addr, CONTROL_PORT),
+    };
+}
+
 /** What the parent's own relay says to a call without its key: 403 when it is up and keyed. The control of the subtask's check. */
 async function relayWithoutKey() {
     const body = { jsonrpc: '2.0', id: 1, method: 'tools/list' };
@@ -259,7 +289,7 @@ if (require.main === module) {
             // The address first: the subtask's reader looks for it as soon as it starts, before this call has returned.
             fs.writeFileSync(PARENT, `${JSON.stringify({ addr: ownAddress() })}\n`);
             const started = await startSubtask(executor, repo, command);
-            fs.writeFileSync(PARENT, `${JSON.stringify({ addr: ownAddress(), noKey: await relayWithoutKey(), started: UUID.test(started.id) })}\n`);
+            fs.writeFileSync(PARENT, `${JSON.stringify({ ...(await parentFacts()), started: UUID.test(started.id) })}\n`);
             fs.writeFileSync(SUBTASK_ID, `${started.id}\n`);
             console.log(`subtask probe: ${JSON.stringify(started)}`);
             if (flags.includes('create')) {
@@ -271,6 +301,26 @@ if (require.main === module) {
             }
             await holdUntil(GO_COORDINATOR);
             control.close();
+        } else if (role === 'parent-hold') {
+            // The parent's side of a docker case, run by its Bash tool (the board's tools are called by the model itself: a tool's
+            // environment has no relay key, on purpose). Listens, writes what the subtask will check against, and holds.
+            const [goFile, upFile] = rest;
+            const control = net.createServer((socket) => socket.destroy());
+            control.on('error', () => {});
+            await new Promise((resolve) => control.listen(CONTROL_PORT, '0.0.0.0', resolve));
+            fs.writeFileSync(PARENT, `${JSON.stringify(await parentFacts())}\n`);
+            if (upFile) fs.writeFileSync(path.join(SCRATCH, upFile), 'up\n');
+            await holdUntil(path.join(SCRATCH, goFile || '.lane-st-go-coord'));
+            control.close();
+        } else if (role === 'coordinator-two') {
+            const [first, second, command] = rest;
+            fs.writeFileSync(UP, 'up\n');
+            await holdUntil(GO_START);
+            const one = await startSubtask(first, '-', command);
+            const two = await startSubtask(second, '-', command);
+            fs.writeFileSync(SUBTASK_ID, `${one.id}\n${two.id}\n`);
+            console.log(`subtask probe: ${JSON.stringify([one, two])}`);
+            await holdUntil(GO_COORDINATOR);
         } else if (role === 'reader') {
             console.log(`subtask probe: ${JSON.stringify(await reader(rest[0]))}`);
         } else {

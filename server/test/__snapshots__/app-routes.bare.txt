@@ -259,6 +259,9 @@
 │   ├── /claim (POST)
 │   │   • (onRequest) ["anonymous()"]
 │   │   • (onSend) ["anonymous()"]
+│   │   └── -subtask (POST)
+│   │       • (onRequest) ["anonymous()"]
+│   │       • (onSend) ["anonymous()"]
 │   ├── /leases (POST)
 │   │   • (onRequest) ["anonymous()"]
 │   │   • (onSend) ["anonymous()"]

@@ -10,10 +10,13 @@ begin_phase subtasks
 # just wrote and a later change of it; a write to /source refused and /task writable; with a named repository the checkout
 # refuses a write, a rename and a delete while a copy in scratch can be changed; a follow-up on the same commit although the
 # origin moved on; the subtask's pod deleted, a new one going on on the same commit.
-# Part C adds a repository task as the caller: it starts a subtask on its own repository, waits for it within its run and reads its
-# result with `sourceChanged`; both pods are on one node with the volume mounted; the relay of the caller, which listens on the
-# caller's loopback only, cannot be reached from the subtask at the caller's pod address (the caller reaches it: the control).
-# Not here: what the docker phase checks (the end with the asker, delegation off); they do not depend on the executor.
+# Part C adds a task with a repository as the caller: it starts a subtask on its own repository, waits for it within its run and
+# reads its result with `sourceChanged` (yes after an edit, no after none); both pods are on one node with the volume mounted (a
+# check that needs two schedulable nodes); the relay of the caller, which listens on the caller's loopback only, is refused at the
+# caller's pod address, where the caller's own test port connects (the control).
+# One slot (the end of the phase): the release is resized to one run at a time, a coordinator starts two subtasks, an ordinary
+# task queued beside it waits, the subtasks run one after the other on the coordinator's slot, then the ordinary task runs.
+# Not here: what the docker phase checks (the end with the asker, delegation); they do not depend on the executor.
 echo
 echo '# subtasks in pods'
 
@@ -220,60 +223,156 @@ fi
 lane_check 'subtasks: the coordinator that named a repository settles' "$([ -n "$st_job2" ] && await_brief "$st_job2" 'succeeded|*' 240 | cut -d'|' -f1)" succeeded
 
 # --- A task WITH a repository starts a subtask on its own repository (part C) --------------------------
+# The caller (the stub, which starts its own relay with a key and calls the board's tools in one process) starts a subtask on its
+# own repository, waits for it within its run and reads its result. One run edits a tracked file of the caller's checkout while
+# the subtask reads (`sourceChanged` yes), one edits nothing (`no`); the edited file is restored once the result was read, so the
+# run has nothing to commit. Both pods are on one node with the volume mounted: that is only worth a check on a cluster with two
+# schedulable nodes, where the scheduler had a choice; on one it is reported as skipped, never as passed.
 ST_REPO_NAME="${SMOKE_REPO##*/}"
-st_job3="$(st_queue_repo "start a subtask factory-stub-subtask-coordinator factory-stub-subtask-wait factory-stub-subtask-reponame=$ST_REPO_NAME")"
-st_pod3="$([ -n "$st_job3" ] && await_runner_pod "$st_job3")"
-st_sub3="$([ -n "$st_pod3" ] && st_started "$st_pod3")"
-if [ -z "$st_sub3" ]; then
-    bad 'subtasks: a task with a repository starts a subtask' "job: '$st_job3' pod: '$st_pod3'"
-else
-    ok 'subtasks: a task with a repository starts a subtask'
-    st_subpod3="$(st_pod_of "$st_sub3")"
-    if [ -n "$st_subpod3" ] && st_await_report "$st_subpod3" 180; then
-        st_report="$(st_exec "$st_subpod3" cat /task/.lane-st-report)"
-        lane_check 'subtasks: its reader looked at the caller’s checkout under /source' "$(st_json "$st_report" dir)" "/source/$ST_REPO_NAME"
-        lane_check 'subtasks: it reads the tracked file of the caller’s checkout' "$(st_json "$st_report" read1)" tracked
-        lane_check 'subtasks: a write in its scratch succeeds (control)' "$(st_json "$st_report" scratch)" ok
-        st_refused 'subtasks: a new file in the caller’s checkout is refused' "$st_report" write
-        st_refused 'subtasks: a change of a file in the caller’s checkout is refused' "$st_report" append
-        st_refused 'subtasks: a delete in the caller’s checkout is refused' "$st_report" delete
-
-        # One node, both with the volume mounted: the caller's pod holds it, and the subtask's pod read its file from it.
-        st_node_parent="$(st_node_of "$st_pod3")"
-        st_node_sub="$(st_node_of "$st_subpod3")"
-        if [ -n "$st_node_parent" ] && [ -n "$st_node_sub" ]; then
-            lane_check 'subtasks: the parent and its subtask are on one node' "$st_node_sub" "$st_node_parent"
-        else
-            bad 'subtasks: the parent and its subtask are on one node' "unconfirmed read: parent '$st_node_parent' subtask '$st_node_sub'"
-        fi
-        st_exec "$st_pod3" test -f "/task/$ST_REPO_NAME/note.txt" >/dev/null &&
-            ok 'subtasks: the parent’s pod has the volume mounted (control)' || bad 'subtasks: the parent’s pod has the volume mounted (control)' 'its file is not there'
-
-        # The relay of the parent listens on the parent's loopback. From the subtask it is not there at the parent's address; the
-        # parent reaches it (its call through it started this subtask) and its relay answers a call without the key 403 (up, keyed).
-        # Whether the pod network lets the two pods talk at all is the CNI's (the chart's policy forbids it): not asserted.
-        st_parent_report="$(st_exec "$st_pod3" cat /task/.lane-st-parent)"
-        lane_check 'subtasks: the parent reached the board through its own relay (control)' "$(st_json "$st_parent_report" started)" true
-        lane_check 'subtasks: the parent’s relay refuses a call without the key (control)' "$(st_json "$st_parent_report" noKey)" 403
-        case "$(st_json "$st_report" relayAddr)" in '' | unread* | 'no address') bad 'subtasks: the subtask read the parent’s address' "got '$(st_json "$st_report" relayAddr)'" ;; *) ok 'subtasks: the subtask read the parent’s address' ;; esac
-        lane_check 'subtasks: the relay of the parent cannot be reached at the parent’s address' "$(st_json "$st_report" relayParent)" unreachable
-
-        # The parent saves a file of its checkout while the subtask still reads, then the subtask is released.
-        st_exec "$st_pod3" sh -c "echo edited >/task/$ST_REPO_NAME/note.v2 && mv -f /task/$ST_REPO_NAME/note.v2 /task/$ST_REPO_NAME/note.txt" >/dev/null &&
-            ok 'subtasks: the parent changes a file of its checkout (control)' || bad 'subtasks: the parent changes a file of its checkout (control)' 'the write into its volume failed'
-        st_exec "$st_subpod3" touch /task/.lane-st-go >/dev/null
-        lane_check 'subtasks: the subtask settles' "$(await_brief "$st_sub3" 'succeeded|*' 180 | cut -d'|' -f1)" succeeded
-        st_await_file "$st_pod3" /task/.lane-st-result 120 && ok 'subtasks: the parent read the result within its run' || bad 'subtasks: the parent read the result within its run' 'no result file'
-        st_result="$(st_exec "$st_pod3" cat /task/.lane-st-result)"
-        lane_check 'subtasks: wait_task answered done' "$(st_json "$st_result" waited)" done
-        lane_check 'subtasks: the result says succeeded' "$(st_json "$st_result" status)" succeeded
-        lane_check 'subtasks: the parent’s result says the files changed while it ran' "$(st_json "$st_result" sourceChanged)" yes
-        lane_check 'subtasks: the board holds the same answer' "$(lane_psql "select source_changed from job where id = '$st_sub3'")" yes
-    else
-        bad 'subtasks: the subtask pod of a task with a repository reaches its barrier' "pod: '$st_subpod3'"
+st_nodes="$(kubectl get nodes -o jsonpath='{range .items[?(@.spec.unschedulable!=true)]}{.metadata.name}{"\n"}{end}' --request-timeout=10s 2>/dev/null | grep -c .)"
+st_repo_case() { # st_repo_case <label> <yes|no>
+    local label="$1" edit="$2" j pod sub subpod report facts result
+    j="$(st_queue_repo "start a subtask factory-stub-subtask-coordinator factory-stub-subtask-wait factory-stub-subtask-reponame=$ST_REPO_NAME")"
+    pod="$([ -n "$j" ] && await_runner_pod "$j")"
+    sub="$([ -n "$pod" ] && st_started "$pod")"
+    if [ -z "$sub" ]; then
+        bad "subtasks: a task with a repository starts a subtask ($label)" "job: '$j' pod: '$pod'"
+        return
     fi
-    st_exec "$st_pod3" touch /task/.lane-st-go-coord >/dev/null
+    ok "subtasks: a task with a repository starts a subtask ($label)"
+    subpod="$(st_pod_of "$sub")"
+    if [ -z "$subpod" ] || ! st_await_report "$subpod" 180; then
+        bad "subtasks: the subtask pod of a task with a repository reaches its barrier ($label)" "pod: '$subpod'"
+        st_exec "$pod" touch /task/.lane-st-go-coord >/dev/null
+        return
+    fi
+    report="$(st_exec "$subpod" cat /task/.lane-st-report)"
+    lane_check "subtasks: its reader looked at the caller's checkout under /source ($label)" "$(st_json "$report" dir)" "/source/$ST_REPO_NAME"
+    lane_check "subtasks: it reads the tracked file of the caller's checkout ($label)" "$(st_json "$report" read1)" tracked
+    lane_check "subtasks: a write in its scratch succeeds, control ($label)" "$(st_json "$report" scratch)" ok
+    st_refused "subtasks: a new file in the caller's checkout is refused ($label)" "$report" write
+    st_refused "subtasks: a change of a file in the caller's checkout is refused ($label)" "$report" append
+    st_refused "subtasks: a delete in the caller's checkout is refused ($label)" "$report" delete
+
+    # Both pods on one node, the volume mounted in both.
+    if [ "$st_nodes" -ge 2 ] 2>/dev/null; then
+        local n_parent n_sub
+        n_parent="$(st_node_of "$pod")"
+        n_sub="$(st_node_of "$subpod")"
+        if [ -n "$n_parent" ] && [ -n "$n_sub" ]; then
+            lane_check "subtasks: the parent and its subtask are on one node, of $st_nodes ($label)" "$n_sub" "$n_parent"
+        else
+            bad "subtasks: the parent and its subtask are on one node, of $st_nodes ($label)" "unconfirmed read: parent '$n_parent' subtask '$n_sub'"
+        fi
+    else
+        printf 'skip subtasks: the parent and its subtask are on one node (%s)\n     the cluster has %s schedulable node(s): the scheduler had no choice, so a pass would prove nothing\n' "$label" "${st_nodes:-?}"
+    fi
+    st_exec "$pod" test -f "/task/$ST_REPO_NAME/note.txt" >/dev/null &&
+        ok "subtasks: the parent's pod has the volume mounted, control ($label)" || bad "subtasks: the parent's pod has the volume mounted, control ($label)" 'its file is not there'
+    st_exec "$subpod" test -f "/source/$ST_REPO_NAME/note.txt" >/dev/null &&
+        ok "subtasks: the subtask's pod has it mounted too, control ($label)" || bad "subtasks: the subtask's pod has it mounted too, control ($label)" 'its file is not there'
+
+    # The relay of the parent listens on the parent's loopback. The parent tried its OWN pod address: the open test port connects
+    # and the relay's port is refused. The subtask then tried the same address: whatever the network lets through, it is not
+    # connected there (a blocked network answers "unreachable", an open one "refused").
+    facts="$(st_exec "$pod" cat /task/.lane-st-parent)"
+    lane_check "subtasks: the parent reached the board through its own relay, control ($label)" "$(st_json "$facts" started)" true
+    lane_check "subtasks: the parent's relay refuses a call without the key, control ($label)" "$(st_json "$facts" noKey)" 403
+    lane_check "subtasks: the test port at the parent's own address connects, control ($label)" "$(st_json "$facts" selfControl)" connected
+    lane_check "subtasks: nothing listens on the relay's port at the parent's own address ($label)" "$(st_json "$facts" selfRelay)" refused
+    case "$(st_json "$report" relayAddr)" in '' | unread* | 'no address') bad "subtasks: the subtask read the parent's address ($label)" "got '$(st_json "$report" relayAddr)'" ;; *) ok "subtasks: the subtask read the parent's address ($label)" ;; esac
+    case "$(st_json "$report" relayParent)" in
+    refused | unreachable) ok "subtasks: the relay of the parent cannot be reached at the parent's address ($label)" ;;
+    *) bad "subtasks: the relay of the parent cannot be reached at the parent's address ($label)" "got '$(st_json "$report" relayParent)'" ;;
+    esac
+
+    if [ "$edit" = yes ]; then
+        st_exec "$pod" sh -c "echo edited >/task/$ST_REPO_NAME/note.v2 && mv -f /task/$ST_REPO_NAME/note.v2 /task/$ST_REPO_NAME/note.txt" >/dev/null &&
+            ok "subtasks: the parent changes a file of its checkout, control ($label)" || bad "subtasks: the parent changes a file of its checkout, control ($label)" 'the write into its volume failed'
+    fi
+    st_exec "$subpod" touch /task/.lane-st-go >/dev/null
+    lane_check "subtasks: the subtask settles ($label)" "$(await_brief "$sub" 'succeeded|*' 180 | cut -d'|' -f1)" succeeded
+    st_await_file "$pod" /task/.lane-st-result 120 && ok "subtasks: the parent read the result within its run ($label)" || bad "subtasks: the parent read the result within its run ($label)" 'no result file'
+    result="$(st_exec "$pod" cat /task/.lane-st-result)"
+    lane_check "subtasks: wait_task answered done ($label)" "$(st_json "$result" waited)" done
+    lane_check "subtasks: the result says succeeded ($label)" "$(st_json "$result" status)" succeeded
+    lane_check "subtasks: the parent's result says sourceChanged $edit ($label)" "$(st_json "$result" sourceChanged)" "$edit"
+    lane_check "subtasks: the board holds the same answer ($label)" "$(lane_psql "select source_changed from job where id = '$sub'")" "$edit"
+    if [ "$edit" = yes ]; then
+        st_exec "$pod" sh -c "printf 'tracked\n' >/task/$ST_REPO_NAME/note.txt" >/dev/null &&
+            ok "subtasks: the file is restored, so the run has nothing to commit ($label)" || bad "subtasks: the file is restored, so the run has nothing to commit ($label)" 'the write into its volume failed'
+    fi
+    st_exec "$pod" touch /task/.lane-st-go-coord >/dev/null
+    lane_check "subtasks: the task with a repository settles ($label)" "$(await_brief "$j" 'succeeded|*' 240 | cut -d'|' -f1)" succeeded
+}
+st_repo_case edited yes
+st_repo_case untouched no
+
+# --- A driver with one slot: the asker's subtasks use its slot, one at a time ----------------------
+# The release goes to one slot for these cases and back to what it was after them. The coordinator (the stub with
+# `factory-stub-subtask-two`) holds the only slot; an ordinary task queued after it waits, and its two subtasks run one after
+# the other on its slot while it runs; the ordinary task starts once the coordinator has ended.
+st_slots="$(bounded 30 helm get values "$RELEASE" -n "$NAMESPACE" -o json 2>/dev/null | node -e 'let t="";process.stdin.on("data",(d)=>t+=d).on("end",()=>{try{process.stdout.write(String(JSON.parse(t).driver?.concurrency ?? ""))}catch{}})')"
+st_resize() { # st_resize <slots> -> the release's drivers hold that many runs, rolled out; success when they do
+    bounded 300 helm upgrade "$RELEASE" charts/factory --reuse-values -n "$NAMESPACE" --set-string "driver.concurrency=$1" >/dev/null 2>&1 &&
+        bounded 210 kubectl rollout status "$DRIVER_DEPLOY" -n "$NAMESPACE" --timeout=180s >/dev/null 2>&1
+}
+if st_resize 1; then
+    ok 'subtasks: the driver holds one run at a time'
+    st_job7="$(st_queue 'start two subtasks factory-stub-subtask-coordinator factory-stub-subtask-two')"
+    st_pod7="$([ -n "$st_job7" ] && await_runner_pod "$st_job7")"
+    if [ -z "$st_pod7" ]; then
+        bad 'subtasks: a coordinator on a driver with one slot runs' "job: '$st_job7'"
+    else
+        st_ord7="$(st_queue 'an ordinary task')"
+        sleep 5
+        lane_check 'subtasks: an ordinary task queued beside it waits for the slot' "$(lane_psql "select status from job where id = '$st_ord7'")" queued
+        st_exec "$st_pod7" touch /task/.lane-st-go-start >/dev/null
+        st_await_file "$st_pod7" /task/.lane-st-sub 180 && ok 'subtasks: the coordinator started two subtasks' || bad 'subtasks: the coordinator started two subtasks' 'no ids written'
+        st_s1="$(st_exec "$st_pod7" cat /task/.lane-st-sub | sed -n 1p)"
+        st_s2="$(st_exec "$st_pod7" cat /task/.lane-st-sub | sed -n 2p)"
+        if lane_is_uuid "$st_s1" && lane_is_uuid "$st_s2"; then
+            st_first=""
+            for _ in $(seq 1 120); do
+                for st_id in "$st_s1" "$st_s2"; do
+                    [ "$(lane_psql "select status from job where id = '$st_id'")" = running ] && st_first="$st_id" && break 2
+                done
+                sleep 1
+            done
+            if [ -z "$st_first" ]; then
+                bad 'subtasks: a subtask runs on the coordinator’s slot' 'neither is running'
+            else
+                ok 'subtasks: a subtask runs on the coordinator’s slot'
+                if [ "$st_first" = "$st_s1" ]; then st_other="$st_s2"; else st_other="$st_s1"; fi
+                lane_check 'subtasks: the other subtask waits while the first runs' "$(lane_psql "select status from job where id = '$st_other'")" queued
+                st_firstpod="$(st_pod_of "$st_first")"
+                if [ -n "$st_firstpod" ] && st_await_report "$st_firstpod" 120; then
+                    st_exec "$st_firstpod" touch /task/.lane-st-go >/dev/null
+                else
+                    bad 'subtasks: the first subtask reaches its barrier' "pod: '$st_firstpod'"
+                fi
+                lane_check 'subtasks: the first subtask settles' "$(await_brief "$st_first" 'succeeded|*' 180 | cut -d'|' -f1)" succeeded
+                st_otherpod="$(st_pod_of "$st_other")"
+                if [ -n "$st_otherpod" ] && st_await_report "$st_otherpod" 120; then
+                    ok 'subtasks: the other subtask runs once the first ended'
+                    st_exec "$st_otherpod" touch /task/.lane-st-go >/dev/null
+                else
+                    bad 'subtasks: the other subtask runs once the first ended' "pod: '$st_otherpod'"
+                fi
+                lane_check 'subtasks: the other subtask settles' "$(await_brief "$st_other" 'succeeded|*' 180 | cut -d'|' -f1)" succeeded
+                lane_check 'subtasks: the coordinator still runs' "$(lane_psql "select status from job where id = '$st_job7'")" running
+                lane_check 'subtasks: the ordinary task still waits' "$(lane_psql "select status from job where id = '$st_ord7'")" queued
+            fi
+        else
+            bad 'subtasks: the coordinator started two subtasks' "ids '$st_s1' '$st_s2'"
+        fi
+        st_exec "$st_pod7" touch /task/.lane-st-go-coord >/dev/null
+        lane_check 'subtasks: the coordinator on one slot settles' "$(await_brief "$st_job7" 'succeeded|*' 240 | cut -d'|' -f1)" succeeded
+        lane_check 'subtasks: the ordinary task starts after the coordinator' "$([ -n "$st_ord7" ] && await_brief "$st_ord7" 'succeeded|*' 240 | cut -d'|' -f1)" succeeded
+    fi
+    st_resize "${st_slots:-2}" || bad 'subtasks: the driver is put back' "slots '${st_slots:-2}'"
+else
+    bad 'subtasks: the driver holds one run at a time' 'the release did not roll out'
 fi
-lane_check 'subtasks: the task with a repository settles' "$([ -n "$st_job3" ] && await_brief "$st_job3" 'succeeded|*' 240 | cut -d'|' -f1)" succeeded
 
 fi

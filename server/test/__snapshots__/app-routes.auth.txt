@@ -415,6 +415,9 @@
 │   ├── /claim (POST)
 │   │   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()"]
 │   │   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
+│   │   └── -subtask (POST)
+│   │       • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()"]
+│   │       • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
 │   ├── /leases (POST)
 │   │   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()"]
 │   │   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]

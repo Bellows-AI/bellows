@@ -1537,6 +1537,60 @@ describe('POST /api/jobs/claim', () => {
         }
     });
 
+    it('claims subtasks of the named askers only, and tells the store which', async () => {
+        const claimed: unknown[][] = [];
+        const instance = await harnessWith(stubStore({ claim, claimed }));
+        const askers = [ID];
+        const response = await post(instance, '/api/jobs/claim-subtask', {
+            worker: 'w1',
+            leaseSeconds: 300,
+            readOnlyRuns: true,
+            subtasks: true,
+            askers,
+        });
+        expect(response.statusCode).toBe(200);
+        expect(response.json()).toEqual(claim);
+        expect(claimed).toEqual([['w1', 300, expect.objectContaining({ readOnlyRuns: true, subtasks: true, askers })]]);
+    });
+
+    it('stamps a subtask claim with the board’s commit identity, as every claim is', async () => {
+        const config = testConfig();
+        const gitIdentity = async () => ({ name: 'acme[bot]', email: '9+acme[bot]@users.noreply.github.com' });
+        const withIdentity = track(
+            await buildJobsApp({ config, orgs: staticRegistry({ config, jobs: stubStore({ claim }) }), gitIdentity })
+        );
+        const stamped = await post(withIdentity, '/api/jobs/claim-subtask', {
+            worker: 'w1',
+            leaseSeconds: 300,
+            readOnlyRuns: true,
+            subtasks: true,
+            askers: [ID],
+        });
+        expect(stamped.json()).toEqual({
+            ...claim,
+            gitIdentity: { name: 'acme[bot]', email: '9+acme[bot]@users.noreply.github.com' },
+        });
+    });
+
+    it('refuses no askers, too many or a malformed id on the subtask claim with a 400', async () => {
+        const claimed: unknown[][] = [];
+        const instance = await harnessWith(stubStore({ claim, claimed }));
+        const base = { worker: 'w1', leaseSeconds: 300, readOnlyRuns: true, subtasks: true };
+        for (const askers of [
+            undefined,
+            null,
+            [],
+            'x',
+            ['not-a-uuid'],
+            [ID, 7],
+            Array.from({ length: 101 }, () => ID),
+        ]) {
+            const response = await post(instance, '/api/jobs/claim-subtask', { ...base, askers });
+            expect(response.statusCode).toBe(400);
+        }
+        expect(claimed).toEqual([]);
+    });
+
     it('refuses a create by a task that has a repository, and answers a subtask create only for a running task', async () => {
         const caller = (kind: 'coordinator' | 'task'): Caller => ({
             ...memoryAuthStore().seedMember('org-a', 'octocat', 'member'),

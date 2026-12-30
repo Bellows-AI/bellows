@@ -255,6 +255,8 @@ const ROUTE_TABLE: readonly (readonly [string, string])[] = [
     ['/api/jobs/:id/wait/cancel', 'user'],
     ['/api/jobs/:id/wait/poke', 'user'],
     ['/api/jobs/claim', 'worker'],
+    // A full driver's claim of the subtasks of its own runs (212): as worker-only as the claim.
+    ['/api/jobs/claim-subtask', 'worker'],
     // The orphan reaper's batched lease lookup: org-less like the claim, and
     // read-only — a worker token answers facts, it never moves rows.
     ['/api/jobs/leases', 'worker'],
