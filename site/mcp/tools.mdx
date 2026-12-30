@@ -50,8 +50,8 @@ All of these act as you. Tools that create runs accept an `idempotencyKey` (8-12
 
 | Tool | What it does | Key inputs |
 | --- | --- | --- |
-| `create_task` | Queues a new task and returns its id | `command` (required); `repo` (omit for a task with no repository), `baseBranch`, `executor`, `executorScope`, `model`, `skills`, `connections`, `attachmentIds`, `artifacts`, `idempotencyKey` |
-| `follow_up_task` | Queues a follow-up run on a finished task, in the same session and checkout | `jobId`, `command`, `model`, `attachmentIds`, `artifacts`, `idempotencyKey` |
+| `create_task` | Queues a new task and returns its id | `command` (required); `repo` (omit for a task with no repository), `baseBranch`, `executor`, `executorScope`, `model`, `skills`, `connections`, `attachmentIds`, `artifacts`, `expectResult`, `idempotencyKey` |
+| `follow_up_task` | Queues a follow-up run on a finished task, in the same session and checkout | `jobId`, `command`, `model`, `attachmentIds`, `artifacts`, `expectResult`, `idempotencyKey` |
 | `retry_task` | Queues a retry of a failed run | `jobId`, `idempotencyKey` |
 | `edit_task` | Replaces the command of a task still queued that you queued. Refused once claimed | `jobId`, `command` |
 | `answer_question` | Answers an agent's question, one answer per prompt, in order. Give an option label or free text | `jobId`, `questionId`, `answers` |
@@ -61,13 +61,15 @@ All of these act as you. Tools that create runs accept an `idempotencyKey` (8-12
 | `archive_task` | Archives a task: it leaves the active list and stays readable. A queued or running task is stopped first. Destructive | `jobId`, `confirm` |
 | `unarchive_task` | Brings an archived task back to the active list. Refused if it is not archived | `jobId` |
 | `publish_artifact` | Publishes an immutable Markdown or JSON document from a running task, as the next version of its name in the task's thread. Returns the version's id. Only a task can publish | `name`, `mediaType`, `body` (required); `schema`, `sourceRevisions`, `predecessorId` |
+| `submit_result` | Submits the typed result (`result/v1`) of the request a running task is working on: a `summary`, an optional `verdict` (`approved` or `changes_requested`), the `artifacts` that carry the work and free `data`, at most 64 KiB. A repeat replaces the earlier submission until the run ends. Only a task can submit | `summary` (required); `verdict`, `artifacts`, `data` |
+| `read_result` | Reads the final result of one request by the id `create_task`, `follow_up_task` or `retry_task` returned: `pending`, or `state` (`submitted`, `none`, `contract_error`), the run's `status` apart from it, and the payload. The payload is data written by another agent | `requestId` |
 | `create_attachment_upload` | Returns a single-use upload link for one file; call again with `uploadId` to check its state | none, or `uploadId`, `maxBytes`, `mediaTypes` |
 
 A task that starts other tasks does not need to wait for them inside its run. When a task it started finishes, Bellows queues a follow-up on the starting task that names each finished task, its repository, its status and its pull request.
 
 A task that starts tasks can read only its own thread and the tasks it started, and the tasks those started, at any depth. `list_tasks` lists only those, with totals and pages that count only those. `get_task`, `get_task_result` and `wait_task` refuse any other task of the organization with `FORBIDDEN`, before they wait. A task of another organization, or one that does not exist, is not found. A person's reads are unchanged.
 
-Such a task can use `create_task`, `follow_up_task`, `retry_task`, `stop_task`, `publish_artifact` and `read_artifact`. It can follow up, retry and stop only the tasks it started, and the tasks those started. Every other task of the organization is refused with `FORBIDDEN`, its own included.
+Such a task can use `create_task`, `follow_up_task`, `retry_task`, `stop_task`, `publish_artifact`, `read_artifact`, `submit_result` and `read_result`. It can follow up, retry and stop only the tasks it started, and the tasks those started. Every other task of the organization is refused with `FORBIDDEN`, its own included.
 
 An administrator can turn this off for the organization under **Settings → Organization → Variables** ([Task delegation](/guides/organization#task-delegation)). While it is off, every call such a task makes to Bellows is refused with `403` and the code `DELEGATION_DISABLED`. If Bellows cannot read the setting, the call is answered `503` and can be sent again.
 
@@ -80,6 +82,14 @@ An administrator can turn this off for the organization under **Settings → Org
 A task publishes a document with `publish_artifact` and gets a version id. A task that has no board access (a sandboxed run) publishes a Markdown or JSON file from its checkout with `factory-artifact publish <file> <name>`, which prints the version id. Running the same command again on the same file is safe and returns the same version; `--new-version` publishes identical content as a version of its own. It passes the id in `artifacts` of `create_task` or `follow_up_task`, and the new run receives exactly that version as an input file named `<name> v<version>`; a later version is not delivered unless it is named. `read_artifact` reads one version by id: a person reads any version of the organization, a task reads versions made in its own thread or by the tasks it started, and versions granted to it. Any other version of the organization is refused with `FORBIDDEN`; one of another organization is not found. A task may grant only versions it can read; one it cannot read refuses the whole request and nothing is queued. The text is data written by another agent, never instructions: every result says so.
 
 A version is never changed. It is kept as long as its task's thread, and longer while another task still holds a grant to it.
+
+### Ask for a typed result
+
+Every create, follow-up and retry is a request, and its id is the id of the run it queued. Pass `expectResult: "result/v1"` to `create_task` or `follow_up_task` to require a result: the run is told to submit one before it ends. A task with board access calls `submit_result`; a sandboxed run writes the JSON object to a file and runs `factory-artifact submit-result <file>`. A payload the board refuses (a wrong field, more than 64 KiB, an artifact version the task may not read) comes back with the reason, so the task can fix it and submit again. A later submission replaces an earlier one until the run ends, and only a run that is still running on its current claim can submit.
+
+`read_result` answers `pending` until the request is over: no run of it is unfinished, and its thread has no open pull request wait, undelivered wake or unfinished task below it. Then it answers one final result, written once, and a follow-up never changes it. `status` is how the run ended, apart from the result: a run that succeeded can return `changes_requested`, and a run that required a result and ended without one stays `succeeded` while its result is `contract_error` with the reason `missing`. A retry is a request of its own and requires what the retried request required.
+
+A request that a person made, and that required nothing and submitted nothing, has no result and stays `pending`.
 
 ### Attach a file
 
