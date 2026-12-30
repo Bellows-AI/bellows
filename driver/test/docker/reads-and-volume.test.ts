@@ -640,6 +640,35 @@ describe('the next run of a thread while another container still holds the task 
         expect(started()).toBe(true);
     });
 
+    // Regression guard: a group a driver took over, serving another holder's claim, is still a container of the thread.
+    it('an adopted live group of another job holds the volume, whoever holds its claim', async () => {
+        const daemon = labelDaemon();
+        daemon.containers.set('other', { ...labels(root, 'running'), 'factory.holder': 'another-holders-claim' });
+        const { done, started } = sync(followUp, daemon);
+        await expect(done).rejects.toBeInstanceOf(LeftoverTerminating);
+        expect(started()).toBe(false);
+    });
+
+    // Regression guard: the fence is per thread, and a subtask's thread is its own, so neither waits for the other.
+    it('a parent and its subtask never wait for each other: the fence reads the thread label of each', async () => {
+        const subtask = { ...followUp, rootJobId: null, sourceVolume: { rootJobId: root.id } } as BoardJob;
+        const daemon = labelDaemon();
+        // The parent's running container does not hold the subtask ...
+        daemon.containers.set('other', labels(root, 'running'));
+        const parentHeld = await sync(subtask, daemon).done.then(
+            () => null,
+            (e: unknown) => e
+        );
+        // Whatever else stops it (the fake daemon holds no source volume), it is not the thread fence.
+        expect(String((parentHeld as Error | null)?.message ?? '')).not.toMatch(/still holds the task volume/);
+        // ... and a running container of the subtask's own thread does not hold the parent's next run.
+        const own = labelDaemon();
+        own.containers.set('sub', labels(subtask, 'running'));
+        const { done, started } = sync(followUp, own);
+        await done;
+        expect(started()).toBe(true);
+    });
+
     it('never holds back another thread', async () => {
         const daemon = labelDaemon();
         daemon.containers.set('other', labels(root));
