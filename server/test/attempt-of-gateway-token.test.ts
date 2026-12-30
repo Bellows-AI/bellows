@@ -40,6 +40,7 @@ describe('attempt of gateway token', () => {
             review: false,
             agent: false,
             read_only_run: false,
+            delegation: true,
             replay_scope: false,
             current: 't',
             running: true,
@@ -55,6 +56,7 @@ describe('attempt of gateway token', () => {
             review: false,
             replay_scope: false,
             read_only_run: false,
+            delegation: true,
             current: true,
             running: true,
             live: true,
@@ -74,6 +76,7 @@ describe('attempt of gateway token', () => {
             review: false,
             agent: false,
             read_only_run: false,
+            delegation: true,
             current: true,
             running: true,
             live: true,
@@ -98,6 +101,7 @@ describe('attempt of gateway token', () => {
             review: false,
             agent: true,
             replay_scope: false,
+            delegation: true,
             current: true,
             running: true,
             live: true,
@@ -107,6 +111,25 @@ describe('attempt of gateway token', () => {
         await expect(answer({ read_only_run: true })).resolves.toMatchObject({ ok: true, readOnlyRun: true });
         await expect(answer({ read_only_run: false })).resolves.toMatchObject({ ok: true, readOnlyRun: false });
         for (const over of [{}, { read_only_run: null }, { read_only_run: 'read' }]) {
+            await expect(answer(over)).rejects.toThrow('non-boolean');
+        }
+    });
+
+    it('answers delegation from the organization, and a missing or non-boolean setting throws', async () => {
+        const row = {
+            claim_seq: '1',
+            review: false,
+            agent: false,
+            replay_scope: false,
+            read_only_run: false,
+            current: true,
+            running: true,
+            live: true,
+        };
+        const answer = (over: object) => createAttemptOfGatewayToken({ sql: stubOf([{ ...row, ...over }]).sql })(TOKEN);
+        await expect(answer({ delegation: true })).resolves.toMatchObject({ ok: true, delegation: true });
+        await expect(answer({ delegation: false })).resolves.toMatchObject({ ok: true, delegation: false });
+        for (const over of [{}, { delegation: null }, { delegation: 'off' }]) {
             await expect(answer(over)).rejects.toThrow('non-boolean');
         }
     });

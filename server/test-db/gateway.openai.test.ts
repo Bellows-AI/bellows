@@ -103,6 +103,7 @@ async function attemptOf(claim: Claim): Promise<GatewayAttempt> {
         review: false,
         isReplay: false,
         readOnlyRun: false,
+        delegation: true,
         agent: false,
     };
 }

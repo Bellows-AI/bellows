@@ -11,7 +11,7 @@ import type { AuthStore, Caller } from './store.js';
 export type TaskCallerCheck =
     | { ok: true; caller: Caller }
     | { ok: false; reason: 'unknown' | 'pending' }
-    | { ok: false; reason: 'forbidden'; message: string };
+    | { ok: false; reason: 'forbidden'; message: string; code: string };
 export type TaskCallerOf = (token: string) => Promise<TaskCallerCheck>;
 
 /** The scopes a task principal holds: read and write, never more (route-class.ts); a replay only reads. */
@@ -31,7 +31,7 @@ export function createTaskCallerOf(deps: {
         const attempt = await deps.attemptOf(token);
         if (!attempt.ok) return { ok: false, reason: attempt.pending ? 'pending' : 'unknown' };
         const access = boardAccessOf(attempt);
-        if (!access.ok) return { ok: false, reason: 'forbidden', message: access.message };
+        if (!access.ok) return { ok: false, reason: 'forbidden', message: access.message, code: access.code };
         if (attempt.executionUserId === null) return { ok: false, reason: 'unknown' };
         const member = await deps.store.memberCaller(attempt.orgId, attempt.executionUserId);
         if (!member) return { ok: false, reason: 'unknown' };
@@ -107,7 +107,7 @@ export async function enforceTaskBearer(
             .header('retry-after', '1')
             .send({ error: LEASE_PENDING_MESSAGE, code: ERROR_CODES.LEASE_PENDING, retryable: true });
     } else if (check.reason === 'forbidden') {
-        await reply.code(HTTP_FORBIDDEN).send({ error: check.message, code: ERROR_CODES.FORBIDDEN });
+        await reply.code(HTTP_FORBIDDEN).send({ error: check.message, code: check.code });
     } else {
         await reply.code(HTTP_UNAUTHORIZED).send({ error: 'Invalid task token', code: ERROR_CODES.UNAUTHENTICATED });
     }

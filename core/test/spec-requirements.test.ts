@@ -99,10 +99,21 @@ describe('specs/task-delegation/requirements.yaml', () => {
             {
                 'call.door': 'mcp',
                 'attempt.seen': 'live',
+                'org.delegation': 'on',
                 'root.role': ['coordinator', 'task'],
                 'attempt.kind': ['turn', 'replay'],
             },
         ]);
+    });
+
+    it('refuses a live coordinator or task for good while the organization has delegation off', () => {
+        expect(rowsThat('refuse_token')).toContainEqual({
+            'call.door': 'mcp',
+            'attempt.seen': 'live',
+            'org.delegation': 'off',
+            'root.role': ['coordinator', 'task'],
+            'attempt.kind': ['turn', 'replay'],
+        });
     });
 
     const taskWrites = rowsThat('perform').filter(
@@ -152,7 +163,10 @@ describe('specs/task-delegation/requirements.yaml', () => {
         const caller = { 'caller.kind': ['coordinator', 'task'], 'attempt.kind': 'turn' };
         const unsettled = { 'attempt.at_commit': ['moving', 'unreadable'], 'user.allowed': true };
         const steer = ['follow_up', 'stop', 'retry'];
-        expect(rowsThat('ask_retry')).toEqual([{ 'call.door': 'mcp', 'attempt.seen': ['moving', 'unreadable'] }]);
+        expect(rowsThat('ask_retry')).toEqual([
+            { 'call.door': 'mcp', 'attempt.seen': ['moving', 'unreadable'], 'org.delegation': ['on', 'off'] },
+            { 'call.door': 'mcp', 'org.delegation': 'unreadable' },
+        ]);
         expect(rowsThat('answer_unavailable')).toEqual([
             {
                 ...caller,

@@ -42,6 +42,7 @@ const ACTION_LABELS: Readonly<Record<string, string>> = {
     'org.activate': 'Activated the organization',
     'org.delete': 'Deleted the organization',
     'org.export': 'Exported the organization',
+    'org.delegation': 'Changed task delegation',
     'org.retention_downgrade': 'Scheduled a shorter retention window',
 };
 

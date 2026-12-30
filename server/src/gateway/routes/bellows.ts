@@ -21,7 +21,7 @@ export const bellowsRoute: GatewayRoute = {
     id: 'bellows',
     async resolve(request, attempt, deps) {
         const access = boardAccessOf(attempt);
-        if (!access.ok) return refusal(HTTP_FORBIDDEN, ERROR_CODES.FORBIDDEN, access.message);
+        if (!access.ok) return refusal(HTTP_FORBIDDEN, access.code, access.message);
         const board = deps.config.boardUrl;
         if (board === null) {
             return refusal(
