@@ -151,8 +151,8 @@ describe.skipIf(!enabled)('task base branch — database', () => {
     });
 });
 
-const storeWith = (maxDepth: number, maxChildren: number): JobSlices =>
-    jobStoreOf({ sql: db.sql, orgId: ORG, orchestration: { maxDepth, maxChildren } });
+const storeWith = (maxDepth: number, maxChildren: number, maxDescendants = 100): JobSlices =>
+    jobStoreOf({ sql: db.sql, orgId: ORG, orchestration: { maxDepth, maxChildren, maxDescendants } });
 
 async function make(store: JobSlices, parent?: string, key?: string) {
     const created = await store.create('do the work', USER.id, {
@@ -216,6 +216,99 @@ describe.skipIf(!enabled)('orchestration — database', () => {
             max: 2,
         });
         expect(await childCount(db.sql, p)).toBe(2);
+    });
+
+    it('two parents of one tree at the last place: one create wins', async () => {
+        const store = storeWith(2, 10, 3);
+        const top = (await make(store)).id;
+        const first = (await make(store, top)).id;
+        const second = (await make(store, top)).id;
+        const settled = await Promise.allSettled([make(store, first), make(store, second)]);
+        expect(settled.filter((s) => s.status === 'fulfilled')).toHaveLength(1);
+        const refused = settled.find((s) => s.status === 'rejected') as PromiseRejectedResult;
+        expect(refused.reason).toMatchObject({ name: 'OrchestrationLimitError', limit: 'descendants', max: 3 });
+        expect(await childCount(db.sql, first)).toBe(settled[0]!.status === 'fulfilled' ? 1 : 0);
+        expect(await childCount(db.sql, first)).toBe(1 - (await childCount(db.sql, second)));
+    });
+
+    it('names how many tasks the caller has below it and the branch with most', async () => {
+        const store = storeWith(3, 10, 4);
+        const top = (await make(store)).id;
+        const small = (await make(store, top)).id;
+        const large = (await make(store, top)).id;
+        await make(store, large);
+        await make(store, large);
+        await expect(make(store, top)).rejects.toMatchObject({
+            limit: 'descendants',
+            used: 4,
+            branch: { taskId: large, used: 3 },
+        });
+        // The nested caller counts and names only what is below it.
+        await expect(make(store, small)).rejects.toMatchObject({
+            limit: 'descendants',
+            used: 0,
+            branch: { taskId: small, used: 0 },
+        });
+    });
+
+    it('reads the budget of the tree from any of its tasks, a task caller for its own share', async () => {
+        const store = storeWith(3, 10, 50);
+        const top = (await make(store)).id;
+        const small = (await make(store, top)).id;
+        const large = (await make(store, top)).id;
+        await make(store, large);
+        await db.sql`insert into task_token_usage (org_id, root_job_id, tokens) values (${ORG}, ${large}, 40)`;
+        await db.sql`insert into task_token_usage (org_id, root_job_id, tokens) values (${ORG}, ${small}, 10)`;
+
+        const budget = await store.treeBudget(large, null);
+        expect(budget).toEqual({
+            rootTaskId: top,
+            descendants: { used: 3, max: 50, branch: { taskId: large, used: 2 } },
+            tokens: { used: 50, max: null, branch: { taskId: large, used: 40 } },
+        });
+        expect(await store.treeBudget(small, null)).toEqual(budget);
+        // A task caller is answered for its own thread and below, never for its sibling.
+        expect(await store.treeBudget(small, small)).toEqual({
+            rootTaskId: small,
+            descendants: { used: 0, max: 50, branch: { taskId: small, used: 0 } },
+            tokens: { used: 10, max: null, branch: { taskId: small, used: 10 } },
+        });
+        expect(await store.treeBudget(randomUUID(), null)).toBeNull();
+    });
+
+    it('counts the parent links as the claim does: 32 above the caller pass, 33 do not', async () => {
+        const store = storeWith(40, 10, 1000);
+        let tip = (await make(store)).id;
+        for (let link = 1; link <= 32; link += 1) tip = (await make(store, tip)).id;
+        // The tip has 32 parent links above it, the most `holdRootsAbove` confirms.
+        const last = (await make(store, tip)).id;
+        expect(await parentOf(db.sql, last)).toBe(tip);
+        await expect(make(store, last)).rejects.toMatchObject({ name: 'CallerClaimError', retryable: true });
+    });
+
+    it('a repeat with the same key at the cap answers the first task', async () => {
+        const store = storeWith(1, 10, 1);
+        const top = (await make(store)).id;
+        const first = await make(store, top, 'k-tree-001');
+        await expect(make(store, top)).rejects.toMatchObject({ limit: 'descendants' });
+        expect(await make(store, top, 'k-tree-001')).toMatchObject({ id: first.id, replayed: true });
+        expect(await childCount(db.sql, top)).toBe(1);
+    });
+
+    it('another tree has its own count', async () => {
+        const store = storeWith(1, 10, 1);
+        const full = (await make(store)).id;
+        await make(store, full);
+        const other = (await make(store)).id;
+        expect(await parentOf(db.sql, (await make(store, other)).id)).toBe(other);
+    });
+
+    it('a link that is not found refuses nothing and creates nothing', async () => {
+        const store = storeWith(2, 10, 5);
+        const before = await db.sql<{ n: number }[]>`select count(*)::int as n from job where org_id = ${ORG}`;
+        await expect(make(store, randomUUID())).rejects.toMatchObject({ name: 'CallerClaimError', retryable: true });
+        const after = await db.sql<{ n: number }[]>`select count(*)::int as n from job where org_id = ${ORG}`;
+        expect(after[0]!.n).toBe(before[0]!.n);
     });
 
     it('answers a replayed child without counting it again', async () => {

@@ -1,30 +1,73 @@
 import type { Fragment, Sql, TransactionSql } from 'postgres';
 import { waitAdvisoryXactLock } from '../pool.js';
+import { CallerClaimError } from './caller-claim.js';
 
-/** The orchestration caps (ORCHESTRATION_MAX_DEPTH, ORCHESTRATION_MAX_CHILDREN); config.ts reads them. */
+/**
+ * The orchestration caps (ORCHESTRATION_MAX_DEPTH, ORCHESTRATION_MAX_CHILDREN, ORCHESTRATION_MAX_DESCENDANTS); config.ts
+ * reads them. `maxDescendants` absent is `DEFAULT_MAX_DESCENDANTS`.
+ */
 export interface OrchestrationLimits {
     readonly maxDepth: number;
     readonly maxChildren: number;
+    /** Most threads below one top task, at any depth. */
+    readonly maxDescendants?: number | undefined;
+    /** Most tokens the threads of one tree may have used before a task caller's new work is refused; absent: no limit. */
+    readonly maxTreeTokens?: number | undefined;
 }
 
-/** The caps, and whether the depth is checked: a subtask counts as a child and not toward the depth (R12). */
-export type OrchestrationCheck = OrchestrationLimits & { checkDepth?: boolean };
+/** The caps, and whether the depth is checked: a subtask counts as a child and as a descendant, and not toward the depth (R12). */
+export type OrchestrationCheck = OrchestrationLimits & { checkDepth?: boolean | undefined };
 
-export const ORCHESTRATION_DEFAULTS: OrchestrationLimits = { maxDepth: 1, maxChildren: 10 };
+export const DEFAULT_MAX_DESCENDANTS = 100;
+
+export const ORCHESTRATION_DEFAULTS: OrchestrationLimits = {
+    maxDepth: 1,
+    maxChildren: 10,
+    maxDescendants: DEFAULT_MAX_DESCENDANTS,
+};
+
+/**
+ * What a refused caller is told of the budget it hit: `used`, and for the descendants and the tokens the `branch`
+ * (the thread directly below the caller that used most, or the caller itself). Both are the caller's OWN share, never
+ * a task outside its subtree (R24): a nested caller learns that the tree's budget is used up and what its own subtree
+ * used; the person asking the tree's top sees the whole.
+ */
+export interface LimitDetail {
+    readonly used: number;
+    readonly branch?: BudgetBranch | undefined;
+}
+
+export interface BudgetBranch {
+    readonly taskId: string;
+    readonly used: number;
+}
 
 /** A create a task principal asked for broke a structural cap; the route answers 409 naming it. */
 export class OrchestrationLimitError extends Error {
+    readonly used: number | undefined;
+    readonly branch: BudgetBranch | undefined;
     constructor(
-        readonly limit: 'depth' | 'children',
-        readonly max: number
+        readonly limit: OrchestrationLimit,
+        readonly max: number,
+        detail?: LimitDetail
     ) {
-        super(
-            limit === 'depth'
-                ? `orchestration depth limit reached: a task started by a task may start tasks only ${max} level(s) deep`
-                : `orchestration limit reached: one task may start at most ${max} tasks`
-        );
+        super(limitMessage(limit, max));
         this.name = 'OrchestrationLimitError';
+        this.used = detail?.used;
+        this.branch = detail?.branch;
     }
+}
+
+export type OrchestrationLimit = 'depth' | 'children' | 'descendants' | 'tokens';
+
+function limitMessage(limit: OrchestrationLimit, max: number): string {
+    if (limit === 'depth') {
+        return `orchestration depth limit reached: a task started by a task may start tasks only ${max} level(s) deep`;
+    }
+    if (limit === 'children') return `orchestration limit reached: one task may start at most ${max} tasks`;
+    if (limit === 'descendants')
+        return `orchestration limit reached: the tasks below one task may be at most ${max} in all`;
+    return `orchestration budget used up: the tasks of one tree may use at most ${max} tokens; running tasks finish, no new work starts`;
 }
 
 /**
@@ -38,10 +81,39 @@ export class ParentExpiringError extends Error {
     }
 }
 
+/** Most parent links `topRootOf` follows, counted as `holdRootsAbove` (caller-claim.ts) counts them: links, not rows. */
+const ANCESTOR_LIMIT = 32;
+
+/**
+ * The topmost root above `rootId` (itself when nothing starts it). Every link is confirmed: a missing row, or a chain
+ * past `ANCESTOR_LIMIT` links, throws a retryable `CallerClaimError`; it is never "this is the top". A task caller holds
+ * the roots above it `for share` (`holdCallerClaim`), so the answer cannot change under the create.
+ */
+async function topRootOf(tx: Sql | TransactionSql, orgId: string, rootId: string): Promise<string> {
+    let top = rootId;
+    // `walked` is the links followed so far; the row at the top of ANCESTOR_LIMIT links is still read.
+    for (let walked = 0; ; walked += 1) {
+        if (walked > ANCESTOR_LIMIT) throw new CallerClaimError(true);
+        const rows = await tx<{ link: string | null }[]>`
+            select orchestrator_root_job_id as link from job where org_id = ${orgId} and id = ${top}
+        `.catch((e: unknown) => {
+            throw new CallerClaimError(true, e);
+        });
+        if (rows[0] === undefined) throw new CallerClaimError(true);
+        const { link } = rows[0];
+        if (link === null) return top;
+        if (typeof link !== 'string') throw new CallerClaimError(true);
+        top = link;
+    }
+}
+
 /**
  * Refuses a child of `parentRootId` past either cap, in the create transaction and after the idempotent replay check.
- * The advisory lock serializes concurrent creates of one parent, so two cannot both pass the count. A parent whose
- * thread is stamped for expiry (`org-retention.ts`) refuses with `ParentExpiringError`.
+ * The tree-wide descendants cap (`maxDescendants`) is checked beside them, under the tree's lock.
+ * Lock order: the tree's lock (its topmost root), then the parent's. The parent's serializes concurrent creates of one
+ * parent so two cannot both pass the children count; the tree's does the same for the threads below the top, which
+ * two parents of one tree share. A parent whose thread is stamped for expiry (`org-retention.ts`) refuses with
+ * `ParentExpiringError`.
  */
 export async function refuseOrchestrationLimits(
     tx: TransactionSql,
@@ -49,32 +121,106 @@ export async function refuseOrchestrationLimits(
     parentRootId: string,
     limits: OrchestrationCheck
 ): Promise<void> {
+    const top = await topRootOf(tx, orgId, parentRootId);
+    await waitAdvisoryXactLock(tx, `orchestration:tree:${orgId}:${top}`);
     await waitAdvisoryXactLock(tx, `orchestration:children:${orgId}:${parentRootId}`);
     // A parent the retention pass stamped takes no new child. The root is locked first and the stamp read by a LATER
     // statement: a lock that waited on the stamping transaction keeps the snapshot its own statement started with.
     await tx`select 1 from job where org_id = ${orgId} and id = ${parentRootId} and root_job_id = id for share`;
     const [stamp] = await tx`select 1 from thread_expiry where org_id = ${orgId} and root_job_id = ${parentRootId}`;
     if (stamp) throw new ParentExpiringError();
-    // A subtask counts as a child and not toward the depth (R12): a task a coordinator started may have its change reviewed.
     if (limits.checkDepth !== false) {
         const [chain] = await tx<{ depth: number }[]>`
-        with recursive chain (id, depth) as (
-            select ${parentRootId}::uuid, 0
-            union all
-            select j.orchestrator_root_job_id, c.depth + 1
-            from chain c join job j on j.org_id = ${orgId} and j.id = c.id
-            -- The walk stops at the cap: reaching it is already a refusal, so a longer chain is never read.
-            where j.orchestrator_root_job_id is not null and c.depth < ${limits.maxDepth}
-        )
-        select max(depth)::int as depth from chain
-    `;
-        if (chain!.depth + 1 > limits.maxDepth) throw new OrchestrationLimitError('depth', limits.maxDepth);
+            with recursive chain (id, depth) as (
+                select ${parentRootId}::uuid, 0
+                union all
+                select j.orchestrator_root_job_id, c.depth + 1
+                from chain c join job j on j.org_id = ${orgId} and j.id = c.id
+                -- The walk stops at the cap: reaching it is already a refusal, so a longer chain is never read.
+                where j.orchestrator_root_job_id is not null and c.depth < ${limits.maxDepth}
+            )
+            select max(depth)::int as depth from chain
+        `;
+        if (chain!.depth + 1 > limits.maxDepth) {
+            throw new OrchestrationLimitError('depth', limits.maxDepth, { used: chain!.depth });
+        }
     }
     const [count] = await tx<{ n: number }[]>`
         select count(*)::int as n from job
         where org_id = ${orgId} and orchestrator_root_job_id = ${parentRootId} and id = root_job_id
     `;
-    if (count!.n >= limits.maxChildren) throw new OrchestrationLimitError('children', limits.maxChildren);
+    if (count!.n >= limits.maxChildren) {
+        throw new OrchestrationLimitError('children', limits.maxChildren, { used: count!.n });
+    }
+    const maxDescendants = limits.maxDescendants ?? DEFAULT_MAX_DESCENDANTS;
+    const [below] = await tx<{ n: number }[]>`select count(*)::int as n from (${subtreeRoots(tx, orgId, top)}) t`;
+    if (below!.n >= maxDescendants) {
+        throw new OrchestrationLimitError(
+            'descendants',
+            maxDescendants,
+            await shareOf(tx, orgId, parentRootId, 'descendants')
+        );
+    }
+}
+
+/** What the thread and everything below it used of one unit, and the branch that used most. */
+interface Share {
+    readonly used: number;
+    readonly branch: BudgetBranch;
+}
+
+/** What a budget counts: the tokens the threads reported, or the threads themselves. */
+export type BudgetUnit = 'tokens' | 'descendants';
+
+/**
+ * What the thread `rootId` and everything below it used of `unit`, and the branch directly below it that used most:
+ * the thread itself when it has no branch, or its own use is the larger. A failed read throws, never zero.
+ */
+export async function shareOf(
+    tx: Sql | TransactionSql,
+    orgId: string,
+    rootId: string,
+    unit: BudgetUnit
+): Promise<Share> {
+    const walk = tx`
+        with recursive walk (branch, id) as (
+            select id, id from job
+            where org_id = ${orgId} and orchestrator_root_job_id = ${rootId} and id = root_job_id
+            union
+            select w.branch, j.id from walk w
+            join job j on j.org_id = ${orgId} and j.orchestrator_root_job_id = w.id and j.id = j.root_job_id
+        )
+    `;
+    const branches = await (unit === 'tokens'
+        ? tx<{ task_id: string; used: string }[]>`
+              ${walk}
+              select w.branch as task_id, coalesce(sum(u.tokens), 0)::text as used
+              from walk w left join task_token_usage u on u.org_id = ${orgId} and u.root_job_id = w.id
+              group by w.branch`
+        : tx<{ task_id: string; used: string }[]>`
+              ${walk}
+              select w.branch as task_id, count(*)::text as used from walk w group by w.branch`
+    ).catch((e: unknown) => {
+        throw new CallerClaimError(true, e);
+    });
+    let own = 0;
+    if (unit === 'tokens') {
+        const [row] = await tx<{ used: string }[]>`
+            select coalesce(sum(tokens), 0)::text as used from task_token_usage
+            where org_id = ${orgId} and root_job_id = ${rootId}
+        `.catch((e: unknown) => {
+            throw new CallerClaimError(true, e);
+        });
+        own = Number(row?.used);
+        if (Number.isNaN(own)) throw new CallerClaimError(true);
+    }
+    const ranked = branches
+        .map((b) => ({ taskId: b.task_id, used: Number(b.used) }))
+        .sort((a, b) => b.used - a.used || (a.taskId < b.taskId ? -1 : 1));
+    if (ranked.some((b) => Number.isNaN(b.used))) throw new CallerClaimError(true);
+    const used = own + ranked.reduce((sum, b) => sum + b.used, 0);
+    const best = ranked[0];
+    return { used, branch: best !== undefined && best.used > own ? best : { taskId: rootId, used: own } };
 }
 
 /** `refuseOrchestrationLimits` for a create that may have no parent task: nothing to refuse without one; absent limits are the defaults. */
@@ -85,7 +231,50 @@ export async function refuseOrchestrationOf(
     limits: OrchestrationCheck | undefined
 ): Promise<void> {
     if (parentRootId === undefined) return;
-    await refuseOrchestrationLimits(tx, orgId, parentRootId, limits ?? ORCHESTRATION_DEFAULTS);
+    const caps = limits ?? ORCHESTRATION_DEFAULTS;
+    await refuseOrchestrationLimits(tx, orgId, parentRootId, caps);
+    await refuseOverTreeTokens(tx, orgId, parentRootId, caps.maxTreeTokens);
+}
+
+/**
+ * Refuses new work of a task caller once the threads of the tree `rootJobId` (the caller's thread) belongs to have used `max` tokens
+ * (`task_token_usage`, 206), naming `tokens`. No limit when `max` is absent. It takes no lock: two calls at the same
+ * moment may both pass just below the limit, and running tasks go on spending anyway. A thread without a usage row has
+ * used nothing; one that is not found, or a read that fails, throws and is never "within budget".
+ */
+export async function refuseOverTreeTokens(
+    tx: TransactionSql,
+    orgId: string,
+    rootJobId: string,
+    max: number | undefined
+): Promise<void> {
+    if (max === undefined) return;
+    const top = await topRootOf(tx, orgId, rootJobId);
+    const [row] = await tx<{ used: string }[]>`
+        select coalesce(sum(u.tokens), 0)::text as used from task_token_usage u
+        where u.org_id = ${orgId}
+          and u.root_job_id in (select ${top}::uuid union select id from (${subtreeRoots(tx, orgId, top)}) t)
+    `.catch((e: unknown) => {
+        throw new CallerClaimError(true, e);
+    });
+    if (row === undefined || Number.isNaN(Number(row.used))) throw new CallerClaimError(true);
+    if (Number(row.used) >= max) {
+        throw new OrchestrationLimitError('tokens', max, await shareOf(tx, orgId, rootJobId, 'tokens'));
+    }
+}
+
+/**
+ * `refuseOverTreeTokens` for a follow-up or retry that may have no task caller (`callerRootId` null: a person, or a
+ * board's own run, is never refused); absent limits are the defaults.
+ */
+export async function refuseOverBudget(
+    tx: TransactionSql,
+    orgId: string,
+    callerRootId: string | null,
+    limits: OrchestrationLimits | undefined
+): Promise<void> {
+    if (callerRootId === null) return;
+    await refuseOverTreeTokens(tx, orgId, callerRootId, (limits ?? ORCHESTRATION_DEFAULTS).maxTreeTokens);
 }
 
 /** How a task stands to a caller's thread: the thread itself, started by it at any depth, or neither. */
@@ -131,9 +320,60 @@ export const subtreeRoots = (sql: Sql | TransactionSql, orgId: string, callerRoo
     select id from subtree
 `;
 
+/** What `GET /api/jobs/:id/tree-budget` answers: both limits against what the tree used, and the branch that used most. */
+export interface TreeBudget {
+    /** The task the figures are about: the tree's top for a person, the caller's own thread for a task caller. */
+    readonly rootTaskId: string;
+    readonly descendants: BudgetStanding<number>;
+    /** `max` is null without a spend limit. */
+    readonly tokens: BudgetStanding<number | null>;
+}
+
+export interface BudgetStanding<Max> extends Share {
+    readonly max: Max;
+}
+
+/**
+ * The budget of the tree `id` belongs to, computed when read, nothing stored; null when the organization has no such
+ * task. A task caller (`callerRootId`) is answered for its own thread and what is below it, as a refusal is
+ * (`LimitDetail`): the siblings' share stays unnamed. A failed read throws.
+ */
+export async function treeBudgetOf(
+    sql: Sql | TransactionSql,
+    orgId: string,
+    {
+        id,
+        callerRootId,
+        limits = ORCHESTRATION_DEFAULTS,
+    }: {
+        id: string;
+        callerRootId: string | null;
+        limits?: OrchestrationLimits | undefined;
+    }
+): Promise<TreeBudget | null> {
+    const [row] = await sql<
+        { root_job_id: string }[]
+    >`select root_job_id from job where org_id = ${orgId} and id = ${id}`;
+    if (row === undefined) return null;
+    const rootTaskId = callerRootId ?? (await topRootOf(sql, orgId, row.root_job_id));
+    const [descendants, tokens] = await Promise.all([
+        shareOf(sql, orgId, rootTaskId, 'descendants'),
+        shareOf(sql, orgId, rootTaskId, 'tokens'),
+    ]);
+    return {
+        rootTaskId,
+        descendants: {
+            used: descendants.used,
+            max: limits.maxDescendants ?? DEFAULT_MAX_DESCENDANTS,
+            branch: descendants.branch,
+        },
+        tokens: { used: tokens.used, max: limits.maxTreeTokens ?? null, branch: tokens.branch },
+    };
+}
+
 /**
  * The subtask columns of a create (204): the thread whose volume it reads, the run that asked for it, and the caps it
- * answers to: a subtask counts as a child and not toward the depth.
+ * answers to: a subtask counts as a child and as a descendant of its tree, and not toward the depth.
  */
 export function subtaskColumns(
     target: { sourceRootJobId?: string | undefined; callerClaim?: { jobId: string } | undefined },

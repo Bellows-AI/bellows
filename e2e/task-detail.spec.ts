@@ -341,6 +341,37 @@ test.describe('the task detail page', () => {
         await page.screenshot({ path: `${SHOTS}/task-detail-thread.png`, fullPage: true });
     });
 
+    test('the header of a top task names a used-up tree budget and links the branch, and says nothing when the read fails', async ({
+        page,
+    }) => {
+        const top = followUpThread[0]!;
+        const branchId = '0b9b1c1e-2f5a-4c8e-9d0a-1a2b3c4d5e6f';
+        await routeThread(page, followUpThread);
+        await page.route('**/api/jobs/*/tree-budget', (route) =>
+            route.fulfill({
+                json: {
+                    rootTaskId: top.id,
+                    descendants: { used: 3, max: 100, branch: { taskId: branchId, used: 2 } },
+                    tokens: { used: 1200, max: 1000, branch: { taskId: branchId, used: 900 } },
+                },
+            })
+        );
+        await page.goto(`/tasks/${top.id}`);
+        const note = page.locator('.tree-budget-note');
+        await expect(note).toContainText('1,200 of 1,000 tokens');
+        await expect(note.getByRole('link')).toHaveAttribute('href', `/tasks/${branchId}`);
+        await page.screenshot({ path: `${SHOTS}/task-detail-tree-budget.png`, fullPage: true });
+
+        await page.unroute('**/api/jobs/*/tree-budget');
+        await page.route('**/api/jobs/*/tree-budget', (route) =>
+            route.fulfill({ status: 503, json: { error: 'down', code: 'UNAVAILABLE' } })
+        );
+        await page.reload();
+        await expect(page.locator('.task-conversation').getByRole('article', { name: 'Run 1' })).toBeVisible();
+        await expect(page.locator('.tree-budget-note')).toHaveCount(0);
+        await expect(page.getByText(/within budget/i)).toHaveCount(0);
+    });
+
     test('the statistics modal reads the task tokens by type, "—" for unmeasured, and the review note', async ({
         page,
     }) => {

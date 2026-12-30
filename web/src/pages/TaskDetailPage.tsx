@@ -10,6 +10,7 @@ import { useThreadActivity } from '../api/useJobActivity.js';
 import type { SubmittedFiles } from '../api/taskWrites.js';
 import type { UseTasks } from '../api/useTasks.js';
 import { useComposerDraftStore } from '../composer-draft.js';
+import { TaskBudgetNote } from '../components/TaskBudgetNote.js';
 import { TaskDeletionNote } from '../components/TaskDeletionNote.js';
 import { TaskArchiveDialog } from '../components/TaskArchiveDialog.js';
 import { TaskRenameDialog } from '../components/TaskRenameDialog.js';
@@ -362,6 +363,7 @@ export function TaskDetailPage() {
                 header={
                     <>
                         <TaskHeader jobs={detail.jobs} />
+                        <TaskBudgetNote jobs={detail.jobs} />
                         <TaskDeletionNote jobs={detail.jobs} />
                     </>
                 }
