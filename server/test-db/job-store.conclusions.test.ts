@@ -239,6 +239,25 @@ describe.skipIf(!enabled)('staged conclusions — database', () => {
         expect(await threadOf(root)).toHaveLength(1);
     });
 
+    it('a staged conclusion is committed by the stop, and its wait is cancelled', async () => {
+        const root = await queueWorkflow();
+        const c = await claim();
+        await sql`
+            insert into task_wait (org_id, parent_root_job_id, parent_job_id, request_job_id, awaited, mode, deadline_at)
+            values (${ORG}, ${root}, ${root}, ${root}, array[gen_random_uuid()], 'all', now() + interval '1 hour')`;
+        await store.stageConclusion(root, c.leaseToken, succeeded, LEASE_SECONDS);
+        await expireLease(sql, root);
+
+        // The verdict ends the run that had registered the wait; the stop then finds a coordinator that only waits.
+        expect(await store.stop(root, null)).toEqual({ result: 'stopped' });
+
+        expect(await rowOf(root)).toMatchObject({ status: 'succeeded' });
+        const [wait] = await sql<{ state: string; cancel_reason: string | null }[]>`
+            select state, cancel_reason from task_wait where org_id = ${ORG} and parent_root_job_id = ${root}`;
+        expect(wait).toEqual({ state: 'cancelled', cancel_reason: 'stopped' });
+        expect(await sql`select 1 from task_stop where org_id = ${ORG} and root_job_id = ${root}`).toHaveLength(1);
+    });
+
     it('commits the staged verdict on a Stop after the expiry, answering its status as the conflict', async () => {
         const actor = await account(sql, randomGithubId(), 'stop-cat');
         const root = await queueWorkflow();

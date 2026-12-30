@@ -20,6 +20,7 @@ import { listSkills } from './tools/skills.js';
 import { listJobs, listTasks } from './tools/tasks.js';
 import { getTask, getTaskResult } from './tools/task-detail.js';
 import { waitTask } from './tools/task-wait.js';
+import { awaitChildren } from './tools/waits.js';
 import { TASK_WRITE_TOOLS } from './tools/task-writes.js';
 import { whoami } from './tools/whoami.js';
 
@@ -36,6 +37,7 @@ export const TOOLS: readonly Tool[] = [
     getTask,
     getTaskResult,
     waitTask,
+    awaitChildren,
     listJobs,
     investigateJob,
     jobActivity,
@@ -133,6 +135,7 @@ export const ORCHESTRATION_TOOL_NAMES: readonly string[] = [
     'get_task',
     'get_task_result',
     'wait_task',
+    'await_children',
     'follow_up_task',
     'retry_task',
     'stop_task',
@@ -143,10 +146,10 @@ export const ORCHESTRATION_TOOL_NAMES: readonly string[] = [
 ];
 
 /** What only a running task is offered: a person has no volume for a subtask to read. */
-const TASK_ONLY_TOOLS: readonly string[] = ['start_subtask'];
+const TASK_ONLY_TOOLS: readonly string[] = ['start_subtask', 'await_children'];
 
-/** What a task with a repository is never offered: it starts subtasks, never tasks (R26). The route refuses a create too. */
-const TASK_WITHOUT_TOOLS: readonly string[] = ['create_task'];
+/** What a task with a repository is never offered: it starts subtasks, never tasks (R26), so it has no request to await (a subtask is waited for with `wait_task`). The route refuses a create too. */
+const TASK_WITHOUT_TOOLS: readonly string[] = ['create_task', 'await_children'];
 
 /**
  * The tools one caller is offered: a task principal only the orchestration tools its scopes allow, so a replay reads; a

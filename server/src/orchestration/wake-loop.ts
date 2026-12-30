@@ -1,4 +1,5 @@
 import { REQUESTS_PER_PASS } from './result-pass.js';
+import { WAITS_PER_PASS } from './wait-pass.js';
 import { startIntervalLoop } from '../interval-loop.js';
 import { logger } from '../log.js';
 import type { ServerMetrics } from '../metrics.js';
@@ -39,6 +40,12 @@ export function createOrchestrationWaker({ orgs }: { orgs: Pick<OrgRegistry, 'li
                 );
                 // The subtasks whose asker ended, last of the cascades.
                 await guarded(org.id, 'asker cascade', runtime?.askerCascade && (() => runtime.askerCascade!.run()));
+                // The waits before the wakes: a wait that resolves delivers the wakes of the requests it hands over.
+                await guarded(
+                    org.id,
+                    'task wait',
+                    runtime?.taskWaits && (() => runtime.taskWaits!.resolve(WAITS_PER_PASS))
+                );
                 // Every step below is guarded as well: one parent whose delivery always throws ends nothing behind it.
                 await guarded(
                     org.id,

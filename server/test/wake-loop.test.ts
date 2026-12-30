@@ -103,6 +103,27 @@ describe('the orchestration pass', () => {
         expect(deliver).toHaveBeenCalledOnce();
     });
 
+    it('a failing wait pass holds back no wake', async () => {
+        const calls: string[] = [];
+        const deliver = vi.fn(async () => ({ delivered: 0, waiting: 0, dropped: 0 }));
+        const pass = createOrchestrationWaker({
+            orgs: orgsOf({
+                askerCascade: { run: async () => void calls.push('asker') },
+                taskWaits: {
+                    resolve: async () => {
+                        calls.push('waits');
+                        throw new Error('the read failed');
+                    },
+                },
+                orchestrationWakes: { deliver },
+            }),
+        });
+        await expect(pass()).resolves.toBeUndefined();
+        // The waits come before the wakes: a wait that resolves delivers the wakes of what it hands over.
+        expect(calls).toEqual(['asker', 'waits']);
+        expect(deliver).toHaveBeenCalledOnce();
+    });
+
     it('a failing wake delivery does not stop the results of the same organization, nor its other wakes', async () => {
         const calls: string[] = [];
         const orgs = {

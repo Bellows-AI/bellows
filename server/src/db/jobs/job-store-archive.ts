@@ -3,6 +3,7 @@ import { lockThreadRootInTx } from '../connection-bindings.js';
 import { beginRetrying, holdRootsAbove } from './caller-claim.js';
 import { archiveAsk, type ArchiveAsked } from './task-archive-fence.js';
 import { stopReviewsOf, stopRows } from './job-store-rows.js';
+import { cancelWaitsInTx } from '../task-wait-store.js';
 import { recordStopFence } from './job-store-run-control.js';
 import type { ArchiveBelowStore } from './job-store-action-types.js';
 import type { JobStoreContext } from './job-store-context.js';
@@ -66,6 +67,8 @@ export async function archiveLockedThreadInTx(
         }
     }
     if (prs) await prs.cancelWaitsForRoot(rootJobId, 'task archived', tx);
+    // An archived thread waits for nothing: the waits of its coordinator end with it (210), in this transaction.
+    await cancelWaitsInTx(tx, { orgId, rootId: rootJobId, reason: 'closed' });
 }
 
 /**

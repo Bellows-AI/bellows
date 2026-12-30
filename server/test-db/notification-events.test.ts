@@ -112,6 +112,26 @@ describe.skipIf(!enabled)('notification events — database', () => {
         });
     });
 
+    it('a run that ended to wait makes no event, and the run after it does', async () => {
+        const id = await queue('coordinate');
+        const c = await claim();
+        const [wait] = await sql<{ id: string }[]>`
+            insert into task_wait (org_id, parent_root_job_id, parent_job_id, request_job_id, awaited, mode, deadline_at)
+            values (${ORG}, ${id}, ${id}, ${id}, array[${randomUUID()}::uuid], 'all', now() + interval '1 hour')
+            returning id`;
+        await store.complete(id, c.leaseToken, succeeded);
+        expect(await events(id)).toEqual([]);
+
+        await sql`
+            update task_wait set state = 'resolved', how = 'complete', settled_at = now()
+            where org_id = ${ORG} and id = ${wait!.id}`;
+        const next = await store.createFollowUp(id, 'continue', null);
+        if (typeof next === 'string') throw new Error(next);
+        const c2 = await claim();
+        await store.complete(next.id, c2.leaseToken, succeeded);
+        expect((await events(next.id)).map((e) => e.kind)).toEqual(['task.ready']);
+    });
+
     it('a failed verdict emits one task.blocked carrying the failure kind', async () => {
         const id = await queue();
         const c = await claim();

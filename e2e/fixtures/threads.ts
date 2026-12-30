@@ -142,6 +142,17 @@ export interface ThreadJob {
     providerHold: { reason: 'deactivated' | 'not_allowed' | 'key_rejected'; message: string } | null;
     /** The matched `job_pr` row (036), null unless the run published one. */
     publication: ThreadPublication | null;
+    /** The request the run belongs to (the id of its first run); a fixture's runs are each their own. */
+    requestId: string | null;
+    /** The thread's pending waits for the answers of several requests (210); empty on every fixture that waits for none. */
+    waitingFor: {
+        waitId: string;
+        requestId: string;
+        answered: number;
+        expected: number;
+        mode: 'all' | 'any';
+        deadlineAt: string;
+    }[];
     /** The run's agent questions, `asked_at` order; empty on every fixture that asked none. */
     questions: ThreadQuestion[];
     /** The files the request carried, in the order named; empty on every fixture that carried none. */
@@ -294,6 +305,8 @@ function run(fields: RunFields): ThreadJob {
         interruptions: [],
         taskWallClockMs: null,
         publication: null,
+        requestId: fields.id,
+        waitingFor: [],
         questions: [],
         attachments: [],
         connections: [],
