@@ -28,7 +28,19 @@ export interface RefusalIssue {
     readonly message: string;
 }
 
+/** The budget a 409 of the orchestration limits names: which one, its size, the caller's use, the branch that used most. */
+export interface RefusedBudget {
+    readonly limit: string;
+    readonly max: number;
+    readonly used: number;
+    readonly branch?: { readonly taskId: string; readonly used: number } | undefined;
+}
+
 const issueText = (issue: RefusalIssue): string => `${issue.path || '(body)'}: ${issue.message}`;
+
+/** The budget as a sentence, so a client that reads only text learns the limit and the branch to look at. */
+const budgetTextOf = ({ limit, max, used, branch }: RefusedBudget): string =>
+    `(${limit}: ${used} of ${max} used${branch === undefined ? '' : `; branch ${branch.taskId} used ${branch.used}`})`;
 
 /** Past this many issues the text counts the rest; `structuredContent` keeps the whole bounded list. */
 const TEXT_ISSUES = 3;
@@ -46,7 +58,15 @@ export const refusal = (
     code: string,
     message: string,
     status?: number,
-    { issues = [], reason }: { readonly issues?: readonly RefusalIssue[]; readonly reason?: string | undefined } = {}
+    {
+        issues = [],
+        reason,
+        budget,
+    }: {
+        readonly issues?: readonly RefusalIssue[];
+        readonly reason?: string | undefined;
+        readonly budget?: RefusedBudget | undefined;
+    } = {}
 ): CallToolResult =>
     failure(
         {
@@ -54,10 +74,14 @@ export const refusal = (
             code,
             message,
             ...(reason === undefined ? {} : { reason }),
+            ...(budget === undefined ? {} : { budget }),
             ...(status === undefined ? {} : { status }),
             ...(issues.length === 0 ? {} : { issues }),
         },
-        issues.length === 0 ? `${code}: ${message}` : `${code}: ${message} (${issuesTextOf(issues)})`
+        [
+            issues.length === 0 ? `${code}: ${message}` : `${code}: ${message} (${issuesTextOf(issues)})`,
+            ...(budget === undefined ? [] : [budgetTextOf(budget)]),
+        ].join(' ')
     );
 
 /** No verdict: the board did not answer, or answered something that cannot be trusted. Never success, never failure. */
@@ -104,6 +128,24 @@ const textOf = (value: unknown, fallback: string): string => {
     return printable ? printable.slice(0, MAX_MESSAGE_CHARS) : fallback;
 };
 
+const isCount = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
+const UUID_LIKE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** The branch of a budget refusal; absent unless both members are well formed. */
+const branchOf = (value: unknown): RefusedBudget['branch'] => {
+    if (!isRecord(value)) return undefined;
+    const { taskId, used } = value;
+    return typeof taskId === 'string' && UUID_LIKE.test(taskId) && isCount(used) ? { taskId, used } : undefined;
+};
+
+/** The budget a board refusal names; absent unless every member is well formed. */
+const budgetOf = (body: Record<string, unknown>): RefusedBudget | undefined => {
+    const limit = codeLike(body.limit);
+    if (limit === undefined || !isCount(body.max) || !isCount(body.used)) return undefined;
+    const branch = branchOf(body.branch);
+    return { limit, max: body.max, used: body.used, ...(branch === undefined ? {} : { branch }) };
+};
+
 /** The `issues` a board 4xx lists, each cleaned like the message; anything not a `{ path, message }` pair is dropped. */
 const issuesOf = (body: Record<string, unknown>): RefusalIssue[] => {
     if (!Array.isArray(body.issues)) return [];
@@ -128,7 +170,11 @@ function refusalOf(status: number, body: unknown): Tagged {
         if (code !== undefined)
             return {
                 outcome: 'refused',
-                result: refusal(code, textOf(body.error, code), status, { issues: issuesOf(body), reason }),
+                result: refusal(code, textOf(body.error, code), status, {
+                    issues: issuesOf(body),
+                    reason,
+                    budget: budgetOf(body),
+                }),
             };
     }
     return { outcome: 'inconclusive', result: inconclusive(`malformed ${status} response`) };

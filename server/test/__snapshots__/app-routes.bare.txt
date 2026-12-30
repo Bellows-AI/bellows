@@ -367,6 +367,9 @@
 │       ├── /artifact/manifest (PUT)
 │       │   • (onRequest) ["anonymous()"]
 │       │   • (onSend) ["anonymous()"]
+│       ├── /artifact-versions (POST)
+│       │   • (onRequest) ["anonymous()"]
+│       │   • (onSend) ["anonymous()"]
 │       ├── /attachments/:attachmentId/content (POST)
 │       │   • (onRequest) ["anonymous()"]
 │       │   • (onSend) ["anonymous()"]
@@ -406,6 +409,12 @@
 │       │   └── /chunk (POST)
 │       │       • (onRequest) ["anonymous()"]
 │       │       • (onSend) ["anonymous()"]
+│       ├── /tree-budget (GET)
+│       │   • (onRequest) ["anonymous()"]
+│       │   • (onSend) ["anonymous()"]
+│       │   /tree-budget (HEAD)
+│       │   • (onRequest) ["anonymous()"]
+│       │   • (onSend) ["anonymous()","headRouteOnSendHandler()"]
 │       ├── /thread (GET)
 │       │   • (onRequest) ["anonymous()"]
 │       │   • (onSend) ["anonymous()"]

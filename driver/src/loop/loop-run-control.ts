@@ -6,6 +6,7 @@ import { SUPERVISOR_ENV } from '../supervisor-contract.js';
 import { takeoverBoundMs } from '../supervisor/supervisor-plan.js';
 import { clearPendingQuestions } from './loop-attempt.js';
 import type { JobState } from './loop-attempt.js';
+import { attachArtifact } from './loop-artifact.js';
 import { attachConnection } from './loop-connection.js';
 import { attachCheckpoint, attachTranscriptExport } from './loop-export.js';
 import { createPublishRelay } from './loop-publish.js';
@@ -41,6 +42,7 @@ export async function openRunControl(rt: LoopRuntime, job: BoardJob, state: JobS
             createReviewRelay(rt, job, state)
         );
         attachConnection({ rt, job, state }, token);
+        attachArtifact({ rt, job, state }, token);
         // The agent's `GET /tools`, from this holder's own claim: a takeover's attempt rebuilds it here.
         gates.server.attachTools(token, toolManifest(job));
         // A job with no environment answers its agent's `POST /tools/call` and `POST /gate/finish` "no gates"; one with an

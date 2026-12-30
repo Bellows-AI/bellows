@@ -3,8 +3,10 @@ import { createHash } from 'node:crypto';
 import { MAX_ARTIFACT_BYTES } from '@factory-ai/core/contract';
 import { describe, expect, it } from 'vitest';
 import { ArtifactRefusedError, publishArtifactVersion, readArtifactVersion } from '../src/db/artifact-version-store.js';
+import { artifactMethods } from '../src/db/jobs/job-store-artifacts.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
 import { craftJob, withoutTransitionGuard } from './fixtures-jobs.js';
+import { linkBelow, stopFence } from './fixtures-stop.js';
 import { useTestDb } from './harness.js';
 
 /** Published artifact versions (202): written once, numbered in the producer's thread, read by the right callers. */
@@ -137,6 +139,13 @@ describe.skipIf(!enabled)('artifact version store', () => {
         await expect(publish(root, { mediaType: 'application/json', body: '{"a":1}' })).resolves.toBeDefined();
     });
 
+    it('JSON behind a byte-order mark is accepted, and its bytes are kept', async () => {
+        const body = '\uFEFF{"a":1}';
+        const version = await publish(await runningRoot(), { mediaType: 'application/json', body });
+        const [row] = await db.sql<{ body: string }[]>`select body from artifact_version where id = ${version.id}`;
+        expect(row?.body).toBe(body);
+    });
+
     it('a body with a NUL character is refused by name', async () => {
         await expect(publish(await runningRoot(), { body: 'a\u0000b' })).rejects.toMatchObject({
             reason: 'invalid-text',
@@ -158,6 +167,117 @@ describe.skipIf(!enabled)('artifact version store', () => {
     it('a name outside letters, digits, dot, underscore and dash is refused', async () => {
         await expect(publish(await runningRoot(), { name: '../etc/passwd' })).rejects.toMatchObject({
             reason: 'bad-name',
+        });
+    });
+
+    describe('publishing under a lease with a key', () => {
+        const store = () => artifactMethods({ sql: db.sql, orgId: ORG } as never);
+        const leased = async (shape: { cancel?: boolean; status?: 'running' | 'queued' } = {}) => {
+            const id = await craftJob(ctx(), { status: shape.status ?? 'running', lease: 'live' });
+            const token = randomUUID();
+            await db.sql`
+                update job set lease_token = ${token}, claim_seq = 3,
+                    cancel_requested_at = ${shape.cancel ? new Date() : null}
+                where org_id = ${ORG} and id = ${id}`;
+            return { id, token };
+        };
+        const input = (over: Record<string, unknown> = {}) => ({
+            name: 'plan',
+            mediaType: 'text/markdown',
+            body: '# plan',
+            publishKey: 'k1',
+            ...over,
+        });
+
+        it('a repeat with the same key returns the version already written, also after the answer was lost', async () => {
+            const { id, token } = await leased();
+            const first = await store().publishArtifactLeased(id, token, input());
+            const again = await store().publishArtifactLeased(id, token, input());
+            if (first.result !== 'ok' || again.result !== 'ok') throw new Error('not ok');
+            expect(again.version).toEqual(first.version);
+            expect(first.version.version).toBe(1);
+            const [{ n } = { n: -1 }] = await db.sql<{ n: number }[]>`
+                select count(*)::int as n from artifact_version where org_id = ${ORG} and producer_job_id = ${id}`;
+            expect(n).toBe(1);
+        });
+
+        it('the same key with other content is refused and writes nothing', async () => {
+            const { id, token } = await leased();
+            await store().publishArtifactLeased(id, token, input());
+            await expect(store().publishArtifactLeased(id, token, input({ body: '# other' }))).rejects.toMatchObject({
+                reason: 'key-reused',
+            });
+        });
+
+        it('a new key is a new version', async () => {
+            const { id, token } = await leased();
+            await store().publishArtifactLeased(id, token, input());
+            const next = await store().publishArtifactLeased(id, token, input({ publishKey: 'k2' }));
+            expect(next).toMatchObject({ result: 'ok', version: { version: 2 } });
+        });
+
+        it('a stale lease, a stopped run and an unknown job publish nothing', async () => {
+            const { id, token } = await leased();
+            expect(await store().publishArtifactLeased(id, randomUUID(), input())).toEqual({ result: 'lost' });
+            const stopped = await leased({ cancel: true });
+            // A stop being settled is not a lost lease: the driver must still settle it.
+            expect(await store().publishArtifactLeased(stopped.id, stopped.token, input())).toEqual({
+                result: 'stopping',
+            });
+            expect(await store().publishArtifactLeased(stopped.id, randomUUID(), input())).toEqual({ result: 'lost' });
+            expect(await store().publishArtifactLeased(randomUUID(), token, input())).toEqual({ result: 'missing' });
+            const [{ n } = { n: -1 }] = await db.sql<{ n: number }[]>`
+                select count(*)::int as n from artifact_version where org_id = ${ORG} and producer_job_id in (${id}, ${stopped.id})`;
+            expect(n).toBe(0);
+        });
+
+        it('a stop above that the cascade has not carried down yet reads as stopping, never as a lost lease', async () => {
+            const top = await craftJob(ctx(), { status: 'running', lease: 'live' });
+            const { id, token } = await leased();
+            await linkBelow(db.sql, ORG, id, top);
+            await stopFence(db.sql, ORG, top);
+            // The child itself carries no request to stop: its driver still holds the lease and has to settle it.
+            expect(await store().publishArtifactLeased(id, token, input())).toEqual({ result: 'stopping' });
+            expect(await store().publishArtifactLeased(id, randomUUID(), input())).toEqual({ result: 'lost' });
+        });
+
+        it('the same key and content with other metadata is refused', async () => {
+            const { id, token } = await leased();
+            await store().publishArtifactLeased(id, token, input({ schema: 'plan/v1' }));
+            for (const other of [
+                { schema: 'plan/v2' },
+                { schema: null },
+                { schema: 'plan/v1', sourceRevisions: [{ repo: 'a/b', revision: 'c' }] },
+            ]) {
+                await expect(store().publishArtifactLeased(id, token, input(other))).rejects.toMatchObject({
+                    reason: 'key-reused',
+                });
+            }
+            const same = await store().publishArtifactLeased(
+                id,
+                token,
+                input({ schema: 'plan/v1', sourceRevisions: [] })
+            );
+            expect(same).toMatchObject({ result: 'ok', version: { version: 1 } });
+        });
+
+        it('a repeat after a new claim of the run returns the same version, other bytes a new one', async () => {
+            const { id, token } = await leased();
+            const first = await store().publishArtifactLeased(id, token, input());
+            const fresh = randomUUID();
+            await db.sql`update job set lease_token = ${fresh}, claim_seq = 4 where org_id = ${ORG} and id = ${id}`;
+            const again = await store().publishArtifactLeased(id, fresh, input());
+            if (first.result !== 'ok' || again.result !== 'ok') throw new Error('not ok');
+            expect(again.version.id).toBe(first.version.id);
+            const other = await store().publishArtifactLeased(id, fresh, input({ publishKey: 'k-other', body: '# b' }));
+            expect(other).toMatchObject({ result: 'ok', version: { version: 2 } });
+        });
+
+        it('a malformed key is refused by name', async () => {
+            const { id, token } = await leased();
+            await expect(store().publishArtifactLeased(id, token, input({ publishKey: 'a b' }))).rejects.toMatchObject({
+                reason: 'bad-key',
+            });
         });
     });
 });

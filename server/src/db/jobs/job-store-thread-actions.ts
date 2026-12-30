@@ -6,7 +6,7 @@
 import { beginRetrying, callerRootOf, onTarget, type TaskClaim } from './caller-claim.js';
 import type { ArchiveBelowStore, JobActionStore } from './job-store-action-types.js';
 import { waitAdvisoryXactLock } from '../pool.js';
-import { refuseOrchestrationOf, type OrchestrationLimits } from './job-store-orchestration.js';
+import { refuseOverBudget, refuseOrchestrationOf, type OrchestrationLimits } from './job-store-orchestration.js';
 import { replayColumns } from './job-store-replay-insert.js';
 import type { Sql, TransactionSql } from 'postgres';
 import { type DeploymentMode, OBJECTIVE_MODE, USER_SCOPE, WORKFLOW_MODE } from '@factory-ai/core/contract';
@@ -227,6 +227,7 @@ export interface FollowUpRowInput {
     model?: string | null | undefined;
     /** The task caller's own claim, held by the writing transaction; absent for everyone else. */
     callerClaim?: TaskClaim | undefined;
+    orchestration?: OrchestrationLimits | undefined;
     /** The board continues the parent's request (an orchestration wake) instead of starting a new one. */
     continuation?: boolean | undefined;
 }
@@ -362,6 +363,7 @@ export async function followUpInTx(tx: TransactionSql, input: FollowUpRowInput):
     const admitted = await admitThreadInsert(tx, { orgId, parentId, createdBy, admin, idem });
     if ('answer' in admitted) return admitted.answer;
     const { rootJobId } = admitted;
+    await refuseOverBudget(tx, orgId, askedBy, input.orchestration);
     const fallback = await defaultOfExecutorlessJob(tx, orgId, { id: parentId }, createdBy);
     const rows = await tx<{ id: string }[]>`
             with parent as (
@@ -475,14 +477,11 @@ export async function createRetryRow(sql: Sql, input: RetryRowInput): Promise<Re
     return onTarget(sql, { orgId, id, claim }, (tx) => retryInTx(tx, input));
 }
 
-export interface RetryRowInput {
-    orgId: string;
+/** A retry takes of a follow-up's input what they share (same meaning), the task it re-runs and the admin verdict. */
+export interface RetryRowInput
+    extends Pick<FollowUpRowInput, 'orgId' | 'createdBy' | 'idempotency' | 'callerClaim' | 'orchestration'> {
     id: string;
-    createdBy: string | null;
-    idempotency?: IdempotencyInput | undefined;
-    /** The route's org-admin verdict; ignored for a null caller. */
     admin?: boolean | undefined;
-    callerClaim?: TaskClaim | undefined;
 }
 
 export type RetryRowResult = CreatedRef | 'missing' | 'not_finished' | 'task_done' | 'task_archived' | 'forbidden';
@@ -495,6 +494,7 @@ async function retryInTx(tx: TransactionSql, input: RetryRowInput): Promise<Retr
     const admin = adminActs(createdBy, input.admin);
     const admitted = await admitThreadInsert(tx, { orgId, parentId: id, createdBy, admin, idem });
     if ('answer' in admitted) return admitted.answer;
+    await refuseOverBudget(tx, orgId, askedBy, input.orchestration);
     const fallback = await defaultOfExecutorlessJob(tx, orgId, { rootJobId: admitted.rootJobId }, createdBy);
     const rows = await tx<{ id: string; head_id: string; root_job_id: string }[]>`
             with named as (
@@ -1007,13 +1007,15 @@ export function threadActionMethods(
                 callerClaim,
                 artifactIds,
                 githubApp: ctx.githubApp,
+                orchestration: ctx.orchestration,
             });
         },
 
         async createRetry(
             ...[id, createdBy, idempotency, admin, callerClaim]: Parameters<JobActionStore['createRetry']>
         ) {
-            return createRetryRow(ctx.sql, { orgId: ctx.orgId, id, createdBy, idempotency, admin, callerClaim });
+            const { orgId, orchestration } = ctx;
+            return createRetryRow(ctx.sql, { orgId, id, createdBy, idempotency, admin, callerClaim, orchestration });
         },
 
         async editCommand(id, command, caller) {

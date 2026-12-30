@@ -30,7 +30,7 @@ import {
     handleReopen,
     handleRetry,
     handleStop,
-    handleThread,
+    registerThreadReadRoutes,
     handleWaitCancel,
     handleWaitPoke,
 } from './job-handlers-actions.js';
@@ -226,7 +226,7 @@ export const jobRoutes =
             );
         });
         app.get('/api/jobs/:id', (request, reply) => handleGetJob(orgs, request, reply));
-        app.get('/api/jobs/:id/thread', (request, reply) => handleThread(orgs, request, reply));
+        registerThreadReadRoutes(app, orgs);
         app.get('/api/jobs/:id/activity', (request, reply) => handleJobActivity(orgs, request, reply));
         // The analysis reads over the artifact index: person routes, no worker or lease.
         app.get('/api/jobs/:id/artifacts', (request, reply) => handleListArtifacts(orgs, request, reply));

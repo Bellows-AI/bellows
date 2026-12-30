@@ -62,6 +62,13 @@ case "$dupe" in
 *) bad "the duplicate baseline platform package is not in the image" "found: $dupe" ;;
 esac
 
+# The artifact helper (factory-artifact): root-owned and executable by the tool uid, and its usage error is its own exit 2.
+got="$(docker run --rm --user 0:0 --entrypoint sh "$IMAGE" -c 'stat -c %U /usr/local/bin/factory-artifact; setpriv --reuid=1001 --regid=1000 --clear-groups factory-artifact; echo "exit $?"' 2>&1)"
+case "$got" in
+*root*'usage: factory-artifact'*'exit 2'*) ok 'factory-artifact runs as the tool uid and refuses a usage error' ;;
+*) bad 'factory-artifact runs as the tool uid and refuses a usage error' "got: $got" ;;
+esac
+
 # The shared skills (docker/skills/, the same files claude-executor bakes) are ones opencode itself
 # discovers, not just files on disk. Written to a file first: piped straight out, the listing is
 # cut short once it passes the pipe buffer.

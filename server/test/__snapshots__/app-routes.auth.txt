@@ -523,6 +523,9 @@
 │       ├── /artifact/manifest (PUT)
 │       │   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()"]
 │       │   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
+│       ├── /artifact-versions (POST)
+│       │   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()"]
+│       │   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
 │       ├── /attachments/:attachmentId/content (POST)
 │       │   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()"]
 │       │   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
@@ -562,6 +565,12 @@
 │       │   └── /chunk (POST)
 │       │       • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()"]
 │       │       • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
+│       ├── /tree-budget (GET)
+│       │   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()"]
+│       │   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
+│       │   /tree-budget (HEAD)
+│       │   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()"]
+│       │   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()","headRouteOnSendHandler()"]
 │       ├── /thread (GET)
 │       │   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()"]
 │       │   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]

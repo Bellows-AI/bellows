@@ -20,6 +20,14 @@ import { HTTP_CONFLICT, HTTP_CREATED, HTTP_FORBIDDEN, HTTP_PAYLOAD_TOO_LARGE, no
  * the scope (org, caller, operation) and the retention.
  */
 
+/** The error code each orchestration limit is answered with. */
+const ORCHESTRATION_CODES: Record<OrchestrationLimitError['limit'], string> = {
+    depth: ERROR_CODES.ORCHESTRATION_DEPTH,
+    children: ERROR_CODES.ORCHESTRATION_CHILDREN,
+    descendants: ERROR_CODES.ORCHESTRATION_DESCENDANTS,
+    tokens: ERROR_CODES.ORCHESTRATION_TREE_TOKENS,
+};
+
 /** The request header a client names its logical attempt with. */
 export const IDEMPOTENCY_KEY_HEADER = 'idempotency-key';
 /** Set on the answer to a repeated request: the row already existed, nothing new was made. */
@@ -131,12 +139,14 @@ export async function guardKeyed<T>(
         return { ok: false };
     }
     if (result.value instanceof OrchestrationLimitError) {
-        const { limit, max } = result.value;
+        const { limit, max, used, branch } = result.value;
         await reply.code(HTTP_CONFLICT).send({
             error: result.value.message,
-            code: limit === 'depth' ? ERROR_CODES.ORCHESTRATION_DEPTH : ERROR_CODES.ORCHESTRATION_CHILDREN,
+            code: ORCHESTRATION_CODES[limit],
             limit,
             max,
+            used,
+            ...(branch === undefined ? {} : { branch }),
         });
         return { ok: false };
     }

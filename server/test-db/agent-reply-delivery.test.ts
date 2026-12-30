@@ -500,6 +500,32 @@ describe.skipIf(!enabled)('orchestration wakes — database', () => {
         ]);
     });
 
+    it('a coordinator over the limit is still woken once and can finish', async () => {
+        const { p, c } = await parentAndChild();
+        await settle(c, 'succeeded');
+        const limit = 1000;
+        await sql`insert into task_token_usage (org_id, root_job_id, tokens) values (${ORG}, ${c}, ${limit})`;
+        const limited = jobStoreOf({
+            sql,
+            orgId: ORG,
+            orchestration: { maxDepth: 1, maxChildren: 10, maxTreeTokens: limit },
+        });
+        // The tree is over its budget: a task's new work is refused here, but the board's own wake is not.
+        await expect(
+            limited.create('more', USER.id, {
+                repo: null,
+                executor: null,
+                orchestratorRootJobId: p,
+            })
+        ).rejects.toMatchObject({ limit: 'tokens' });
+
+        expect(await wakes.deliver(25)).toEqual({ delivered: 1, waiting: 0, dropped: 0 });
+        const [wakeRun] = await followUpsOf(p);
+        await settle(wakeRun!.id, 'succeeded');
+        expect(await wakes.deliver(25)).toEqual({ delivered: 0, waiting: 0, dropped: 0 });
+        expect(await followUpsOf(p)).toHaveLength(1);
+    });
+
     it('keeps a wake pending while the parent thread is busy, and delivers once it is idle', async () => {
         const { p, c } = await parentAndChild();
         await settle(c, 'succeeded');

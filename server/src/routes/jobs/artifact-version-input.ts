@@ -1,4 +1,5 @@
 import type { ArtifactSourceRevision } from '@factory-ai/core/contract';
+import { ARTIFACT_PUBLISH_KEY_PATTERN } from '../../db/artifact-version-store.js';
 import { UUID } from '../../identifiers.js';
 
 /** What a publish carries once its shape is checked; whether it is valid (name, type, size, JSON) is the store's. */
@@ -44,4 +45,16 @@ export function parsePublishBody(fields: Record<string, unknown>): PublishFields
         ...(sourceRevisions === undefined ? {} : { sourceRevisions: sourceRevisions as ArtifactSourceRevision[] }),
         ...(predecessorId === undefined ? {} : { predecessorId: predecessorId as string | null }),
     };
+}
+
+/** A runner's publish: the same fields, and the key that makes a repeat return the version already written. */
+export function parseLeasedPublishBody(
+    fields: Record<string, unknown>
+): (PublishFields & { publishKey: string }) | string {
+    const { key } = fields;
+    if (!isText(key) || !ARTIFACT_PUBLISH_KEY_PATTERN.test(key)) {
+        return 'key must be letters, digits, _ and -, up to 64';
+    }
+    const parsed = parsePublishBody(fields);
+    return typeof parsed === 'string' ? parsed : { ...parsed, publishKey: key };
 }

@@ -228,6 +228,8 @@ const ROUTE_TABLE: readonly (readonly [string, string])[] = [
     // The same owner declines a provider the thread asked for; the runner's own ask is a worker route.
     ['/api/jobs/:id/requirements/:provider/dismiss', 'user'],
     ['/api/jobs/:id/requirements', 'worker'],
+    // A runner hands a document over under its lease, through the driver.
+    ['/api/jobs/:id/artifact-versions', 'worker'],
     ['/api/jobs/:id/done', 'user'],
     // Reopen is done's inverse and a person's verdict the same way: a worker
     // token un-closing tasks it never held would move audit rows for no run it owns.
@@ -304,6 +306,8 @@ const ROUTE_TABLE: readonly (readonly [string, string])[] = [
     // The driver's one use for it (the worktree-reclaim terminality) rides the
     // lease-guarded complete response as 'threadDone' instead.
     ['/api/jobs/:id/thread', 'user'],
+    // The budget of the tree a task belongs to: a person's read, answered to a task caller for its own share only.
+    ['/api/jobs/:id/tree-budget', 'user'],
     ['/api/replays', 'user'],
     ['/api/replays/:id', 'user'],
     ['/api/replays/:id/bundle', 'user'],

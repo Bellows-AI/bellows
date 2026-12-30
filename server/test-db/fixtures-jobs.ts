@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { Sql, TransactionSql } from 'postgres';
 import { expect } from 'vitest';
 import { INTERRUPTION_BUDGET } from '../src/db/jobs/job-store-interruption-budget.js';
+import type { JobStore } from '../src/db/jobs/job-store-types.js';
 
 /** Job rows in a chosen state, lease and interruption controls, and timing assertions for the db suites. Each is the verbatim body the suites used to copy; a suite with a genuinely different shape keeps its own. */
 
@@ -143,3 +144,30 @@ export const craftJob = async (
     `;
     return id;
 };
+
+/**
+ * A coordinator with a live claim and the finished task it started, which has used `used` tokens (206). `store` is
+ * built over the limits the case needs, so the tree's spend limit is the case's own.
+ */
+export async function finishedChildOfLiveCoordinator(
+    sql: Sql,
+    org: string,
+    store: Pick<JobStore, 'create' | 'claim' | 'session' | 'complete'>,
+    used: number
+) {
+    const lease = 300;
+    const coordinator = await store.create('coordinate', null, { repo: null, executor: null });
+    const run = (await store.claim('tree-worker', lease))!;
+    const claim = { jobId: coordinator.id, claimSeq: run.claimSeq };
+    const child = await store.create('child', null, {
+        repo: null,
+        executor: null,
+        orchestratorRootJobId: coordinator.id,
+        callerClaim: claim,
+    });
+    const childRun = (await store.claim('tree-worker', lease))!;
+    await store.session(child.id, childRun.leaseToken, randomUUID());
+    await store.complete(child.id, childRun.leaseToken, { status: 'succeeded', exitCode: 0, output: 'ok' });
+    await sql`insert into task_token_usage (org_id, root_job_id, tokens) values (${org}, ${child.id}, ${used})`;
+    return { coordinator: coordinator.id, child: child.id, claim };
+}

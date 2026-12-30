@@ -1,6 +1,6 @@
 import { ADMIN_ROLE, ERROR_CODES } from '@factory-ai/core/contract';
 import { emptyBlock } from '@factory-ai/core/usage';
-import type { FastifyReply, FastifyRequest } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { setTimeout as delay } from 'node:timers/promises';
 import { callerOf } from '../../auth/plugin.js';
 import type { OrgRegistry } from '../../orgs.js';
@@ -602,7 +602,7 @@ async function tokenActivity(telemetry: Awaited<ReturnType<typeof telemetryFor>>
 // The whole follow-up chain containing this task, oldest first. ANY member resolves to the same
 // conversation — the UI keeps one task per thread, so the URL may name the root or any adjustment
 // and the page must not change identity underneath the reader.
-export async function handleThread(orgs: OrgRegistry, request: FastifyRequest, reply: FastifyReply) {
+async function handleThread(orgs: OrgRegistry, request: FastifyRequest, reply: FastifyReply) {
     const route = await resolveJobRoute<keyof JobReadStore>(orgs, request, reply);
     if (!route) return reply;
     const { store, id } = route;
@@ -616,6 +616,32 @@ export async function handleThread(orgs: OrgRegistry, request: FastifyRequest, r
     if (!jobs.ok) return reply;
     if (jobs.value === null) return notFoundJob(reply);
     return reply.code(HTTP_OK).send({ jobs: jobs.value });
+}
+
+/**
+ * The budget of the tree the task belongs to: both limits, what is used, and the branch that used most. A task caller is
+ * judged like a thread read and answered for its own share (`treeBudgetOf`).
+ */
+async function handleTreeBudget(orgs: OrgRegistry, request: FastifyRequest, reply: FastifyReply) {
+    const route = await resolveJobRoute<keyof JobReadStore | 'relationToTask'>(orgs, request, reply);
+    if (!route) return reply;
+    const { store, id } = route;
+    if (await refuseOutsideSubtree(store, request, reply, { id })) return reply;
+
+    const budget = await guard(
+        reply,
+        (e) => request.log.error({ err: e }, 'tree budget read failed'),
+        () => store.treeBudget(id, callerOf(request)?.task?.rootJobId ?? null)
+    );
+    if (!budget.ok) return reply;
+    if (budget.value === null) return notFoundJob(reply);
+    return reply.code(HTTP_OK).send(budget.value);
+}
+
+/** Registers the person's reads of one task's thread: its conversation and its tree's budget; `jobRoutes` calls it once. */
+export function registerThreadReadRoutes(app: FastifyInstance, orgs: OrgRegistry) {
+    app.get('/api/jobs/:id/thread', (request, reply) => handleThread(orgs, request, reply));
+    app.get('/api/jobs/:id/tree-budget', (request, reply) => handleTreeBudget(orgs, request, reply));
 }
 
 export async function handleListJobs(orgs: OrgRegistry, request: FastifyRequest, reply: FastifyReply) {
