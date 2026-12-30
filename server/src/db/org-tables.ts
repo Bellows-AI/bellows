@@ -65,6 +65,8 @@ export const ORG_TABLES = [
     'provider_connection',
     'provider_setup_operation',
     'replay_verdict',
+    'request_result',
+    'result_submission',
     'session',
     'session_branch',
     'skill',
