@@ -34,6 +34,7 @@ import {
     taskCheckoutScript,
     worktreeBranch,
     checkoutDir,
+    hasProtectedCheckout,
 } from '../publish/publish.js';
 import { snapshotTree } from '../review/review-snapshot.js';
 import type { Runner } from '../runner.js';
@@ -265,7 +266,8 @@ export async function runSyncStep(host: StepHost, job: BoardJob): Promise<SyncRe
     const remote = remoteUrl(config, job);
     if (!checkout || !remote) return { ok: true, reason: null }; // nothing synced, nothing to fail either
     // A restored tree is the conversation's tree like any continuing claim's: nothing fetched, nothing rebased.
-    const restore = needsTree(job) || job.taskRestore?.restored === true;
+    // A protected checkout is never restored: it is made again in every group, at the recorded commit when there is one.
+    const restore = !hasProtectedCheckout(job) && (needsTree(job) || job.taskRestore?.restored === true);
     const pin = startPin(job);
     const base = baseBranchOf(job);
     const result = await submitStep(

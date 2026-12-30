@@ -498,6 +498,22 @@ rm -rf "$hook_ws" "$hook_log" "$hook_out"
 check_read_only_run 'a read-only run needs only its listed model operations' claude-code '' "$ABSENT_MODEL"
 check_read_only_run 'a read-only run with no model names a default one' claude-code '' ''
 
+# The files of the task that asked, read through the CLI's own tools (docker/subtask-source-checks.sh). Managed settings
+# name /source among the additional directories; a run without the mount reads nothing there.
+# The run gets the driver-rendered managed settings, not the baked file: the one a real run has.
+subtask_docker_run() { # the run_rendered of above, bounded: `timeout` cannot call a function, so it bounds the start
+    local id status
+    id="$(docker create --cap-drop ALL --security-opt no-new-privileges "$@")" || return 1
+    managed_tar http://127.0.0.1:4999 | docker cp - "$id:/etc" || { docker rm -f "$id" >/dev/null; return 1; }
+    timeout 180 docker start -a "$id"
+    status=$?
+    docker rm -f "$id" >/dev/null
+    return "$status"
+}
+# shellcheck source=../subtask-source-checks.sh
+. "$HERE/../subtask-source-checks.sh"
+check_subtask_source claude claude-code
+
 # The agent's tool isolation, the same checks in both images.
 # shellcheck source=../tool-isolation-checks.sh
 . "$HERE/../tool-isolation-checks.sh"

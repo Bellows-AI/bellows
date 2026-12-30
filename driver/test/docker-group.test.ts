@@ -284,7 +284,7 @@ describe('the agent container', () => {
         const subtask: BoardJob = {
             ...gated,
             reviewerProfiles: ['reviewer'],
-            sourceVolume: { rootJobId: '99999999-9999-4999-8999-999999999999', volume: SOURCE },
+            sourceVolume: { rootJobId: '99999999-9999-4999-8999-999999999999', repo: null, volume: SOURCE },
         };
         const withSource = (argv: string[]) => mounts(argv).filter((mount) => mount.includes(SOURCE));
         expect(withSource(dockerArgs(config, subtask, SESSION, { envFile: '/tmp/e' }))).toEqual([
@@ -311,6 +311,71 @@ describe('the agent container', () => {
             reviewerCreateArgs(config, subtask),
         ];
         for (const argv of others) expect(withSource(argv)).toEqual([]);
+    });
+
+    // A coordinator's subtask that names a repository: its checkout is a volume of its own (`hasProtectedCheckout`).
+    describe('a protected checkout', () => {
+        const SOURCE_ROOT = '99999999-9999-4999-8999-999999999999';
+        const protectedJob: BoardJob = {
+            ...gated,
+            reviewerProfiles: ['reviewer'],
+            sourceVolume: { rootJobId: SOURCE_ROOT, repo: null, volume: `factory-task-${SOURCE_ROOT}-1` },
+        };
+        const checkoutOf = (j: BoardJob) => `src=${ctlVolumeName(j, MAILBOXES.checkout)},target=/factory/checkout`;
+        const holding = (argv: string[]) => mounts(argv).filter((m) => m.includes(checkoutOf(protectedJob)));
+        const supervisorArgs = (j: BoardJob) =>
+            supervisorCreateArgs(config, j, { exporting: true, agentless: false, gated: true, reviewing: true }, null);
+
+        it('is mounted read-only by the agent and writable by the supervisor', () => {
+            expect(holding(dockerArgs(config, protectedJob, SESSION, { envFile: '/tmp/e' }))).toEqual([
+                `type=volume,${checkoutOf(protectedJob)},readonly`,
+            ]);
+            expect(holding(supervisorArgs(protectedJob))).toEqual([`type=volume,${checkoutOf(protectedJob)}`]);
+        });
+
+        it('is mounted by no other container', () => {
+            const others = [
+                exporterCreateArgs(config, protectedJob),
+                gateCreateArgs(config, protectedJob, 'node:24'),
+                reviewerCreateArgs(config, protectedJob),
+            ];
+            for (const argv of others) expect(holding(argv)).toEqual([]);
+        });
+
+        it('is made with the group’s other volumes, labelled for its teardown and its reaper', () => {
+            const created = ctlVolumeArgs(config, protectedJob).map((argv) => argv.at(-1));
+            expect(created).toContain(ctlVolumeName(protectedJob, MAILBOXES.checkout));
+            const labelled = ctlVolumeArgs(config, protectedJob).find(
+                (argv) => argv.at(-1) === ctlVolumeName(protectedJob, MAILBOXES.checkout)
+            )!;
+            const plain = ctlVolumeArgs(config, protectedJob).find(
+                (argv) => argv.at(-1) === ctlVolumeName(protectedJob, MAILBOXES.in)
+            )!;
+            expect(labelled.slice(0, -1)).toEqual(plain.slice(0, -1));
+        });
+
+        it('is removed with the group', async () => {
+            const calls: string[][] = [];
+            await removeGroup(async (argv: string[]) => {
+                calls.push(argv);
+                return { stdout: '' };
+            }, protectedJob);
+            expect(calls).toContainEqual(['volume', 'rm', '-f', ctlVolumeName(protectedJob, MAILBOXES.checkout)]);
+        });
+
+        it('a subtask of a repository task keeps its clone in scratch: no such volume, and a plain run has none either', () => {
+            const clone: BoardJob = {
+                ...protectedJob,
+                sourceVolume: { ...protectedJob.sourceVolume!, repo: 'Bellows-AI/bellows' },
+            };
+            for (const j of [clone, gated]) {
+                expect(holding(dockerArgs(config, j, SESSION, { envFile: '/tmp/e' }))).toEqual([]);
+                expect(supervisorArgs(j).join(' ')).not.toContain('/factory/checkout');
+                expect(ctlVolumeArgs(config, j).map((argv) => argv.at(-1))).not.toContain(
+                    ctlVolumeName(j, MAILBOXES.checkout)
+                );
+            }
+        });
     });
 
     // Issue #814: the agent's own owner-only directories inside the two mailboxes it mounts.
@@ -382,8 +447,8 @@ describe('creating and starting the group', () => {
     it('creates the labelled mailbox volumes, then the supervisor, then the exporter', async () => {
         const { calls, deps } = recorder();
         await createGroup(deps, job, SESSION);
-        // Without a reviewer the review mailbox has no volume.
-        expect(ctlVolumeArgs(config, job)).toHaveLength(Object.keys(MAILBOXES).length);
+        // Without a reviewer the review mailbox has no volume, nor has the checkout without a protected one; the binding has.
+        expect(ctlVolumeArgs(config, job)).toHaveLength(Object.keys(MAILBOXES).length - 1);
         expect(calls.slice(0, ctlVolumeArgs(config, job).length)).toEqual(ctlVolumeArgs(config, job));
         expect(calls.some((argv) => argv.includes(ctlVolumeName(job, MAILBOXES.review)))).toBe(false);
         const created = calls.filter((argv) => argv[0] === 'create').map((argv) => argv[argv.indexOf('--name') + 1]);
@@ -502,7 +567,8 @@ describe('creating and starting the group', () => {
         await createGroup(deps, reviewing, SESSION);
         const created = calls.filter((argv) => argv[0] === 'create').map((argv) => argv[argv.indexOf('--name') + 1]);
         expect(created).toEqual([supervisorName(reviewing), exporterName(reviewing), reviewerName(reviewing)]);
-        expect(calls.slice(0, Object.keys(MAILBOXES).length + 1)).toEqual(
+        // Every mailbox but the protected checkout, and the binding volume.
+        expect(calls.slice(0, Object.keys(MAILBOXES).length)).toEqual(
             ctlVolumeArgs(config, reviewing, { reviewing: true })
         );
         expect(calls.some((argv) => argv.includes(ctlVolumeName(reviewing, MAILBOXES.review)))).toBe(true);

@@ -1005,7 +1005,8 @@ describe('the claude-executor managed settings', () => {
         expect(settings.permissions).toEqual({
             // Pinned: a session left to the CLI's default mode denies every command outside this allowlist.
             defaultMode: 'auto',
-            additionalDirectories: ['/task', '/tmp'],
+            // /source: where a subtask reads the files of the task that asked for it (mounted read-only, or not there).
+            additionalDirectories: ['/task', '/tmp', '/source'],
             allow: [
                 'Bash(sed -i *)',
                 'Bash(grep *)',
@@ -2848,4 +2849,26 @@ describe('the opencode entrypoint asks the finish gate before the run ends', () 
         },
         CASE_TIMEOUT_MS
     );
+});
+
+/*
+ * Every shell file under docker/ parses. The entrypoints embed `node -e '…'` programs in single quotes, where one apostrophe
+ * in a comment ends the string and the whole run exits 2 before the CLI starts. A script that names `/bin/sh` is read by
+ * `sh` (the images ship dash); the others, the image checks and the files they source, are bash.
+ */
+describe('the shell files of docker/ parse', () => {
+    const files = execFileSync('git', ['ls-files', 'docker'], { cwd: ROOT, encoding: 'utf8' })
+        .split('\n')
+        .filter((name) => name.endsWith('.sh'));
+
+    it('finds the entrypoints among them', () => {
+        expect(files).toContain('docker/claude-executor/entrypoint.sh');
+        expect(files).toContain('docker/opencode-executor/entrypoint.sh');
+    });
+
+    it.each(files)('%s', (file) => {
+        const shell = /^#!\s*\/bin\/sh\b/.test(read(file).split('\n')[0] ?? '') ? 'sh' : 'bash';
+        const checked = spawnSync(shell, ['-n', join(ROOT, file)], { encoding: 'utf8' });
+        expect([file, shell, checked.stderr]).toEqual([file, shell, '']);
+    });
 });

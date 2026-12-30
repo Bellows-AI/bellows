@@ -138,6 +138,8 @@ export interface ClaimSource {
      */
     sourceVolume?: {
         rootJobId: string;
+        /** The source thread's repository, null when it has none (a coordinator's): the wire's own, never guessed. */
+        repo: string | null;
         recorded?: string | null;
         volume?: string;
         identity?: string;
@@ -151,13 +153,15 @@ export interface ClaimSource {
 function sourceVolumeOf(value: unknown): ClaimSource {
     if (value === undefined) return {};
     const wire = isRecord(value) && !Array.isArray(value) ? value : {};
-    const { rootJobId: root, identity } = wire;
+    const { rootJobId: root, identity, repo } = wire;
     // Whether it is a uuid is the first setup step's to say (`sourceVolumeStep`): this file loads none of the task volume's code.
     // A missing `identity` is malformed; null says the board holds none.
     const named = typeof root === 'string' && root !== '';
     const recorded = identity === null || (typeof identity === 'string' && identity !== '');
-    return named && recorded
-        ? { sourceVolume: { rootJobId: root.toLowerCase(), recorded: identity } }
+    // Likewise `repo`: null says the source has none, so a missing or empty one is malformed, never "none".
+    const repoKnown = repo === null || (typeof repo === 'string' && repo !== '');
+    return named && recorded && repoKnown
+        ? { sourceVolume: { rootJobId: root.toLowerCase(), repo, recorded: identity } }
         : { sourceVolumeFault: true };
 }
 

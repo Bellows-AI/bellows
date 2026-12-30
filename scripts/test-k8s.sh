@@ -42,14 +42,14 @@ while [ "$#" -gt 0 ]; do
         while [ -n "$phases_left" ]; do
             one="${phases_left%%,*}"
             phases_left="${phases_left#*,}"
-            case "$one" in all|smoke|admission|workspace|recovery|services|takeover|control|acceptance|observability|credential-canary|drain|replicas|bench|opencode-gateway) ;; *) echo "unknown phase: '$one'"; exit 2 ;; esac
+            case "$one" in all|smoke|admission|workspace|recovery|services|takeover|control|acceptance|observability|credential-canary|drain|replicas|bench|opencode-gateway|subtasks) ;; *) echo "unknown phase: '$one'"; exit 2 ;; esac
             case "$one" in all | drain | replicas | bench)
                 [ "$PHASE" = "$one" ] || { echo "phase '$one' runs alone"; exit 2; } ;;
             esac
         done
         ;;
     --help)
-        echo 'Usage: scripts/test-k8s.sh [--cluster [--phase all|smoke|admission|workspace|recovery|services|takeover|control|acceptance|observability|credential-canary|drain|replicas|bench|opencode-gateway] | --netpol]'
+        echo 'Usage: scripts/test-k8s.sh [--cluster [--phase all|smoke|admission|workspace|recovery|services|takeover|control|acceptance|observability|credential-canary|drain|replicas|bench|opencode-gateway|subtasks] | --netpol]'
         echo 'A comma-separated list runs several phases on one install; all, drain, replicas and bench run alone. Named phases skip the offline chart checks.'
         echo 'All cluster phases run smoke prerequisites. The default cluster phase is all, which leaves out drain and replicas (both need a LAYOUT=drain cluster) and bench (an hour or more on an idle host; writes <timings>.bench.tsv).'
         echo 'TIMINGS_FILE overrides artifacts/k8s/<release>.tsv (includes cleanup).'
@@ -2346,10 +2346,10 @@ begin_phase images
 cp docker/executor-common/ctl-agent.cjs docker/executor-common/factory-launch.sh docker/executor-common/factory-tool.cjs \
     docker/executor-common/tool-bash.sh scripts/stub-agent.sh scripts/lane-gh.sh scripts/lane-git-origin.mjs scripts/stub-runner.Dockerfile "$work/"
 cp docker/executor-common/attempt-pair.cjs docker/executor-common/board-call.cjs docker/executor-common/connection-ask.cjs docker/executor-common/gateway-client.cjs docker/executor-common/skill-view.cjs docker/skills/factory-jira/jira.cjs docker/skills/factory-linear/linear.cjs docker/skills/factory-task-title/task-title.cjs "$work/"
-cp docker/executor-common/gateway-client.cjs scripts/lane-model-call.cjs scripts/lane-read-only-probe.cjs scripts/fake-model-endpoint.mjs "$work/"
+cp docker/executor-common/gateway-client.cjs scripts/lane-model-call.cjs scripts/lane-read-only-probe.cjs scripts/lane-subtask-probe.cjs scripts/fake-model-endpoint.mjs "$work/"
 cp docker/executor-common/model-relay.cjs docker/executor-common/forward-rules.cjs scripts/lane-opencode-call.cjs "$work/"
 cp scripts/k8s-stub.sh "$work/stub.sh"
-printf 'FROM %s\nCOPY stub.sh /stub.sh\nCOPY attempt-pair.cjs board-call.cjs connection-ask.cjs skill-view.cjs jira.cjs linear.cjs task-title.cjs gateway-client.cjs lane-model-call.cjs lane-read-only-probe.cjs fake-model-endpoint.mjs model-relay.cjs forward-rules.cjs lane-opencode-call.cjs /usr/local/bin/\nENTRYPOINT ["/usr/local/bin/factory-launch","sh","/usr/local/bin/stub-agent.sh","sh","/stub.sh"]\n' "$STUB_IMAGE-base" >"$work/stub.Dockerfile"
+printf 'FROM %s\nCOPY stub.sh /stub.sh\nCOPY attempt-pair.cjs board-call.cjs connection-ask.cjs skill-view.cjs jira.cjs linear.cjs task-title.cjs gateway-client.cjs lane-model-call.cjs lane-read-only-probe.cjs lane-subtask-probe.cjs fake-model-endpoint.mjs model-relay.cjs forward-rules.cjs lane-opencode-call.cjs /usr/local/bin/\nENTRYPOINT ["/usr/local/bin/factory-launch","sh","/usr/local/bin/stub-agent.sh","sh","/stub.sh"]\n' "$STUB_IMAGE-base" >"$work/stub.Dockerfile"
 # Two Docker builds at once. Each process owns its log and is joined even if a sibling fails.
 docker build -f docker/Dockerfile --target runtime -q -t "$DASH_IMAGE" . >"$work/dashboard-build.log" 2>&1 &
 dash_build=$!
@@ -2565,6 +2565,7 @@ helm install "$RELEASE" charts/factory "${LOCAL_SETS[@]}" "${AUTH_SETS[@]}" ${RE
     --set "dashboard.repoCloneBase=http://$RELEASE-origin:8080" \
     --set "gateway.gitBaseUrl=http://$RELEASE-origin:8080" --set "gateway.githubApiUrl=http://$RELEASE-origin:8080" \
     --set github.appId=4242 --set-string "github.appPrivateKey=$lane_app_key" \
+    --set mcp.enabled=true \
     --set-string driver.leaseSeconds="$LANE_LEASE_S" --set driver.terminationGracePeriodSeconds=70 \
     --set-string driver.handoverMs=10000 \
     --set-string driver.orphanMinMs="$((LANE_ORPHAN_S * 1000))" --set-string driver.stepWaitMs="$LANE_STEP_WAIT_MS" \
@@ -3487,6 +3488,8 @@ driver_logs() { kubectl logs -l "$DRIVER_SEL" -n "$NAMESPACE" --tail=-1 --reques
 . "$REPO/scripts/lanes/k8s/admission.sh"
 
 . "$REPO/scripts/lanes/k8s/workspace.sh"
+
+. "$REPO/scripts/lanes/k8s/subtasks.sh"
 
 . "$REPO/scripts/lanes/k8s/recovery.sh"
 

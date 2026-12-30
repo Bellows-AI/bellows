@@ -50,6 +50,10 @@ export interface ClaimCandidateRow {
     source_root_job_id: string | null;
     /** The source volume's identity the driver reported (204); null until its first mount is recorded. */
     source_identity: string | null;
+    /** The source thread's repository, null for none; meaningful only while `source_found` (a coordinator has none). */
+    source_repo: string | null;
+    /** Whether the source thread's root row was read: a source that is not found is no "no repository". */
+    source_found: boolean;
     /** The thread root's access (199), read in the same RETURNING: `read` is a run that may write nothing outside. */
     access: AgentAccess;
     /** Whether another task asked for the run's request (205), read from the request's first run in the same RETURNING. */
@@ -86,10 +90,14 @@ export const rootRowClaimFields = (
     // A read-only claim always says which commit, an explicit null while none is recorded.
     ...(row.access === 'write' ? {} : { access: row.access, startRevision: row.start_revision }),
     // Present only for a subtask: its absence is how the driver knows the run reads no other volume.
-    ...(row.source_root_job_id === null
-        ? {}
-        : { sourceVolume: { rootJobId: row.source_root_job_id, identity: row.source_identity } }),
+    ...(row.source_root_job_id === null ? {} : { sourceVolume: sourceVolumeOf(row, row.source_root_job_id) }),
 });
+
+/** The claim's source: null `repo` means the source has no repository, so a row that was not found fails the claim. */
+function sourceVolumeOf(row: ClaimCandidateRow, rootJobId: string): NonNullable<Claim['sourceVolume']> {
+    if (!row.source_found) throw new Error(`the source thread ${rootJobId} of job ${row.id} was not found`);
+    return { rootJobId, identity: row.source_identity, repo: row.source_repo };
+}
 
 /**
  * Try, never wait, the thread root's ROW for a member candidate: the cancellation fence locks it while the

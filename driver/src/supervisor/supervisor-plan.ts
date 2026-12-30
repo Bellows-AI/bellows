@@ -6,7 +6,7 @@ import { OPENCODE } from '../executors.js';
 import { gateDeadlineMs } from '../gates/gate-manager.js';
 import { declaredTimeoutMs } from '../gates/gates.js';
 import { baseBranchOf } from '../publish/publish-base.js';
-import { GATE_IMAGE, checkoutDir, checkoutKey, worktreeBranch } from '../publish/publish.js';
+import { GATE_IMAGE, checkoutDir, checkoutKey, savedCheckout, worktreeBranch } from '../publish/publish.js';
 import { SERVICE_RESTART_TIMEOUT_MS } from '../runner.js';
 import { CHECKPOINT_DIR } from '../task-volume.js';
 import { finishGates } from '../tools.js';
@@ -134,7 +134,8 @@ export function supervisorLiterals(
 const startOf = (job: BoardJob): string | undefined => job.replayStartRevision ?? job.startRevision;
 
 function checkpointLiterals(job: BoardJob): [string, string][] {
-    const checkout = checkoutDir(job);
+    // A protected checkout is made again in every group: only the session is saved.
+    const checkout = savedCheckout(job);
     const base = baseBranchOf(job);
     const start = startOf(job);
     if (supervisorControlNames(job).length === 0) return [];
