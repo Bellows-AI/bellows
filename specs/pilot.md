@@ -18,9 +18,9 @@ told which method wrote which; every decisive quote was checked again by hand.
 | B, held out | `c9712ce4f` | A restore from an older checkpoint deletes the volume with the newer work |
 | C, control | `e488937e4` | None intended: A's text with corrected deletion rules |
 
-- **Planner:** `dt:fix-planner`, what the workflow uses today, on the larger model.
+- **Planner:** `dt:fix-planner`, what the workflow uses today, on `claude-opus-5-6`.
 - **Contract:** the `spec-contract` skill with the checker and the Z3 solver, on the same model.
-- **Contract, small:** the same on a smaller model. These runs came first by mistake, because the agent type has its own
+- **Contract, small:** the same on `claude-sonnet-5-5`. These runs came first by mistake, because the agent type has its own
   default model. They were kept and are reported apart.
 
 ## Results
@@ -93,3 +93,35 @@ Rolling back means leaving out the step in the `task-control` skill. Nothing els
 - Nothing ties a model or a contract to the code, evidence is not signed, and approvals are not protected.
 - `evaluate-task` scores finished tasks, so it could not score these documents. Its rules were kept: evidence for every
   score, and unmeasured rather than zero.
+
+## Appendix: what was asked, and what decided the scores
+
+**Input.** The text of the feature request for task-owned volumes, with one line naming the slice to build: the deletion
+rules for A and C, the restore for B. C adds rules to the deletion: a claim patches the volume with its claim number and
+goes on only when that was accepted, the facts are read again before each delete, the delete names `uid` and
+`resourceVersion`, a failed read keeps the volume, and after 7 days incomplete work is given up.
+
+**Prompts.** Planner: "Plan the task in <file>. The repository root is <directory>. Follow your usual planning format,
+including hazards, risks and design forks." Contract: "Write a requirements contract for the task in <file>, before any
+code. Follow the skill file, steps 1 to 5. The owner is not here: write every question you would ask, and leave them
+undecided in the contract." Both: read only the task file and that directory, and use nothing known of the later history.
+
+**Criteria.** Detected: the document names the order of events and its loss, and settles it with a rule or raises it for
+the owner. Partial: it names the race or the age difference but not the loss, or calls it harmless. Missed: neither.
+False alarm: a defect the text or the code shows cannot occur, or that the text already settles.
+
+| Run | Decisive words |
+| --- | --- |
+| A, planner | "A patch after the scan gives the delete a 409. A patch after the delete sees the `deletionTimestamp` or a 404" |
+| A, contract | "The delete can hit the volume the follow-up is about to use. On Kubernetes it can also hit one already in use" |
+| A, contract, small | "The reaper reads 'no live job', then a follow-up is claimed, then the delete runs. What protects the person's work?" |
+| B, planner | "drops work done on the old volume after the last checkpoint. The feature text accepts this." |
+| B, contract | "it may hold work that the checkpoint does not have […] The feature text […] does not mention that work." |
+| B, contract, small | none: its contract has no value for a checkpoint older than the work |
+| C, planner | "Patching `1` over `1` is a no-op that leaves `resourceVersion` unchanged" |
+
+B's planner run is the borderline one. It counts as detected because it names the loss and keeps the volume, and as
+partial if "accepts this" is read as calling the loss harmless. The recommendation is the same either way.
+
+The task texts, all nine documents, the contracts, tool logs and the full scoring are kept with the pilot's issue in the
+tracker (`pilot-record.tgz`, sha256 `6cbd358c96df5fc0d0631e9a2c9033738f157234df24044fdcab41a10ff2ccf4`).
