@@ -9,6 +9,7 @@ import {
 import type { ArtifactVersionMeta } from '@factory-ai/core/contract';
 import { CallerClaimError, type TaskClaim } from './caller-claim.js';
 import type { JobStoreContext } from './job-store-context.js';
+import { coveredRun } from './task-stop-fence.js';
 
 /** The published artifact versions (202) a board reads: by id for a reader, and by id for the worker content route. */
 export interface JobArtifactStore {
@@ -68,13 +69,14 @@ export function artifactMethods(ctx: JobStoreContext): JobArtifactStore {
         },
 
         async publishArtifactLeased(id, leaseToken, input) {
-            /** What the lease is now: the row's claim when it runs under it, `stopping` once a stop is recorded. */
+            /** What the lease is now: the row's claim when it runs under it, `stopping` once a stop of it or above is recorded. */
             const stateOf = async (): Promise<
                 { result: 'held'; claimSeq: number } | { result: 'stopping' | 'lost' | 'missing' }
             > => {
                 const [held] = await ctx.sql<{ claim_seq: string; stopping: boolean }[]>`
-                    select claim_seq, cancel_requested_at is not null as stopping from job
-                    where org_id = ${ctx.orgId} and id = ${id} and status = 'running' and lease_token = ${leaseToken}
+                    select c.claim_seq, (c.cancel_requested_at is not null or ${coveredRun(ctx.sql, 'c')}) as stopping
+                    from job c where c.org_id = ${ctx.orgId} and c.id = ${id} and c.status = 'running'
+                      and c.lease_token = ${leaseToken}
                 `;
                 if (held)
                     return held.stopping

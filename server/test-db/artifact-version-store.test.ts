@@ -6,6 +6,7 @@ import { ArtifactRefusedError, publishArtifactVersion, readArtifactVersion } fro
 import { artifactMethods } from '../src/db/jobs/job-store-artifacts.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
 import { craftJob, withoutTransitionGuard } from './fixtures-jobs.js';
+import { linkBelow, stopFence } from './fixtures-stop.js';
 import { useTestDb } from './harness.js';
 
 /** Published artifact versions (202): written once, numbered in the producer's thread, read by the right callers. */
@@ -138,6 +139,13 @@ describe.skipIf(!enabled)('artifact version store', () => {
         await expect(publish(root, { mediaType: 'application/json', body: '{"a":1}' })).resolves.toBeDefined();
     });
 
+    it('JSON behind a byte-order mark is accepted, and its bytes are kept', async () => {
+        const body = '\uFEFF{"a":1}';
+        const version = await publish(await runningRoot(), { mediaType: 'application/json', body });
+        const [row] = await db.sql<{ body: string }[]>`select body from artifact_version where id = ${version.id}`;
+        expect(row?.body).toBe(body);
+    });
+
     it('a body with a NUL character is refused by name', async () => {
         await expect(publish(await runningRoot(), { body: 'a\u0000b' })).rejects.toMatchObject({
             reason: 'invalid-text',
@@ -221,6 +229,16 @@ describe.skipIf(!enabled)('artifact version store', () => {
             const [{ n } = { n: -1 }] = await db.sql<{ n: number }[]>`
                 select count(*)::int as n from artifact_version where org_id = ${ORG} and producer_job_id in (${id}, ${stopped.id})`;
             expect(n).toBe(0);
+        });
+
+        it('a stop above that the cascade has not carried down yet reads as stopping, never as a lost lease', async () => {
+            const top = await craftJob(ctx(), { status: 'running', lease: 'live' });
+            const { id, token } = await leased();
+            await linkBelow(db.sql, ORG, id, top);
+            await stopFence(db.sql, ORG, top);
+            // The child itself carries no request to stop: its driver still holds the lease and has to settle it.
+            expect(await store().publishArtifactLeased(id, token, input())).toEqual({ result: 'stopping' });
+            expect(await store().publishArtifactLeased(id, randomUUID(), input())).toEqual({ result: 'lost' });
         });
 
         it('the same key and content with other metadata is refused', async () => {

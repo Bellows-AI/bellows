@@ -139,7 +139,8 @@ function validateBody(input: PublishInput): Buffer {
     if (input.body.includes('\u0000')) throw new ArtifactRefusedError('invalid-text');
     if (input.mediaType === JSON_CONTENT_TYPE) {
         try {
-            JSON.parse(input.body);
+            // A leading byte-order mark is no part of the JSON; the stored bytes keep it.
+            JSON.parse(input.body.replace(/^\uFEFF/, ''));
         } catch {
             throw new ArtifactRefusedError('invalid-json');
         }
