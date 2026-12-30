@@ -8,7 +8,7 @@
 import type { TransactionSql } from 'postgres';
 import { lockThreadRootInTx } from '../connection-bindings.js';
 import { beginRetrying } from './caller-claim.js';
-import { lockRunningAttempt } from './job-store-rows.js';
+import { tryLockRunningAttempt } from './job-store-rows.js';
 import type { JobStoreContext } from './job-store-context.js';
 
 /** `recorded`: none was stored, or the same one. `replaced`: another one was stored; the run starts fresh on the new source. */
@@ -45,7 +45,7 @@ async function holdSubtaskAttempt(
     `;
     if (!named) return { result: 'missing' };
     if (!(await lockThreadRootInTx(tx, orgId, named.root_job_id))) return { result: 'missing' };
-    const row = await lockRunningAttempt(tx, orgId, attempt.id, attempt.leaseToken, { nowait: true });
+    const row = await tryLockRunningAttempt(tx, orgId, attempt.id, attempt.leaseToken);
     if ('result' in row) return row;
     const [root] = await tx<{ source: string | null }[]>`
         select source_root_job_id as source from job where org_id = ${orgId} and id = ${row.root_job_id}
@@ -56,6 +56,43 @@ async function holdSubtaskAttempt(
     return { id: attempt.id, rootJobId: row.root_job_id, claimSeq: row.claim_seq };
 }
 
+/**
+ * Stores the identity of the source volume on the thread's root, or finds it there. Another volume than the stored one is
+ * a replacement: the new identity, the replacing attempt, and no checkpoint, session or digest of the old one, in one
+ * transaction. The next claim starts a fresh session on the new source.
+ */
+async function recordIdentity(
+    tx: TransactionSql,
+    orgId: string,
+    held: Held,
+    identity: string
+): Promise<'recorded' | 'replaced'> {
+    const [root] = await tx<{ identity: string | null; replaced_job: string | null; replaced_seq: string | null }[]>`
+        select source_identity as identity, source_replaced_job_id::text as replaced_job,
+               source_replaced_claim_seq::text as replaced_seq
+        from job where org_id = ${orgId} and id = ${held.rootJobId}
+    `;
+    if (!root) throw new Error('the thread root of the run could not be read');
+    // The attempt that reported the replacement is told so every time it asks: a committed replacement whose answer was
+    // lost must not read as `recorded` on the repeat, or the run would go on with the old session.
+    if (root.replaced_job === held.id && root.replaced_seq === held.claimSeq) return 'replaced';
+    if (root.identity === identity) return 'recorded';
+    if (root.identity === null) {
+        await tx`update job set source_identity = ${identity} where org_id = ${orgId} and id = ${held.rootJobId}`;
+        return 'recorded';
+    }
+    await tx`
+        update job set source_identity = ${identity}, source_replaced_job_id = ${held.id}::uuid,
+                       source_replaced_claim_seq = ${held.claimSeq}::bigint,
+                       checkpoint_job_id = null, checkpoint_claim_seq = null, checkpoint_executor = null,
+                       checkpoint_session = null, checkpoint_truncated = null, checkpoint_cause = null,
+                       checkpoint_finalized_at = null
+        where org_id = ${orgId} and id = ${held.rootJobId}
+    `;
+    await tx`update job set session_id = null, source_fingerprint = null where org_id = ${orgId} and id = ${held.id}`;
+    return 'replaced';
+}
+
 export function sourceMethods(ctx: JobStoreContext): SourceStore {
     const { sql, orgId } = ctx;
     return {
@@ -63,39 +100,7 @@ export function sourceMethods(ctx: JobStoreContext): SourceStore {
             return beginRetrying(sql, async (tx): Promise<SourceVolumeResult> => {
                 const held = await holdSubtaskAttempt(tx, orgId, { id, leaseToken });
                 if ('result' in held) return held;
-                const [root] = await tx<
-                    { identity: string | null; replaced_job: string | null; replaced_seq: string | null }[]
-                >`
-                    select source_identity as identity, source_replaced_job_id::text as replaced_job,
-                           source_replaced_claim_seq::text as replaced_seq
-                    from job where org_id = ${orgId} and id = ${held.rootJobId}
-                `;
-                if (!root) throw new Error('the thread root of the run could not be read');
-                // The attempt that reported the replacement is told so every time it asks: a committed replacement whose
-                // answer was lost must not read as `recorded` on the repeat, or the run would go on with the old session.
-                if (root.replaced_job === held.id && root.replaced_seq === held.claimSeq) {
-                    return { result: 'ok', state: 'replaced' };
-                }
-                if (root.identity === identity) return { result: 'ok', state: 'recorded' };
-                if (root.identity === null) {
-                    await tx`update job set source_identity = ${identity} where org_id = ${orgId} and id = ${held.rootJobId}`;
-                    return { result: 'ok', state: 'recorded' };
-                }
-                // Another volume: the new identity, the replacing attempt, and no checkpoint, session or digest of the old
-                // one, in one transaction. The next claim starts a fresh session on the new source.
-                await tx`
-                    update job set source_identity = ${identity}, source_replaced_job_id = ${held.id}::uuid,
-                                   source_replaced_claim_seq = ${held.claimSeq}::bigint,
-                                   checkpoint_job_id = null, checkpoint_claim_seq = null, checkpoint_executor = null,
-                                   checkpoint_session = null, checkpoint_truncated = null, checkpoint_cause = null,
-                                   checkpoint_finalized_at = null
-                    where org_id = ${orgId} and id = ${held.rootJobId}
-                `;
-                await tx`
-                    update job set session_id = null, source_fingerprint = null
-                    where org_id = ${orgId} and id = ${held.id}
-                `;
-                return { result: 'ok', state: 'replaced' };
+                return { result: 'ok', state: await recordIdentity(tx, orgId, held, identity) };
             });
         },
 

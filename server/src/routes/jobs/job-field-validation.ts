@@ -10,7 +10,6 @@ import {
 import { MAX_TASK_SKILLS, SKILL_NAME, SKILL_NAME_LIMIT } from '@factory-ai/core/integrations';
 import type { ExecutorScope } from '@factory-ai/core/contract';
 import { UUID } from '../../identifiers.js';
-import { isSourceChanged, SOURCE_CHANGED_ANSWERS, type SourceChanged } from '../../db/jobs/job-store-job-types.js';
 import { GATES_OUTCOMES, type RecordedEvidence } from '../../db/evidence-policy.js';
 import type {
     FailureCause,
@@ -82,16 +81,9 @@ export function validateClaimBody(
         };
     }
     // Anything but true is a driver that does not know a read-only run, so it is offered none.
-    return {
-        ok: true,
-        value: {
-            worker: workerResult.value,
-            lease,
-            readOnlyRuns: fields.readOnlyRuns === true,
-            // Read like `readOnlyRuns`: only `true` is the capability to mount another thread's volume (204).
-            subtasks: fields.subtasks === true,
-        },
-    };
+    // Anything but true is a driver that does not know a subtask's source volume (204), as for a read-only run.
+    const capabilities = { readOnlyRuns: fields.readOnlyRuns === true, subtasks: fields.subtasks === true };
+    return { ok: true, value: { worker: workerResult.value, lease, ...capabilities } };
 }
 
 export function validateCommandField(raw: unknown): { ok: true; value: string } | { ok: false; message: string } {
@@ -268,8 +260,6 @@ export interface CompleteFields {
     failureKind: FailureKind | null;
     failureCause: FailureCause | null;
     evidence: RecordedEvidence | null;
-    /** A subtask's answer to "did the files change"; null when none was sent (204). */
-    sourceChanged: SourceChanged | null;
 }
 
 /**
@@ -393,12 +383,6 @@ function closingFieldRefusal(fields: Record<string, unknown>): { code: string; m
     if (fields.status === 'succeeded' && fields.failureKind !== undefined && fields.failureKind !== null) {
         return { code: ERROR_CODES.BAD_FAILURE_KIND, message: 'a succeeded run carries no failureKind' };
     }
-    if (fields.sourceChanged !== undefined && fields.sourceChanged !== null && !isSourceChanged(fields.sourceChanged)) {
-        return {
-            code: ERROR_CODES.BAD_BODY,
-            message: `sourceChanged must be one of ${SOURCE_CHANGED_ANSWERS.join(', ')} or null`,
-        };
-    }
     const causeRefusal = failureCauseRefusal(fields);
     if (causeRefusal !== null) return { code: ERROR_CODES.BAD_FAILURE_KIND, message: causeRefusal };
     if (badEvidence(fields.evidence)) {
@@ -501,7 +485,6 @@ export function validateCompleteFields(
             failureKind: (failureKind as FailureKind | undefined) ?? null,
             failureCause: (fields.failureCause as FailureCause | undefined) ?? null,
             evidence: evidenceValue(fields.evidence),
-            sourceChanged: (fields.sourceChanged as SourceChanged | undefined) ?? null,
         },
     };
 }

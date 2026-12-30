@@ -22,12 +22,7 @@ import {
     repoRoom,
 } from './job-store-admission.js';
 import { type ResolvedClaimExecutor, recordClaimedExecutor } from './job-store-claim-executor.js';
-import {
-    announceReadOnlyClaim,
-    announceSubtaskClaim,
-    claimedExecutorOf,
-    offeredAccess,
-} from './job-store-read-only.js';
+import { announceReadOnlyClaim, claimedExecutorOf, offeredAccess } from './job-store-read-only.js';
 import { readReviewEvidence } from './job-store-evidence.js';
 import { stopReviewsOf, threadBaseBranchFragment, workspacePathFor } from './job-store-rows.js';
 import { commitStagedConclusions } from './job-store-conclusions.js';
@@ -367,8 +362,7 @@ async function acquireCandidate(
         if (admission === REFUSED) return REFUSED;
         const { slots } = admission;
 
-        await announceReadOnlyClaim(tx, reserved);
-        await announceSubtaskClaim(tx, reserved, lease.subtasks);
+        await announceReadOnlyClaim(tx, reserved, lease.subtasks);
         const rows = await tx<
             (ClaimCandidateRow & {
                 executor_scope: string | null;

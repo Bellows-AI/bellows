@@ -1,6 +1,7 @@
 import { ERROR_CODES } from '@factory-ai/core/contract';
-import type { FastifyReply, FastifyRequest } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { callerOf } from '../../auth/plugin.js';
+import type { TaskPrincipal } from '../../auth/task-principal.js';
 import type { JobActionStore } from '../../db/jobs/job-store-action-types.js';
 import type { SubtaskStore } from '../../db/jobs/job-store-subtasks.js';
 import { guard } from '../../error-handler.js';
@@ -15,7 +16,8 @@ import {
 } from './job-field-validation.js';
 import { guardKeyed, idempotencyOf, sendQueued } from './job-idempotency.js';
 import { storeFor } from './job-context.js';
-import { HTTP_FORBIDDEN, noBoard } from './job-limits.js';
+import { CONTROL_BODY_LIMIT, HTTP_FORBIDDEN, noBoard } from './job-limits.js';
+import { sourceRoutes } from './job-handlers-source.js';
 import { launchableSelection } from './launch-checks.js';
 import { callerClaimOf } from './job-handlers-follow-up.js';
 
@@ -26,39 +28,40 @@ export const SUBTASK_REPO_MESSAGE = 'A task starts subtasks only on its own repo
 /** A repository task never creates a task (R26): the route refuses it whatever tools it was offered. */
 export const TASK_CREATE_MESSAGE = 'A task with a repository starts subtasks, not tasks';
 
-/**
- * `POST /api/jobs/subtasks`: a read-only run that reads the caller's volume. The body is `command`, and optionally
- * `repo` (a coordinator's read-only checkout; a task's own repository is the default and the only choice), `executor`,
- * `executorScope` and `model`, each defaulting to the caller's own. Never the agent, skills, workflow or title.
- */
-export async function handleCreateSubtask(orgs: OrgRegistry, request: FastifyRequest, reply: FastifyReply) {
-    const caller = callerOf(request);
-    const task = caller?.task;
-    if (!task) return bad(reply, ERROR_CODES.FORBIDDEN, SUBTASK_CALLER_MESSAGE, HTTP_FORBIDDEN);
-    const store = await storeFor<keyof JobActionStore | keyof SubtaskStore>(orgs, request);
-    if (!store) return noBoard(reply);
-    const fields = body(request.body);
+/** The body's fields, each well-formed, or null once a refusal is on `reply`. */
+function subtaskFields(reply: FastifyReply, fields: Record<string, unknown>) {
     const command = validateCommandField(fields.command);
-    if (!command.ok) return bad(reply, ERROR_CODES.BAD_COMMAND, command.message);
+    if (!command.ok) return void bad(reply, ERROR_CODES.BAD_COMMAND, command.message);
     const repo = validateRepoField(fields.repo);
-    if (!repo.ok) return bad(reply, ERROR_CODES.BAD_REPO, repo.message);
+    if (!repo.ok) return void bad(reply, ERROR_CODES.BAD_REPO, repo.message);
     const executor = validateExecutorField(fields.executor);
-    if (!executor.ok) return bad(reply, ERROR_CODES.BAD_EXECUTOR, executor.message);
+    if (!executor.ok) return void bad(reply, ERROR_CODES.BAD_EXECUTOR, executor.message);
     const scope = validateExecutorScopeField(fields.executorScope);
-    if (!scope.ok) return bad(reply, ERROR_CODES.BAD_EXECUTOR_SCOPE, scope.message);
+    if (!scope.ok) return void bad(reply, ERROR_CODES.BAD_EXECUTOR_SCOPE, scope.message);
     const model = validateModelField(fields.model);
-    if (!model.ok) return bad(reply, ERROR_CODES.BAD_BODY, model.message);
-    const idempotency = idempotencyOf(request, reply, 'create', {
-        subtask: true,
-        command: fields.command,
-        repo: fields.repo,
-        executor: fields.executor,
-        executorScope: fields.executorScope,
-        model: fields.model,
-    });
-    if (!idempotency.ok) return reply;
+    if (!model.ok) return void bad(reply, ERROR_CODES.BAD_BODY, model.message);
+    return {
+        command: command.value,
+        repo: repo.value,
+        executor: executor.value,
+        scope: scope.value,
+        model: model.value,
+    };
+}
 
-    // A read that fails is the retryable 503, never "the caller has no defaults".
+type Fields = NonNullable<ReturnType<typeof subtaskFields>>;
+
+/**
+ * What the subtask runs as: the caller's defaults (a failed read is the retryable 503, never "no defaults"), the
+ * repository it may name (R28), and an executor and model the user may use. Null once a refusal is on `reply`.
+ */
+async function resolveSubtask(
+    orgs: OrgRegistry,
+    request: FastifyRequest,
+    reply: FastifyReply,
+    caller: { store: Pick<SubtaskStore, 'subtaskDefaultsOf'>; task: TaskPrincipal; userId: string; fields: Fields }
+) {
+    const { store, task, userId, fields } = caller;
     const defaults = await guard(
         reply,
         (e) => request.log.error({ err: e }, 'subtask defaults read failed'),
@@ -68,40 +71,70 @@ export async function handleCreateSubtask(orgs: OrgRegistry, request: FastifyReq
             return found;
         }
     );
-    if (!defaults.ok) return reply;
+    if (!defaults.ok) return null;
     const own = defaults.value;
-    if (task.kind === 'task' && repo.value !== null && repo.value !== own.repo) {
-        return bad(reply, ERROR_CODES.FORBIDDEN, SUBTASK_REPO_MESSAGE, HTTP_FORBIDDEN);
+    if (task.kind === 'task' && fields.repo !== null && fields.repo !== own.repo) {
+        void bad(reply, ERROR_CODES.FORBIDDEN, SUBTASK_REPO_MESSAGE, HTTP_FORBIDDEN);
+        return null;
     }
     // A task's subtask runs on its own repository; a coordinator's on none, or the one it names.
-    const subtaskRepo = task.kind === 'task' ? own.repo : repo.value;
-    const named = executor.value !== null;
+    const repo = task.kind === 'task' ? own.repo : fields.repo;
+    const named = fields.executor !== null || own.executorScope === null;
     const selection = await launchableSelection(orgs, request, reply, {
-        repos: subtaskRepo === null ? [] : [subtaskRepo],
-        repo: subtaskRepo,
+        repos: repo === null ? [] : [repo],
+        repo,
         baseBranch: null,
-        executor: executor.value ?? own.executor,
-        scope: named || own.executorScope === null ? scope.value : own.executorScope,
+        executor: fields.executor ?? own.executor,
+        scope: named ? fields.scope : (own.executorScope ?? fields.scope),
         skills: [],
-        userId: caller.user.id,
+        userId,
     });
-    if (!selection) return reply;
+    return selection ? { repo, selection, own } : null;
+}
+
+/**
+ * `POST /api/jobs/subtasks`: a read-only run that reads the caller's volume. The body is `command`, and optionally
+ * `repo` (a coordinator's read-only checkout; a task's own repository is the default and the only choice), `executor`,
+ * `executorScope` and `model`, each defaulting to the caller's own. Never the agent, skills, workflow or title.
+ */
+export async function handleCreateSubtask(orgs: OrgRegistry, request: FastifyRequest, reply: FastifyReply) {
+    const caller = callerOf(request);
+    const task = caller?.task;
     const claim = callerClaimOf(request);
-    if (!claim) return bad(reply, ERROR_CODES.FORBIDDEN, SUBTASK_CALLER_MESSAGE, HTTP_FORBIDDEN);
+    if (!caller || !task || !claim) return bad(reply, ERROR_CODES.FORBIDDEN, SUBTASK_CALLER_MESSAGE, HTTP_FORBIDDEN);
+    const store = await storeFor<keyof JobActionStore | keyof SubtaskStore>(orgs, request);
+    if (!store) return noBoard(reply);
+    const raw = body(request.body);
+    const fields = subtaskFields(reply, raw);
+    if (!fields) return reply;
+    const idempotency = idempotencyOf(request, reply, 'create', { subtask: true, ...raw });
+    if (!idempotency.ok) return reply;
+
+    const resolved = await resolveSubtask(orgs, request, reply, { store, task, userId: caller.user.id, fields });
+    if (!resolved) return reply;
+    const { repo, selection, own } = resolved;
 
     const created = await guardKeyed(
         reply,
         (e) => request.log.error({ err: e }, 'subtask create failed'),
         () =>
-            store.createSubtask(command.value, caller.user.id, {
-                repo: subtaskRepo,
+            store.createSubtask(fields.command, caller.user.id, {
+                repo,
                 executor: selection.executor,
                 executorScope: selection.scope,
-                agentModel: model.value ?? own.agentModel,
+                agentModel: fields.model ?? own.agentModel,
                 idempotency: idempotency.value,
                 callerClaim: claim,
             })
     );
     if (!created.ok) return reply;
     return sendQueued(reply, created.value);
+}
+
+/** The route of a subtask's start and the worker routes of its source (`sourceRoutes`). */
+export function subtaskRoutes(app: FastifyInstance, orgs: OrgRegistry): void {
+    app.post('/api/jobs/subtasks', { bodyLimit: CONTROL_BODY_LIMIT }, (request, reply) =>
+        handleCreateSubtask(orgs, request, reply)
+    );
+    sourceRoutes(app, orgs);
 }

@@ -15,13 +15,13 @@ import type { EvidencePolicy } from '../evidence-policy.js';
 import { type RequireConnectionResult, requireConnectionRow } from './job-store-connections.js';
 import { enforceCompletionPolicy } from './job-store-evidence.js';
 import { type OutcomeTally, reportCommitted, withTally } from './job-store-outcome-tally.js';
-import { ignoresPublication, subtaskHoldsVolume } from './job-store-read-only.js';
+import { ignoresPublication, sourceChangedFragment } from './job-store-read-only.js';
 import { recordReportedSession, recordRunEnvironment, type SessionEvidence } from './job-store-provenance.js';
 import { answeredQuestionsOf } from './job-store-questions.js';
 import { fingerprintOf, missedSettle, recordReceipt, type SettleKey } from './job-store-receipts.js';
 import { stagedFingerprint } from './job-store-staged.js';
 import { exists, insertWorkflowSuccessor, runtimePatch, stopReviewsOf } from './job-store-rows.js';
-import { issueVerdictReclaim, liveVerdictReclaim, reclaimSourceOfSubtask } from './job-store-reclaim-queue.js';
+import { liveVerdictReclaim, verdictReclaimOf } from './job-store-reclaim-queue.js';
 import type {
     FailureCause,
     FailureKind,
@@ -176,10 +176,7 @@ export interface JobWorkerStore {
             failureKind?: FailureKind | null;
             /** The cause under a `gate`/`publish`/`helper` kind; absent overwrites to null. */
             failureCause?: FailureCause | null;
-            /**
-             * A subtask's answer to "did the files change" (204). Stored only on a thread that has a source, where an absent
-             * answer reads `unknown`; ignored on any other thread.
-             */
+            /** A subtask's answer to "did the files change" (204); stored only on a thread that has a source. */
             sourceChanged?: SourceChanged | null;
             /**
              * The attempt's evidence record: the tree it started from, the tree its gates assessed
@@ -432,7 +429,6 @@ function verdictPatchOf(tx: TransactionSql, result: CompleteResult) {
     // The cause under that kind (065), same overwrite rule.
     const failureCausePatch = failureCause ?? null;
     const evidencePatch = result.evidence ? tx.json(result.evidence as never) : null;
-    const sourceChangedPatch = result.sourceChanged ?? 'unknown';
     const runtimeUpdate = context === null ? tx`runtime` : tx`coalesce(runtime, '{}'::jsonb) || ${context}`;
     return {
         setupMs,
@@ -441,7 +437,6 @@ function verdictPatchOf(tx: TransactionSql, result: CompleteResult) {
         failureKindPatch,
         failureCausePatch,
         evidencePatch,
-        sourceChangedPatch,
         runtimeUpdate,
     };
 }
@@ -472,7 +467,6 @@ export async function completeInTx(
         failureKindPatch,
         failureCausePatch,
         evidencePatch,
-        sourceChangedPatch,
         runtimeUpdate,
     } = verdictPatchOf(tx, result);
     // The settle receipt's fingerprint: the whole store input, so only the identical
@@ -519,11 +513,7 @@ export async function completeInTx(
             -- The attempt's evidence record, same overwrite rule: a retry never inherits the
             -- killed attempt's tree or gate outcome.
             evidence = ${evidencePatch},
-            -- A subtask's answer (204): unknown when it sent none, never a value on a thread without a source.
-            source_changed = case when exists (
-                    select 1 from job r where r.org_id = job.org_id and r.id = job.root_job_id
-                      and r.source_root_job_id is not null
-                ) then ${sourceChangedPatch} end,
+            source_changed = ${sourceChangedFragment(tx, result.sourceChanged ?? null)},
             runtime     = ${runtimeUpdate}
         where org_id = ${orgId} and id = ${id}
           and status = 'running' and lease_token = ${leaseToken}
@@ -655,13 +645,8 @@ async function settleVerdict(
     // and acks the row, and the ack — not this verdict — stamps `worktree_reclaimed_at`, so
     // reopen never reads "tree gone" for a tree still on the volume, and a driver that dies
     // mid-removal leaves the row to the queue once its lease expires.
-    // A subtask that reads this thread's volume keeps it (204); the settle of its last run queues the reclaim.
-    const reclaimId =
-        threadDone && !(await subtaskHoldsVolume(tx, orgId, rootJobId))
-            ? await issueVerdictReclaim(tx, ctx, rootJobId, { worker: row.claimed_by, leaseToken: key.leaseToken })
-            : null;
-    // A subtask that ended frees the volume it read, when the thread it read is done and nothing else holds it (204).
-    await reclaimSourceOfSubtask(tx, orgId, rootJobId);
+    const lease = { worker: row.claimed_by, leaseToken: key.leaseToken };
+    const reclaimId = await verdictReclaimOf(tx, ctx, rootJobId, { threadDone, ...lease });
     const answer = { result: 'ok', threadDone, reclaimId } as const;
     await recordReceipt(tx, key, answer);
     return answer;

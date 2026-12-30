@@ -21,10 +21,10 @@ import {
     validateRepoField,
     validateTitleField,
     validateSkillsField,
-    validateVerdictBody,
 } from './job-field-validation.js';
 import { validateGates } from './job-gate-validation.js';
 import { bad, body } from '../helpers.js';
+import { validateVerdict } from './job-verdict-body.js';
 import { guard } from '../../error-handler.js';
 import { resolveLeasedRoute, resolveClaimRoute, resolveJobRoute } from '../route-guards.js';
 import { UUID } from '../../identifiers.js';
@@ -409,7 +409,7 @@ export async function handleConclusion(orgs: OrgRegistry, request: FastifyReques
     if (lease === null) {
         return bad(reply, ERROR_CODES.BAD_LEASE, `leaseSeconds must be an integer 1..${LEASE_SECONDS_MAX}`);
     }
-    const parsed = validateVerdictBody(fields);
+    const parsed = validateVerdict(fields);
     if (!parsed.ok) return bad(reply, parsed.code, parsed.message);
 
     const result = await guard(

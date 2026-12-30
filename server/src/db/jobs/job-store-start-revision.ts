@@ -7,7 +7,7 @@ import type { TransactionSql } from 'postgres';
 import { lockThreadRootInTx } from '../connection-bindings.js';
 import { beginRetrying } from './caller-claim.js';
 import { threadAccess } from './job-store-read-only.js';
-import { lockRunningAttempt } from './job-store-rows.js';
+import { lockRunningAttempt, tryLockRunningAttempt } from './job-store-rows.js';
 import type { JobStoreContext } from './job-store-context.js';
 
 /** `startRevision` is the commit the root holds after the call, on a read-only thread only. */
@@ -43,7 +43,7 @@ async function recordOnThread(
 ): Promise<StartRevisionResult> {
     if (!(await lockThreadRootInTx(tx, orgId, attempt.rootJobId))) return { result: 'missing' };
     // `nowait`, inside `beginRetrying`: a verdict takes the attempt's row and then waits for the root held here.
-    const row = await lockRunningAttempt(tx, orgId, attempt.id, attempt.leaseToken, { nowait: true });
+    const row = await tryLockRunningAttempt(tx, orgId, attempt.id, attempt.leaseToken);
     if ('result' in row) return row;
     const written = await tx`
         update job set start_revision = ${head}, base_revision = ${base}

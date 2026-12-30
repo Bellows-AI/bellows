@@ -401,22 +401,26 @@ export async function exists(sql: Sql | TransactionSql, orgId: string, id: strin
     return rows.length > 0;
 }
 
+/** Locks the running row the lease names: its claim_seq, or why the lease holds nothing. */
+export const lockRunningAttempt = (tx: TransactionSql, orgId: string, id: string, leaseToken: string) =>
+    lockRunning(tx, { orgId, id, leaseToken, wait: tx`` });
+
 /**
- * Locks the running row the lease names: its claim_seq, or why the lease holds nothing. `nowait`: a row in use throws its
- * raw `55P03` for `beginRetrying`, for a caller that already holds the thread's root: a verdict takes the attempt and then
- * waits for the root, so waiting for the attempt here would deadlock with it.
+ * `lockRunningAttempt` that only tries: a row in use throws its raw `55P03` for `beginRetrying`, for a caller that already
+ * holds the thread's root. A verdict takes the attempt and then waits for the root, so waiting for the attempt while
+ * holding the root would deadlock with it (204).
  */
-export async function lockRunningAttempt(
+export const tryLockRunningAttempt = (tx: TransactionSql, orgId: string, id: string, leaseToken: string) =>
+    lockRunning(tx, { orgId, id, leaseToken, wait: tx`nowait` });
+
+async function lockRunning(
     tx: TransactionSql,
-    orgId: string,
-    id: string,
-    leaseToken: string,
-    { nowait = false }: { nowait?: boolean } = {}
+    { orgId, id, leaseToken, wait }: { orgId: string; id: string; leaseToken: string; wait: Fragment }
 ): Promise<{ claim_seq: string; root_job_id: string } | { result: 'lost' | 'missing' }> {
     const [row] = await tx<{ claim_seq: string; root_job_id: string }[]>`
         select claim_seq, root_job_id from job
         where org_id = ${orgId} and id = ${id} and status = 'running' and lease_token = ${leaseToken}
-        for update ${nowait ? tx`nowait` : tx``}
+        for update ${wait}
     `;
     if (!row) return { result: (await exists(tx, orgId, id)) ? 'lost' : 'missing' };
     return row;

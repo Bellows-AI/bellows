@@ -13,25 +13,25 @@ import type { Track } from '../shutdown.js';
 export const ORCHESTRATION_WAKE_INTERVAL_MS = 5_000;
 export const PARENTS_PER_PASS = 25;
 
+/** One pass of an org's, whose failure is logged and never thrown. */
+async function tryPass(orgId: string, name: string, pass: () => Promise<unknown> | undefined): Promise<void> {
+    try {
+        await pass();
+    } catch (e) {
+        logger('orchestration').error({ orgId, err: e }, `${name} pass failed`);
+    }
+}
+
 /** One delivery pass over every org; one org's failure is logged, not thrown. */
 export function createOrchestrationWaker({ orgs }: { orgs: Pick<OrgRegistry, 'list' | 'for'> }): () => Promise<void> {
     return async () => {
         for (const org of await orgs.list()) {
             try {
                 const runtime = await orgs.for(org.id);
-                // The stop cascade first, in a try of its own: a cancellation unfinished by a restart is finished here,
-                // and a failure of it never holds back the wakes.
-                try {
-                    if (runtime?.stopCascade) await runtime.stopCascade.run();
-                } catch (e) {
-                    logger('orchestration').error({ orgId: org.id, err: e }, 'stop cascade pass failed');
-                }
-                // Then the subtasks whose asker ended, in a try of its own: a failing pass holds back no wake.
-                try {
-                    if (runtime?.askerCascade) await runtime.askerCascade.run();
-                } catch (e) {
-                    logger('orchestration').error({ orgId: org.id, err: e }, 'asker cascade pass failed');
-                }
+                // The stop cascade first, then the subtasks whose asker ended, each in a try of its own: a cancellation
+                // unfinished by a restart is finished here, and a failure of either never holds back the wakes.
+                await tryPass(org.id, 'stop cascade', () => runtime?.stopCascade?.run());
+                await tryPass(org.id, 'asker cascade', () => runtime?.askerCascade?.run());
                 if (runtime?.orchestrationWakes) await runtime.orchestrationWakes.deliver(PARENTS_PER_PASS);
             } catch (e) {
                 logger('orchestration').error({ orgId: org.id, err: e }, 'orchestration wake pass failed');

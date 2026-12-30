@@ -7,6 +7,9 @@ export interface OrchestrationLimits {
     readonly maxChildren: number;
 }
 
+/** The caps, and whether the depth is checked: a subtask counts as a child and not toward the depth (R12). */
+export type OrchestrationCheck = OrchestrationLimits & { checkDepth?: boolean };
+
 export const ORCHESTRATION_DEFAULTS: OrchestrationLimits = { maxDepth: 1, maxChildren: 10 };
 
 /** A create a task principal asked for broke a structural cap; the route answers 409 naming it. */
@@ -44,8 +47,7 @@ export async function refuseOrchestrationLimits(
     tx: TransactionSql,
     orgId: string,
     parentRootId: string,
-    limits: OrchestrationLimits,
-    { checkDepth = true }: { checkDepth?: boolean } = {}
+    limits: OrchestrationCheck
 ): Promise<void> {
     await waitAdvisoryXactLock(tx, `orchestration:children:${orgId}:${parentRootId}`);
     // A parent the retention pass stamped takes no new child. The root is locked first and the stamp read by a LATER
@@ -54,7 +56,7 @@ export async function refuseOrchestrationLimits(
     const [stamp] = await tx`select 1 from thread_expiry where org_id = ${orgId} and root_job_id = ${parentRootId}`;
     if (stamp) throw new ParentExpiringError();
     // A subtask counts as a child and not toward the depth (R12): a task a coordinator started may have its change reviewed.
-    if (checkDepth) {
+    if (limits.checkDepth !== false) {
         const [chain] = await tx<{ depth: number }[]>`
         with recursive chain (id, depth) as (
             select ${parentRootId}::uuid, 0
@@ -80,11 +82,10 @@ export async function refuseOrchestrationOf(
     tx: TransactionSql,
     orgId: string,
     parentRootId: string | undefined,
-    limits: OrchestrationLimits | undefined,
-    options?: { checkDepth?: boolean }
+    limits: OrchestrationCheck | undefined
 ): Promise<void> {
     if (parentRootId === undefined) return;
-    await refuseOrchestrationLimits(tx, orgId, parentRootId, limits ?? ORCHESTRATION_DEFAULTS, options);
+    await refuseOrchestrationLimits(tx, orgId, parentRootId, limits ?? ORCHESTRATION_DEFAULTS);
 }
 
 /** How a task stands to a caller's thread: the thread itself, started by it at any depth, or neither. */
@@ -129,3 +130,16 @@ export const subtreeRoots = (sql: Sql | TransactionSql, orgId: string, callerRoo
     )
     select id from subtree
 `;
+
+/**
+ * The subtask columns of a create (204): the thread whose volume it reads, the run that asked for it, and the caps it
+ * answers to: a subtask counts as a child and not toward the depth.
+ */
+export function subtaskColumns(
+    target: { sourceRootJobId?: string | undefined; callerClaim?: { jobId: string } | undefined },
+    orchestration: OrchestrationLimits | undefined
+) {
+    const source = target.sourceRootJobId ?? null;
+    const limits = { ...(orchestration ?? ORCHESTRATION_DEFAULTS), checkDepth: source === null };
+    return { source, askedBy: target.callerClaim?.jobId ?? null, limits };
+}

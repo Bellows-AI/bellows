@@ -21,7 +21,7 @@ export interface AskerCascadeStore {
 export const ASKED_RUNS_PER_PAGE = 50;
 export const ASKED_PAGES_PER_PASS = 20;
 /** Whose stop it is, on the run's record: nobody, as for a run the board ends by itself. */
-const NO_ACTOR = null;
+const NO_ACTOR: string | null = null;
 
 export function createAskerCascadeStore({
     sql,

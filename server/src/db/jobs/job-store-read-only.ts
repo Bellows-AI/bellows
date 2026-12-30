@@ -45,25 +45,19 @@ export const offeredAccess = (
                    and (access_root.source_root_job_id is null or ${capabilities.subtasks}::boolean)))
     )`;
 
-/** Names a read-only row this transaction claims to the trigger that refuses any other claim of one (199). */
-export async function announceReadOnlyClaim(
-    tx: TransactionSql,
-    row: { id: string; access: AgentAccess }
-): Promise<void> {
-    if (row.access !== 'write') await tx`select set_config('factory.read_only_claim', ${row.id}, true)`;
-}
-
 /**
- * Names a subtask this transaction claims to the trigger that refuses any other claim of one (204), when the driver sent
- * the capability. Set beside `announceReadOnlyClaim`: an older board makes only the read-only marker, and the database
- * refuses its claim, which rolls back and leaves the row queued.
+ * Names a read-only row this transaction claims to the trigger that refuses any other claim of one (199), and, when the
+ * driver can mount a source, to the one that refuses a claim of a subtask (204). An older board makes only the first
+ * marker, and the database refuses its claim, which rolls back and leaves the row queued.
  */
-export async function announceSubtaskClaim(
+export async function announceReadOnlyClaim(
     tx: TransactionSql,
     row: { id: string; access: AgentAccess },
     subtasks: boolean
 ): Promise<void> {
-    if (subtasks && row.access !== 'write') await tx`select set_config('factory.subtask_claim', ${row.id}, true)`;
+    if (row.access === 'write') return;
+    await tx`select set_config('factory.read_only_claim', ${row.id}, true)`;
+    if (subtasks) await tx`select set_config('factory.subtask_claim', ${row.id}, true)`;
 }
 
 /** Whether the publication a verdict reports is to be ignored: a read-only run published nothing, whatever it says. */
@@ -135,3 +129,9 @@ export async function subtaskHoldsVolume(tx: Sql | TransactionSql, orgId: string
     if (typeof row?.held !== 'boolean') throw new Error('the subtasks of the thread could not be read');
     return row.held;
 }
+
+/** The `source_changed` of a verdict (204): the answer on a thread that has a source, where none sent reads `unknown`, else null. */
+export const sourceChangedFragment = (tx: TransactionSql, answer: string | null): Fragment => tx`
+    case when exists (
+        select 1 from job r where r.org_id = job.org_id and r.id = job.root_job_id and r.source_root_job_id is not null
+    ) then ${answer ?? 'unknown'} end`;

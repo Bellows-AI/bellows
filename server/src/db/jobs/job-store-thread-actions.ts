@@ -6,7 +6,7 @@
 import { callerRootOf, onTarget, type TaskClaim } from './caller-claim.js';
 import type { JobActionStore } from './job-store-action-types.js';
 import { waitAdvisoryXactLock } from '../pool.js';
-import { refuseOrchestrationOf, type OrchestrationLimits } from './job-store-orchestration.js';
+import { refuseOrchestrationOf, subtaskColumns, type OrchestrationLimits } from './job-store-orchestration.js';
 import { replayColumns } from './job-store-replay-insert.js';
 import type { Sql, TransactionSql } from 'postgres';
 import { type DeploymentMode, OBJECTIVE_MODE, USER_SCOPE, WORKFLOW_MODE } from '@factory-ai/core/contract';
@@ -122,9 +122,8 @@ export async function insertJobInTx(
     if (deploymentMode) await refuseInactiveOrg(tx, orgId, deploymentMode);
     await refuseOverTokens(tx, orgId, tokenAllowance);
     await refuseAtQueuedCap(tx, orgId, queuedCap);
-    await refuseOrchestrationOf(tx, orgId, target.orchestratorRootJobId, ctx.orchestration, {
-        checkDepth: target.sourceRootJobId === undefined,
-    });
+    const { askedBy: askedByRun, source, limits } = subtaskColumns(target, ctx.orchestration);
+    await refuseOrchestrationOf(tx, orgId, target.orchestratorRootJobId, limits);
     // id and root_job_id are the SAME uuid, computed once in the select so the column can
     // be not null from insert — the root's root is itself (022). The workflow triple rides
     // the same insert when a workflow was named: workflow_id names what the task walks,
@@ -160,8 +159,8 @@ export async function insertJobInTx(
                    ${jsonOrNull(sql, target.agent?.snapshot)}::jsonb,
                    ${askedBy}::uuid,
                    ${askedBy}::uuid,
-                   ${target.sourceRootJobId ?? null}::uuid,
-                   ${target.callerClaim?.jobId ?? null}::uuid,
+                   ${source}::uuid,
+                   ${askedByRun}::uuid,
                    ${replayValues.isReplay},
                    ${replayValues.of}::uuid,
                    ${sql.json(replayValues.overrides as never)}::jsonb,
@@ -406,9 +405,7 @@ export async function followUpInTx(tx: TransactionSql, input: FollowUpRowInput):
                    parent.root_job_id, parent.workflow_name, parent.mode, '[]'::jsonb, '[]'::jsonb,
                    parent.agent_id, parent.agent_snapshot, ${askedBy}::uuid,
                    case when ${input.continuation === true}::boolean then parent.request_id end,
-                   -- Who asked: the caller's run; a board continuation keeps its parent's asker; a person, none.
-                   case when ${input.callerClaim?.jobId ?? null}::uuid is not null then ${input.callerClaim?.jobId ?? null}::uuid
-                        when ${input.continuation === true}::boolean then parent.asked_by_job_id end
+                   coalesce(${input.callerClaim?.jobId ?? null}::uuid, case when ${input.continuation === true}::boolean then parent.asked_by_job_id end)
             from parent, root, primary_session
             -- Eligibility is the THREAD's, as a retry's is: a finished parent whose thread
             -- still holds unfinished work, or carries a done on any member, refuses — so a repeat

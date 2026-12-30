@@ -45,6 +45,22 @@ export async function queueReclaimIfThreadDone(tx: TransactionSql, orgId: string
 }
 
 /**
+ * A verdict's reclaim order: `issueVerdictReclaim` for a done thread, unless a subtask still reads its volume (204). A verdict of
+ * a subtask's own run frees the volume it read (`reclaimSourceOfSubtask`).
+ */
+export async function verdictReclaimOf(
+    tx: TransactionSql,
+    ctx: { orgId: string },
+    rootJobId: string,
+    verdict: { threadDone: boolean; worker: string | null; leaseToken: string }
+): Promise<string | null> {
+    const held = verdict.threadDone && (await subtaskHoldsVolume(tx, ctx.orgId, rootJobId));
+    const reclaimId = verdict.threadDone && !held ? await issueVerdictReclaim(tx, ctx, rootJobId, verdict) : null;
+    await reclaimSourceOfSubtask(tx, ctx.orgId, rootJobId);
+    return reclaimId;
+}
+
+/**
  * A settle of a run of a subtask thread frees the volume it read, when nothing else holds it: the source thread's reclaim
  * is queued if that thread is done and every run of it ended, the check `markDone` made and skipped while this one ran.
  * The source thread's lock is taken, the order `markDone` uses, so the two never both miss the other (204).
