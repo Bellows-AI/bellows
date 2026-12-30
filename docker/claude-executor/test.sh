@@ -41,6 +41,8 @@ check 'npm works on its replaced packages' 'npm-ok' run --entrypoint sh "$IMAGE"
 check 'no plugin installed'    'No plugins installed' run --entrypoint claude "$IMAGE" plugin list
 check 'CLAUDE.md present'      'Agent guide'      run --entrypoint head "$IMAGE" -1 /home/node/.claude/CLAUDE.md
 check 'skills present'         'factory-fix'      run --entrypoint ls "$IMAGE" /usr/local/share/factory-skills
+# The artifact helper (factory-artifact): root-owned and executable by the tool uid, and its usage error is its own exit 2.
+check 'factory-artifact runs as the tool uid and refuses a usage error' 'exit 2' docker run --rm --user 0:0 --entrypoint sh "$IMAGE" -c 'stat -c %U /usr/local/bin/factory-artifact; setpriv --reuid=1001 --regid=1000 --clear-groups factory-artifact; echo "exit $?"'
 # The dt plugin bakes beside the built-in skills, root-owned, from its own context.
 check 'toolkit present'        '"name": "dt"' run --entrypoint cat "$IMAGE" \
     /usr/local/share/bellows-toolkit/.claude-plugin/plugin.json

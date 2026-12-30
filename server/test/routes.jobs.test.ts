@@ -615,6 +615,9 @@ function stubStore(
         async publishArtifact() {
             throw new Error('publishArtifact is not stubbed: the database suites cover it');
         },
+        async publishArtifactLeased() {
+            throw new Error('publishArtifactLeased is not stubbed: the database suites cover it');
+        },
         async waitForSettle(id, timeoutMs) {
             boom();
             stub.waits.push({ id, timeoutMs });

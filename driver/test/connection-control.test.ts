@@ -2,6 +2,7 @@ import { createServer, request as httpRequest, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { type ControlChannel, createControlChannel } from '../src/control-channel.js';
+import type { ArtifactRelay } from '../src/artifact-control.js';
 import type { ConnectionRelay } from '../src/connection-control.js';
 
 /**
@@ -17,6 +18,7 @@ let channel: ControlChannel;
 let base: string;
 let asked: string[];
 let askedTargets: (string | undefined)[];
+let published: string[];
 
 const relay: ConnectionRelay = {
     require: async (provider, target) => {
@@ -26,14 +28,23 @@ const relay: ConnectionRelay = {
     },
 };
 
+const artifactRelay: ArtifactRelay = {
+    publish: async (input) => {
+        published.push(input.name);
+        return { kind: 'published', version: { id: 'v-1', name: input.name, version: 1 } };
+    },
+};
+
 beforeEach(async () => {
     asked = [];
     askedTargets = [];
+    published = [];
     channel = createControlChannel();
     channel.open(TOKEN);
     channel.grantAgent(TOKEN, AGENT);
     channel.grantExporter(TOKEN, EXPORTER);
     channel.attachConnection(TOKEN, relay);
+    channel.attachArtifact(TOKEN, artifactRelay);
     server = createServer((request, reply) => {
         const auth = /^Bearer (.+)$/.exec(request.headers.authorization ?? '')?.[1] ?? '';
         void channel
@@ -52,10 +63,15 @@ afterEach(async () => {
     await new Promise((resolve) => server.close(resolve));
 });
 
-function call(method: string, token: string, body?: string): Promise<{ status: number; body: string }> {
+function call(
+    method: string,
+    token: string,
+    body?: string,
+    path = '/connection'
+): Promise<{ status: number; body: string }> {
     return new Promise((resolve, reject) => {
         const req = httpRequest(
-            `${base}/connection`,
+            `${base}${path}`,
             { method, headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' } },
             (res) => {
                 let text = '';
@@ -115,5 +131,44 @@ describe('POST /connection', () => {
             413
         );
         expect(asked).toEqual([]);
+    });
+});
+
+describe('POST /artifact', () => {
+    const fields = { key: 'k1', name: 'plan', mediaType: 'text/markdown', body: '# plan' };
+    const post = (token: string, body: unknown) => call('POST', token, JSON.stringify(body), '/artifact');
+
+    it("relays the agent token's document to the board and answers its version", async () => {
+        const answer = await post(AGENT, fields);
+        expect(answer.status).toBe(200);
+        expect(JSON.parse(answer.body)).toEqual({ version: { id: 'v-1', name: 'plan', version: 1 } });
+        expect(published).toEqual(['plan']);
+    });
+
+    it.each([
+        ['the supervisor', TOKEN],
+        ['the exporter', EXPORTER],
+    ])("is not a door of %s's token", async (_who, token) => {
+        expect((await post(token, fields)).status).toBe(403);
+        expect(published).toEqual([]);
+    });
+
+    it('answers 401 for a token of no attempt, 400 for a malformed body, and does not serve a GET', async () => {
+        expect((await post('unknown', fields)).status).toBe(401);
+        expect((await post(AGENT, { ...fields, key: '' })).status).toBe(400);
+        expect((await call('GET', AGENT, undefined, '/artifact')).status).toBe(404);
+        expect(published).toEqual([]);
+    });
+
+    it('answers 503 until the loop attaches a relay', async () => {
+        channel.close(TOKEN);
+        channel.open(TOKEN);
+        channel.grantAgent(TOKEN, AGENT);
+        expect((await post(AGENT, fields)).status).toBe(503);
+    });
+
+    it('takes a body of a quarter megabyte and answers 413 past the bound', async () => {
+        expect((await post(AGENT, { ...fields, body: 'x'.repeat(256 * 1024) })).status).toBe(200);
+        expect((await post(AGENT, { ...fields, body: 'x'.repeat(1024 * 1024) })).status).toBe(413);
     });
 });
