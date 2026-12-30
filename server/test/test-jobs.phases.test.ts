@@ -257,7 +257,8 @@ describe('the subtask lane phases', () => {
     it('the docker phase boots a board with MCP on a loopback URL and a gateway that names it, and puts the ordinary ones back', () => {
         const lane = read('scripts/lanes/jobs/subtasks.sh');
         expect(lane).toContain('MCP_ENABLED=true');
-        expect(lane).toContain('HOST=127.0.0.1');
+        expect(lane).toContain('ST_BOARD_HOST=127.0.0.1');
+        expect(lane).toContain('"HOST=$ST_BOARD_HOST" MCP_ENABLED=true');
         expect(lane).toContain('GATEWAY_BOARD_URL=$BASE');
         expect(lane).toMatch(/BASE="\$st_saved_base"\n\s+LANE_BOARD_ENV=\(\)\n\s+GATEWAY_EXTRA_ENV=\(\)/);
         // The board is up before the first coordinator is created.

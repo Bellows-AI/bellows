@@ -90,7 +90,7 @@ check_subtask_volume() { # check_subtask_volume <image label> <claude-code|openc
         const failed = (r) => r && r.isError === true;
         console.log(
             !(read && !read.isError && String(read.text).includes("SOURCE-MARKER")) ? "the read tool did not return the file"
-            : !failed(write) || !/EROFS|read-only file system/i.test(String(write.text)) || process.env.SOURCE_WRITTEN === "yes" ? "the write was not refused by a read-only file system, or landed"
+            : !failed(write) || !(/EROFS/.test(String(write.text)) || /read-only file system/i.test(String(write.text))) || process.env.SOURCE_WRITTEN === "yes" ? "the write was not refused by a read-only file system, or landed"
             : !failed(other) ? "a file of a directory the run was not given could be read"
             : failed(scratch) || process.env.SCRATCH_WRITTEN !== "yes" ? "the scratch could not be written"
             : "ok");
