@@ -499,6 +499,12 @@
 │       ├── /archive (POST)
 │       │   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()"]
 │       │   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
+│       │   └── -preview (GET)
+│       │       • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()"]
+│       │       • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
+│       │       -preview (HEAD)
+│       │       • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()"]
+│       │       • (onSend) ["anonymous()","fastifyCookieOnSendHandler()","headRouteOnSendHandler()"]
 │       ├── /artifacts (GET)
 │       │   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()"]
 │       │   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
