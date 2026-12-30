@@ -1,3 +1,4 @@
+import { REQUESTS_PER_PASS } from './result-pass.js';
 import { startIntervalLoop } from '../interval-loop.js';
 import { logger } from '../log.js';
 import type { ServerMetrics } from '../metrics.js';
@@ -27,6 +28,12 @@ export function createOrchestrationWaker({ orgs }: { orgs: Pick<OrgRegistry, 'li
                     logger('orchestration').error({ orgId: org.id, err: e }, 'stop cascade pass failed');
                 }
                 if (runtime?.orchestrationWakes) await runtime.orchestrationWakes.deliver(PARENTS_PER_PASS);
+                // Last, in a try of its own: the wakes delivered above may have ended the leftovers it would write.
+                try {
+                    if (runtime?.requestResults) await runtime.requestResults.finalizeLeftovers(REQUESTS_PER_PASS);
+                } catch (e) {
+                    logger('orchestration').error({ orgId: org.id, err: e }, 'request result pass failed');
+                }
             } catch (e) {
                 logger('orchestration').error({ orgId: org.id, err: e }, 'orchestration wake pass failed');
             }

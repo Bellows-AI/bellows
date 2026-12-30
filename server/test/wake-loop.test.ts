@@ -34,4 +34,20 @@ describe('the orchestration pass', () => {
         await expect(pass()).resolves.toBeUndefined();
         expect(deliver).toHaveBeenCalledOnce();
     });
+
+    it('finalizes the leftovers after the wakes, and a failure of it never throws', async () => {
+        const calls: string[] = [];
+        const finalizeLeftovers = vi.fn(async () => {
+            calls.push('results');
+            throw new Error('the read failed');
+        });
+        const pass = createOrchestrationWaker({
+            orgs: orgsOf({
+                orchestrationWakes: { deliver: async () => void calls.push('wakes') },
+                requestResults: { finalizeLeftovers },
+            }),
+        });
+        await expect(pass()).resolves.toBeUndefined();
+        expect(calls).toEqual(['wakes', 'results']);
+    });
 });

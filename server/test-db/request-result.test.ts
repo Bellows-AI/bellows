@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
+import { createRequestResultStore } from '../src/orchestration/result-pass.js';
 import { runControlMethods } from '../src/db/jobs/job-store-run-control.js';
 import { workerMethods } from '../src/db/jobs/job-store-worker.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
@@ -223,5 +224,81 @@ describe.skipIf(!process.env.DATABASE_URL)('the final result of a request — da
         await db.sql`delete from job where org_id = ${ORG} and id = ${id}`;
         expect(await resultsOf(id)).toEqual([]);
         expect(await db.sql`select 1 from result_submission where org_id = ${ORG} and job_id = ${id}`).toHaveLength(0);
+    });
+
+    describe('the pass over leftovers', () => {
+        const pass = (sql = db.sql) => createRequestResultStore({ sql, orgId: ORG });
+        const openWait = (root: string) =>
+            db.sql`
+                insert into workflow_wait (org_id, root_job_id, reason, repo, pr_number)
+                values (${ORG}, ${root}, 'review', 'acme/widgets', 7)`;
+
+        it('a cancelled wait finalizes the request', async () => {
+            const id = await request({ expected: 'result/v1' });
+            await openWait(id);
+            await settle(id, 'succeeded');
+            expect(await pass().finalizeLeftovers(10)).toEqual({ written: 0, failed: 0 });
+            expect(await resultsOf(id)).toEqual([]);
+
+            await db.sql`
+                update workflow_wait set cancelled_at = now(), terminal_reason = 'closed'
+                where org_id = ${ORG} and root_job_id = ${id}`;
+            expect(await pass().finalizeLeftovers(10)).toEqual({ written: 1, failed: 0 });
+            expect(await resultsOf(id)).toMatchObject([{ state: 'contract_error', reason: 'missing', status: 'succeeded' }]);
+        });
+
+        it('a dropped wake finalizes the request', async () => {
+            const id = await request();
+            const child = await craft({ status: 'succeeded' });
+            await db.sql`update job set orchestrator_root_job_id = ${id} where org_id = ${ORG} and id = ${child}`;
+            await db.sql`
+                insert into orchestration_wake (org_id, child_job_id, claim_seq, child_root_job_id, parent_root_job_id, status)
+                values (${ORG}, ${child}, 0, ${child}, ${id}, 'succeeded')`;
+            await settle(id, 'succeeded');
+            expect(await pass().finalizeLeftovers(10)).toEqual({ written: 0, failed: 0 });
+
+            await db.sql`update orchestration_wake set state = 'dropped', reason = 'task_done' where org_id = ${ORG}`;
+            expect(await pass().finalizeLeftovers(10)).toEqual({ written: 1, failed: 0 });
+            expect(await resultsOf(id)).toMatchObject([{ job_id: id, state: 'none' }]);
+        });
+
+        it('two replicas write one row', async () => {
+            const ids = await Promise.all(Array.from({ length: 6 }, () => request()));
+            for (const id of ids) await openWait(id);
+            for (const id of ids) await settle(id, 'failed');
+            await db.sql`update workflow_wait set cancelled_at = now() where org_id = ${ORG}`;
+
+            const [a, b] = await Promise.all([pass().finalizeLeftovers(10), pass().finalizeLeftovers(10)]);
+
+            expect(a!.failed + b!.failed).toBe(0);
+            expect(a!.written + b!.written).toBeGreaterThanOrEqual(ids.length);
+            const rows = await db.sql`select request_job_id from request_result where org_id = ${ORG}`;
+            expect(rows).toHaveLength(ids.length);
+        });
+
+        it('a failed read writes nothing', async () => {
+            const id = await request();
+            await openWait(id);
+            await settle(id, 'succeeded');
+            await db.sql`update workflow_wait set cancelled_at = now() where org_id = ${ORG}`;
+            const failing = new Proxy(db.sql, {
+                apply: () => Promise.reject(new Error('the read failed')),
+            }) as typeof db.sql;
+
+            await expect(pass(failing).finalizeLeftovers(10)).rejects.toThrow('the read failed');
+            expect(await resultsOf(id)).toEqual([]);
+        });
+
+        it('a request that cannot be answered holds no place of one that can', async () => {
+            const busy = await Promise.all(Array.from({ length: 3 }, () => request({ status: 'queued' })));
+            const ready = await request();
+            await settle(ready, 'succeeded');
+            await db.sql`delete from request_result where org_id = ${ORG}`;
+            // The older, unfinished requests come first by age; a limit of one must still reach the finished one.
+            await db.sql`update job set created_at = now() - interval '1 hour' where org_id = ${ORG} and id = any(${busy})`;
+
+            expect(await pass().finalizeLeftovers(1)).toEqual({ written: 1, failed: 0 });
+            expect(await resultsOf(ready)).toHaveLength(1);
+        });
     });
 });
