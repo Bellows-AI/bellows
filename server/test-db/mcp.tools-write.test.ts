@@ -672,7 +672,8 @@ describe.skipIf(!enabled)('what a task that starts tasks reads — database', ()
         const tools: readonly [string, (taskId: string) => Record<string, unknown>][] = [
             ['get_task', (taskId) => ({ taskId })],
             ['get_task_result', (taskId) => ({ taskId })],
-            ['wait_task', (taskId) => ({ taskId, budgetSeconds: 4 })],
+            // 5, not 4: the wait keeps 3 s back (WAIT_HEADROOM_S), and 1 s left answers `timeout` without asking the board.
+            ['wait_task', (taskId) => ({ taskId, budgetSeconds: 5 })],
         ];
         for (const [tool, args] of tools) {
             for (const id of [w.coordinator, w.child, w.sibling, w.grandchild, w.followUp]) {
@@ -709,7 +710,7 @@ describe.skipIf(!enabled)('what a task that starts tasks reads — database', ()
         for (const [tool, args] of [
             ['get_task', (taskId: string) => ({ taskId })],
             ['get_task_result', (taskId: string) => ({ taskId })],
-            ['wait_task', (taskId: string) => ({ taskId, budgetSeconds: 4 })],
+            ['wait_task', (taskId: string) => ({ taskId, budgetSeconds: 5 })],
         ] as const) {
             const own = await call(url, gwt('replay'), tool, args(replay));
             expect(own.isError, `${tool} ${JSON.stringify(own.data)}`).toBeFalsy();
@@ -795,7 +796,7 @@ describe.skipIf(!enabled)('what a task that starts tasks reads — database', ()
         for (const [tool, args] of [
             ['get_task', { taskId: w.child }],
             ['get_task_result', { taskId: w.child }],
-            ['wait_task', { taskId: w.child, budgetSeconds: 4 }],
+            ['wait_task', { taskId: w.child, budgetSeconds: 5 }],
         ] as const) {
             const failed = await call(url, gwt('coordinator'), tool, args);
             expect(failed.data, tool).toMatchObject({ outcome: 'inconclusive', reason: expect.stringMatching(/503/) });
