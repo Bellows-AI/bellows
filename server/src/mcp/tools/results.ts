@@ -30,7 +30,10 @@ export const submitResult = defineTool({
             .max(MAX_RESULT_ARTIFACTS)
             .optional()
             .describe('Ids of artifact versions your thread published or was granted; any other is refused.'),
-        data: z.record(z.string(), z.unknown()).optional().describe('Structured data for the reader, as a JSON object.'),
+        data: z
+            .record(z.string(), z.unknown())
+            .optional()
+            .describe('Structured data for the reader, as a JSON object.'),
     }),
     output: SubmittedSchema,
     run: (fields, ctx) =>

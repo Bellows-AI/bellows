@@ -103,7 +103,8 @@ export async function serveArtifact(slot: ArtifactSlot, raw: string): Promise<Ar
 function resultOf(raw: string): ResultInput | ArtifactAnswer {
     const { schema, payload } = parseJsonObject(raw) ?? {};
     if (typeof schema !== 'string' || schema === '' || schema.length > MAX_SCHEMA_CHARS) return bad('invalid schema');
-    if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) return bad('payload must be an object');
+    if (typeof payload !== 'object' || payload === null || Array.isArray(payload))
+        return bad('payload must be an object');
     return { schema, payload };
 }
 

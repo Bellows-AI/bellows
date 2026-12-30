@@ -282,7 +282,9 @@ describe.skipIf(!process.env.DATABASE_URL)('the final result of a request — da
                 update workflow_wait set cancelled_at = now(), terminal_reason = 'closed'
                 where org_id = ${ORG} and root_job_id = ${id}`;
             expect(await pass().finalizeLeftovers(10)).toEqual({ written: 1, failed: 0 });
-            expect(await resultsOf(id)).toMatchObject([{ state: 'contract_error', reason: 'missing', status: 'succeeded' }]);
+            expect(await resultsOf(id)).toMatchObject([
+                { state: 'contract_error', reason: 'missing', status: 'succeeded' },
+            ]);
         });
 
         it('a dropped wake finalizes the request', async () => {
@@ -377,9 +379,9 @@ describe.skipIf(!process.env.DATABASE_URL)('the final result of a request — da
             await store().submitResult({ claim, schema: 'result/v1', payload: { summary: 'old' } });
             await db.sql`update job set claim_seq = 2 where org_id = ${ORG} and id = ${id}`;
 
-            await expect(
-                store().submitResult({ claim, schema: 'result/v1', payload: GOOD })
-            ).rejects.toBeInstanceOf(CallerClaimError);
+            await expect(store().submitResult({ claim, schema: 'result/v1', payload: GOOD })).rejects.toBeInstanceOf(
+                CallerClaimError
+            );
             expect((await stored(id)).map((row) => row.claim_seq)).toEqual(['1']);
 
             await store().submitResult({ claim: { jobId: id, claimSeq: 2 }, schema: 'result/v1', payload: GOOD });
@@ -434,7 +436,10 @@ describe.skipIf(!process.env.DATABASE_URL)('the final result of a request — da
         });
 
         it.each([
-            ['stopped', (id: string) => db.sql`update job set cancel_requested_at = now() where org_id = ${ORG} and id = ${id}`],
+            [
+                'stopped',
+                (id: string) => db.sql`update job set cancel_requested_at = now() where org_id = ${ORG} and id = ${id}`,
+            ],
             ['settled', (id: string) => settle(id, 'succeeded')],
         ])('refuses a run that is %s', async (_, end) => {
             const { id, claim } = await running();

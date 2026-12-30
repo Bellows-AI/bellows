@@ -239,7 +239,10 @@ describe('POST /api/jobs/:id/result and POST /api/results', () => {
 
     it('refuses a body with no schema or payload before the store is asked, and a failed write as the retryable 503', async () => {
         const b = await bootWorker(async () => ({ result: 'ok', submitted }));
-        for (const bad of [{ leaseToken: TOKEN, payload: {} }, { leaseToken: TOKEN, schema: 'result/v1' }]) {
+        for (const bad of [
+            { leaseToken: TOKEN, payload: {} },
+            { leaseToken: TOKEN, schema: 'result/v1' },
+        ]) {
             expect((await submit(b, bad)).statusCode).toBe(HTTP_BAD_REQUEST);
         }
         expect(b.asks).toEqual([]);

@@ -32,7 +32,9 @@ export interface JobResultStore {
 }
 
 /** A runner's submission under its lease: what was stored, or why the lease does not hold. */
-export type LeasedSubmitResult = { result: 'ok'; submitted: SubmittedResult } | { result: 'lost' | 'missing' | 'stopping' };
+export type LeasedSubmitResult =
+    | { result: 'ok'; submitted: SubmittedResult }
+    | { result: 'lost' | 'missing' | 'stopping' };
 
 export function resultMethods(ctx: JobStoreContext): JobResultStore {
     const submit = (claim: TaskClaim, input: { schema: string; payload: unknown }) =>

@@ -12,7 +12,11 @@ const ID = '22222222-2222-4222-8222-222222222222';
 describe('validateResult: result/v1', () => {
     it('takes a summary alone, and returns it normalized with its size in bytes', () => {
         const checked = validateResult('result/v1', { summary: 'done' });
-        expect(checked).toEqual({ ok: true, payload: { summary: 'done' }, bytes: JSON.stringify({ summary: 'done' }).length });
+        expect(checked).toEqual({
+            ok: true,
+            payload: { summary: 'done' },
+            bytes: JSON.stringify({ summary: 'done' }).length,
+        });
     });
 
     it('takes a verdict, artifact ids (lowercased, each once) and data', () => {
@@ -44,7 +48,11 @@ describe('validateResult: result/v1', () => {
             'bad-artifacts',
         ],
         ['data that is no object', ['result/v1', { summary: 'x', data: [1] }], 'bad-data'],
-        ['more than the byte cap', ['result/v1', { summary: 'x', data: { t: 'y'.repeat(MAX_RESULT_BYTES) } }], 'too-large'],
+        [
+            'more than the byte cap',
+            ['result/v1', { summary: 'x', data: { t: 'y'.repeat(MAX_RESULT_BYTES) } }],
+            'too-large',
+        ],
     ] as const)('refuses %s, naming the reason', (_name, [schema, payload], reason) => {
         const checked = validateResult(schema, payload);
         expect(checked).toMatchObject({ ok: false, reason });
@@ -53,7 +61,10 @@ describe('validateResult: result/v1', () => {
 
     it('counts bytes, not characters', () => {
         const wide = 'é'.repeat(MAX_RESULT_BYTES / 2 - 5);
-        expect(validateResult('result/v1', { summary: 'x', data: { t: wide } })).toMatchObject({ ok: false, reason: 'too-large' });
+        expect(validateResult('result/v1', { summary: 'x', data: { t: wide } })).toMatchObject({
+            ok: false,
+            reason: 'too-large',
+        });
     });
 
     it('names the schemas a request may require', () => {

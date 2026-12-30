@@ -487,7 +487,9 @@ describe('a runtime connection requirement', () => {
                     expect((await submit(control, bad)).status).toBe(400);
                 }
                 expect((await serveResult(control.artifacting, 'not json')).status).toBe(400);
-                expect((await serveResult({ relay: null }, JSON.stringify({ schema: 'a', payload: {} }))).status).toBe(503);
+                expect((await serveResult({ relay: null }, JSON.stringify({ schema: 'a', payload: {} }))).status).toBe(
+                    503
+                );
                 return ok();
             });
         });

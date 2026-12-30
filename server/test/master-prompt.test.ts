@@ -625,9 +625,19 @@ describe('resolveTurnContext: a request that requires a result', () => {
     });
 
     it('is read from the claimed row’s request by claimPromptInput', () => {
-        const row = { mode: OBJECTIVE_MODE, workflow_node: null, workflow_name: null, skills: [], command: 'x', repo: 'a/b' };
-        expect(claimPromptInput({ ...row, expected_result: 'result/v1' }, null, undefined).expectedResult).toBe('result/v1');
-        expect(claimPromptInput({ ...row, expected_result: null }, null, undefined)).not.toHaveProperty('expectedResult');
+        const row = {
+            mode: OBJECTIVE.mode,
+            workflow_node: null,
+            workflow_name: null,
+            skills: [],
+            command: 'x',
+            repo: 'a/b',
+        };
+        expect(claimPromptInput({ ...row, expected_result: 'result/v1' }, null, undefined).expectedResult).toBe(
+            'result/v1'
+        );
+        expect(claimPromptInput({ ...row, expected_result: null }, null, undefined)).not.toHaveProperty(
+            'expectedResult'
+        );
     });
 });
-

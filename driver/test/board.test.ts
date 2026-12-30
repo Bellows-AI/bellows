@@ -1395,7 +1395,9 @@ describe('the runner’s result submission', () => {
     const input = { schema: 'result/v1', payload: { summary: 'done' } };
 
     it('posts the schema and payload under the lease and reads that it was kept', async () => {
-        const { calls, fetch } = recorder(() => Response.json({ schema: 'result/v1', claimSeq: 1, size: 20 }, { status: 201 }));
+        const { calls, fetch } = recorder(() =>
+            Response.json({ schema: 'result/v1', claimSeq: 1, size: 20 }, { status: 201 })
+        );
         expect(await boardOn(fetch).submitResult(job, input)).toEqual({ kind: 'submitted' });
         expect(calls[0]!.url).toBe('http://board/api/jobs/job-1/result');
         expect(calls[0]!.body).toEqual({ leaseToken: 'token-1', ...input });
@@ -1442,4 +1444,3 @@ describe('the runner’s result submission', () => {
         expect(await boardOn(older.fetch).submitResult(job, input)).toEqual({ kind: 'unsupported' });
     });
 });
-

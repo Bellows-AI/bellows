@@ -306,7 +306,11 @@ async function startDriver({
             };
             driver.calls += 1;
             if (driver.silent) return request.socket.destroy();
-            if (/^\/(publish|review|export|connection|artifact|result|tools|gate\/finish)(\/|\?|$)/.test(request.url ?? '')) {
+            if (
+                /^\/(publish|review|export|connection|artifact|result|tools|gate\/finish)(\/|\?|$)/.test(
+                    request.url ?? ''
+                )
+            ) {
                 const entry = {
                     method: request.method ?? '',
                     url: request.url ?? '',

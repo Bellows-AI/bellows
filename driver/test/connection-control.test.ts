@@ -212,4 +212,3 @@ describe('POST /result', () => {
         expect((await post(AGENT, fields)).status).toBe(503);
     });
 });
-

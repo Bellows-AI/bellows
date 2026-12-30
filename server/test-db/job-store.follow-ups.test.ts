@@ -203,7 +203,9 @@ describe.skipIf(!enabled)('follow-ups and done', () => {
             if (typeof retried === 'string') throw new Error(`createRetry refused: ${retried}`);
 
             expect(await expectedOf(retried.id)).toBe(REQUIRED);
-            const [row] = await sql<{ request_job_id: string | null }[]>`select request_job_id from job where id = ${retried.id}`;
+            const [row] = await sql<
+                { request_job_id: string | null }[]
+            >`select request_job_id from job where id = ${retried.id}`;
             expect(row!.request_job_id).toBeNull();
         });
     });

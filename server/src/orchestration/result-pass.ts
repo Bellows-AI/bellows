@@ -48,7 +48,9 @@ export function createRequestResultStore({
             const tally = { written: 0, failed: 0 };
             for (const { id } of candidates) {
                 try {
-                    const [wrote] = await sql<{ wrote: boolean }[]>`select request_result_write(${orgId}, ${id}) as wrote`;
+                    const [wrote] = await sql<
+                        { wrote: boolean }[]
+                    >`select request_result_write(${orgId}, ${id}) as wrote`;
                     if (wrote?.wrote !== true) continue;
                     tally.written += 1;
                     const [row] = await sql<{ reason: string | null }[]>`

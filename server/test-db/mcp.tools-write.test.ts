@@ -1227,4 +1227,3 @@ describe.skipIf(!enabled)('published artifact versions — database', () => {
         });
     });
 });
-

@@ -42,7 +42,9 @@ export type ResultRefusal =
     | 'bad-data'
     | 'too-large';
 
-export type ResultValidation = { ok: true; payload: ResultV1; bytes: number } | { ok: false; reason: ResultRefusal; message: string };
+export type ResultValidation =
+    | { ok: true; payload: ResultV1; bytes: number }
+    | { ok: false; reason: ResultRefusal; message: string };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const FIELDS: readonly string[] = ['verdict', 'summary', 'artifacts', 'data'];
@@ -51,38 +53,62 @@ const refuse = (reason: ResultRefusal, message: string): ResultValidation => ({ 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
     typeof value === 'object' && value !== null && !Array.isArray(value);
 
-/**
- * Whether `payload` is a `schema` result, as the agent should read it when it is not: the refusal names the first thing
- * wrong. Artifact ids come back lowercase, as PostgreSQL holds them. Whether the versions may be read is the board's.
- */
-export function validateResult(schema: string, payload: unknown): ResultValidation {
-    if (schema !== RESULT_SCHEMA_V1) return refuse('unknown-schema', `the schema ${JSON.stringify(schema)} is not one of ${RESULT_SCHEMAS.join(', ')}`);
-    if (!isRecord(payload)) return refuse('not-object', 'a result is a JSON object');
-    const unknown = Object.keys(payload).find((key) => !FIELDS.includes(key));
-    if (unknown !== undefined) return refuse('unknown-field', `${schema} has no field ${JSON.stringify(unknown)}; it has ${FIELDS.join(', ')}`);
-    const { verdict, summary, artifacts, data } = payload;
+/** The first thing wrong with a result's `artifacts`, or undefined. */
+const artifactsRefusal = (artifacts: unknown): ResultValidation | undefined => {
+    if (artifacts === undefined) return undefined;
+    const ids = Array.isArray(artifacts) ? artifacts : null;
+    if (
+        ids !== null &&
+        ids.length <= MAX_RESULT_ARTIFACTS &&
+        ids.every((id) => typeof id === 'string' && UUID.test(id))
+    ) {
+        return undefined;
+    }
+    return refuse('bad-artifacts', `artifacts is a list of at most ${MAX_RESULT_ARTIFACTS} artifact version ids`);
+};
+
+/** The first thing wrong with a result's verdict, summary, artifacts or data, or undefined. */
+function fieldsRefusal(fields: Record<string, unknown>): ResultValidation | undefined {
+    const { verdict, summary, data } = fields;
     if (verdict !== undefined && !(RESULT_VERDICTS as readonly unknown[]).includes(verdict)) {
         return refuse('bad-verdict', `verdict is one of ${RESULT_VERDICTS.join(', ')}`);
     }
     if (typeof summary !== 'string' || summary.trim() === '' || summary.length > MAX_RESULT_SUMMARY_CHARS) {
         return refuse('bad-summary', `summary is text of 1 to ${MAX_RESULT_SUMMARY_CHARS} characters`);
     }
-    if (
-        artifacts !== undefined &&
-        !(
-            Array.isArray(artifacts) &&
-            artifacts.length <= MAX_RESULT_ARTIFACTS &&
-            artifacts.every((id) => typeof id === 'string' && UUID.test(id))
-        )
-    ) {
-        return refuse('bad-artifacts', `artifacts is a list of at most ${MAX_RESULT_ARTIFACTS} artifact version ids`);
-    }
     if (data !== undefined && !isRecord(data)) return refuse('bad-data', 'data is a JSON object');
+    return artifactsRefusal(fields.artifacts);
+}
+
+/**
+ * Whether `payload` is a `schema` result, as the agent should read it when it is not: the refusal names the first thing
+ * wrong. Artifact ids come back lowercase, as PostgreSQL holds them. Whether the versions may be read is the board's.
+ */
+export function validateResult(schema: string, payload: unknown): ResultValidation {
+    if (schema !== RESULT_SCHEMA_V1) {
+        return refuse(
+            'unknown-schema',
+            `the schema ${JSON.stringify(schema)} is not one of ${RESULT_SCHEMAS.join(', ')}`
+        );
+    }
+    if (!isRecord(payload)) return refuse('not-object', 'a result is a JSON object');
+    const unknown = Object.keys(payload).find((key) => !FIELDS.includes(key));
+    if (unknown !== undefined) {
+        return refuse(
+            'unknown-field',
+            `${schema} has no field ${JSON.stringify(unknown)}; it has ${FIELDS.join(', ')}`
+        );
+    }
+    const wrong = fieldsRefusal(payload);
+    if (wrong) return wrong;
+    const { verdict, summary, artifacts, data } = payload;
     const normal: ResultV1 = {
         ...(verdict === undefined ? {} : { verdict: verdict as ResultVerdict }),
-        summary,
-        ...(artifacts === undefined ? {} : { artifacts: [...new Set((artifacts as string[]).map((id) => id.toLowerCase()))] }),
-        ...(data === undefined ? {} : { data }),
+        summary: summary as string,
+        ...(artifacts === undefined
+            ? {}
+            : { artifacts: [...new Set((artifacts as string[]).map((id) => id.toLowerCase()))] }),
+        ...(data === undefined ? {} : { data: data as Record<string, unknown> }),
     };
     const bytes = new TextEncoder().encode(JSON.stringify(normal)).length;
     if (bytes > MAX_RESULT_BYTES) return refuse('too-large', `a result is at most ${MAX_RESULT_BYTES} bytes`);

@@ -365,9 +365,13 @@ describe('the artifact helper’s second verb, `submit-result`', () => {
         expect(seen[0]!.line).toBe('POST /result');
         expect(JSON.parse(seen[0]!.body)).toEqual({ schema: 'result/v1', payload: PAYLOAD });
         // The command itself, asynchronously: this process serves the socket it dials.
-        const { stderr } = await promisify(execFile)(process.execPath, [ARTIFACT_MODULE, 'submit-result', file, '--schema', 'result/v1'], {
-            env: { ...process.env, FACTORY_CONTROL_SOCKET: socket },
-        });
+        const { stderr } = await promisify(execFile)(
+            process.execPath,
+            [ARTIFACT_MODULE, 'submit-result', file, '--schema', 'result/v1'],
+            {
+                env: { ...process.env, FACTORY_CONTROL_SOCKET: socket },
+            }
+        );
         expect(stderr).toMatch(/result submitted/);
         expect(JSON.parse(seen[1]!.body)).toEqual({ schema: 'result/v1', payload: PAYLOAD });
     });
@@ -379,7 +383,10 @@ describe('the artifact helper’s second verb, `submit-result`', () => {
             if (calls < 3) return request.socket.destroy();
             kept(request, response);
         });
-        const result = await artifact.submitResult({ file: fileOf('r.json', '{"summary":"x"}') }, { socket, deadlineMs: 5000 });
+        const result = await artifact.submitResult(
+            { file: fileOf('r.json', '{"summary":"x"}') },
+            { socket, deadlineMs: 5000 }
+        );
         expect(result).toEqual({ kind: 'submitted' });
         expect(new Set(seen.map((s) => s.body)).size).toBe(1);
         expect(seen).toHaveLength(3);
@@ -399,7 +406,9 @@ describe('the artifact helper’s second verb, `submit-result`', () => {
     it('refuses a payload over 64 KiB and a schema that is no name before it is sent', async () => {
         const { socket, seen } = await relay(kept);
         const big = fileOf('r.json', JSON.stringify({ summary: 'x'.repeat(64 * 1024) }));
-        expect(await artifact.submitResult({ file: big }, { socket, deadlineMs: 500 })).toMatchObject({ kind: 'unusable' });
+        expect(await artifact.submitResult({ file: big }, { socket, deadlineMs: 500 })).toMatchObject({
+            kind: 'unusable',
+        });
         expect(
             await artifact.submitResult({ file: fileOf('r.json', '{}'), schema: 'a b' }, { socket, deadlineMs: 500 })
         ).toMatchObject({ kind: 'unusable' });

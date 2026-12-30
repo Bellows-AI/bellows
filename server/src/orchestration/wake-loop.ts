@@ -14,26 +14,34 @@ import type { Track } from '../shutdown.js';
 export const ORCHESTRATION_WAKE_INTERVAL_MS = 5_000;
 export const PARENTS_PER_PASS = 25;
 
+type Runtime = NonNullable<Awaited<ReturnType<Pick<OrgRegistry, 'for'>['for']>>>;
+
+/** One step of an org's pass, in a try of its own: a failure is logged and never holds back the steps after it. */
+async function step(orgId: string, what: string, work: () => Promise<unknown> | undefined): Promise<void> {
+    try {
+        await work();
+    } catch (e) {
+        logger('orchestration').error({ orgId, err: e }, `${what} pass failed`);
+    }
+}
+
+/**
+ * One org's pass. The stop cascade first: a cancellation unfinished by a restart is finished here. The wakes next. The
+ * leftovers of request results last: the wakes delivered above may have ended what it would write.
+ */
+async function passOf(orgId: string, runtime: Runtime): Promise<void> {
+    await step(orgId, 'stop cascade', () => runtime.stopCascade?.run());
+    await runtime.orchestrationWakes?.deliver(PARENTS_PER_PASS);
+    await step(orgId, 'request result', () => runtime.requestResults?.finalizeLeftovers(REQUESTS_PER_PASS));
+}
+
 /** One delivery pass over every org; one org's failure is logged, not thrown. */
 export function createOrchestrationWaker({ orgs }: { orgs: Pick<OrgRegistry, 'list' | 'for'> }): () => Promise<void> {
     return async () => {
         for (const org of await orgs.list()) {
             try {
                 const runtime = await orgs.for(org.id);
-                // The stop cascade first, in a try of its own: a cancellation unfinished by a restart is finished here,
-                // and a failure of it never holds back the wakes.
-                try {
-                    if (runtime?.stopCascade) await runtime.stopCascade.run();
-                } catch (e) {
-                    logger('orchestration').error({ orgId: org.id, err: e }, 'stop cascade pass failed');
-                }
-                if (runtime?.orchestrationWakes) await runtime.orchestrationWakes.deliver(PARENTS_PER_PASS);
-                // Last, in a try of its own: the wakes delivered above may have ended the leftovers it would write.
-                try {
-                    if (runtime?.requestResults) await runtime.requestResults.finalizeLeftovers(REQUESTS_PER_PASS);
-                } catch (e) {
-                    logger('orchestration').error({ orgId: org.id, err: e }, 'request result pass failed');
-                }
+                if (runtime) await passOf(org.id, runtime);
             } catch (e) {
                 logger('orchestration').error({ orgId: org.id, err: e }, 'orchestration wake pass failed');
             }

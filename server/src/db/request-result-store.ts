@@ -95,7 +95,11 @@ interface ResultRow {
  * The result of the request whose first run is `id`: the final row, or `pending` while it is not over. Each answer is the
  * request's own, whatever came after it (a follow-up is a request of its own). A read that fails throws; it is never `pending`.
  */
-export async function readRequestResult(sql: Sql | TransactionSql, orgId: string, id: string): Promise<RequestResultRead> {
+export async function readRequestResult(
+    sql: Sql | TransactionSql,
+    orgId: string,
+    id: string
+): Promise<RequestResultRead> {
     const [run] = await sql<{ request_job_id: string | null }[]>`
         select request_job_id from job where org_id = ${orgId} and id = ${id}
     `;
@@ -106,7 +110,15 @@ export async function readRequestResult(sql: Sql | TransactionSql, orgId: string
         from request_result where org_id = ${orgId} and request_job_id = ${id}
     `;
     if (!row) {
-        const none = { jobId: null, claimSeq: null, status: null, reason: null, schema: null, payload: null, createdAt: null };
+        const none = {
+            jobId: null,
+            claimSeq: null,
+            status: null,
+            reason: null,
+            schema: null,
+            payload: null,
+            createdAt: null,
+        };
         return { result: 'ok', answer: { requestId: id, state: 'pending', ...none } };
     }
     return {

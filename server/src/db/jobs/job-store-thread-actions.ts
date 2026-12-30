@@ -22,7 +22,7 @@ import { queueReclaimIfThreadDone } from './job-store-reclaim-queue.js';
 import { recordCreateDecisionInTx, recordFollowUpDecisionInTx } from './job-store-skill-pin.js';
 import { threadRefusalOf } from './job-store-thread-refusal.js';
 import { type IdempotencyInput, keyOfCaller, replayOf, stampKey } from './job-store-idempotency.js';
-import type { EditCommandResult } from './job-store-action-types.js';
+import { editJobCommand } from './job-store-edit-command.js';
 import type { JobStatus } from './job-store-job-types.js';
 import type { JobStore } from './job-store-types.js';
 import type { JobStoreContext } from './job-store-context.js';
@@ -43,6 +43,7 @@ import { refuseInactiveOrg } from '../org-status.js';
 
 /** A workflow column's value: the JSON when a workflow was named, SQL null otherwise. */
 const jsonOrNull = (sql: Sql, value: object | undefined) => (value ? sql.json(value as never) : null);
+const orNull = <T>(value: T | null | undefined): T | null => value ?? null; // the driver refuses undefined
 
 /**
  * Refuses a create once the org queues `cap` rows (its plan's queued limit), naming `queued`. The org's creates take
@@ -162,8 +163,7 @@ export async function insertJobInTx(
                    ${replayValues.of}::uuid,
                    ${sql.json(replayValues.overrides as never)}::jsonb,
                    ${replayValues.startRevision}::text,
-                   ${replayValues.startExact}::boolean,
-                   ${target.expectedResult ?? null}::text
+                   ${replayValues.startExact}::boolean, ${orNull(target.expectedResult)}::text
             from (select gen_random_uuid() as x) s
             returning id, access
         `;
@@ -224,8 +224,7 @@ export interface FollowUpRowInput {
     callerClaim?: TaskClaim | undefined;
     /** The board continues the parent's request (an orchestration wake) instead of starting a new one. */
     continuation?: boolean | undefined;
-    /** The result schema the request this follow-up starts requires (205); never set on a continuation, which has its request's. */
-    expectedResult?: string | null | undefined;
+    expectedResult?: string | null | undefined; // the request's required result (205); a continuation has its own
 }
 
 /**
@@ -405,7 +404,7 @@ export async function followUpInTx(tx: TransactionSql, input: FollowUpRowInput):
                    parent.root_job_id, parent.workflow_name, parent.mode, '[]'::jsonb, '[]'::jsonb,
                    parent.agent_id, parent.agent_snapshot, ${askedBy}::uuid,
                    case when ${input.continuation === true}::boolean then parent.request_id end,
-                   case when ${input.continuation === true}::boolean then null else ${input.expectedResult ?? null}::text end
+                   case when ${input.continuation === true}::boolean then null else ${orNull(input.expectedResult)}::text end
             from parent, root, primary_session
             -- Eligibility is the THREAD's, as a retry's is: a finished parent whose thread
             -- still holds unfinished work, or carries a done on any member, refuses — so a repeat
@@ -510,8 +509,7 @@ async function retryInTx(tx: TransactionSql, input: RetryRowInput): Promise<Retr
             ),
             head as (
                 select id, command, repo, executor, executor_scope, agent_model, root_job_id, workflow_name, mode, agent_id, agent_snapshot,
-                       skill_pin, skill_hidden,
-                       (select f.expected_result from job f where f.org_id = job.org_id and f.id = coalesce(job.request_job_id, job.id)) as expected_result
+                       skill_pin, skill_hidden, (select f.expected_result from job f where f.org_id = job.org_id and f.id = coalesce(job.request_job_id, job.id)) as expected_result
                 from job
                 where org_id = ${orgId} and root_job_id = (select root_job_id from named)
                 order by created_at desc, id desc
@@ -536,50 +534,6 @@ async function retryInTx(tx: TransactionSql, input: RetryRowInput): Promise<Retr
     // Nothing inserted — one of the preconditions failed, and which one decides the answer
     // the route turns into a status code.
     return threadRefusalOf(tx, orgId, id);
-}
-
-/**
- * editCommand's body. One conditional UPDATE carries every precondition — queued,
- * off-graph, the caller's own task — so an edit can never land on a row a worker already holds:
- * the UPDATE takes the row's lock, and under READ COMMITTED whichever statement gets the lock
- * second re-checks its predicates against the row's newest committed version. A claim that
- * commits first turns the edit's 0-rows answer into `not_queued`; an edit that commits first is
- * what the claim's `RETURNING command` delivers. No advisory lock — this touches ONE row, and
- * the row lock is the serialization, exactly as stop's single statement already relies on it;
- * the advisory lock is the pattern for thread-wide operations (claim, remove, reopen).
- *
- * The author predicate is null-safe (`is not distinct from`): a null caller may only edit an
- * authorless row, and an authored row refuses a caller with no account. `workflow_node is null`
- * is the prompt-built discriminator: a workflow root's and a queued continuation's command are
- * interpolated prompt text, never the member's own words — there is no raw line to edit from.
- * On 0 rows, one classification read answers which precondition failed — state before author,
- * the follow-up refusal's ordering.
- */
-export async function editJobCommand(
-    ctx: JobStoreContext,
-    id: string,
-    command: string,
-    caller: string | null
-): Promise<EditCommandResult> {
-    const { sql, orgId } = ctx;
-    return sql.begin(async (tx) => {
-        const rows = await tx<{ id: string }[]>`
-            update job set command = ${command}
-            where org_id = ${orgId} and id = ${id}
-              and status = 'queued'
-              and workflow_node is null
-              and created_by is not distinct from ${caller}
-            returning id
-        `;
-        if (rows[0]) return { result: 'ok', command };
-        const [row] = await tx<{ status: JobStatus; workflow_node: string | null; created_by: string | null }[]>`
-            select status, workflow_node, created_by from job where org_id = ${orgId} and id = ${id}
-        `;
-        if (!row) return 'missing';
-        if (row.status !== 'queued') return { result: 'not_queued', status: row.status };
-        if (row.workflow_node !== null) return 'workflow';
-        return 'forbidden';
-    });
 }
 
 export async function markJobDone(

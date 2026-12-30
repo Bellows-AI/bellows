@@ -31,7 +31,11 @@ async function boot(overrides: Record<string, unknown> = {}) {
     const auth = memoryAuthStore();
     const member = auth.seedMember('test-org', 'octocat');
     const creates: CreateTarget[] = [];
-    const followUps: { artifactIds: string[] | undefined; expectedResult: string | null | undefined; fingerprint: string | undefined }[] = [];
+    const followUps: {
+        artifactIds: string[] | undefined;
+        expectedResult: string | null | undefined;
+        fingerprint: string | undefined;
+    }[] = [];
     const jobs = jobStoreSlice<JobActionStore & JobReadStore>({
         async create(_command: string, _by: string | null, target: CreateTarget) {
             creates.push(target);

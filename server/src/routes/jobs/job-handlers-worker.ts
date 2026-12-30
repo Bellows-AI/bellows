@@ -17,7 +17,6 @@ import {
     validateCommandField,
     validateExecutorField,
     validateExecutorScopeField,
-    validateExpectResultField,
     validateModelField,
     validateRepoField,
     validateTitleField,
@@ -25,6 +24,7 @@ import {
     validateVerdictBody,
 } from './job-field-validation.js';
 import { validateGates } from './job-gate-validation.js';
+import { validateExpectResultField } from './job-result-field.js';
 import { bad, body } from '../helpers.js';
 import { guard } from '../../error-handler.js';
 import { resolveLeasedRoute, resolveClaimRoute, resolveJobRoute } from '../route-guards.js';

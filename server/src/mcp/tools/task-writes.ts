@@ -1,8 +1,4 @@
-import {
-    MAX_ARTIFACT_REQUEST_BYTES,
-    MAX_ARTIFACTS_PER_REQUEST,
-    RESULT_SCHEMAS,
-} from '@factory-ai/core/contract';
+import { MAX_ARTIFACT_REQUEST_BYTES, MAX_ARTIFACTS_PER_REQUEST, RESULT_SCHEMAS } from '@factory-ai/core/contract';
 import { z } from 'zod';
 import { judge, refusal, type Tagged } from '../result.js';
 import { defineTool, DESTRUCTIVE, WRITES } from '../tool.js';

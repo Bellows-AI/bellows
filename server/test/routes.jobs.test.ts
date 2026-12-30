@@ -621,6 +621,9 @@ function stubStore(
         async submitResult() {
             throw new Error('submitResult is not stubbed: routes.artifact-versions.test.ts covers it');
         },
+        async requestResult() {
+            throw new Error('requestResult is not stubbed: routes.artifact-versions.test.ts covers it');
+        },
         async submitResultLeased() {
             throw new Error('submitResultLeased is not stubbed: routes.artifact-versions.test.ts covers it');
         },
