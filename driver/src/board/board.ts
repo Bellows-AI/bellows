@@ -870,7 +870,7 @@ export function createBoard({
         async claim(worker) {
             let response: Response;
             try {
-                response = await post('/api/jobs/claim', { worker, leaseSeconds, readOnlyRuns: true });
+                response = await post('/api/jobs/claim', { worker, leaseSeconds, readOnlyRuns: true, subtasks: true });
             } catch (e) {
                 onPoll('error');
                 throw e;
