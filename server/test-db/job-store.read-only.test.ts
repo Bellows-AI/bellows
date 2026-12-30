@@ -1357,6 +1357,38 @@ describe.skipIf(!enabled)('a subtask', () => {
             });
         }
 
+        it.each(['a follow-up', 'a retry'])(
+            '%s by a person takes the source root without waiting: it is tried again, then answers retryable',
+            async (what) => {
+                const { caller, sub } = await endedSubtask();
+                let release: () => void = () => undefined;
+                const held = new Promise<void>((resolve) => {
+                    release = resolve;
+                });
+                let locked: () => void = () => undefined;
+                const holding = new Promise<void>((resolve) => {
+                    locked = resolve;
+                });
+                // A retention pass: the source's root, held while the call is made.
+                const holder = sql.begin(async (tx) => {
+                    await tx`select 1 from job where org_id = ${ORG} and id = ${caller.id} for update`;
+                    locked();
+                    await held;
+                });
+                await holding;
+                try {
+                    const act = what === 'a retry' ? store.createRetry(sub, ALICE.id) : store.createFollowUp(sub, 'more', ALICE.id);
+                    const timeout = new Promise((resolve) => setTimeout(() => resolve('waited'), 3000));
+                    const outcome = await Promise.race([act.catch((e: unknown) => e), timeout]);
+                    expect(outcome).not.toBe('waited');
+                    expect(outcome).toMatchObject({ name: 'CallerClaimError', retryable: true });
+                } finally {
+                    release();
+                    await holder;
+                }
+            }
+        );
+
         it('a follow-up and a reclaim of the source at once: the run is refused, or the files stay', async () => {
             const { caller, sub } = await endedSubtask();
             await finish(caller);

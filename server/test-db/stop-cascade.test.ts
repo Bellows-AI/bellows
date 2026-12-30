@@ -547,6 +547,29 @@ describe.skipIf(!process.env.DATABASE_URL)('the stop cascade — database', () =
             for (const id of subs) expect((await statusOf(id)).status).toBe('stopped');
         });
 
+        it('queues the reclaim of a freed source even when the stops used up the budget', async () => {
+            const source = await craft({ status: 'succeeded', finishedMinutesAgo: 1 });
+            await db.sql`update job set done_at = now() where org_id = ${ORG} and id = ${source}`;
+            const ended = await craft({ status: 'failed', finishedMinutesAgo: 1, root: source, parent: source });
+            // A subtask that stopped without a verdict that queued the reclaim: it is over, and nothing asks for the files.
+            await insertRun({ source, asker: ended, status: 'stopped' });
+            const asked = await subtaskOf(source, ended);
+            const jobs = store();
+            const clock = { t: 0 };
+            const cascade = askerCascade({
+                passBudgetMs: 100,
+                now: () => clock.t,
+                stopBelow: async (id, by) => {
+                    clock.t += 150;
+                    return jobs.stopBelow(id, by);
+                },
+            });
+            await cascade.run();
+            expect((await statusOf(asked)).status).toBe('stopped');
+            const queued = await db.sql`select 1 from task_reclaim where org_id = ${ORG} and root_job_id = ${source}`;
+            expect(queued).toHaveLength(1);
+        });
+
         it('a slow run that fails each time does not starve the one after it', async () => {
             const source = await craft({ status: 'succeeded', finishedMinutesAgo: 1 });
             const ended = await craft({ status: 'failed', finishedMinutesAgo: 1, root: source, parent: source });

@@ -3,7 +3,7 @@
  * and reopen — and the reclaim a thread queues once its last member is done.
  */
 
-import { beginRetrying, callerRootOf, onTarget, type TaskClaim } from './caller-claim.js';
+import { beginRetrying, callerRootOf, onTarget, retryOnBusy, type TaskClaim } from './caller-claim.js';
 import type { ArchiveBelowStore, JobActionStore } from './job-store-action-types.js';
 import { waitAdvisoryXactLock } from '../pool.js';
 import { refuseCreateLimits, refuseOverBudget, type OrchestrationLimits } from './job-store-orchestration.js';
@@ -240,7 +240,9 @@ export type FollowUpRowResult = CreatedRef | 'missing' | 'task_done' | 'task_arc
 
 export async function createFollowUpRow(sql: Sql, input: FollowUpRowInput): Promise<FollowUpRowResult> {
     const { orgId, parentId, callerClaim: claim } = input;
-    return onTarget(sql, { orgId, id: parentId, claim }, (tx) => followUpInTx(tx, input));
+    const write = () => onTarget(sql, { orgId, id: parentId, claim }, (tx) => followUpInTx(tx, input));
+    // A task caller's `onTarget` tries again by itself; a person's write is tried again here, for the source's root it takes `nowait`.
+    return claim === undefined ? retryOnBusy(write) : write();
 }
 
 /**
@@ -360,7 +362,7 @@ export async function followUpInTx(tx: TransactionSql, input: FollowUpRowInput):
     const admitted = await admitThreadInsert(tx, { orgId, parentId, createdBy, admin, idem });
     if ('answer' in admitted) return admitted.answer;
     const { rootJobId } = admitted;
-    await holdSubtaskSource(tx, orgId, rootJobId, { wait: input.callerClaim === undefined });
+    await holdSubtaskSource(tx, orgId, rootJobId);
     await refuseOverBudget(tx, orgId, askedBy, input.orchestration);
     const fallback = await defaultOfExecutorlessJob(tx, orgId, { id: parentId }, createdBy);
     const rows = await tx<{ id: string }[]>`
@@ -480,7 +482,9 @@ async function replayedFor(
  */
 export async function createRetryRow(sql: Sql, input: RetryRowInput): Promise<RetryRowResult> {
     const { orgId, id, callerClaim: claim } = input;
-    return onTarget(sql, { orgId, id, claim }, (tx) => retryInTx(tx, input));
+    const write = () => onTarget(sql, { orgId, id, claim }, (tx) => retryInTx(tx, input));
+    // As `createFollowUpRow`: a person's write is tried again when the source's root is busy.
+    return claim === undefined ? retryOnBusy(write) : write();
 }
 
 /** A retry takes of a follow-up's input what they share (same meaning), the task it re-runs and the admin verdict. */
@@ -500,7 +504,7 @@ async function retryInTx(tx: TransactionSql, input: RetryRowInput): Promise<Retr
     const admin = adminActs(createdBy, input.admin);
     const admitted = await admitThreadInsert(tx, { orgId, parentId: id, createdBy, admin, idem });
     if ('answer' in admitted) return admitted.answer;
-    await holdSubtaskSource(tx, orgId, admitted.rootJobId, { wait: input.callerClaim === undefined });
+    await holdSubtaskSource(tx, orgId, admitted.rootJobId);
     await refuseOverBudget(tx, orgId, askedBy, input.orchestration);
     const fallback = await defaultOfExecutorlessJob(tx, orgId, { rootJobId: admitted.rootJobId }, createdBy);
     const rows = await tx<{ id: string; head_id: string; root_job_id: string }[]>`
