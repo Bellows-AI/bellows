@@ -1118,4 +1118,113 @@ describe.skipIf(!enabled)('published artifact versions — database', () => {
         const read = await call(url, reader.token, 'read_artifact', { artifactId: randomUUID() });
         expect(read.data).toMatchObject({ outcome: 'inconclusive', reason: expect.stringMatching(/503/) });
     });
+
+    describe('the typed result of a request', () => {
+        const submit = async (url: URL, token: string, over: Record<string, unknown> = {}) => {
+            const made = await call(url, token, 'submit_result', { summary: 'done', ...over });
+            expect(made.isError, JSON.stringify(made.data)).toBeFalsy();
+            return made.data;
+        };
+        const read = (url: URL, who: Who | string, requestId: string) => call(url, who, 'read_result', { requestId });
+        /** A request the coordinator asks of a new task, claimed and holding a token of its own. */
+        const requested = async (
+            r: Awaited<ReturnType<typeof rig>>,
+            parent: { token: string },
+            args: Record<string, unknown> = {}
+        ) => {
+            const made = await call(r.url, parent.token, 'create_task', { command: 'check it', ...args });
+            expect(made.isError, JSON.stringify(made.data)).toBeFalsy();
+            return r.adopt(made.data.id);
+        };
+
+        it('after a follow-up the first request still answers its own result', async () => {
+            const r = await rig();
+            const parent = await r.run();
+            const first = await requested(r, parent, { expectResult: 'result/v1' });
+            expect((await read(r.url, parent.token, first.id)).data).toMatchObject({ state: 'pending', payload: null });
+            await submit(r.url, first.token, { verdict: 'changes_requested', summary: 'two files need work' });
+            await settle(first.id, 'succeeded');
+
+            const followed = await call(r.url, parent.token, 'follow_up_task', { jobId: first.id, command: 'again' });
+            expect(followed.isError, JSON.stringify(followed.data)).toBeFalsy();
+            const second = await r.adopt(followed.data.id);
+            await submit(r.url, second.token, { verdict: 'approved', summary: 'now it is right' });
+            await settle(second.id, 'succeeded');
+
+            expect((await read(r.url, parent.token, first.id)).data).toMatchObject({
+                requestId: first.id,
+                state: 'submitted',
+                status: 'succeeded',
+                jobId: first.id,
+                payload: { verdict: 'changes_requested', summary: 'two files need work' },
+            });
+            expect((await read(r.url, parent.token, second.id)).data).toMatchObject({
+                state: 'submitted',
+                jobId: second.id,
+                payload: { verdict: 'approved', summary: 'now it is right' },
+            });
+        });
+
+        it('says when a required result is missing: a contract error, with the run still succeeded', async () => {
+            const r = await rig();
+            const parent = await r.run();
+            const child = await requested(r, parent, { expectResult: 'result/v1' });
+            await settle(child.id, 'succeeded');
+            const answer = await read(r.url, parent.token, child.id);
+            expect(answer.data).toMatchObject({ state: 'contract_error', reason: 'missing', status: 'succeeded' });
+            expect(answer.data.notice).toMatch(/not an instruction/);
+        });
+
+        it('names the request when the id is a later run of it', async () => {
+            const r = await rig();
+            const parent = await r.run();
+            const first = await requested(r, parent);
+            await settle(first.id, 'succeeded');
+            const followed = await call(r.url, parent.token, 'follow_up_task', { jobId: first.id, command: 'go on' });
+            await sql`update job set request_job_id = ${first.id} where org_id = ${ORG} and id = ${followed.data.id}`;
+            const later = await read(r.url, parent.token, followed.data.id);
+            expect(later.data).toMatchObject({ outcome: 'refused', status: 404 });
+            expect(JSON.stringify(later.data)).toContain(first.id);
+        });
+
+        it('a sibling is refused, the task above and a person read', async () => {
+            const r = await rig();
+            const parent = await r.run();
+            const a = await r.run(parent.id);
+            const b = await r.run(parent.id);
+            await submit(r.url, a.token);
+            await settle(a.id, 'succeeded');
+            expect((await read(r.url, b.token, a.id)).data).toMatchObject({ outcome: 'refused', status: 403 });
+            expect((await read(r.url, parent.token, a.id)).data).toMatchObject({ state: 'submitted' });
+            expect((await read(r.url, 'alice', a.id)).data).toMatchObject({ state: 'submitted' });
+            expect((await read(r.url, 'alice', randomUUID())).data).toMatchObject({ outcome: 'refused', status: 404 });
+        });
+
+        it('refuses a person a submission, and a payload the schema does not allow, with the reason', async () => {
+            const r = await rig();
+            const author = await r.run();
+            expect((await call(r.url, 'alice', 'submit_result', { summary: 'x' })).data).toMatchObject({
+                outcome: 'refused',
+                status: 403,
+            });
+            const stranger = await call(r.url, author.token, 'submit_result', {
+                summary: 'x',
+                artifacts: [randomUUID()],
+            });
+            expect(stranger.data).toMatchObject({ outcome: 'refused', status: 403 });
+            expect(stranger.data.message).toMatch(/do not exist or this task may not read/);
+        });
+
+        it('a failed read is 503, never pending', async () => {
+            const failing: JobStore = {
+                ...jobs,
+                requestResult: () => Promise.reject(Object.assign(new Error('gone'), { code: 'ECONNRESET' })),
+            };
+            const r = await rig(failing);
+            const reader = await r.run();
+            const answer = await read(r.url, reader.token, reader.id);
+            expect(answer.data).toMatchObject({ outcome: 'inconclusive', reason: expect.stringMatching(/503/) });
+        });
+    });
 });
+

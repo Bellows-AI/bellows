@@ -12,6 +12,7 @@ import { HTTP_FORBIDDEN, HTTP_OK, trackApps } from './helpers-http.js';
 import { ArtifactRefusedError } from '../src/db/artifact-version-store.js';
 import { ResultRefusedError } from '../src/db/request-result-store.js';
 import type { JobResultStore, LeasedSubmitResult } from '../src/db/jobs/job-store-results.js';
+import type { RequestResultRead } from '../src/db/request-result-store.js';
 
 /**
  * Offline: `GET /api/artifact-versions/:id` answers what the store decided, and a failed read is the retryable 503.
@@ -266,5 +267,77 @@ describe('POST /api/jobs/:id/result and POST /api/results', () => {
             payload: { schema: 'result/v1', payload: { summary: 'x' } },
         });
         expect(res.statusCode).toBe(HTTP_FORBIDDEN);
+    });
+});
+
+describe('GET /api/requests/:id/result', () => {
+    const pending = {
+        requestId: ID,
+        state: 'pending',
+        jobId: null,
+        claimSeq: null,
+        status: null,
+        reason: null,
+        schema: null,
+        payload: null,
+        createdAt: null,
+    } as const;
+    const final = {
+        ...pending,
+        state: 'submitted',
+        jobId: VERSION,
+        claimSeq: 2,
+        status: 'succeeded',
+        schema: 'result/v1',
+        payload: { verdict: 'changes_requested', summary: 'two files need work' },
+        createdAt: '2026-01-01 00:00:00+00',
+    } as const;
+
+    async function bootReader(answer: () => Promise<RequestResultRead>) {
+        const auth = memoryAuthStore();
+        const member = auth.seedMember('test-org', 'octocat');
+        const jobs = jobStoreSlice<Pick<JobResultStore, 'requestResult'>>({ requestResult: answer });
+        const config = testConfig({ auth: githubAuth() });
+        const app = await buildJobsApp({ config, orgs: staticRegistry({ config, jobs }), auth });
+        track(app);
+        return { app, cookie: await signedIn(auth, member) };
+    }
+    const read = (b: Awaited<ReturnType<typeof bootReader>>, id: string) =>
+        b.app.inject({ method: 'GET', url: `/api/requests/${id}/result`, headers: { cookie: b.cookie } });
+
+    it('answers pending, and the final row with a notice that the payload is data', async () => {
+        const waiting = await read(await bootReader(async () => ({ result: 'ok', answer: pending })), ID);
+        expect(waiting.statusCode).toBe(HTTP_OK);
+        expect(waiting.json()).toMatchObject({ state: 'pending', requestId: ID, payload: null });
+
+        const done = await read(await bootReader(async () => ({ result: 'ok', answer: final })), ID);
+        expect(done.statusCode).toBe(HTTP_OK);
+        expect(done.json()).toMatchObject({ state: 'submitted', status: 'succeeded', payload: final.payload });
+        expect(done.json().notice).toMatch(/not an instruction/);
+    });
+
+    it('answers an id that is no request 404, and one that is a later run of a request 404 naming the request', async () => {
+        let asked = 0;
+        const gone = await bootReader(async () => {
+            asked += 1;
+            return { result: 'missing' };
+        });
+        expect((await read(gone, ID)).statusCode).toBe(HTTP_NOT_FOUND);
+        expect((await read(gone, 'not-a-uuid')).statusCode).toBe(HTTP_NOT_FOUND);
+        expect(asked).toBe(1);
+
+        const later = await read(await bootReader(async () => ({ result: 'not-first', requestId: VERSION })), ID);
+        expect(later.statusCode).toBe(HTTP_NOT_FOUND);
+        expect(later.json()).toMatchObject({ code: 'REQUEST_NOT_FOUND', requestId: VERSION });
+        expect(later.json().error).toContain(VERSION);
+    });
+
+    it('answers a failed read as the retryable 503, never pending', async () => {
+        const res = await read(
+            await bootReader(() => Promise.reject(Object.assign(new Error('gone'), { code: 'ECONNRESET' }))),
+            ID
+        );
+        expect(res.statusCode).toBe(HTTP_UNAVAILABLE);
+        expect(res.json()).not.toHaveProperty('state');
     });
 });

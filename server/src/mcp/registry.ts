@@ -15,7 +15,7 @@ import { listExecutors, listRepos } from './tools/discovery.js';
 import { listJobStreams, readJobLog } from './tools/logs.js';
 import { preflightTask } from './tools/preflight.js';
 import { investigateJob, jobActivity, listQuestions } from './tools/runs.js';
-import { submitResult } from './tools/results.js';
+import { readResult, submitResult } from './tools/results.js';
 import { listSkills } from './tools/skills.js';
 import { listJobs, listTasks } from './tools/tasks.js';
 import { getTask, getTaskResult } from './tools/task-detail.js';
@@ -46,6 +46,7 @@ export const TOOLS: readonly Tool[] = [
     createAttachmentUpload,
     publishArtifact,
     readArtifact,
+    readResult,
     submitResult,
     listAgents,
     invokeAgent,
@@ -136,6 +137,7 @@ export const ORCHESTRATION_TOOL_NAMES: readonly string[] = [
     'stop_task',
     'publish_artifact',
     'read_artifact',
+    'read_result',
     'submit_result',
 ];
 

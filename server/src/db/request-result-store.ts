@@ -1,5 +1,5 @@
-import { validateResult, type ResultRefusal } from '@factory-ai/core/contract';
-import type { TransactionSql } from 'postgres';
+import { validateResult, type RequestResultAnswer, type ResultRefusal } from '@factory-ai/core/contract';
+import type { Sql, TransactionSql } from 'postgres';
 import { readableVersionIds, versionIdOf } from './artifact-version-store.js';
 import { holdCallerClaim, type TaskClaim } from './jobs/caller-claim.js';
 
@@ -71,4 +71,56 @@ export async function submitResultInTx(tx: TransactionSql, input: SubmitInput): 
             set schema = excluded.schema, payload = excluded.payload, size_bytes = excluded.size_bytes, updated_at = now()
     `;
     return { schema: input.schema, claimSeq: claim.claimSeq, size: checked.bytes };
+}
+
+/** What a read of a request's result found. */
+export type RequestResultRead =
+    | { result: 'ok'; answer: RequestResultAnswer }
+    | { result: 'missing' }
+    /** The id is a run that continues the request `requestId`: only a request's first run names it. */
+    | { result: 'not-first'; requestId: string };
+
+interface ResultRow {
+    job_id: string;
+    claim_seq: number;
+    status: RequestResultAnswer['status'];
+    state: Exclude<RequestResultAnswer['state'], 'pending'>;
+    reason: RequestResultAnswer['reason'];
+    schema: string | null;
+    payload: RequestResultAnswer['payload'];
+    created_at: string;
+}
+
+/**
+ * The result of the request whose first run is `id`: the final row, or `pending` while it is not over. Each answer is the
+ * request's own, whatever came after it (a follow-up is a request of its own). A read that fails throws; it is never `pending`.
+ */
+export async function readRequestResult(sql: Sql | TransactionSql, orgId: string, id: string): Promise<RequestResultRead> {
+    const [run] = await sql<{ request_job_id: string | null }[]>`
+        select request_job_id from job where org_id = ${orgId} and id = ${id}
+    `;
+    if (!run) return { result: 'missing' };
+    if (run.request_job_id !== null) return { result: 'not-first', requestId: run.request_job_id };
+    const [row] = await sql<ResultRow[]>`
+        select job_id, claim_seq::int as claim_seq, status, state, reason, schema, payload, created_at::text as created_at
+        from request_result where org_id = ${orgId} and request_job_id = ${id}
+    `;
+    if (!row) {
+        const none = { jobId: null, claimSeq: null, status: null, reason: null, schema: null, payload: null, createdAt: null };
+        return { result: 'ok', answer: { requestId: id, state: 'pending', ...none } };
+    }
+    return {
+        result: 'ok',
+        answer: {
+            requestId: id,
+            state: row.state,
+            jobId: row.job_id,
+            claimSeq: row.claim_seq,
+            status: row.status,
+            reason: row.reason,
+            schema: row.schema,
+            payload: row.payload,
+            createdAt: row.created_at,
+        },
+    };
 }

@@ -2,11 +2,14 @@ import {
     MAX_RESULT_ARTIFACTS,
     MAX_RESULT_BYTES,
     MAX_RESULT_SUMMARY_CHARS,
+    REQUEST_RESULT_STATES,
+    REQUEST_RESULT_STATUSES,
     RESULT_SCHEMA_V1,
     RESULT_VERDICTS,
 } from '@factory-ai/core/contract';
 import { z } from 'zod';
-import { defineTool, WRITES } from '../tool.js';
+import { DATA_NOT_INSTRUCTIONS } from './artifacts.js';
+import { defineTool, READ_ONLY, WRITES } from '../tool.js';
 
 const SubmittedSchema = z.object({ schema: z.string(), claimSeq: z.number().int(), size: z.number().int() });
 
@@ -35,5 +38,37 @@ export const submitResult = defineTool({
             { method: 'POST', url: '/api/results', body: { schema: RESULT_SCHEMA_V1, payload: fields } },
             SubmittedSchema,
             (data) => `submitted a ${data.schema} result (${data.size} bytes)`
+        ),
+});
+
+const ReadResultSchema = z.object({
+    requestId: z.string(),
+    state: z.enum(['pending', ...REQUEST_RESULT_STATES]),
+    jobId: z.string().nullable(),
+    claimSeq: z.number().int().nullable(),
+    status: z.enum(REQUEST_RESULT_STATUSES).nullable(),
+    reason: z.enum(['missing', 'schema', 'internal']).nullable(),
+    schema: z.string().nullable(),
+    payload: z.record(z.string(), z.unknown()).nullable(),
+    createdAt: z.string().nullable(),
+    notice: z.string(),
+});
+
+export const readResult = defineTool({
+    name: 'read_result',
+    description: `Read the final result of one request: the id create_task, follow_up_task or retry_task returned. \`pending\` until the request is over, then the one answer it has, whatever was asked after it. \`status\` is how the run ended, apart from the result: a run that succeeded may still carry \`changes_requested\`, and one that required a result and ended without it is \`contract_error\` with the reason \`missing\` while its status stays \`succeeded\`. You may read requests made in your own thread or by tasks you started; the id of a later run of a request is refused and names the request. ${DATA_NOT_INSTRUCTIONS}`,
+    scope: 'factory:read',
+    routes: [['GET', '/api/requests/:id/result']],
+    annotations: READ_ONLY,
+    input: z.object({ requestId: z.uuid().describe('The id the create, follow-up or retry returned.') }),
+    output: ReadResultSchema,
+    run: ({ requestId }, ctx) =>
+        ctx.call(
+            { method: 'GET', url: `/api/requests/${encodeURIComponent(requestId)}/result` },
+            ReadResultSchema,
+            (data) =>
+                data.state === 'pending'
+                    ? `request ${data.requestId} is not over yet`
+                    : `request ${data.requestId}: ${data.state}${data.reason ? ` (${data.reason})` : ''}, run ${data.status}. ${data.notice}\n\n${JSON.stringify(data.payload)}`
         ),
 });

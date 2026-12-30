@@ -1,4 +1,10 @@
-import { ResultRefusedError, submitResultInTx, type SubmittedResult } from '../request-result-store.js';
+import {
+    readRequestResult,
+    type RequestResultRead,
+    ResultRefusedError,
+    submitResultInTx,
+    type SubmittedResult,
+} from '../request-result-store.js';
 import { beginRetrying, CallerClaimError, type TaskClaim } from './caller-claim.js';
 import { leasedRunState } from './job-store-artifacts.js';
 import type { JobStoreContext } from './job-store-context.js';
@@ -20,6 +26,9 @@ export interface JobResultStore {
         leaseToken: string,
         input: { schema: string; payload: unknown }
     ): Promise<LeasedSubmitResult>;
+
+    /** The result of the request whose first run is `id` (`pending`, or the final row); a read that fails throws, never `pending`. */
+    requestResult(id: string): Promise<RequestResultRead>;
 }
 
 /** A runner's submission under its lease: what was stored, or why the lease does not hold. */
@@ -31,6 +40,8 @@ export function resultMethods(ctx: JobStoreContext): JobResultStore {
         beginRetrying(ctx.sql, (tx) => submitResultInTx(tx, { ...input, orgId: ctx.orgId, claim }));
     return {
         submitResult: ({ claim, ...input }) => submit(claim, input),
+
+        requestResult: (id) => readRequestResult(ctx.sql, ctx.orgId, id),
 
         async submitResultLeased(id, leaseToken, input) {
             const first = await leasedRunState(ctx, id, leaseToken);
