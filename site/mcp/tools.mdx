@@ -67,6 +67,8 @@ A task that starts tasks can read only its own thread and the tasks it started, 
 
 Such a task can use `create_task`, `follow_up_task`, `retry_task` and `stop_task`. It can follow up, retry and stop only the tasks it started, and the tasks those started. Every other task of the organization is refused with `FORBIDDEN`, its own included.
 
+An administrator can turn this off for the organization under **Settings → Organization → Variables** ([Task delegation](/guides/organization#task-delegation)). While it is off, every call such a task makes to Bellows is refused with `403` and the code `DELEGATION_DISABLED`. If Bellows cannot read the setting, the call is answered `503` and can be sent again.
+
 <Warning>
   Destructive tools (`stop_task`, `archive_task`) do nothing unless you pass `confirm: true`. Without it, the tool tells you what it would do.
 </Warning>

@@ -71,7 +71,8 @@ async function boot(
                 },
             };
         }
-        if (token === 'gwt_REPO') return { ok: false, reason: 'forbidden', message: 'No board for this task' };
+        if (token === 'gwt_REPO')
+            return { ok: false, reason: 'forbidden', message: 'No board for this task', code: 'FORBIDDEN' };
         if (token === 'gwt_WAIT') return { ok: false, reason: 'pending' };
         return TASK_REPLY;
     };
@@ -187,6 +188,7 @@ const attempt = (over: Partial<GatewayAttempt>): Awaited<ReturnType<AttemptOfGat
     review: false,
     isReplay: false,
     readOnlyRun: false,
+    delegation: true,
     agent: false,
     ...over,
 });
@@ -200,6 +202,7 @@ const RUNS: Record<string, Awaited<ReturnType<AttemptOfGatewayToken>>> = {
     replay_review: attempt({ review: true, isReplay: true }),
     agent: attempt({ agent: true }),
     read_only: attempt({ readOnlyRun: true }),
+    delegation_off: attempt({ delegation: false }),
     agent_replay: attempt({ agent: true, isReplay: true }),
     agent_with_repo: attempt({ agent: true, repo: 'acme/web', rootRepo: 'acme/web' }),
     task: attempt({ repo: 'acme/web', rootRepo: 'acme/web' }),
@@ -238,6 +241,18 @@ describe('which run may use the board, through the gateway and the board', () =>
             closers.push(() => client.close());
             return client;
         };
+        const bodyOf = async (kind: string, door: keyof typeof doors) => {
+            const reply = await fetch(doors[door], {
+                method: 'POST',
+                headers: {
+                    'content-type': 'application/json',
+                    accept: 'application/json, text/event-stream',
+                    ...bearer(tokenOf(kind)),
+                },
+                body: JSON.stringify(initialize),
+            });
+            return (await reply.json()) as { code?: string; retryable?: boolean; error?: string };
+        };
         const statusOf = async (kind: string, door: keyof typeof doors) => {
             const reply = await fetch(doors[door], {
                 method: 'POST',
@@ -251,7 +266,7 @@ describe('which run may use the board, through the gateway and the board', () =>
             await reply.text();
             return reply.status;
         };
-        return { connect, statusOf };
+        return { connect, statusOf, bodyOf };
     }
     const namesOf = async (client: Client) => (await client.listTools()).tools.map((tool) => tool.name).sort();
 
@@ -264,6 +279,7 @@ describe('which run may use the board, through the gateway and the board', () =>
         ['agent_replay', HTTP_FORBIDDEN],
         ['agent_with_repo', HTTP_FORBIDDEN],
         ['read_only', HTTP_FORBIDDEN],
+        ['delegation_off', HTTP_FORBIDDEN],
         ['task', HTTP_FORBIDDEN],
         ['ended', HTTP_UNAUTHORIZED],
         ['moving', HTTP_SERVICE_UNAVAILABLE],
@@ -272,6 +288,21 @@ describe('which run may use the board, through the gateway and the board', () =>
         const { statusOf } = await runner();
         expect([await statusOf(kind, 'gateway'), await statusOf(kind, 'board')]).toEqual([status, status]);
     });
+
+    it.each(['gateway', 'board'] as const)('names the setting when delegation is off, at the %s', async (door) => {
+        const { bodyOf } = await runner();
+        const body = await bodyOf('delegation_off', door);
+        expect(body.code).toBe('DELEGATION_DISABLED');
+        expect(body.error).toMatch(/Settings/);
+    });
+
+    it.each(['gateway', 'board'] as const)(
+        'answers a failed setting read UNAVAILABLE (503), never a refusal, at the %s',
+        async (door) => {
+            const { bodyOf } = await runner();
+            expect(await bodyOf('unreadable', door)).toMatchObject({ code: 'UNAVAILABLE' });
+        }
+    );
 
     it('offers a coordinator reads and writes, and a replay only reads', async () => {
         const { connect } = await runner();
