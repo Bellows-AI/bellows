@@ -3,7 +3,7 @@
  * and reopen — and the reclaim a thread queues once its last member is done.
  */
 
-import { callerRootOf, onTarget, type TaskClaim } from './caller-claim.js';
+import { beginRetrying, callerRootOf, onTarget, type TaskClaim } from './caller-claim.js';
 import type { JobActionStore } from './job-store-action-types.js';
 import { waitAdvisoryXactLock } from '../pool.js';
 import { refuseOrchestrationOf, type OrchestrationLimits } from './job-store-orchestration.js';
@@ -16,8 +16,9 @@ import { cancelWaitsWithEvent, insertAdminActionEvent } from './job-store-admin-
 import { addFollowUpBindings, bindOnCreate } from './job-store-connections.js';
 import { bindAttachmentsInTx, revokeThreadAttachmentsInTx } from './job-store-attachments.js';
 import * as grants from '../artifact-grant-store.js';
-import { exists, hasRunningMember, stopReviewsOf, stopRows, workspacePathFor } from './job-store-rows.js';
+import { exists, hasRunningMember, workspacePathFor } from './job-store-rows.js';
 import { stopJob } from './job-store-run-control.js';
+import { archiveLockedThreadInTx, recordArchiveAct, unarchiveLockedThreadInTx } from './job-store-archive.js';
 import { queueReclaimIfThreadDone } from './job-store-reclaim-queue.js';
 import { recordCreateDecisionInTx, recordFollowUpDecisionInTx } from './job-store-skill-pin.js';
 import { threadRefusalOf } from './job-store-thread-refusal.js';
@@ -614,18 +615,18 @@ export async function markJobDone(
 
 /**
  * The user's archive: the thread leaves the active list and stays readable. A live member is stopped first (the
- * stop the Stop button does, its reviews included — a running one settles on its next heartbeat), then the stamp
- * lands on every member under the thread's root row and lock, so a follow-up racing it is refused one way or the
- * other. First writer wins like done's stamp, which makes a repeat idempotent. The thread's open PR wait is
- * cancelled: nothing may wake an archived thread. No worktree reclaim is queued — archive is orthogonal to Done,
- * and an unarchive returns the thread to the bucket it left.
+ * stop the Stop button does, its reviews included — a running one settles on its next heartbeat), then, under the
+ * thread's root row and lock, the stamp lands on every member, so a follow-up racing it is refused one way or the
+ * other, and the act and the stop fence are recorded (`archiveLockedThreadInTx`). First writer wins like done's stamp,
+ * which makes a repeat idempotent. The thread's open PR wait is cancelled: nothing may wake an archived thread. No
+ * worktree reclaim is queued — archive is orthogonal to Done, and an unarchive returns the thread to the bucket it left.
  */
 export async function archiveJobThread(
     ctx: JobStoreContext,
     id: string,
     archivedBy: string | null
 ): ReturnType<JobStore['archiveThread']> {
-    const { sql, orgId, prs } = ctx;
+    const { sql, orgId } = ctx;
     const [named] = await sql<{ root_job_id: string }[]>`
         select root_job_id from job where org_id = ${orgId} and id = ${id}
     `;
@@ -636,41 +637,32 @@ export async function archiveJobThread(
           and status in ('queued', 'running')
     `;
     for (const member of live) await stopJob(ctx, member.id, archivedBy);
-    return sql.begin(async (tx) => {
+    // Retried while a live row is busy: a settle holds its row and waits for the root, so this one lets go of the root.
+    return beginRetrying(sql, async (tx) => {
         const rootJobId = await lockThreadOf(tx, orgId, id);
         if (!rootJobId) return 'missing';
-        // Stop again under the lock every writer of this thread takes: a follow-up or retry that committed after the
-        // stop phase above must not survive the stamp as a queued row the driver would claim.
-        const stop = { orgId, wallTick: ctx.wallTick, stoppedBy: archivedBy };
-        const stopped = await stopRows(tx, {
-            ...stop,
-            where: tx`root_job_id = ${rootJobId} and review_of is null`,
-        });
-        await stopReviewsOf(
-            tx,
-            stop,
-            stopped.map((row) => row.id)
-        );
-        await tx`
-            update job set archived_at = coalesce(archived_at, now()), archived_by = coalesce(archived_by, ${archivedBy})
-            where org_id = ${orgId} and root_job_id = ${rootJobId}
-        `;
-        if (prs) await prs.cancelWaitsForRoot(rootJobId, 'task archived', tx);
+        await archiveLockedThreadInTx(tx, ctx, rootJobId, { archivedBy, from: null });
         return { result: 'ok', rootJobId };
     });
 }
 
-/** Archive's inverse: clears the stamp on every member, so the thread is in the bucket it left and takes work again. */
-export async function unarchiveJobThread(ctx: JobStoreContext, id: string): ReturnType<JobStore['unarchiveThread']> {
+/**
+ * Archive's inverse: clears the stamp on every member, so the thread is in the bucket it left and takes work again, and
+ * records the act the cascade carries to what was archived with it. It starts no run: the stop fence stays and covers
+ * only the runs older than it.
+ */
+export async function unarchiveJobThread(
+    ctx: JobStoreContext,
+    id: string,
+    actedBy: string | null
+): ReturnType<JobStore['unarchiveThread']> {
     const { sql, orgId } = ctx;
     return sql.begin(async (tx) => {
         const rootJobId = await lockThreadOf(tx, orgId, id);
         if (!rootJobId) return 'missing';
         if (!(await threadArchivedInTx(tx, orgId, rootJobId))) return 'not_archived';
-        await tx`
-            update job set archived_at = null, archived_by = null
-            where org_id = ${orgId} and root_job_id = ${rootJobId}
-        `;
+        await unarchiveLockedThreadInTx(tx, orgId, rootJobId);
+        await recordArchiveAct(tx, { orgId, rootJobId, archived: false, actedBy });
         return { result: 'ok' };
     });
 }
@@ -1028,8 +1020,8 @@ export function threadActionMethods(
             return archiveJobThread(ctx, id, archivedBy);
         },
 
-        async unarchiveThread(id) {
-            return unarchiveJobThread(ctx, id);
+        async unarchiveThread(id, unarchivedBy) {
+            return unarchiveJobThread(ctx, id, unarchivedBy);
         },
 
         async removeThread(id, removedBy) {

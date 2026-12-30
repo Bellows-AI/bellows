@@ -241,12 +241,16 @@ export interface JobActionStore {
      * and attachments stay readable. Every live member is stopped first (the stop a Stop does), then the stamp lands
      * on the whole thread; the thread's open PR wait is cancelled. Idempotent.
      * An archived thread takes no follow-up or retry until `unarchiveThread`, and plan retention skips it.
-     * `archivedBy` is the authenticated caller's id, passed by the route.
+     * `archivedBy` is the authenticated caller's id, passed by the route. The archive also records the person's act and the
+     * stop fence, always, for the tasks below the thread (`task_archive`, 207).
      */
     archiveThread(id: string, archivedBy: string | null): Promise<ArchiveResult>;
 
-    /** Archive's inverse: the thread returns to the bucket it left. `not_archived` for a thread no one archived. */
-    unarchiveThread(id: string): Promise<UnarchiveResult>;
+    /**
+     * Archive's inverse: the thread returns to the bucket it left, and the act is recorded for the tasks that were
+     * archived with it. No run starts again. `not_archived` for a thread no one archived.
+     */
+    unarchiveThread(id: string, unarchivedBy: string | null): Promise<UnarchiveResult>;
 
     /**
      * Deletes the WHOLE thread — the root and every follow-up — in one

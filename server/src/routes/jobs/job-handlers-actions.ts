@@ -268,7 +268,7 @@ export async function handleUnarchive(orgs: OrgRegistry, request: FastifyRequest
     const result = await guard(
         reply,
         (e) => request.log.error({ err: e }, 'job unarchive failed'),
-        () => store.unarchiveThread(id)
+        () => store.unarchiveThread(id, callerOf(request)?.user.id ?? null)
     );
     if (!result.ok) return reply;
     if (result.value === 'missing') return notFoundJob(reply);

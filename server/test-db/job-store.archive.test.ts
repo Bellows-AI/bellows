@@ -103,7 +103,7 @@ describe.skipIf(!enabled)('archiving a task', () => {
         expect(await store.createFollowUp(id, 'again', AUTHOR)).toBe('task_archived');
         expect(await store.createRetry(id, AUTHOR)).toBe('task_archived');
 
-        expect(await store.unarchiveThread(id)).toEqual({ result: 'ok' });
+        expect(await store.unarchiveThread(id, AUTHOR)).toEqual({ result: 'ok' });
         expect(await store.createFollowUp(id, 'again', AUTHOR)).toMatchObject({ id: expect.any(String) });
     });
 });
@@ -115,8 +115,8 @@ describe.skipIf(!enabled)('unarchiving a task', () => {
         await store.archiveThread(review, AUTHOR);
         await store.archiveThread(past, AUTHOR);
 
-        await store.unarchiveThread(review);
-        await store.unarchiveThread(past);
+        await store.unarchiveThread(review, AUTHOR);
+        await store.unarchiveThread(past, AUTHOR);
 
         expect(await idsIn('review')).toContain(review);
         expect(await idsIn('past')).toContain(past);
@@ -126,7 +126,75 @@ describe.skipIf(!enabled)('unarchiving a task', () => {
 
     it('refuses a task that is not archived, and an unknown one', async () => {
         const id = await finished();
-        expect(await store.unarchiveThread(id)).toBe('not_archived');
-        expect(await store.unarchiveThread(randomUUID())).toBe('missing');
+        expect(await store.unarchiveThread(id, AUTHOR)).toBe('not_archived');
+        expect(await store.unarchiveThread(randomUUID(), AUTHOR)).toBe('missing');
+    });
+});
+
+const actOf = async (root: string) =>
+    (
+        await sql<{ archived: boolean; acted_by: string | null; revision: string }[]>`
+            select archived, acted_by, revision::text from task_archive where org_id = ${ORG} and root_job_id = ${root}`
+    )[0];
+const fenceOf = async (root: string) =>
+    (
+        await sql<{ stopped_by: string | null }[]>`
+        select stopped_by from task_stop where org_id = ${ORG} and root_job_id = ${root}`
+    )[0];
+
+describe.skipIf(!enabled)('the act of a person on a task', () => {
+    it('archiving a finished task records the act and the stop fence', async () => {
+        const id = await finished();
+
+        await store.archiveThread(id, AUTHOR);
+
+        expect(await actOf(id)).toMatchObject({ archived: true, acted_by: AUTHOR, revision: '1' });
+        expect(await fenceOf(id)).toMatchObject({ stopped_by: AUTHOR });
+        const [root] = await sql<{ archived_from: string | null; archive_settled_at: Date | null }[]>`
+            select archived_from, archive_settled_at from job where id = ${id}`;
+        expect(root).toMatchObject({ archived_from: null, archive_settled_at: expect.any(Date) });
+    });
+
+    it('a repeat records one act', async () => {
+        const id = await finished();
+        await store.archiveThread(id, AUTHOR);
+        const first = await sql<{ acted_at: Date }[]>`select acted_at from task_archive where root_job_id = ${id}`;
+
+        await store.archiveThread(id, AUTHOR);
+
+        expect(await actOf(id)).toMatchObject({ revision: '1' });
+        const again = await sql<{ acted_at: Date }[]>`select acted_at from task_archive where root_job_id = ${id}`;
+        expect(again[0]!.acted_at).toEqual(first[0]!.acted_at);
+    });
+
+    it('unarchiving records the act and starts no run', async () => {
+        const id = await finished();
+        await store.archiveThread(id, AUTHOR);
+
+        await store.unarchiveThread(id, AUTHOR);
+
+        expect(await actOf(id)).toMatchObject({ archived: false, acted_by: AUTHOR, revision: '2' });
+        expect(await fenceOf(id)).toBeDefined();
+        const [live] =
+            await sql`select 1 from job where org_id = ${ORG} and root_job_id = ${id} and status in ('queued', 'running')`;
+        expect(live).toBeUndefined();
+        const [root] = await sql<{ archived_from: string | null }[]>`select archived_from from job where id = ${id}`;
+        expect(root!.archived_from).toBeNull();
+    });
+
+    it('a person archiving a task that was taken along makes it their own', async () => {
+        const id = await finished();
+        const above = await finished();
+        await store.archiveThread(id, null);
+        // The cascade's archive: stamped by another person, from a root above.
+        await sql`update job set archived_from = ${above}, archived_by = null where org_id = ${ORG} and root_job_id = ${id}`;
+        await sql`delete from task_archive where org_id = ${ORG} and root_job_id = ${id}`;
+
+        await store.archiveThread(id, AUTHOR);
+
+        const [root] = await sql<{ archived_from: string | null; archived_by: string | null }[]>`
+            select archived_from, archived_by from job where id = ${id}`;
+        expect(root).toEqual({ archived_from: null, archived_by: AUTHOR });
+        expect(await actOf(id)).toMatchObject({ archived: true, acted_by: AUTHOR });
     });
 });

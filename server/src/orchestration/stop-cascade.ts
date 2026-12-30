@@ -91,6 +91,28 @@ export function createStopCascadeStore({
         limit ${limit}
     `;
 
+    /** Stops one run; false, logged, when it was not stopped. */
+    async function stopOne(fence: Fence, id: string): Promise<boolean> {
+        try {
+            await stopBelow(id, fence.stopped_by);
+            return true;
+        } catch (e) {
+            log.error({ orgId, runId: id, err: e }, 'stop cascade: a run below a stopped task was not stopped');
+            return false;
+        }
+    }
+
+    /** Stops the runs of one page until the budget is spent; the ids stopped and the ids whose stop failed. */
+    async function stopPage(fence: Fence, runs: readonly { id: string }[], expired: () => boolean) {
+        const done = { stopped: 0, failed: [] as string[] };
+        for (const { id } of runs) {
+            if (expired()) break;
+            if (await stopOne(fence, id)) done.stopped += 1;
+            else done.failed.push(id);
+        }
+        return done;
+    }
+
     /** Stops the runs the fence covers, a page at a time; the ids whose stop failed. */
     async function stopRuns(fence: Fence, expired: () => boolean): Promise<{ stopped: number; failed: string[] }> {
         let stopped = 0;
@@ -98,16 +120,9 @@ export function createStopCascadeStore({
         for (let page = 0; page < PAGES_PER_FENCE && !expired(); page += 1) {
             const runs = await left(fence, failed, RUNS_PER_PAGE);
             if (runs.length === 0) break;
-            for (const { id } of runs) {
-                if (expired()) break;
-                try {
-                    await stopBelow(id, fence.stopped_by);
-                    stopped += 1;
-                } catch (e) {
-                    failed.push(id);
-                    log.error({ orgId, runId: id, err: e }, 'stop cascade: a run below a stopped task was not stopped');
-                }
-            }
+            const done = await stopPage(fence, runs, expired);
+            stopped += done.stopped;
+            failed.push(...done.failed);
         }
         return { stopped, failed };
     }
