@@ -9,9 +9,17 @@ Who may do what, and when, written so that a machine can check it before code ex
 | Drafting a contract from a task, and the sheet its owner approves: sources beside rules, an allowed, a forbidden and an undecided case per action, assumptions without a source | `.claude/skills/spec-contract/SKILL.md`, `scripts/spec-review.mjs` | `core/test/spec-review.test.ts` |
 | The decision table of every contract, asked of Z3: no input without a row, no two rows that disagree, no row out of reach, no row against a guarantee or a scenario | `scripts/spec-solve.mjs` | `core/test/spec-solve.test.ts` |
 | The task volume contract's `eventually` (R7) as a game against the environment: which assumptions the deletion needs, and a play that avoids it without each | `scripts/spec-realize.mjs` | `core/test/spec-realize.test.ts` |
+| What each tool says about each rule before an agent is sent: outcome, bounds, assumptions, versions, witness; the brief bound to the approved content | `scripts/spec-evidence.mjs`, `.claude/skills/task-control/SKILL.md` | `core/test/spec-evidence.test.ts` |
 
 ## Invariants
 
+- Evidence advises and `--enforce` blocks. Only a proof or a bounded search supports a rule; a violation, a timeout, a
+  broken check, an unsupported rule or stale evidence never does — `scripts/spec-evidence.mjs`,
+  `core/test/spec-evidence.test.ts`.
+- `mutants.yaml` names the contract `content` its expectations were written from. Until a person reads them again after a
+  change, the state model supports no rule of the new text — `scripts/spec-evidence.mjs`.
+- `--reuse` calls saved evidence stale once the contract, a model, a spec script or a tool version differs. The file is
+  not signed, so `--enforce` refuses `--reuse` and runs the checks itself — `scripts/spec-evidence.mjs`.
 - A contract quotes its sources word for word, so rewording a quoted sentence fails the suite until the contract is
   read again; a `then` beside `open` is today's behaviour, not a decision; a question with `decided` binds even where
   the code is behind; `review: pending` means the owner has not approved the table —

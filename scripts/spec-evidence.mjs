@@ -1,0 +1,425 @@
+#!/usr/bin/env node
+// Collects what the spec tools say about each rule of a requirements contract, before an agent is sent to implement it.
+//   node scripts/spec-evidence.mjs [--enforce] [--require R1,R7] [--save <file> | --reuse <file>] [--brief <file>]
+//       [--timeout <seconds>] <requirements.yaml>
+// Per rule: the outcome of each check with its bounds, assumptions, tool version and witness. Outcomes:
+//   proved       every input or play of the check's own model was covered
+//   bounded      no violation within the stated bounds, which is not a proof
+//   violated     a counterexample, shown
+//   unsupported  the check cannot answer this rule
+//   timeout      the check ran out of time or solver steps
+//   failed       the check broke
+//   stale        --reuse: the contract, a model or a tool changed since the evidence was collected
+// Only proved and bounded satisfy a rule. Advisory by default: what is unresolved is printed and the exit is 0.
+// --enforce exits 1 on it and writes no brief; it runs the checks itself, so it takes no --reuse.
+// --brief writes the text to hand the agent, bound to the content hash.
+// Exit: 0 ready, or advisory; 1 blocked (--enforce); 2 usage or an invalid contract.
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { existsSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { basename, dirname, join, relative, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { approvalOf, checkContract, hashOf, readRepoFile } from './spec-requirements.mjs';
+
+const SELF = fileURLToPath(import.meta.url);
+const ROOT = join(dirname(SELF), '..');
+const FORMAT = 1;
+const TIMEOUT_S = 300;
+const GOOD = ['proved', 'bounded'];
+const OUTCOMES = [...GOOD, 'violated', 'unsupported', 'timeout', 'failed', 'stale'];
+/** The table as a whole: a gap or a conflict belongs to no single rule. */
+const TABLE = 'table';
+
+const list = (value) => (value === undefined ? [] : [value].flat());
+const versionOf = (name) => JSON.parse(readFileSync(join(ROOT, 'node_modules', name, 'package.json'), 'utf8')).version;
+const isTimed = (rule) => rule.eventually !== undefined;
+
+/** What the solver's answer means for each rule. The table is all it sees, so there an answer is a proof. */
+export function readSolver(contract, { findings, unknown }) {
+    const show = ({ kind, rules, input, message }) =>
+        [`${kind} ${rules.join(', ')}: ${message}`, input && JSON.stringify(input)].filter(Boolean).join(' ');
+    const ids = contract.guarantees.map(({ id }) => id);
+    const about = (id) => findings.filter(({ kind, rules }) => kind === 'guarantee' && rules.includes(id));
+    // An empty domain stops the solver before it asks about any rule.
+    const domain = findings.find(({ kind }) => kind === 'domain');
+    const answer = (requirement, found) => {
+        if (found.length > 0) return { requirement, outcome: 'violated', detail: found.map(show).join('; ') };
+        if (domain) return { requirement, outcome: 'failed', detail: `never asked: ${show(domain)}` };
+        if (unknown.length > 0) return { requirement, outcome: 'timeout', detail: `the solver gave up: ${unknown[0]}` };
+        return { requirement, outcome: 'proved', bounds: 'every input of the decision table' };
+    };
+    const shared = findings.filter(({ kind, rules }) => kind !== 'guarantee' || !rules.some((id) => ids.includes(id)));
+    return [
+        answer(TABLE, shared),
+        ...contract.guarantees.map((rule) => {
+            const result = answer(rule.id, about(rule.id));
+            // Even where the table keeps the rest of the rule, its `eventually` is still open.
+            if (!isTimed(rule) || result.outcome !== 'proved') return result;
+            return { requirement: rule.id, outcome: 'unsupported', detail: 'the table says nothing about time' };
+        }),
+    ];
+}
+
+/** Z3 on the decision table. */
+async function solverCheck(contract) {
+    const { solveContract, stopSolver } = await import('./spec-solve.mjs');
+    return readSolver(contract, await solveContract(contract).finally(stopSolver));
+}
+
+/** The game behind `eventually`: every play of one finite graph. */
+async function gameCheck(contract, file) {
+    const { main } = await import('./spec-realize.mjs');
+    const lines = [];
+    const code = main([file], (line) => lines.push(line));
+    const bounds = 'every play of the finite game; a round has no length';
+    const detail = lines.join(' | ');
+    // Another contract's promise is out of its reach; one it was written for and cannot play is a broken check.
+    const refused = detail.includes(`the game models task-volume-ownership, not ${contract.id}`)
+        ? 'unsupported'
+        : 'failed';
+    return contract.guarantees.filter(isTimed).map(({ id }) => {
+        if (code === 0) return { requirement: id, outcome: 'proved', bounds };
+        return { requirement: id, outcome: code === 1 ? 'violated' : refused, detail };
+    });
+}
+
+/** What the reports of a mutant suite mean for each rule: the unchanged model first, then its mutants. */
+export function readModel(contract, suite, [unchanged, ...mutants]) {
+    const bounds = Object.entries(suite.constants)
+        .map(([name, value]) => `${name} = ${value}`)
+        .join(', ');
+    const weak = mutants.filter((mutant) => !mutant.ok);
+    const say = ({ kind, id, steps }) => [`${kind} ${id}`, steps.join(' -> ')].filter(Boolean).join(': ');
+    return contract.guarantees.map(({ id }) => {
+        const speaks = (item) => list(item.from).some((from) => from === id || from.startsWith(`${id}.`));
+        const mine = [...suite.guarantees, ...suite.scenarios].filter(speaks).map((item) => item.id);
+        const left = suite.left_out
+            .filter(speaks)
+            .map((item) => `not covered, ${list(item.from).join(', ')}: ${item.because}`);
+        const missed = unchanged.missed.filter((miss) => mine.includes(miss.id));
+        if (missed.length > 0)
+            return { requirement: id, outcome: 'violated', detail: missed.map(say).join('; '), bounds };
+        if (!suite.guarantees.some((item) => list(item.from).includes(id)))
+            return {
+                requirement: id,
+                outcome: 'unsupported',
+                detail: left.join('; ') || 'the model has no check of this rule',
+            };
+        const idle = unchanged.idle.filter((name) => mine.includes(name));
+        if (idle.length > 0)
+            return {
+                requirement: id,
+                outcome: 'failed',
+                detail: `it holds with nothing to protect: ${idle.join(', ')}`,
+            };
+        if (weak.length > 0) {
+            const detail = `the expectations are too weak: ${weak.map((m) => `${m.id} ${m.verdict}`).join('; ')}`;
+            return { requirement: id, outcome: 'failed', detail };
+        }
+        return { requirement: id, outcome: 'bounded', bounds, ...(left.length > 0 ? { detail: left.join('; ') } : {}) };
+    });
+}
+
+/** The TLA+ model against the expectations of the mutant suite, and the suite itself. */
+async function modelCheck(contract, file) {
+    const { readSuite, runSuite } = await import('./spec-mutants.mjs');
+    const { suite, source, problems } = readSuite(join(dirname(file), 'mutants.yaml'));
+    if (problems.length > 0) throw new Error(problems.join('; '));
+    if (suite.contract !== basename(file))
+        throw new Error(`mutants.yaml is about ${suite.contract}, not ${basename(file)}`);
+    if (suite.module !== basename(suite.module))
+        throw new Error(`mutants.yaml names a model elsewhere: ${suite.module}`);
+    // A reworded rule keeps its id, so the id alone would credit the new wording with a check of the old one.
+    if (suite.content !== hashOf(contract))
+        throw new Error('the contract changed since the expectations in mutants.yaml were written from it');
+    return readModel(contract, suite, await runSuite(suite, source));
+}
+
+/** Each check: the tool it runs on, which contracts it is for, and which rules it speaks of. */
+const CHECKS = {
+    'decision table': { tool: 'z3-solver', run: solverCheck, for: () => true, rules: () => true },
+    'cleanup game': { run: gameCheck, for: (contract) => contract.guarantees.some(isTimed), rules: isTimed },
+    'state model': {
+        tool: 'tla',
+        run: modelCheck,
+        for: (_, dir) => existsSync(join(dir, 'mutants.yaml')),
+        rules: () => true,
+    },
+};
+
+/** Runs one check in a process of its own, because a search cannot be interrupted from inside. */
+export function collect(name, contract, file, timeoutS, command = [SELF, '--check', name, file]) {
+    const { tool, rules } = CHECKS[name];
+    const by = { check: name, tool: tool ? `${tool} ${versionOf(tool)}` : 'scripts/spec-realize.mjs' };
+    const all = [
+        ...(name === 'decision table' ? [TABLE] : []),
+        ...contract.guarantees.filter(rules).map(({ id }) => id),
+    ];
+    const { status, stdout, stderr, error } = spawnSync(process.execPath, command, {
+        encoding: 'utf8',
+        timeout: timeoutS * 1000,
+        killSignal: 'SIGKILL',
+        maxBuffer: 64 * 1024 * 1024,
+    });
+    const every = (outcome, detail) => all.map((requirement) => ({ ...by, requirement, outcome, detail }));
+    if (error && 'code' in error && error.code === 'ETIMEDOUT') return every('timeout', `no answer in ${timeoutS} s`);
+    let results;
+    try {
+        results = JSON.parse(stdout);
+    } catch {
+        results = undefined;
+    }
+    if (status !== 0 || !Array.isArray(results))
+        return every('failed', stderr.trim().split('\n').at(-1) || `exit ${status}`);
+    const known = (item) => all.includes(item.requirement) && OUTCOMES.includes(item.outcome);
+    const answered = results.filter(known).map((item) => ({ ...by, ...item }));
+    const silent = all.filter((id) => !answered.some((item) => item.requirement === id));
+    return [
+        ...answered,
+        ...every('failed', 'the check said nothing').filter((item) => silent.includes(item.requirement)),
+    ];
+}
+
+/** What the evidence rests on besides the contract: the models beside it, the tools and their versions. */
+function inputsOf(file) {
+    const dir = dirname(resolve(file));
+    const files = [
+        ...readdirSync(dir)
+            .filter((name) => /\.tla$|^mutants\.yaml$/.test(name))
+            .map((name) => join(dir, name)),
+        ...readdirSync(join(ROOT, 'scripts'))
+            .filter((name) => /^spec-\w+\.mjs$/.test(name))
+            .map((name) => join(ROOT, 'scripts', name)),
+    ];
+    const hash = (path) => createHash('sha256').update(readFileSync(path)).digest('hex');
+    const tools = ['yaml', ...Object.values(CHECKS).flatMap(({ tool }) => list(tool))];
+    return Object.fromEntries([
+        ...files.sort().map((path) => [relative(ROOT, path), hash(path)]),
+        ...tools.map((tool) => [tool, versionOf(tool)]),
+        ['node', process.version],
+    ]);
+}
+
+/** Fresh evidence for a valid contract. */
+function gather(contract, file, timeoutS) {
+    const git = (...args) => spawnSync('git', args, { cwd: ROOT, encoding: 'utf8' });
+    const head = git('rev-parse', 'HEAD');
+    const dirty = git('status', '--porcelain').stdout?.trim() ? '-dirty' : '';
+    const dir = dirname(resolve(file));
+    return {
+        format: FORMAT,
+        contract: {
+            path: relative(ROOT, resolve(file)),
+            id: contract.id,
+            revision: contract.revision,
+            content: hashOf(contract),
+        },
+        commit: head.status === 0 ? `${head.stdout.trim()}${dirty}` : null,
+        inputs: inputsOf(file),
+        results: Object.entries(CHECKS)
+            .filter(([, check]) => check.for(contract, dir))
+            .flatMap(([name]) => collect(name, contract, file, timeoutS)),
+    };
+}
+
+/** Saved evidence as it counts now: all of it is stale when anything it rests on changed. */
+export function refresh(evidence, contract, inputs) {
+    const names = new Set([...Object.keys(evidence.inputs), ...Object.keys(inputs)]);
+    const moved = [...names].filter((name) => evidence.inputs[name] !== inputs[name]);
+    if (evidence.contract.id !== contract.id || evidence.contract.content !== hashOf(contract))
+        moved.unshift('the contract');
+    if (moved.length === 0) return evidence;
+    const detail = `changed since: ${moved.join(', ')}`;
+    return { ...evidence, results: evidence.results.map((item) => ({ ...item, outcome: 'stale', detail })) };
+}
+
+/** Why an implementation should not start yet; empty when nothing is unresolved. `required` are rule ids. */
+export function blockersOf(contract, evidence, required) {
+    const blockers = [];
+    const approval = approvalOf(contract);
+    if (approval !== 'approved')
+        blockers.push(
+            approval === 'changed'
+                ? 'the contract changed after its approval'
+                : 'the owner has not approved the contract'
+        );
+    for (const { id, question, decided } of contract.unknowns)
+        if (!decided) blockers.push(`${id} is not decided: ${question}`);
+    for (const id of [TABLE, ...required]) {
+        const results = evidence.results.filter((item) => item.requirement === id);
+        const bad = results.filter((item) => ![...GOOD, 'unsupported'].includes(item.outcome));
+        for (const { check, outcome, detail } of bad) blockers.push(`${id}: ${check} ${outcome}: ${detail}`);
+        if (bad.length === 0 && !results.some((item) => GOOD.includes(item.outcome)))
+            blockers.push(`${id}: no check supports it`);
+    }
+    return blockers;
+}
+
+const titleOf = ({ id, revision }) => `${id} revision ${revision}`;
+
+function show(contract, evidence, print) {
+    const rules = new Map(contract.guarantees.map((rule) => [rule.id, rule]));
+    for (const id of [TABLE, ...rules.keys()]) {
+        const rule = rules.get(id);
+        print(
+            `${id}: ${rule ? rule.statement.trim() : 'Every input has a row, and no two rows or scenarios disagree.'}`
+        );
+        if (rule?.assumes) print(`  assumes ${list(rule.assumes).join(', ')}`);
+        for (const { check, tool, outcome, bounds, detail } of evidence.results.filter(
+            (item) => item.requirement === id
+        ))
+            print(`  ${outcome}: ${check} (${tool})${bounds ? `, ${bounds}` : ''}${detail ? `. ${detail}` : ''}`);
+    }
+}
+
+/** What an implementation agent is given: the approved text, and how to notice that it moved. */
+function briefOf(contract, file, evidence, blockers, waived) {
+    // From the contract itself: saved evidence may name an older one.
+    const path = relative(ROOT, resolve(file));
+    const content = hashOf(contract);
+    const outcome = (id) =>
+        evidence.results
+            .filter((item) => item.requirement === id)
+            .map(({ outcome: said, check, bounds, detail }) => {
+                const why = [bounds, detail].filter(Boolean).join('. ');
+                return `${said} by ${check}${why ? ` (${why})` : ''}`;
+            })
+            .join('; ');
+    return [
+        `## Requirements contract: ${titleOf(contract)}`,
+        '',
+        `Implement what \`${path}\` says. Content: \`${content}\`.`,
+        `Before you start and before you finish, run \`node scripts/spec-requirements.mjs ${path}\`. If it does not print that`,
+        'content hash, stop and report it: this brief is out of date. Do not edit the contract, its approval, its models or',
+        'the spec scripts. If a rule is wrong or a case is missing, stop and ask.',
+        '',
+        ...(blockers.length > 0 ? ['NOT READY, sent as advice only:', ...blockers.map((line) => `- ${line}`), ''] : []),
+        ...(waived.length > 0
+            ? ['Unresolved, and left out of what had to be checked:', ...waived.map((line) => `- ${line}`), '']
+            : []),
+        'Rules:',
+        ...contract.guarantees.flatMap((rule) => [
+            `- ${rule.id}: ${rule.statement.trim()}`,
+            ...(rule.assumes ? [`  - assumes ${list(rule.assumes).join(', ')}`] : []),
+            `  - ${outcome(rule.id)}`,
+        ]),
+        '',
+        'Assumed, not checked:',
+        ...contract.assumptions.map(({ id, statement }) => `- ${id}: ${statement.trim()}`),
+        '',
+        'The checks are about the contract and its models. They say nothing about your code: write tests for the rules.',
+        '',
+    ].join('\n');
+}
+
+const USAGE =
+    'usage: node scripts/spec-evidence.mjs [--enforce] [--require R1,R7] [--save <file>] [--brief <file>] [--timeout <seconds>] [--reuse <file>] <requirements.yaml> (--reuse takes neither --enforce nor --save)';
+
+/** The options, or null when they make no sense. */
+function optionsOf(args) {
+    const options = { enforce: false, files: [] };
+    const valued = ['require', 'save', 'reuse', 'brief', 'timeout'];
+    for (let i = 0; i < args.length; i += 1) {
+        const name = args[i].replace(/^--/, '');
+        if (args[i] === '--enforce') options.enforce = true;
+        else if (args[i].startsWith('--') && valued.includes(name) && args[i + 1] && !args[i + 1].startsWith('--')) {
+            i += 1;
+            options[name] = args[i];
+        } else if (args[i].startsWith('-')) return null;
+        else options.files.push(args[i]);
+    }
+    const seconds = Number(options.timeout ?? TIMEOUT_S);
+    if (options.files.length !== 1 || !(seconds > 0) || (options.save && options.reuse)) return null;
+    // Saved evidence is a file anyone can write, so it never opens the gate.
+    if (options.enforce && options.reuse) return null;
+    return { ...options, file: options.files[0], seconds };
+}
+
+/** Saved evidence, or null when the file holds none. */
+function readEvidence(file) {
+    try {
+        const evidence = JSON.parse(readFileSync(file, 'utf8'));
+        const whole =
+            evidence?.format === FORMAT && evidence.contract && evidence.inputs && Array.isArray(evidence.results);
+        return whole ? evidence : null;
+    } catch {
+        return null;
+    }
+}
+
+/** The command: prints through `print` and answers the exit code. */
+export function main(args, print = console.log) {
+    const options = optionsOf(args);
+    if (options === null) {
+        print(USAGE);
+        return 2;
+    }
+    const { file, enforce, seconds } = options;
+    // A brief of an earlier run must not outlive a refusal.
+    if (options.brief) rmSync(options.brief, { force: true });
+    let text;
+    let checked;
+    try {
+        text = readFileSync(file, 'utf8');
+        checked = checkContract(text, readRepoFile);
+    } catch (e) {
+        print(`${file}: cannot be read: ${e instanceof Error ? e.message : e}`);
+        return 2;
+    }
+    const { contract, errors } = checked;
+    if (contract === null) {
+        for (const { line, col, message } of errors) print(`${file}:${line}:${col}: error: ${message}`);
+        return 2;
+    }
+    const rules = contract.guarantees.map(({ id }) => id);
+    const required = options.require === undefined ? rules : options.require.split(',');
+    const strangers = required.filter((id) => !rules.includes(id));
+    if (strangers.length > 0) {
+        print(`${file}: --require names no rule: ${strangers.join(', ')}`);
+        return 2;
+    }
+
+    let evidence;
+    if (options.reuse) {
+        const saved = readEvidence(options.reuse);
+        if (saved === null) {
+            print(`${options.reuse}: is not evidence this script saved`);
+            return 2;
+        }
+        evidence = refresh(saved, contract, inputsOf(file));
+    } else {
+        evidence = gather(contract, file, seconds);
+        // The checks read the files again, so an edit under way would be credited to what was read first.
+        if (readFileSync(file, 'utf8') !== text) {
+            print(`${file}: changed while the checks ran`);
+            return 2;
+        }
+        evidence = refresh(evidence, contract, inputsOf(file));
+    }
+    if (options.save) writeFileSync(options.save, `${JSON.stringify(evidence, null, 2)}\n`);
+
+    print(`${titleOf(contract)}, ${hashOf(contract)}, commit ${evidence.commit ?? 'unknown'}`);
+    show(contract, evidence, print);
+    const blockers = blockersOf(contract, evidence, required);
+    const waived = blockersOf(contract, evidence, rules).filter((blocker) => !blockers.includes(blocker));
+    for (const blocker of blockers) print(`${enforce ? 'blocked' : 'unresolved'}: ${blocker}`);
+    for (const blocker of waived) print(`not required: ${blocker}`);
+    if (blockers.length > 0 && enforce) return 1;
+    if (options.brief) writeFileSync(options.brief, briefOf(contract, file, evidence, blockers, waived));
+    print(blockers.length > 0 ? 'advice only: nothing is blocked without --enforce' : 'ready');
+    return 0;
+}
+
+if (process.argv[1] && realpathSync(process.argv[1]) === SELF) {
+    if (process.argv[2] === '--check') {
+        const [, , , name, file] = process.argv;
+        const { contract } = checkContract(readFileSync(file, 'utf8'), readRepoFile);
+        try {
+            console.log(JSON.stringify(await CHECKS[name].run(contract, file)));
+        } catch (e) {
+            // One line: the parent shows the last one as the reason.
+            console.error(`${e instanceof Error ? e.message : e}`.replace(/\s+/g, ' '));
+            process.exitCode = 1;
+        }
+    } else process.exitCode = main(process.argv.slice(2));
+}
