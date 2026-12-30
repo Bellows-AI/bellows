@@ -789,6 +789,7 @@
         "server/src/db/*",
         "server/src/db/jobs/caller-claim.ts",
         "server/src/db/jobs/job-store-orchestration.ts",
+        "server/src/db/jobs/task-archive-fence.ts",
         "server/src/db/jobs/task-stop-fence.ts",
         "server/src/telemetry/client.ts",
         "server/src/telemetry/metric-map.ts",
