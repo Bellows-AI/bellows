@@ -145,8 +145,6 @@ export interface ClaimSource {
         identity?: string;
         stale?: number[];
         beside?: boolean;
-        /** Milliseconds this attempt's looks for the source have used of its one wait (`resolveSourceVolume`). */
-        waitedMs?: number;
     };
     sourceVolumeFault?: true;
 }

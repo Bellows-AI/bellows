@@ -167,7 +167,7 @@ const LOCK_NOT_AVAILABLE = '55P03';
 const TARGET_TRIES = 5;
 const TARGET_RETRY_MS = 50;
 /** A person's stop waits about two seconds for a busy row before the retryable 503. */
-const PERSON_TRIES = 40;
+export const PERSON_TRIES = 40;
 
 /**
  * Whether a verdict's workflow walk ends here: the thread is archived, which stopped what it could and must not

@@ -10,7 +10,9 @@ import {
     opencodeAgentArgs,
     opencodeConfigContent,
     opencodeTurnPrompt,
+    RELAY_ROUTED_PREFIX,
 } from '../src/master-prompt.js';
+import { readRepoFile } from './fixtures/repo-files.js';
 
 const USER = '44444444-4444-4444-8444-444444444444';
 
@@ -103,6 +105,13 @@ describe('opencodeAgentArgs', () => {
     it('selects the reserved factory agent', () => {
         expect(opencodeAgentArgs()).toEqual(['--agent', 'factory']);
         expect(FACTORY_OPENCODE_AGENT).toBe('factory');
+    });
+});
+
+describe('the routed relay prefix', () => {
+    it('is the review gateway’s, spelled once more', () => {
+        const source = readRepoFile('driver/src/runner-plan/review-gateway.ts');
+        expect(source).toContain(`'${RELAY_ROUTED_PREFIX}'`);
     });
 });
 

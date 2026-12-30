@@ -1,6 +1,7 @@
 import type { BoardJob } from '../board/board.js';
 import { SourceWaitExpired } from '../runner.js';
 import { pollFor } from '../poll.js';
+import { lookBudgetMs, spendLookMs } from '../source-wait.js';
 import { SOURCE_GONE_REASON, StartupRefused } from '../startup-cause.js';
 import { THREAD_LABEL } from '../labels.js';
 import {
@@ -149,11 +150,10 @@ export async function listSourcePods(deps: K8sDeps, root: string): Promise<Sourc
 export async function resolveSourceVolume(deps: K8sDeps, job: BoardJob, signal?: AbortSignal): Promise<void> {
     if (job.sourceVolume === undefined) return;
     // One limit for every look of this attempt: what an earlier look spent is gone, and time spent elsewhere (a sync between
-    // two looks) is not counted. The first read always runs, so a look right before the group is made still sees a replacement.
+    // two looks) is not counted. A later look still gets the time of one read (`lookBudgetMs`), so a look right before the
+    // group is made sees a replacement however long the first one waited.
     const source = job.sourceVolume;
-    const total = deps.sourceWaitMs ?? SOURCE_WAIT_MS;
-    const spent = source.waitedMs ?? 0;
-    const ms = Math.max(0, total - spent);
+    const ms = lookBudgetMs(source, deps.sourceWaitMs ?? SOURCE_WAIT_MS);
     const lookStarted = Date.now();
     let last = 'was not read';
     let absent = false;
@@ -173,7 +173,7 @@ export async function resolveSourceVolume(deps: K8sDeps, job: BoardJob, signal?:
             }
         );
     } finally {
-        source.waitedMs = spent + (Date.now() - lookStarted);
+        spendLookMs(source, Date.now() - lookStarted);
     }
     if (found) return;
     // The files are gone only when the last read, at the end of the wait, confirmed it: a pause mends a source that is being

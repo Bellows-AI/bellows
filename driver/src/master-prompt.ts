@@ -96,7 +96,7 @@ function withoutReservedAgent(value: unknown): Record<string, unknown> {
 /** The bellows MCP server a repository-free claim names: the loopback relay (docker/executor-common/model-relay.cjs) on review-gateway.ts's RELAY_PORT. */
 export const BELLOWS_MCP_URL = 'http://127.0.0.1:18788/bellows/mcp';
 
-/** The loopback form the board writes for a routed provider (`modelRouteBaseUrl` of core/src/gateway-model-route.ts); a test pins the copy. */
+/** The loopback form the board writes for a routed provider: the copy of review-gateway.ts's, which master-prompt.test.ts pins equal. */
 export const RELAY_ROUTED_PREFIX = 'http://127.0.0.1:18788/openai/';
 /** The relay's per-container key: the header every call carries and the variable the entrypoint sets (docker/executor-common/model-relay.cjs pins the same two). */
 export const RELAY_KEY_HEADER = 'x-bellows-relay-key';

@@ -1381,10 +1381,13 @@ describe.skipIf(!enabled)('a subtask', () => {
                         what === 'a retry'
                             ? store.createRetry(sub, ALICE.id)
                             : store.createFollowUp(sub, 'more', ALICE.id);
-                    const timeout = new Promise((resolve) => setTimeout(() => resolve('waited'), 3000));
+                    const began = Date.now();
+                    const timeout = new Promise((resolve) => setTimeout(() => resolve('waited'), 6000));
                     const outcome = await Promise.race([act.catch((e: unknown) => e), timeout]);
                     expect(outcome).not.toBe('waited');
                     expect(outcome).toMatchObject({ name: 'CallerClaimError', retryable: true });
+                    // A person's write is tried for about two seconds (`PERSON_TRIES`), not the few tries of a task caller.
+                    expect(Date.now() - began).toBeGreaterThan(1500);
                 } finally {
                     release();
                     await holder;

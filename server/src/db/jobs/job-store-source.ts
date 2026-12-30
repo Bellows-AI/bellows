@@ -7,7 +7,7 @@
 
 import type { TransactionSql } from 'postgres';
 import { lockThreadInTx, lockThreadRootInTx } from '../connection-bindings.js';
-import { beginRetrying, retryOnBusy } from './caller-claim.js';
+import { beginRetrying, PERSON_TRIES, retryOnBusy } from './caller-claim.js';
 import { tryLockRunningAttempt } from './job-store-rows.js';
 import type { JobStoreContext } from './job-store-context.js';
 import { SubtaskSourceGoneError } from './job-store-orchestration.js';
@@ -153,7 +153,7 @@ export async function holdSubtaskSource(tx: TransactionSql, orgId: string, threa
 
 /**
  * A person's write on a subtask thread is tried again while the source's root is busy (`holdSubtaskSource` takes it
- * `nowait`); a task caller's `onTarget` already retries, and is not wrapped twice.
+ * `nowait`); for as long as a person's write on a busy root is everywhere else (`PERSON_TRIES`). A task caller's `onTarget` already retries, and is not wrapped twice.
  */
 export const retryForPerson = <T>(claim: unknown, write: () => Promise<T>): Promise<T> =>
-    claim === undefined ? retryOnBusy(write) : write();
+    claim === undefined ? retryOnBusy(write, PERSON_TRIES) : write();

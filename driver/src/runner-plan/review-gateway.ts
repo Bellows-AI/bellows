@@ -2,8 +2,10 @@ import type { ReviewClaim } from '../board/board.js';
 import { REVIEW_GATEWAY_TOKEN_ENV, REVIEW_GATEWAY_URL_ENV } from '../claim.js';
 import type { DriverConfig } from '../config.js';
 import { CLAUDE_CODE, OPENCODE } from '../executors.js';
-import { RELAY_KEY_HEADER, RELAY_ROUTED_PREFIX } from '../master-prompt.js';
+import { RELAY_KEY_HEADER } from '../master-prompt.js';
 
+/** The loopback form the board writes for a routed provider (`modelRouteBaseUrl` of core/src/gateway-model-route.ts); a test pins the copy. */
+const ROUTED_PREFIX = 'http://127.0.0.1:18788/openai/';
 /** The relay's port, as `URL.port` spells it: any other spelling of it in a block is refused, never forwarded. */
 const RELAY_PORT = '18788';
 /** A copy of `MODEL_ROUTE_SLUG` (core/src/gateway-model-route.ts); a test pins it. */
@@ -50,8 +52,8 @@ function namesRelayPort(baseURL: string): boolean {
 function kindOf(id: string, block: unknown): BlockKind {
     const baseURL = baseUrlOf(block);
     if (baseURL === null) return 'other';
-    if (baseURL === `${RELAY_ROUTED_PREFIX}${id}` && ROUTE_SLUG.test(id)) return 'routed';
-    return baseURL.startsWith(RELAY_ROUTED_PREFIX) || namesRelayPort(baseURL) ? 'unsupported' : 'other';
+    if (baseURL === `${ROUTED_PREFIX}${id}` && ROUTE_SLUG.test(id)) return 'routed';
+    return baseURL.startsWith(ROUTED_PREFIX) || namesRelayPort(baseURL) ? 'unsupported' : 'other';
 }
 
 /** The routed provider block pointed at the gateway under the review's token. */
