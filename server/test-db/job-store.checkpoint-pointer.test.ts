@@ -271,4 +271,45 @@ describe.skipIf(!enabled)('checkpoint pointer of a subtask whose source was repl
         await artifacts.finalize(own, COMPLETE);
         expect(await pointerOf(t.root)).toMatchObject({ checkpoint_job_id: t.second.id });
     });
+
+    it('a follow-up takes a session only from a run that saw the source the thread has now', async () => {
+        const t = await subtaskWithFollowUp();
+        const done = (claim: Claim) =>
+            jobs.complete(claim.id, claim.leaseToken, { status: 'succeeded', exitCode: 0, output: 'ok' });
+        const next = async (parent: string): Promise<Claim> => {
+            const made = await jobs.createFollowUp(parent, 'more', null);
+            if (typeof made === 'string') throw new Error(made);
+            const claimed = await jobs.claim(WORKER, 60, SUBTASK_DRIVER);
+            expect(claimed?.id).toBe(made.id);
+            return claimed!;
+        };
+        const sessionOf = async (id: string) =>
+            ((await sql`select session_id from job where id = ${id}`)[0] as { session_id: string | null }).session_id;
+        // Runs: the root (first), its follow-up (second), a third that sees the source replaced.
+        await jobs.session(t.second.id, t.second.leaseToken, 'session-2');
+        await jobs.recordSourceVolume(t.second.id, t.second.leaseToken, 'volume-1');
+        await done(t.second);
+        const third = await next(t.second.id);
+        await jobs.recordSourceVolume(third.id, third.leaseToken, 'volume-2');
+        await jobs.session(third.id, third.leaseToken, 'session-3');
+        await done(third);
+
+        for (const old of [t.root, t.second.id]) {
+            const made = await jobs.createFollowUp(old, 'again', null);
+            if (typeof made === 'string') throw new Error(made);
+            expect(
+                await sessionOf(made.id),
+                `a follow-up of ${old === t.root ? 'the first' : 'the second'}`
+            ).toBeNull();
+            await sql`update job set status = 'stopped', finished_at = now() where id = ${made.id}`;
+        }
+        const fromThird = await jobs.createFollowUp(third.id, 'again', null);
+        if (typeof fromThird === 'string') throw new Error(fromThird);
+        expect(await sessionOf(fromThird.id)).toBe('session-3');
+        await sql`update job set status = 'stopped', finished_at = now() where id = ${fromThird.id}`;
+        // A retry starts fresh whatever it names.
+        const retried = await jobs.createRetry(t.second.id, null);
+        if (typeof retried === 'string') throw new Error(retried);
+        expect(await sessionOf(retried.id)).toBeNull();
+    });
 });

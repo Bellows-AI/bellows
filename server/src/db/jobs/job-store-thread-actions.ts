@@ -369,7 +369,7 @@ export async function followUpInTx(tx: TransactionSql, input: FollowUpRowInput):
     const fallback = await defaultOfExecutorlessJob(tx, orgId, { id: parentId }, createdBy);
     const rows = await tx<{ id: string }[]>`
             with parent as (
-                select id, repo, executor, executor_scope, agent_model, session_id, root_job_id, workflow_name, mode, agent_id, agent_snapshot,
+                select id, created_at, repo, executor, executor_scope, agent_model, session_id, root_job_id, workflow_name, mode, agent_id, agent_snapshot,
                        asked_by_job_id, ${requestIdFragment(tx, 'job')} as request_id
                 from job
                 where org_id = ${orgId} and id = ${parentId}
@@ -384,6 +384,16 @@ export async function followUpInTx(tx: TransactionSql, input: FollowUpRowInput):
                 select root.id as root_id, root.workflow_snapshot as snapshot
                 from parent, job root
                 where root.org_id = ${orgId} and root.id = parent.root_job_id
+            ),
+            -- A session is the memory of the files its run read (204): a run takes one over only from a run that saw the
+            -- source the thread has now. The root names the attempt that reported a replaced source; a run created
+            -- before it read an older volume, and the replacing run itself (whose session was cleared) did not.
+            sees_source as (
+                select (r.source_replaced_job_id is null
+                        or (parent.created_at, parent.id) >= (replacing.created_at, replacing.id)) as current
+                from parent
+                join job r on r.org_id = ${orgId} and r.id = parent.root_job_id
+                left join job replacing on replacing.org_id = r.org_id and replacing.id = r.source_replaced_job_id
             ),
             primary_session as (
                 select
@@ -408,12 +418,12 @@ export async function followUpInTx(tx: TransactionSql, input: FollowUpRowInput):
             select ${orgId}, ${command}, ${createdBy}, parent.repo, coalesce(parent.executor, ${fallback?.name ?? null}::text),
                    case when parent.executor is null then ${fallback?.scope ?? null}::text else parent.executor_scope end,
                    coalesce(${input.model ?? null}::text, parent.agent_model), parent.id,
-                   coalesce(primary_session.session_id, parent.session_id),
+                   case when sees_source.current then coalesce(primary_session.session_id, parent.session_id) end,
                    parent.root_job_id, parent.workflow_name, parent.mode, '[]'::jsonb, '[]'::jsonb,
                    parent.agent_id, parent.agent_snapshot, ${askedBy}::uuid,
                    case when ${input.continuation === true}::boolean then parent.request_id end,
                    coalesce(${input.callerClaim?.jobId ?? null}::uuid, case when ${input.continuation === true}::boolean then parent.asked_by_job_id end)
-            from parent, root, primary_session
+            from parent, root, primary_session, sees_source
             -- Eligibility is the THREAD's, as a retry's is: a finished parent whose thread
             -- still holds unfinished work, or carries a done on any member, refuses — so a repeat
             -- never queues a second follow-up, and a closed thread never gets queued work.

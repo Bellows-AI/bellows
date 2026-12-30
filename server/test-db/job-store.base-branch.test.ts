@@ -361,6 +361,67 @@ describe.skipIf(!enabled)('a subtask counts as a child and not as a depth — da
         });
         expect(await childCount(db.sql, child)).toBe(2);
     });
+    it('counts toward the descendants of its tree, and is refused at that limit', async () => {
+        const store = storeWith(1, 10, 2);
+        const { parent, child, claim } = await runningChild(store);
+        // The tree holds the child below its top: one place is left.
+        expect(await parentOf(db.sql, (await subtask(store, claim)).id)).toBe(child);
+        await expect(subtask(store, claim)).rejects.toMatchObject({ limit: 'descendants', max: 2 });
+        await expect(make(store, parent)).rejects.toMatchObject({ limit: 'descendants' });
+    });
+
+    it('shows its tokens in the tree’s use, to a caller that has only subtasks below it', async () => {
+        const store = storeWith(1, 10, 50);
+        const { parent, child, claim } = await runningChild(store);
+        const sub = (await subtask(store, claim)).id;
+        await db.sql`insert into task_token_usage (org_id, root_job_id, tokens) values (${ORG}, ${sub}, 70)`;
+        expect(await store.treeBudget(child, child)).toEqual({
+            rootTaskId: child,
+            descendants: { used: 1, max: 50, branch: { taskId: sub, used: 1 } },
+            tokens: { used: 70, max: null, branch: { taskId: sub, used: 70 } },
+        });
+        expect((await store.treeBudget(child, null))?.tokens.used).toBe(70);
+        expect((await store.treeBudget(parent, null))?.tokens).toMatchObject({ used: 70 });
+    });
+
+    it('a plain child and a subtask of one parent at the last place: one wins', async () => {
+        const store = storeWith(2, 1, 50);
+        const { child, claim } = await runningChild(store);
+        const settled = await Promise.allSettled([make(store, child), subtask(store, claim)]);
+        expect(settled.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+        const refused = settled.find((r) => r.status === 'rejected') as PromiseRejectedResult;
+        expect(refused.reason).toMatchObject({ name: 'OrchestrationLimitError', limit: 'children', max: 1 });
+        expect(await childCount(db.sql, child)).toBe(1);
+    });
+
+    describe('at the tree’s spend limit', () => {
+        const LIMIT = 1000;
+        const limited = () =>
+            jobStoreOf({
+                sql: db.sql,
+                orgId: ORG,
+                orchestration: { maxDepth: 1, maxChildren: 10, maxDescendants: 50, maxTreeTokens: LIMIT },
+            });
+
+        it('refuses the spawn, a follow-up and a retry by a task, and not a person’s', async () => {
+            const store = limited();
+            const { child, claim } = await runningChild(store);
+            const sub = (await subtask(store, claim)).id;
+            const run = await store.claim('w-sub', 300, { readOnlyRuns: true, subtasks: true });
+            await store.complete(run!.id, run!.leaseToken, { status: 'failed', exitCode: 1, output: 'no' });
+            await db.sql`insert into task_token_usage (org_id, root_job_id, tokens) values (${ORG}, ${sub}, ${LIMIT})`;
+
+            await expect(subtask(store, claim)).rejects.toMatchObject({ limit: 'tokens', max: LIMIT });
+            await expect(
+                store.createFollowUp(sub, 'more', USER.id, undefined, undefined, false, undefined, null, claim)
+            ).rejects.toMatchObject({ limit: 'tokens' });
+            await expect(store.createRetry(sub, USER.id, undefined, false, claim)).rejects.toMatchObject({
+                limit: 'tokens',
+            });
+            expect(await store.createFollowUp(sub, 'more', USER.id)).toMatchObject({ id: expect.any(String) });
+            expect(child).toBeDefined();
+        });
+    });
 });
 
 describe.skipIf(!enabled)('the subtree of a task — database', () => {
