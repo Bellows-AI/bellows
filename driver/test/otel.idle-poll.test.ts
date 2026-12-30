@@ -172,7 +172,8 @@ describe('driver claim polls over a real SDK, a loopback board and a loopback co
     it('exports no span for an idle job claim and counts it idle', async () => {
         expect(traces.idle).toMatch(/^[0-9a-f]{32}$/);
         expect(inTrace('idle')).toEqual([]);
-        expect(countOf(await harness.points(POLLS), { outcome: 'idle' })).toBe(1);
+        // The job claim and the idle subtask poll of this scenario: both count, with no label of their own.
+        expect(countOf(await harness.points(POLLS), { outcome: 'idle' })).toBe(2);
     });
 
     it('exports a claimed poll with the job attributes and joins the board by traceparent', async () => {

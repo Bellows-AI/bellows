@@ -216,12 +216,22 @@ function startVerdictReclaim(
  * (212), each with that run's id, one more run per asker that the board counts nowhere; `askers` is the runs in `active` that
  * are no subtasks, the ones a full driver may ask the board for subtasks of. A run whose asker is not in `active` counts in it.
  */
-function runSets() {
+export function runSets() {
     const active = new Set<Promise<void>>();
     const onAskerSlot = new Map<Promise<void>, string>();
     const askers = new Map<string, Promise<void>>();
+    // One promise that settles when some run leaves, replaced each time: a wait adds a handler to this alone, never to the runs.
+    const latch = () => {
+        let resolve: () => void = () => {};
+        const promise = new Promise<void>((r) => {
+            resolve = r;
+        });
+        return { promise, resolve };
+    };
+    let ended = latch();
     return {
         subtaskPoll: { note: '' },
+        anyEnded: () => ended.promise,
         active,
         onAskerSlot,
         askers,
@@ -237,6 +247,9 @@ function runSets() {
             if (job.sourceVolume === undefined) askers.set(job.id, promise);
         },
         leave(job: BoardJob, promise: Promise<void>): void {
+            const settled = ended;
+            ended = latch();
+            settled.resolve();
             active.delete(promise);
             onAskerSlot.delete(promise);
             if (askers.get(job.id) !== promise) return;
@@ -280,22 +293,23 @@ export async function claimSubtask(
  * A full driver: waits for a run to end or for `pollMs`, then, still full and still running, asks for the subtasks of the runs
  * it holds. With no such run it only waits for one to end.
  */
-async function waitWhileFull(
+export async function waitWhileFull(
     rt: LoopRuntime,
     held: {
         active: ReadonlySet<Promise<void>>;
+        anyEnded: () => Promise<void>;
         onAskerSlot: ReadonlyMap<unknown, string>;
         askers: ReadonlyMap<string, unknown>;
         subtaskPoll: { note: string };
     },
     stillRunning: () => boolean
 ): Promise<{ job: BoardJob; claimSentAt: number } | null> {
-    const { active, onAskerSlot, askers, subtaskPoll } = held;
+    const { active, anyEnded, onAskerSlot, askers, subtaskPoll } = held;
     if (askers.size === 0) {
-        await Promise.race(active);
+        await anyEnded();
         return null;
     }
-    await Promise.race([Promise.race(active), rt.sleep(rt.config.pollMs)]);
+    await Promise.race([anyEnded(), rt.sleep(rt.config.pollMs)]);
     if (!stillRunning() || active.size < rt.config.concurrency || askers.size === 0) return null;
     // Only the askers with no subtask beside them: the board frees an asker's slot at its subtask's verdict, before the
     // subtask's teardown here ends.

@@ -227,6 +227,28 @@ describe('the board client on a malformed claim', () => {
         expect(claimed?.askerSlotOf).toBe(askerSlotOf);
     });
 
+    it('the subtask poll reports the same outcomes as the claim: idle, claimed, malformed and error', async () => {
+        const outcomes: string[] = [];
+        const answers: (() => Response | Promise<Response>)[] = [
+            () => new Response(null, { status: 204 }),
+            () => new Response(JSON.stringify(WIRE), { status: 200 }),
+            () => new Response('{}', { status: 200 }),
+            () => Promise.reject(new Error('down')),
+        ];
+        const board = createBoard({
+            url: 'http://board',
+            leaseSeconds: 300,
+            onPoll: (outcome) => outcomes.push(outcome),
+            onMalformedClaim: () => undefined,
+            fetch: (async () => answers.shift()!()) as unknown as typeof globalThis.fetch,
+        });
+        await board.claimSubtask('w', ['a']);
+        await board.claimSubtask('w', ['a']);
+        await board.claimSubtask('w', ['a']);
+        await board.claimSubtask('w', ['a']).catch(() => undefined);
+        expect(outcomes).toEqual(['idle', 'claimed', 'malformed', 'error']);
+    });
+
     it('reads a missing or malformed askerSlotOf as no slot of an asker', () => {
         for (const askerSlotOf of [undefined, null, '', 7, {}]) {
             const parsed = parseClaim({ ...WIRE, askerSlotOf });

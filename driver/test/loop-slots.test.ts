@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { BoardJob } from '../src/board/board.js';
-import { claimSubtask, createLoop } from '../src/loop/loop.js';
+import { claimSubtask, createLoop, runSets, waitWhileFull } from '../src/loop/loop.js';
 import { config, job, ok, sleep, stubBoard, stubRunner } from './fixtures/loop-stubs.js';
 
 const until = async (condition: () => boolean) => {
@@ -272,5 +272,22 @@ describe('subtasks on their asker’s slot', () => {
 
         expect(board.interrupted.map(({ id }) => id).sort()).toEqual([A.id, B.id].sort());
         expect(board.completed).toEqual([]);
+    });
+
+    it('polls add no handlers to the running jobs: a wait listens to one notification, however often it polls', async () => {
+        const sets = runSets();
+        let handlers = 0;
+        const running = new Promise<void>(() => {});
+        const counted = Object.assign(running, {
+            // biome-ignore lint/suspicious/noThenProperty: a counting thenable is the point of this test
+            then: (...args: Parameters<Promise<void>['then']>) => {
+                handlers += 1;
+                return Promise.prototype.then.apply(running, args);
+            },
+        }) as Promise<void>;
+        sets.enter(A, counted);
+        const rt = { config: config({ DRIVER_CONCURRENCY: '1' }), sleep, board: stubBoard([]).board, log: () => {} };
+        for (let i = 0; i < 50; i++) await waitWhileFull(rt as never, sets, () => true);
+        expect(handlers).toBe(0);
     });
 });

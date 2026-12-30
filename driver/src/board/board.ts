@@ -868,54 +868,40 @@ export function createBoard({
     fetch?: Fetch;
 }): Board {
     const post = createPost({ url, credential, fetch });
+    /** What a claim poll answers, counted by outcome: the ordinary claim and a full driver's subtask poll alike. */
+    const claimPoll = async (request: Promise<Response>): Promise<BoardJob | null> => {
+        let response: Response;
+        try {
+            response = await request;
+        } catch (e) {
+            onPoll('error');
+            throw e;
+        }
+        if (response.status === HTTP_NO_CONTENT) {
+            markIdlePoll();
+            onPoll('idle');
+            return null;
+        }
+        const parsed = parseClaim(await response.json().catch(() => null));
+        if ('claim' in parsed) {
+            onPoll('claimed');
+            return parsed.claim;
+        }
+        // Never a verdict on an unconfirmed read: the job is left to its lease, and the poll's trace is kept.
+        markUnconfirmedPoll();
+        onPoll('malformed');
+        onMalformedClaim(parsed.malformed);
+        return null;
+    };
 
     return {
-        async claim(worker) {
-            let response: Response;
-            try {
-                response = await post('/api/jobs/claim', { worker, leaseSeconds, readOnlyRuns: true, subtasks: true });
-            } catch (e) {
-                onPoll('error');
-                throw e;
-            }
-            if (response.status === HTTP_NO_CONTENT) {
-                markIdlePoll();
-                onPoll('idle');
-                return null;
-            }
-            const parsed = parseClaim(await response.json().catch(() => null));
-            if ('claim' in parsed) {
-                onPoll('claimed');
-                return parsed.claim;
-            }
-            // Never a verdict on an unconfirmed read: the job is left to its lease, and the poll's trace is kept.
-            markUnconfirmedPoll();
-            onPoll('malformed');
-            onMalformedClaim(parsed.malformed);
-            return null;
-        },
+        claim: (worker) =>
+            claimPoll(post('/api/jobs/claim', { worker, leaseSeconds, readOnlyRuns: true, subtasks: true })),
 
-        async claimSubtask(worker, askers) {
-            const response = await post('/api/jobs/claim-subtask', {
-                worker,
-                leaseSeconds,
-                readOnlyRuns: true,
-                subtasks: true,
-                askers,
-            });
-            if (response.status === HTTP_NO_CONTENT) {
-                markIdlePoll();
-                return null;
-            }
-            const parsed = parseClaim(await response.json().catch(() => null));
-            if ('claim' in parsed) {
-                onPoll('claimed');
-                return parsed.claim;
-            }
-            markUnconfirmedPoll();
-            onMalformedClaim(parsed.malformed);
-            return null;
-        },
+        claimSubtask: (worker, askers) =>
+            claimPoll(
+                post('/api/jobs/claim-subtask', { worker, leaseSeconds, readOnlyRuns: true, subtasks: true, askers })
+            ),
 
         async heartbeat(job, signal) {
             const response = await post(
