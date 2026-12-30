@@ -1287,19 +1287,42 @@ describe('the runner’s artifact publish', () => {
         expect(calls[0]!.body).toEqual({ leaseToken: 'token-1', ...input });
     });
 
-    it('reads 409 as lost, a coded 404 as removed, and the board’s own refusals with their reason', async () => {
+    it('reads 409 LEASE_LOST as lost, a coded 404 as removed and a recorded stop as stopping', async () => {
         const lost = recorder(() => Response.json({ code: 'LEASE_LOST' }, { status: 409 }));
         expect(await boardOn(lost.fetch).publishArtifact(job, input)).toEqual({ kind: 'lost' });
         const gone = recorder(() => Response.json({ error: 'No such job', code: 'NOT_FOUND' }, { status: 404 }));
         expect(await boardOn(gone.fetch).publishArtifact(job, input)).toEqual({ kind: 'removed' });
-        for (const status of [400, 403, 413]) {
-            const refused = recorder(() => Response.json({ error: 'too big', code: 'X' }, { status }));
-            expect(await boardOn(refused.fetch).publishArtifact(job, input)).toEqual({
-                kind: 'refused',
-                message: 'too big',
-            });
-        }
+        const stopping = recorder(() => Response.json({ code: 'ARTIFACT_PUBLISH_STOPPING' }, { status: 423 }));
+        expect(await boardOn(stopping.fetch).publishArtifact(job, input)).toEqual({ kind: 'stopping' });
     });
+
+    it.each([
+        [400, 'BAD_ARTIFACT_VERSION'],
+        [413, 'ARTIFACT_VERSION_TOO_LARGE'],
+        [422, 'ARTIFACT_VERSION_NOT_PUBLISHABLE'],
+        [403, 'ARTIFACT_VERSION_NOT_AUTHORIZED'],
+    ])('reads a %i with the artifact code %s as the board’s refusal, with its reason', async (status, code) => {
+        const refused = recorder(() => Response.json({ error: 'too big', code }, { status }));
+        expect(await boardOn(refused.fetch).publishArtifact(job, input)).toEqual({
+            kind: 'refused',
+            message: 'too big',
+        });
+    });
+
+    it.each([
+        ['a 403 with no code', () => Response.json({ error: 'no' }, { status: 403 })],
+        ['a 403 with another code', () => Response.json({ error: 'no', code: 'FORBIDDEN' }, { status: 403 })],
+        ['a 401 with a code', () => Response.json({ error: 'no', code: 'UNAUTHORIZED' }, { status: 401 })],
+        ['a 409 with another code', () => Response.json({ code: 'ARTIFACT_CONFLICT' }, { status: 409 })],
+        ['a 404 with another code', () => Response.json({ code: 'ARTIFACT_VERSION_NOT_FOUND' }, { status: 404 })],
+        ['a 400 with another code', () => Response.json({ code: 'BAD_LEASE' }, { status: 400 })],
+    ])(
+        'throws on %s: a refused driver credential or another cause is no verdict about the document',
+        async (_n, answer) => {
+            const { fetch } = recorder(answer);
+            await expect(boardOn(fetch).publishArtifact(job, input)).rejects.toThrow();
+        }
+    );
 
     it('an older board’s 404, which carries no code, is unsupported and not a removed job', async () => {
         const older = recorder(() => Response.json({ error: 'Not found' }, { status: 404 }));

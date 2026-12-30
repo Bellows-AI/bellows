@@ -1,5 +1,14 @@
 import type { BoardJob } from './board.js';
-import { BoardUncodedAnswerError } from './board-retry.js';
+import {
+    ARTIFACT_PUBLISH_STOPPING_CODE,
+    ARTIFACT_VERSION_NOT_AUTHORIZED_CODE,
+    ARTIFACT_VERSION_NOT_PUBLISHABLE_CODE,
+    ARTIFACT_VERSION_TOO_LARGE_CODE,
+    BAD_ARTIFACT_VERSION_CODE,
+    LEASE_LOST_CODE,
+    NOT_FOUND_CODE,
+} from '../http.js';
+import { BoardHttpError, BoardUncodedAnswerError } from './board-retry.js';
 
 /**
  * The runner's artifact publish: the board call and its verdicts. Split out of `board.ts` for its line budget;
@@ -8,11 +17,25 @@ import { BoardUncodedAnswerError } from './board-retry.js';
 
 const HTTP_BAD_REQUEST = 400;
 const HTTP_FORBIDDEN = 403;
-const HTTP_CONFLICT = 409;
 const HTTP_NOT_FOUND = 404;
+const HTTP_CONFLICT = 409;
 const HTTP_PAYLOAD_TOO_LARGE = 413;
-/** What the board says of a publish it refuses on its merits (name, size, JSON, predecessor, a run that may not publish). */
-const REFUSALS: readonly number[] = [HTTP_BAD_REQUEST, HTTP_FORBIDDEN, HTTP_PAYLOAD_TOO_LARGE];
+const HTTP_UNPROCESSABLE = 422;
+const HTTP_LOCKED = 423;
+const ERROR_BODY_PREVIEW_LENGTH = 200;
+
+/**
+ * A status alone says nothing here: a 403 may be the board refusing the document or the driver's own credential refused,
+ * and only the route's code (`../http.ts`) tells them apart. The route answers each cause with a status and code of its own.
+ */
+const REFUSAL_CODES: Readonly<Record<number, string>> = {
+    [HTTP_BAD_REQUEST]: BAD_ARTIFACT_VERSION_CODE,
+    [HTTP_FORBIDDEN]: ARTIFACT_VERSION_NOT_AUTHORIZED_CODE,
+    [HTTP_PAYLOAD_TOO_LARGE]: ARTIFACT_VERSION_TOO_LARGE_CODE,
+    [HTTP_UNPROCESSABLE]: ARTIFACT_VERSION_NOT_PUBLISHABLE_CODE,
+};
+/** The statuses the route answers on purpose beside 404 and 409, which `post` lets through itself. */
+const ANSWERED: readonly number[] = [...Object.keys(REFUSAL_CODES).map(Number), HTTP_LOCKED];
 
 /** What a helper asks to publish. `key` is the helper's, chosen once: a repeat returns the version already written. */
 export interface ArtifactInput {
@@ -31,13 +54,14 @@ export interface PublishedVersion {
 }
 
 /**
- * How the board took the publish: the version, or `refused` (its own reason), `lost` (409, the lease is no longer this
- * attempt's), `removed` (404, the job is gone) or `unsupported` (a 404 the board did not code: a board with no such route).
+ * How the board took the publish: the version, or `refused` (its own reason), `lost` (the lease is no longer this
+ * attempt's), `removed` (the job is gone), `stopping` (a stop is recorded: this publish is refused, the stop goes on) or
+ * `unsupported` (a 404 the board did not code: a board with no such route). Any answer with another code throws.
  */
 export type ArtifactVerdict =
     | { kind: 'published'; version: PublishedVersion }
     | { kind: 'refused'; message: string }
-    | { kind: 'lost' | 'removed' | 'unsupported' };
+    | { kind: 'lost' | 'removed' | 'stopping' | 'unsupported' };
 
 type Post = (
     path: string,
@@ -54,12 +78,23 @@ const isVersion = (value: unknown): value is PublishedVersion => {
 
 /** What the board's answer says; anything but a version, a refusal or a lease verdict throws (no answer). */
 async function verdictOf(response: Response): Promise<ArtifactVerdict> {
-    if (response.status === HTTP_NOT_FOUND) return { kind: 'removed' };
-    if (response.status === HTTP_CONFLICT) return { kind: 'lost' };
-    const answered = (await response.json().catch(() => null)) as unknown;
-    if (REFUSALS.includes(response.status)) {
-        const error = (answered as { error?: unknown } | null)?.error;
-        return { kind: 'refused', message: typeof error === 'string' ? error : 'refused' };
+    const { status } = response;
+    const answered = (await response.json().catch(() => null)) as { code?: unknown; error?: unknown } | null;
+    const ifCode = <V extends ArtifactVerdict>(code: string, verdict: V): V => {
+        if (answered?.code === code) return verdict;
+        // Another cause under the same status (a refused credential, a route of another kind): no verdict about the document.
+        throw new BoardHttpError(
+            status,
+            `the board answered ${status}: ${JSON.stringify(answered).slice(0, ERROR_BODY_PREVIEW_LENGTH)}`
+        );
+    };
+    if (status === HTTP_NOT_FOUND) return ifCode(NOT_FOUND_CODE, { kind: 'removed' });
+    if (status === HTTP_CONFLICT) return ifCode(LEASE_LOST_CODE, { kind: 'lost' });
+    if (status === HTTP_LOCKED) return ifCode(ARTIFACT_PUBLISH_STOPPING_CODE, { kind: 'stopping' });
+    const refusal = REFUSAL_CODES[status];
+    if (refusal !== undefined) {
+        const message = typeof answered?.error === 'string' ? answered.error : 'refused';
+        return ifCode(refusal, { kind: 'refused', message });
     }
     // Anything but a version is no answer: the caller retries with the same key or gives up, never decides.
     if (!isVersion(answered)) throw new Error('the board answered an artifact publish with no version');
@@ -82,7 +117,7 @@ export function artifactVersionCalls(post: Post): ArtifactVersionBoard {
                     { leaseToken: job.leaseToken, ...input },
                     true,
                     {
-                        allow: REFUSALS,
+                        allow: ANSWERED,
                     }
                 );
             } catch (e) {

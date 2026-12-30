@@ -150,7 +150,7 @@ const ARTIFACT_MODULE = join(ROOT, 'docker/executor-common/artifact-publish.cjs'
 type Published = { kind: string; version?: { id: string; version: number }; message?: string };
 const artifact = createRequire(import.meta.url)(ARTIFACT_MODULE) as {
     publishArtifact: (
-        args: { file: string; name: string; predecessor?: string },
+        args: { file: string; name: string; predecessor?: string; newVersion?: boolean },
         options: { socket: string; deadlineMs: number; key?: string }
     ) => Promise<Published>;
 };
@@ -268,6 +268,67 @@ describe('the artifact helper', () => {
         [409, 'gone'],
         [403, 'gone'],
     ])('reads a %s as %s and does not retry it', async (status, kind) => {
+        const { socket, seen } = await relay(json(status, JSON.stringify({ error: 'no' })));
+        const result = await artifact.publishArtifact(
+            { file: fileOf('plan.md', 'x'), name: 'plan' },
+            { socket, deadlineMs: 2000 }
+        );
+        expect(result.kind).toBe(kind);
+        expect(seen).toHaveLength(1);
+    });
+
+    it('asks for the same version when the command is run again: the key comes from the content', async () => {
+        const { socket, seen } = await relay(json(502, '{}'));
+        const file = fileOf('plan.md', '# plan');
+        const run = (over: object = {}) =>
+            artifact.publishArtifact({ file, name: 'plan', ...over }, { socket, deadlineMs: 300 });
+        // Every answer lost, the helper ends; the command is run again in a new process.
+        expect(await run()).toEqual({ kind: 'inconclusive' });
+        expect(await run()).toEqual({ kind: 'inconclusive' });
+        const keys = seen.map((s) => (JSON.parse(s.body) as { key: string }).key);
+        expect(new Set(keys).size).toBe(1);
+        expect(keys[0]).toMatch(/^[0-9a-f]{64}$/);
+        // Other bytes, another name or another predecessor: another version.
+        const other = [
+            await run({ name: 'plan2' }),
+            await run({ predecessor: '11111111-1111-4111-8111-111111111111' }),
+            await artifact.publishArtifact(
+                { file: fileOf('plan.md', '# plan 2'), name: 'plan' },
+                { socket, deadlineMs: 300 }
+            ),
+            await artifact.publishArtifact(
+                { file: fileOf('plan.json', '"# plan"'), name: 'plan' },
+                { socket, deadlineMs: 300 }
+            ),
+        ];
+        expect(other).toHaveLength(4);
+        const all = seen.map((s) => (JSON.parse(s.body) as { key: string }).key);
+        expect(new Set(all).size).toBe(5);
+    });
+
+    it('--new-version publishes the same content again as a version of its own', async () => {
+        const { socket, seen } = await relay(json(200, JSON.stringify({ version: VERSION })));
+        const file = fileOf('plan.md', '# plan');
+        await artifact.publishArtifact({ file, name: 'plan' }, { socket, deadlineMs: 1000 });
+        await artifact.publishArtifact({ file, name: 'plan', newVersion: true }, { socket, deadlineMs: 1000 });
+        const keys = seen.map((s) => (JSON.parse(s.body) as { key: string }).key);
+        expect(keys).toHaveLength(2);
+        expect(keys[1]).not.toBe(keys[0]);
+        expect(keys[1]).toMatch(/^[0-9a-f]{64}$/);
+    });
+
+    it('publishes the file’s bytes exactly, a leading byte-order mark included', async () => {
+        const { socket, seen } = await relay(json(200, JSON.stringify({ version: VERSION })));
+        const bytes = Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from('# plan')]);
+        await artifact.publishArtifact({ file: fileOf('plan.md', bytes), name: 'plan' }, { socket, deadlineMs: 1000 });
+        const { body } = JSON.parse(seen[0]!.body) as { body: string };
+        expect(Buffer.from(body, 'utf8').equals(bytes)).toBe(true);
+    });
+
+    it.each([
+        [413, 'refused'],
+        [423, 'stopping'],
+    ])('reads a %i as %s and does not retry it', async (status, kind) => {
         const { socket, seen } = await relay(json(status, JSON.stringify({ error: 'no' })));
         const result = await artifact.publishArtifact(
             { file: fileOf('plan.md', 'x'), name: 'plan' },

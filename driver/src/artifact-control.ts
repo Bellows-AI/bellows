@@ -4,8 +4,8 @@ import { parseJsonObject } from './json-parse.js';
 /**
  * The agent token's artifact route: `POST /artifact {key, name, mediaType, body, predecessorId?}` is a helper
  * (`factory-artifact`) handing a document to the board as an immutable version. The route answers what the board did:
- * 200 with the version, 409 when the attempt is gone, 422 with the board's own reason, 501 from a board with no such
- * route. A board that gave no answer is a 502 the helper retries with the SAME key (the board returns the version the
+ * 200 with the version, 409 when the attempt is gone, 423 while a stop is being settled (this publish alone is refused),
+ * 422 with the board's own reason, 501 from a board with no such route. One status, one cause: the helper reads each as such. A board that gave no answer is a 502 the helper retries with the SAME key (the board returns the version the
  * first call wrote), never a verdict. The runner never holds the lease: the loop's relay asks under the attempt's own.
  */
 
@@ -18,6 +18,7 @@ const HTTP_OK = 200;
 const HTTP_BAD_REQUEST = 400;
 const HTTP_CONFLICT = 409;
 const HTTP_UNPROCESSABLE = 422;
+const HTTP_LOCKED = 423;
 const HTTP_BAD_GATEWAY = 502;
 const HTTP_NOT_IMPLEMENTED = 501;
 const HTTP_UNAVAILABLE = 503;
@@ -74,6 +75,8 @@ export async function serveArtifact(slot: ArtifactSlot, raw: string): Promise<Ar
                 return { status: HTTP_OK, body: { version: verdict.version } };
             case 'refused':
                 return { status: HTTP_UNPROCESSABLE, body: { error: verdict.message } };
+            case 'stopping':
+                return { status: HTTP_LOCKED, body: { error: 'the run is being stopped' } };
             case 'unsupported':
                 return { status: HTTP_NOT_IMPLEMENTED, body: { error: ARTIFACT_UNSUPPORTED_MESSAGE } };
             default:

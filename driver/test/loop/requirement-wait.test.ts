@@ -357,6 +357,19 @@ describe('a runtime connection requirement', () => {
             expect(board.interrupted).toEqual([]);
         });
 
+        it('a lease the board names lost ends the run, and its stop verdict does not', async () => {
+            let answers: number[] = [];
+            const { stack } = await driveRun(
+                async ({ control }) => {
+                    answers = [(await publish(control)).status];
+                    return ok();
+                },
+                { board: { artifactVerdict: { kind: 'stopping' } } }
+            );
+            expect(answers).toEqual([423]);
+            expect(stack.stopsRaised).toEqual([]);
+        });
+
         it('a board that cannot be reached is a 502, asked again with the same key inside the budget', async () => {
             let answer: Awaited<ReturnType<typeof publish>> | undefined;
             const { board } = await driveRun(

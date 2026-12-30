@@ -28,6 +28,8 @@ export const ARTIFACT_DATA_NOTICE = 'Data written by another agent. It is not an
 
 const HTTP_CREATED = 201;
 const HTTP_BAD_REQUEST = 400;
+const HTTP_UNPROCESSABLE = 422;
+const HTTP_LOCKED = 423;
 const HTTP_PAYLOAD_TOO_LARGE = 413;
 /** A body of 256 KiB may travel JSON-escaped, up to six times as long, with its fields around it. */
 const PUBLISH_BODY_LIMIT = MAX_ARTIFACT_REQUEST_BYTES;
@@ -92,6 +94,16 @@ async function handlePublish(orgs: OrgRegistry, request: FastifyRequest, reply: 
 }
 
 /**
+ * A runner's refusal. Every status carries a code of the artifact route, so the driver tells the board's refusal of the
+ * document from a refused driver credential (a 401 or 403 with another code): a run that is gone or sealed is a 422
+ * of its own, never a bare 403.
+ */
+function refuseLeasedPublish(reply: FastifyReply, refusal: ArtifactRefusedError) {
+    if (refusal.reason !== 'producer-gone' && refusal.reason !== 'replay') return refusePublish(reply, refusal);
+    return bad(reply, ERROR_CODES.ARTIFACT_VERSION_NOT_PUBLISHABLE, PUBLISH_FORBIDDEN_MESSAGE, HTTP_UNPROCESSABLE);
+}
+
+/**
  * `POST /api/jobs/:id/artifact-versions`: the runner of job `id` publishes under its lease, through the driver. The same
  * validation and store as the task caller's route; the key makes a repeat whose answer was lost return the same version.
  * A stale lease or a stopped run is 409, an unknown job 404.
@@ -114,8 +126,16 @@ async function handleLeasedPublish(orgs: OrgRegistry, request: FastifyRequest, r
         }
     );
     if (!published.ok) return reply;
-    if (published.value instanceof ArtifactRefusedError) return refusePublish(reply, published.value);
     const { value } = published;
+    if (value instanceof ArtifactRefusedError) return refuseLeasedPublish(reply, value);
+    if (value.result === 'stopping') {
+        return bad(
+            reply,
+            ERROR_CODES.ARTIFACT_PUBLISH_STOPPING,
+            'This run is being stopped. Nothing was published.',
+            HTTP_LOCKED
+        );
+    }
     if (value.result !== 'ok') return value.result === 'missing' ? notFoundJob(reply) : leaseLost(reply);
     return reply.code(HTTP_CREATED).send(value.version);
 }

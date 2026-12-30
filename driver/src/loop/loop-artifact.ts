@@ -13,12 +13,18 @@ export const ARTIFACT_PUBLISH_BUDGET_MS = 8_000;
 
 /**
  * The relay one attempt's agent token publishes an artifact through. A lost lease or a removed thread is the attempt's end, as
- * everywhere (`applyHeartbeatVerdict`); the helper reads it as gone. A stopped or ended attempt publishes nothing.
+ * everywhere (`applyHeartbeatVerdict`); the helper reads it as gone. An attempt on its way out for a stop or a hand-back
+ * publishes nothing, and says `stopping`: the publish is refused, never taken for a lost lease, so the stop still settles.
  */
 export function createArtifactRelay(rt: LoopRuntime, job: BoardJob, state: JobState): ArtifactRelay {
     return {
         async publish(input: ArtifactInput) {
-            if (state.phase === 'ended' || down(state)) return 'gone';
+            if (state.phase === 'ended' || down(state)) {
+                // A lost lease or a removed thread is gone; a stop being settled refuses only this publish.
+                return state.ending?.kind === 'lost' || state.ending?.kind === 'removed'
+                    ? 'gone'
+                    : { kind: 'stopping' };
+            }
             const verdict = await withBoardRetry(
                 rt,
                 `job ${job.id}: the artifact publish was not accepted`,

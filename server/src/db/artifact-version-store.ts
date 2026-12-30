@@ -204,11 +204,16 @@ async function writtenUnderKey(
         where v.org_id = ${input.orgId} and v.producer_job_id = ${input.producerJobId} and v.publish_key = ${seen.publishKey}
     `;
     if (!written) return null;
+    // What the insert would have written, defaults included: any difference is another request under the same key.
+    const revisionsOf = (list: readonly ArtifactSourceRevision[]) =>
+        JSON.stringify(list.map((r) => [r.repo, r.revision]));
     const same =
         written.name === input.name &&
         written.media_type === input.mediaType &&
         written.sha256 === seen.sha256 &&
-        written.predecessor_id === seen.predecessorId;
+        written.predecessor_id === seen.predecessorId &&
+        written.schema === (input.schema ?? null) &&
+        revisionsOf(written.source_revisions) === revisionsOf(input.sourceRevisions ?? []);
     if (!same) throw new ArtifactRefusedError('key-reused');
     return metaOf(written);
 }

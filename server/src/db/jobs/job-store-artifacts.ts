@@ -31,8 +31,7 @@ export interface JobArtifactStore {
     ): Promise<ArtifactVersionMeta>;
 
     /**
-     * The same publish for the runner of job `id`, lease-fenced: `lost` when the lease is not the running attempt's or the
-     * run was stopped, `missing` for an unknown job. The claim sequence the lease names is held live by the writing
+     * The same publish for the runner of job `id`, lease-fenced: `lost` when the lease is not the running attempt's, `stopping` when a stop is recorded for the run (the driver must still settle it), `missing` for an unknown job. The claim sequence the lease names is held live by the writing
      * transaction, so a stop or takeover in between is `lost` too. A repeat with the same `publishKey` returns the
      * version the first one wrote. `ArtifactRefusedError` and a retryable `CallerClaimError` are thrown as in `publishArtifact`.
      */
@@ -44,7 +43,9 @@ export interface JobArtifactStore {
 }
 
 /** A runner's publish under its lease: the version, or why the lease does not hold. */
-export type LeasedPublishResult = { result: 'ok'; version: ArtifactVersionMeta } | { result: 'lost' | 'missing' };
+export type LeasedPublishResult =
+    | { result: 'ok'; version: ArtifactVersionMeta }
+    | { result: 'lost' | 'missing' | 'stopping' };
 
 export function artifactMethods(ctx: JobStoreContext): JobArtifactStore {
     return {
@@ -67,18 +68,26 @@ export function artifactMethods(ctx: JobStoreContext): JobArtifactStore {
         },
 
         async publishArtifactLeased(id, leaseToken, input) {
-            const [held] = await ctx.sql<{ claim_seq: string }[]>`
-                select claim_seq from job
-                where org_id = ${ctx.orgId} and id = ${id} and status = 'running' and lease_token = ${leaseToken}
-                  and cancel_requested_at is null
-            `;
-            if (!held) {
+            /** What the lease is now: the row's claim when it runs under it, `stopping` once a stop is recorded. */
+            const stateOf = async (): Promise<
+                { result: 'held'; claimSeq: number } | { result: 'stopping' | 'lost' | 'missing' }
+            > => {
+                const [held] = await ctx.sql<{ claim_seq: string; stopping: boolean }[]>`
+                    select claim_seq, cancel_requested_at is not null as stopping from job
+                    where org_id = ${ctx.orgId} and id = ${id} and status = 'running' and lease_token = ${leaseToken}
+                `;
+                if (held)
+                    return held.stopping
+                        ? { result: 'stopping' }
+                        : { result: 'held', claimSeq: Number(held.claim_seq) };
                 const [known] = await ctx.sql<
                     { id: string }[]
                 >`select id from job where org_id = ${ctx.orgId} and id = ${id}`;
                 return { result: known ? 'lost' : 'missing' };
-            }
-            const claim = { jobId: id, claimSeq: Number(held.claim_seq) };
+            };
+            const first = await stateOf();
+            if (first.result !== 'held') return { result: first.result };
+            const claim = { jobId: id, claimSeq: first.claimSeq };
             try {
                 const version = await publishArtifactVersion(ctx.sql, {
                     ...input,
@@ -89,8 +98,10 @@ export function artifactMethods(ctx: JobStoreContext): JobArtifactStore {
                 });
                 return { result: 'ok', version };
             } catch (e) {
-                if (e instanceof CallerClaimError && !e.retryable) return { result: 'lost' };
-                throw e;
+                if (!(e instanceof CallerClaimError) || e.retryable) throw e;
+                // The claim moved or a stop landed between the read and the lock: say which, from a fresh read.
+                const now = await stateOf();
+                return { result: now.result === 'held' ? 'lost' : now.result };
             }
         },
     };

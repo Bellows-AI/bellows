@@ -131,6 +131,30 @@ describe('POST /api/jobs/:id/artifact-versions (the runner publishes under its l
         expect(gone.json()).toMatchObject({ code: 'NOT_FOUND' });
     });
 
+    it('answers a run being stopped 423 with its own code, never the lease verdict', async () => {
+        const res = await publish(await bootWorker(async () => ({ result: 'stopping' })), fields);
+        expect(res.statusCode).toBe(423);
+        expect(res.json()).toMatchObject({ code: 'ARTIFACT_PUBLISH_STOPPING' });
+    });
+
+    it.each(['producer-gone', 'replay'] as const)(
+        'answers a %s refusal 422 with a code of its own, never a credential-looking 403',
+        async (reason) => {
+            const res = await publish(await bootWorker(() => Promise.reject(new ArtifactRefusedError(reason))), fields);
+            expect(res.statusCode).toBe(422);
+            expect(res.json()).toMatchObject({ code: 'ARTIFACT_VERSION_NOT_PUBLISHABLE' });
+        }
+    );
+
+    it('keeps a predecessor the run may not read a 403 with the artifact code', async () => {
+        const res = await publish(
+            await bootWorker(() => Promise.reject(new ArtifactRefusedError('predecessor-unreadable'))),
+            fields
+        );
+        expect(res.statusCode).toBe(HTTP_FORBIDDEN);
+        expect(res.json()).toMatchObject({ code: 'ARTIFACT_VERSION_NOT_AUTHORIZED' });
+    });
+
     it('refuses a missing or malformed key and a malformed body before the store is asked', async () => {
         const b = await bootWorker(async () => ({ result: 'ok', version: meta }));
         for (const bad of [

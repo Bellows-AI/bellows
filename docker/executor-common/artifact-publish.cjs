@@ -1,18 +1,22 @@
 #!/usr/bin/env node
 'use strict';
 /*
- * `factory-artifact publish <file> <name> [--predecessor <version-id>]`: hands one Markdown (`.md`) or JSON (`.json`)
+ * `factory-artifact publish <file> <name> [--predecessor <version-id>] [--new-version]`: hands one Markdown (`.md`) or JSON (`.json`)
  * file over to the board as an immutable artifact version and prints its version id. A task that gets it by that id
  * (read_artifact, or an explicit reference on create and follow-up) reads exactly these bytes, as data.
  *
  * One `POST /artifact` to the agent's control socket (`control-proxy.cjs`), which the supervisor relays to the driver
  * and the driver to the board under the run's lease; this process never holds the lease. The request carries a `key`
- * chosen once per publish: a lost answer is asked again with the SAME key until the deadline, and the board returns the
- * version it already wrote, never a second one.
+ * DERIVED from what is published (a hash over the name, the media type, the predecessor and the exact bytes), so the same
+ * command in the same run always asks for the same version: a lost answer, a helper that timed out, a runner lost after the
+ * board committed and a takeover all end in one version, and nothing is stored. Running the command again is safe.
+ * `--new-version` mixes a nonce into the key, for the rare wish to publish the same content again as a version of its own.
+ * Within one process every retry sends the same key.
  *
  * `publishArtifact(args, { socket, deadlineMs, key })` resolves, never rejects:
  *   { kind: 'published', version }  200 with a version id
- *   { kind: 'refused', message }    400 or 422: the board refused this publish (name, size, JSON, predecessor): do not retry
+ *   { kind: 'refused', message }    400, 413 or 422: the board refused this publish (name, size, JSON, predecessor): do not retry
+ *   { kind: 'stopping' }            423: the run is being stopped; this publish is refused, the stop goes on
  *   { kind: 'gone' }                401, 403 or 409: this attempt is no longer the board's to answer
  *   { kind: 'unsupported', message } 501: the board has no artifact route (an older board)
  *   { kind: 'absent' }              no proxy socket at all
@@ -98,14 +102,28 @@ function post(socketPath, text, timeoutMs) {
 function verdictOf({ status, json }) {
     const message = typeof json?.error === 'string' ? json.error : `the board answered ${status}`;
     if (status === 200 && typeof json?.version?.id === 'string') return { kind: 'published', version: json.version };
-    if (status === 400 || status === 422) return { kind: 'refused', message };
+    if ([400, 413, 422].includes(status)) return { kind: 'refused', message };
+    if (status === 423) return { kind: 'stopping' };
     if ([401, 403, 409].includes(status)) return { kind: 'gone' };
     if (status === 501) return { kind: 'unsupported', message };
     return INCONCLUSIVE;
 }
 
+/**
+ * The publish key: a hash over every part of the request, each length-prefixed so no two requests share an input. The
+ * same command always derives the same key; `newVersion` adds a nonce, so that publish is a version of its own.
+ */
+function keyOf({ name, mediaType, predecessor, bytes, newVersion }) {
+    const hash = crypto.createHash('sha256');
+    const nonce = newVersion ? crypto.randomBytes(16) : Buffer.alloc(0);
+    for (const part of [Buffer.from(name), Buffer.from(mediaType), Buffer.from(predecessor ?? ''), nonce, bytes]) {
+        hash.update(`${part.length}:`).update(part);
+    }
+    return hash.digest('hex');
+}
+
 /** The request for one file, or the `unusable` result that says what is wrong. Nothing leaves the machine before this passes. */
-function requestOf({ file, name, predecessor }, key) {
+function requestOf({ file, name, predecessor, newVersion }, keyOverride) {
     if (!NAME.test(name ?? '')) return unusable('a name is letters, digits, ., _ and -, up to 128');
     const extension = /\.[^./]*$/.exec(file ?? '')?.[0].toLowerCase() ?? '';
     const mediaType = MEDIA_TYPES[extension];
@@ -122,10 +140,11 @@ function requestOf({ file, name, predecessor }, key) {
     if (bytes.length > MAX_BODY_BYTES) return unusable(`${file} is over ${MAX_BODY_BYTES} bytes`);
     let body;
     try {
-        body = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+        body = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
     } catch {
         return unusable(`${file} is not UTF-8 text`);
     }
+    const key = keyOverride ?? keyOf({ name, mediaType, predecessor, bytes, newVersion });
     const text = JSON.stringify({ key, name, mediaType, body, ...(predecessor === undefined ? {} : { predecessorId: predecessor }) });
     if (Buffer.byteLength(text) > MAX_REQUEST_BYTES) return unusable(`${file} is too large once it is escaped for transport`);
     return { text };
@@ -134,8 +153,8 @@ function requestOf({ file, name, predecessor }, key) {
 async function publishArtifact(args, options = {}) {
     const socketPath = options.socket ?? process.env.FACTORY_CONTROL_SOCKET ?? SOCKET;
     const deadline = Date.now() + Math.max(1, options.deadlineMs ?? DEADLINE_MS);
-    // One key for the whole publish: every retry of a lost answer asks for the same version.
-    const request = requestOf(args, options.key ?? crypto.randomBytes(16).toString('hex'));
+    // One key for the whole publish, derived from its content: every retry, and every rerun of the command, asks for the same version.
+    const request = requestOf(args, options.key);
     if (request.kind) return request;
     for (;;) {
         const remaining = deadline - Date.now();
@@ -148,14 +167,21 @@ async function publishArtifact(args, options = {}) {
     }
 }
 
-const USAGE = 'usage: factory-artifact publish <file.md|file.json> <name> [--predecessor <version-id>]';
+const USAGE = 'usage: factory-artifact publish <file.md|file.json> <name> [--predecessor <version-id>] [--new-version]';
 
-/** `publish <file> <name> [--predecessor <id>]` as { file, name, predecessor? }, or null for any other shape. */
+/** `publish <file> <name> [--predecessor <id>] [--new-version]` as { file, name, predecessor?, newVersion? }, or null for any other shape. */
 function parseArgs(argv) {
     const [verb, file, name, ...rest] = argv;
     if (verb !== 'publish' || !file || !name) return null;
-    if (rest.length === 0) return { file, name };
-    return rest.length === 2 && rest[0] === '--predecessor' ? { file, name, predecessor: rest[1] } : null;
+    const args = { file, name };
+    for (let i = 0; i < rest.length; i += 1) {
+        if (rest[i] === '--new-version' && !args.newVersion) args.newVersion = true;
+        else if (rest[i] === '--predecessor' && args.predecessor === undefined && rest[i + 1]) {
+            i += 1;
+            args.predecessor = rest[i];
+        } else return null;
+    }
+    return args;
 }
 
 function exitWith(code, message) {
@@ -171,6 +197,8 @@ async function main() {
         case 'published':
             process.stderr.write(`factory-artifact: published ${args.name} v${result.version.version}\n`);
             return process.stdout.write(`${result.version.id}\n`);
+        case 'stopping':
+            return exitWith(EXIT_REFUSED, 'this run is being stopped; nothing was published');
         case 'unusable':
             return exitWith(EXIT_USAGE, result.message);
         case 'refused':
