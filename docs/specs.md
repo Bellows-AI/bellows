@@ -47,7 +47,7 @@ TLA+ models of the board/driver protocols, checked in-process by the `tla` packa
   dedicated realizability checker; playing another contract's `eventually`, or one that spans the reaper and a claim,
   calls for a new look at one — `scripts/spec-realize.mjs`, `core/test/spec-realize.test.ts`.
 - An expectation in `mutants.yaml` cites the contract and uses no definition of the model. A mutant that survives means
-  a missing expectation or an equivalent edit with its proof; never fit an expectation to a mutant —
+  a missing expectation or an equivalent edit, which the runner proves by comparing definitions; never fit an expectation to a mutant —
   `scripts/spec-mutants.mjs`, `core/test/spec-mutants.test.ts`.
 - `z3-solver` is pinned to one exact version, and its work is capped in solver steps, not seconds —
   `core/test/spec-solve.test.ts`.

@@ -17,7 +17,7 @@ type Mutant = {
     id: string;
     edits: { find: string; replace: string }[];
     breaks?: string | string[] | undefined;
-    equivalent?: { because: string; always: string } | undefined;
+    equivalent?: { because: string; definition: string; over?: string } | undefined;
 };
 type Suite = { scenarios: Rule[]; guarantees: Rule[]; left_out: Omit<Rule, 'id'>[]; mutants: Mutant[] };
 type Report = {
@@ -32,7 +32,7 @@ const { main, mutate, problemsOf, readSuite, runSuite } = (await load('spec-muta
     main: (args: string[], print: (line: string) => void) => Promise<number>;
     mutate: (source: string, mutant: Mutant) => string;
     problemsOf: (suite: Suite, source: string, rules: string[]) => string[];
-    readSuite: (file: string) => { suite: Suite; source: string; problems: string[] };
+    readSuite: (file: string, text?: string) => { suite: Suite; source: string; problems: string[] };
     runSuite: (suite: Suite, source: string) => Promise<Report[]>;
 };
 
@@ -74,7 +74,7 @@ describe('specs/task-volume/mutants.yaml', () => {
 
     it('without adoption, loses the scenario and says the guarantee has nothing to protect', () => {
         expect(missedBy('no_adoption')).toContain('unreachable adopted_before_delete');
-        expect(reports.no_adoption?.idle).toEqual(['adopted_volume_stays']);
+        expect(reports.no_adoption?.idle).toEqual(['adopted_volume_stays', 'stamped_volume_stays']);
     });
 
     it('without any deletion, loses the cleanup', () => {
@@ -100,15 +100,43 @@ describe('scripts/spec-mutants.mjs', () => {
         expect(report?.verdict).toMatch(/^survived/);
     }, 60_000);
 
-    it('refuses to call a mutant equivalent when an expectation notices it, or when its formula is false', async () => {
-        const noticed = only(['ttl_ignored'], { breaks: undefined, equivalent: { because: 'x', always: 'TRUE' } });
-        expect((await verdictOf(noticed))?.verdict).toContain('an expectation notices it');
-        const unproved = only(['no_uid_check'], { equivalent: { because: 'x', always: 'seq = 0' } });
-        expect(await verdictOf(unproved)).toMatchObject({
-            ok: false,
-            verdict: expect.stringContaining('does not hold'),
+    it('refuses to call a mutant equivalent when an expectation notices it, or when a step changes', async () => {
+        const noticed = only(['ttl_ignored'], {
+            breaks: undefined,
+            equivalent: { because: 'x', definition: 'Condemned' },
         });
+        expect((await verdictOf(noticed))?.verdict).toContain('an expectation notices it');
+        const unproved = only(['no_uid_check'], {
+            edits: [{ find: 'IF Listed = {} THEN 1', replace: 'IF Listed = {} THEN 2' }],
+            equivalent: { because: 'x', definition: 'NextGen' },
+        });
+        expect(await verdictOf(unproved)).toMatchObject({ ok: false, verdict: expect.stringContaining('differs') });
     }, 60_000);
+
+    it('takes no word for an equivalence it cannot compare', async () => {
+        const elsewhere = only(['no_uid_check'], { edits: [{ find: ' \\/ RoundFails\n', replace: '\n' }] });
+        await expect(runSuite(elsewhere, source)).rejects.toThrow('edits more than Deletable');
+        const primed = only(['no_last_read'], {
+            breaks: undefined,
+            equivalent: { because: 'x', definition: 'Reread' },
+        });
+        await expect(runSuite(primed, source)).rejects.toThrow('next state');
+    });
+
+    it('refuses a field nothing reads', () => {
+        const text = readFileSync(FILE, 'utf8');
+        const withField = (after: string, field: string) =>
+            readSuite(FILE, text.replace(after, `${after}${field}`)).problems;
+        expect(withField('    from: R1.S1\n', '    always: "FALSE"\n')).toEqual([
+            'adopted_before_delete: has an unknown field: always',
+        ]);
+        expect(withField('    from: R1\n', '    alway: "FALSE"\n')).toEqual([
+            'adopted_volume_stays: has an unknown field: alway',
+        ]);
+        expect(withField('contract: requirements.yaml\n', 'notes: x\n')).toEqual([
+            'the suite has an unknown field: notes',
+        ]);
+    });
 
     it('flags a mutant noticed by something other than what it names', async () => {
         expect(await verdictOf(only(['ttl_ignored'], { breaks: 'adopted_volume_stays' }))).toMatchObject({

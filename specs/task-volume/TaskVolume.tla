@@ -39,13 +39,14 @@ VARIABLES
     head,       \* newest run of the thread: queued, running, terminal
     seq,        \* claims so far; the newest claim's number
     ver,        \* newest version of the thread's work, 0 = none yet
+    session,    \* an agent has run in the thread, so a claim continues its session
     vol,        \* generation -> volume
     ck,         \* the checkpoint pointer: the claim that wrote it (0 = none), and its version
     run,        \* the attempt in flight: its phase and its generation
     age,        \* idle since the last finalize: 0 fresh, 1 past the ttl, 2 past the bound
     reap        \* the reaper's round: its phase, the volumes it listed, the version it may give up
 
-vars == <<head, seq, ver, vol, ck, run, age, reap>>
+vars == <<head, seq, ver, vol, ck, run, age, reap, session>>
 
 Gens == 1..MaxGen
 NoVol == [st |-> "none", v |-> 0, uid |-> 0, touch |-> 0, by |-> 0]
@@ -65,6 +66,7 @@ TypeOK ==
     /\ ck.s \in 0..MaxClaims /\ ck.v \in 0..MaxVer
     /\ run.st \in {"none", "planned", "up", "ready"} /\ run.g \in 0..MaxGen
     /\ age \in 0..2
+    /\ session \in BOOLEAN
     /\ reap.pc \in {"idle", "scanned", "confirmed"}
 
 Init ==
@@ -76,6 +78,7 @@ Init ==
     /\ run = NoRun
     /\ age = 0
     /\ reap = NoReap
+    /\ session = FALSE
 
 In(st) == {g \in Gens : vol[g].st = st}
 Max(S) == CHOOSE x \in S : \A y \in S : y <= x
@@ -92,14 +95,14 @@ FollowUp ==
     /\ head = "terminal"
     /\ seq < MaxClaims
     /\ head' = "queued"
-    /\ UNCHANGED <<seq, ver, vol, ck, run, age, reap>>
+    /\ UNCHANGED <<seq, ver, vol, ck, run, age, reap, session>>
 
 Fresh == [st |-> "live", v |-> 0, uid |-> seq + 1, touch |-> seq + 1, by |-> 0]
 
 \* The checkpoint holds everything the unschedulable volumes do.
 Covers == \A g \in In("unschedulable") : vol[g].by <= ck.s
 
-\* planTaskVolume: the highest live generation; else a new one, restored when the thread has work; else an
+\* planTaskVolume: the highest live generation; else a new one, restored when a session continues; else an
 \* unschedulable one with its mark cleared; else the thread is unrestorable and the run fails.
 Plan ==
     IF In("live") /= {} THEN
@@ -107,7 +110,7 @@ Plan ==
             /\ vol' = [vol EXCEPT ![g].touch = seq + 1]
             /\ run' = [st |-> "planned", g |-> g]
             /\ head' = "running"
-    ELSE IF ver = 0 \/ (ck.s > 0 /\ (StaleRestore \/ Covers)) THEN
+    ELSE IF ~session \/ (ck.s > 0 /\ (StaleRestore \/ Covers)) THEN
         /\ NextGen <= MaxGen
         /\ vol' = [vol EXCEPT ![NextGen] = Fresh]
         /\ run' = [st |-> "planned", g |-> NextGen]
@@ -119,7 +122,7 @@ Plan ==
             /\ head' = "running"
     ELSE
         /\ head' = "terminal"
-        /\ UNCHANGED <<vol, run>>
+        /\ UNCHANGED <<vol, run, session>>
 
 \* A queued run, or a running one whose attempt was lost (takeover).
 Claim ==
@@ -128,14 +131,14 @@ Claim ==
     /\ seq < MaxClaims
     /\ Plan
     /\ seq' = seq + 1
-    /\ UNCHANGED <<ver, ck, age, reap>>
+    /\ UNCHANGED <<ver, ck, age, reap, session>>
 
 \* The pod is scheduled and holds the volume.
 PodUp ==
     /\ run.st = "planned"
     /\ vol[run.g].st = "live"
     /\ run' = [run EXCEPT !.st = "up"]
-    /\ UNCHANGED <<head, seq, ver, vol, ck, age, reap>>
+    /\ UNCHANGED <<head, seq, ver, vol, ck, age, reap, session>>
 
 \* No node reaches the volume's zone: it is labelled, and the claim handed back.
 Unschedulable ==
@@ -143,7 +146,7 @@ Unschedulable ==
     /\ vol[run.g].st = "live"
     /\ vol' = [vol EXCEPT ![run.g].st = "unschedulable"]
     /\ run' = NoRun
-    /\ UNCHANGED <<head, seq, ver, ck, age, reap>>
+    /\ UNCHANGED <<head, seq, ver, ck, age, reap, session>>
 
 \* The restore step fills an empty volume and only then deletes the older generations. A tree already there stays.
 Ready ==
@@ -154,6 +157,7 @@ Ready ==
             IF h = g THEN [vol[g] EXCEPT !.v = filled, !.by = seq]
             ELSE IF h < g THEN NoVol ELSE vol[h]]
     /\ run' = [run EXCEPT !.st = "ready"]
+    /\ session' = TRUE
     /\ UNCHANGED <<head, seq, ver, ck, age, reap>>
 
 Work ==
@@ -161,7 +165,7 @@ Work ==
     /\ ver < MaxVer
     /\ ver' = ver + 1
     /\ vol' = [vol EXCEPT ![run.g].v = ver + 1]
-    /\ UNCHANGED <<head, seq, ck, run, age, reap>>
+    /\ UNCHANGED <<head, seq, ck, run, age, reap, session>>
 
 \* The verdict. `kept`: the attempt's checkpoint was stored; without it the pointer stays on the older one.
 Finish(kept) ==
@@ -171,14 +175,14 @@ Finish(kept) ==
     /\ run' = NoRun
     /\ head' = "terminal"
     /\ age' = 0
-    /\ UNCHANGED <<seq, ver, reap>>
+    /\ UNCHANGED <<seq, ver, reap, session>>
 
 \* The node, or the driver and its pod, vanish: no checkpoint, the row stays running for a takeover.
 Lost ==
     /\ run /= NoRun
     /\ vol' = Unmounted
     /\ run' = NoRun
-    /\ UNCHANGED <<head, seq, ver, ck, age, reap>>
+    /\ UNCHANGED <<head, seq, ver, ck, age, reap, session>>
 
 ---------------------------------------------------------------------------
 \* The reaper half.
@@ -187,7 +191,7 @@ Age ==
     /\ head = "terminal"
     /\ age < 2
     /\ age' = age + 1
-    /\ UNCHANGED <<head, seq, ver, vol, ck, run, reap>>
+    /\ UNCHANGED <<head, seq, ver, vol, ck, run, reap, session>>
 
 Whole == ck.s > 0 /\ (AnyCheckpoint \/ ck.s = seq)
 Condemned == head = "terminal" /\ (age = 2 \/ (age = 1 /\ (TtlIgnoresWhole \/ Whole)))
@@ -197,7 +201,7 @@ Scan ==
     /\ Listed /= {}
     /\ Condemned
     /\ reap' = [pc |-> "scanned", snap |-> vol, forgive |-> 0]
-    /\ UNCHANGED <<head, seq, ver, vol, ck, run, age>>
+    /\ UNCHANGED <<head, seq, ver, vol, ck, run, age, session>>
 
 \* The root read alone, right before the delete. Past the bound, work with no checkpoint is given up on purpose.
 Reread ==
@@ -205,7 +209,7 @@ Reread ==
     /\ reap' = IF Condemned
                  THEN [reap EXCEPT !.pc = "confirmed", !.forgive = IF age = 2 THEN ver ELSE 0]
                  ELSE NoReap
-    /\ UNCHANGED <<head, seq, ver, vol, ck, run, age>>
+    /\ UNCHANGED <<head, seq, ver, vol, ck, run, age, session>>
 
 \* The listed incarnation (the uid precondition), and, unless LateDelete, one no claim adopted since.
 Deletable(g) ==
@@ -222,13 +226,13 @@ Delete ==
         ELSE NoVol]
     /\ ver' = IF reap.forgive = ver /\ (\E g \in Gens : Deletable(g)) THEN ck.v ELSE ver
     /\ reap' = NoReap
-    /\ UNCHANGED <<head, seq, ck, run, age>>
+    /\ UNCHANGED <<head, seq, ck, run, age, session>>
 
 \* The round ends without its delete: the board or the API server did not answer, or the driver restarted.
 RoundFails ==
     /\ reap.pc /= "idle"
     /\ reap' = NoReap
-    /\ UNCHANGED <<head, seq, ver, vol, ck, run, age>>
+    /\ UNCHANGED <<head, seq, ver, vol, ck, run, age, session>>
 
 Next ==
     \/ FollowUp \/ Claim \/ PodUp \/ Unschedulable \/ Ready \/ Work \/ Lost

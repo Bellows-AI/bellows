@@ -14,10 +14,62 @@ import { parseDocument } from 'yaml';
 import { checkContract, readRepoFile } from './spec-requirements.mjs';
 
 const FORMS = ['always', 'step', 'eventually'];
+const SCENARIO_FORMS = ['reach', 'take'];
 const list = (value) => (value === undefined ? [] : [value].flat());
 const operator = (id) => `Expect_${id}`;
-/** What an equivalent mutant's formula is called in the unchanged model. */
+/** What the proof of an equivalent mutant is called in the unchanged model. */
 const proofOf = (mutant) => `same_as_${mutant.id}`;
+
+/** The fields of each entry; a trailing `?` makes one optional. An unknown field would be a check nobody runs. */
+const FIELDS = {
+    suite: ['module', 'contract', 'constants', 'scenarios', 'guarantees', 'left_out', 'mutants'],
+    scenarios: ['id', 'from', 'meaning', ...SCENARIO_FORMS.map((form) => `${form}?`)],
+    guarantees: ['id', 'from', 'exercised_by', ...FORMS.map((form) => `${form}?`)],
+    left_out: ['from', 'because'],
+    mutants: ['id', 'meaning', 'edits', 'breaks?', 'equivalent?'],
+    edits: ['find', 'replace'],
+    equivalent: ['because', 'definition', 'over?'],
+};
+
+/** What is wrong with the fields of one entry. */
+function fieldProblems(entry, kind) {
+    if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) return ['is not a map'];
+    const names = FIELDS[kind].map((field) => field.replace('?', ''));
+    return [
+        ...Object.keys(entry)
+            .filter((key) => !names.includes(key))
+            .map((key) => `has an unknown field: ${key}`),
+        ...FIELDS[kind]
+            .filter((field) => !field.endsWith('?') && entry[field] == null)
+            .map((field) => `lacks ${field}`),
+    ];
+}
+
+/** The problems of a suite's shape, asked before anything reads its entries. */
+function shapeProblems(suite) {
+    const problems = fieldProblems(suite, 'suite');
+    if (problems.length > 0) return problems.map((problem) => `the suite ${problem}`);
+    for (const kind of ['scenarios', 'guarantees', 'left_out', 'mutants']) {
+        if (!Array.isArray(suite[kind])) {
+            problems.push(`${kind}: must be a list`);
+            continue;
+        }
+        suite[kind].forEach((entry, i) => {
+            const name = entry?.id ?? `${kind}[${i}]`;
+            const inner =
+                kind !== 'mutants'
+                    ? []
+                    : [
+                          ...(Array.isArray(entry?.edits) && entry.edits.length > 0 ? entry.edits : [null]).flatMap(
+                              (edit) => fieldProblems(edit, 'edits').map((problem) => `an edit ${problem}`)
+                          ),
+                          ...(entry?.equivalent === undefined ? [] : fieldProblems(entry.equivalent, 'equivalent')),
+                      ];
+            for (const problem of [...fieldProblems(entry, kind), ...inner]) problems.push(`${name}: ${problem}`);
+        });
+    }
+    return problems;
+}
 
 /** The names a module defines, which an expectation may not lean on: a mutant could change what they mean. */
 const definedIn = (source) => new Set([...source.matchAll(/^(\w+)(?:\([^)]*\))?\s*==/gm)].map((match) => match[1]));
@@ -49,7 +101,7 @@ export function problemsOf(suite, source, rules) {
 
     const defined = definedIn(source);
     for (const expectation of expectations) {
-        const forms = (scenarios.includes(expectation) ? ['reach'] : FORMS).filter((form) => form in expectation);
+        const forms = (scenarios.includes(expectation) ? SCENARIO_FORMS : FORMS).filter((form) => form in expectation);
         if (forms.length !== 1) say(expectation.id, 'needs exactly one formula');
         for (const name of new Set(forms.flatMap((form) => namesIn(expectation[form]))))
             if (defined.has(name)) say(expectation.id, `uses ${name}, which the model defines and a mutant may change`);
@@ -67,38 +119,71 @@ export function problemsOf(suite, source, rules) {
 
     for (const { id, breaks, equivalent } of mutants) {
         if ((breaks === undefined) === (equivalent === undefined)) say(id, 'needs either breaks or equivalent');
-        if (equivalent !== undefined && !(equivalent?.because && equivalent.always))
-            say(id, 'equivalent needs a because and an always');
         for (const name of list(breaks))
             if (!expectations.some((expectation) => expectation.id === name)) say(id, `breaks names nothing: ${name}`);
     }
     return problems;
 }
 
+/** A definition of the module, up to the blank line that ends it. */
+function definitionOf(source, name) {
+    const start = source.search(new RegExp(`^${name}(\\(\\w+\\))? ==`, 'm'));
+    const end = source.indexOf('\n\n', start);
+    if (start < 0 || end < 0) throw new Error(`the model has no definition ${name} with at most one argument`);
+    return { before: source.slice(0, start), text: source.slice(start, end), after: source.slice(end) };
+}
+
+/**
+ * The edited definition under a new name, and the claim that it always equals the old one. Where that claim holds in
+ * every state of the unchanged model, both models take the same steps from the same states, so they are the same.
+ */
+function proofFor(source, mutant) {
+    const { definition: name, over } = mutant.equivalent;
+    const old = definitionOf(source, name);
+    const edited = definitionOf(mutate(source, mutant), name);
+    if (old.before !== edited.before || old.after !== edited.after)
+        throw new Error(`${mutant.id}: called equivalent, but it edits more than ${name}`);
+    if (`${old.text}${edited.text}`.includes("'"))
+        throw new Error(`${mutant.id}: ${name} speaks of the next state, so comparing its values proves nothing`);
+    const takes = old.text.startsWith(`${name}(`);
+    if (takes !== (over !== undefined))
+        throw new Error(`${mutant.id}: over must give the values of ${name}'s argument`);
+    const renamed = `Mutant_${mutant.id}`;
+    const claim = takes ? `\\A x \\in ${over} : ${name}(x) = ${renamed}(x)` : `${name} = ${renamed}`;
+    return `${edited.text.replace(name, renamed)}\n${operator(proofOf(mutant))} == ${claim}`;
+}
+
 /** The model with every expectation added as a definition of its own. */
 function withExpectations(source, suite, proofs = []) {
     const formulas = [
-        ...suite.scenarios.map(({ id, reach }) => [id, `~(${reach})`]),
+        ...suite.scenarios.map(({ id, reach, take }) => [
+            id,
+            take === undefined ? `~(${reach})` : `[][~(${take})]_vars`,
+        ]),
         ...suite.guarantees.map(({ id, always, step, eventually }) => [
             id,
             step === undefined ? (always ?? eventually) : `[][${step}]_vars`,
         ]),
-        ...proofs.map((mutant) => [proofOf(mutant), mutant.equivalent.always]),
     ];
     const end = source.lastIndexOf('\n====');
     if (end < 0) throw new Error('the model has no closing line');
-    const added = formulas.map(([id, formula]) => `${operator(id)} == ${formula}`).join('\n');
+    const added = [
+        ...formulas.map(([id, formula]) => `${operator(id)} == ${formula}`),
+        ...proofs.map((mutant) => proofFor(source, mutant)),
+    ].join('\n');
     return `${source.slice(0, end)}\n${added}${source.slice(end)}`;
 }
 
-function configOf(suite, id, { step, eventually }) {
-    const constants = Object.entries(suite.constants).map(([name, value]) => `    ${name} = ${`${value}`.toUpperCase()}`);
+function configOf(suite, id, { step, take, eventually }) {
+    const constants = Object.entries(suite.constants).map(
+        ([name, value]) => `    ${name} = ${`${value}`.toUpperCase()}`
+    );
     return [
         'CONSTANTS',
         ...constants,
         `SPECIFICATION ${eventually === undefined ? 'Spec' : 'FairSpec'}`,
         'CHECK_DEADLOCK FALSE',
-        `${step === undefined && eventually === undefined ? 'INVARIANTS' : 'PROPERTIES'} ${operator(id)}`,
+        `${(step ?? take ?? eventually) === undefined ? 'INVARIANTS' : 'PROPERTIES'} ${operator(id)}`,
         '',
     ].join('\n');
 }
@@ -107,6 +192,8 @@ const VIOLATIONS = ['invariant-violation', 'property-violation', 'liveness-viola
 
 /** Whether the formula holds, and the steps to the state that breaks it. Any other answer of the checker throws. */
 async function holds(source, config, id) {
+    // A search never yields, so a row of them would starve a test runner's heartbeat.
+    await new Promise((resolve) => setImmediate(resolve));
     const { status, violation } = await check({ source, config, workers: 1, onPrint: () => {} });
     if (status === 'success') return { holds: true, steps: [] };
     if (!VIOLATIONS.includes(status) || violation?.name !== operator(id))
@@ -158,10 +245,12 @@ export async function runSuite(suite, source) {
             else pass('meets every expectation');
         } else if (model.equivalent) {
             if (missed.length > 0) report.verdict = 'called equivalent, but an expectation notices it';
-            else if (unproved.has(model.id)) report.verdict = 'called equivalent, but its formula does not hold';
+            else if (unproved.has(model.id))
+                report.verdict = 'called equivalent, but the edited definition differs in a state the model reaches';
             else pass(`equivalent. ${model.equivalent.because}`);
         } else if (missed.length === 0) {
-            report.verdict = 'survived: nothing notices it. Review whether an expectation is missing or it is equivalent';
+            report.verdict =
+                'survived: nothing notices it. Review whether an expectation is missing or it is equivalent';
         } else {
             const silent = list(model.breaks).filter((id) => !missed.some((miss) => miss.id === id));
             if (silent.length > 0) report.verdict = `noticed, but not by ${silent.join(', ')}`;
@@ -172,12 +261,12 @@ export async function runSuite(suite, source) {
 }
 
 /** Reads a suite with its model and contract; `problems` is not empty when it cannot be run. */
-export function readSuite(file) {
-    const document = parseDocument(readFileSync(file, 'utf8'));
+export function readSuite(file, text = readFileSync(file, 'utf8')) {
+    const document = parseDocument(text);
     if (document.errors.length > 0) return { problems: document.errors.map((e) => e.message) };
     const suite = document.toJS();
-    const wrong = ['scenarios', 'guarantees', 'left_out', 'mutants'].filter((key) => !Array.isArray(suite?.[key]));
-    if (wrong.length > 0) return { problems: wrong.map((key) => `${key}: must be a list`) };
+    const wrong = shapeProblems(suite);
+    if (wrong.length > 0) return { problems: wrong };
     const beside = (name) => readFileSync(join(dirname(file), name), 'utf8');
     const source = beside(suite.module);
     const { errors, contract } = checkContract(beside(suite.contract), readRepoFile);
