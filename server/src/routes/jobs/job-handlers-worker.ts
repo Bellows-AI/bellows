@@ -7,7 +7,14 @@ import type { Caller } from '../../auth/store.js';
 import type { GitIdentity } from '../../github/git-identity.js';
 import type { OrgRegistry } from '../../orgs.js';
 import { launchableSelection } from './launch-checks.js';
-import { type FairBoardScanner, boardsFor, everyBoard, storeFor, workflowsFor } from './job-context.js';
+import {
+    type BoardScanner,
+    type FairBoardScanner,
+    boardsFor,
+    everyBoard,
+    storeFor,
+    workflowsFor,
+} from './job-context.js';
 import { taskRefsOf } from './job-task-refs.js';
 import { resolveLaunchWorkflow } from './job-workflow-resolution.js';
 import { createIdempotencyOf, guardKeyed, sendQueued } from './job-idempotency.js';
@@ -38,6 +45,7 @@ import {
     HTTP_UNAVAILABLE,
     LEASE_BATCH_MAX,
     LEASE_SECONDS_MAX,
+    SUBTASK_ASKERS_MAX,
     OUTPUT_LIMIT,
     SESSION_ID,
     conclusionConflict,
@@ -238,6 +246,48 @@ export async function handleClaimJob(
     // The identity never rejects (it answers the fallback on any failure), so a claim is never held for GitHub.
     const routed = withoutModelRoute(claim.value);
     return reply.code(HTTP_OK).send(gitIdentity ? { ...routed, gitIdentity: await gitIdentity() } : routed);
+}
+
+/**
+ * A full driver's claim (212): only the subtasks of the runs it holds, which use their asker's slot. A board that has
+ * no such route answers 404 and the driver goes on; this one never offers an ordinary run. It skips the demand reads of
+ * the fair scan, so a poll of an organization with nothing to offer is one statement.
+ */
+export async function handleClaimSubtask(
+    claiming: { orgs: OrgRegistry; firstSubtaskClaim: BoardScanner; claimPoll?: (outcome: ClaimPollOutcome) => void },
+    request: FastifyRequest,
+    reply: FastifyReply
+) {
+    const { orgs, firstSubtaskClaim, claimPoll } = claiming;
+    const claimRoute = await resolveClaimRoute<keyof JobClaimStore>(orgs, request, reply);
+    if (!claimRoute) return reply;
+    const { boards, worker, lease, readOnlyRuns, subtasks } = claimRoute;
+    const { askers } = body(request.body);
+    if (
+        !Array.isArray(askers) ||
+        askers.length < 1 ||
+        askers.length > SUBTASK_ASKERS_MAX ||
+        askers.some((id) => typeof id !== 'string' || !UUID.test(id))
+    ) {
+        return bad(reply, ERROR_CODES.BAD_ID, `askers must be 1..${SUBTASK_ASKERS_MAX} uuids`);
+    }
+    const claimFailed = (e: Error) => request.log.error({ err: e }, 'subtask claim failed');
+    const claim = await guard(reply, claimFailed, () =>
+        firstSubtaskClaim(boards, claimFailed, (board, options) =>
+            board.claim(worker, lease, { ...options, readOnlyRuns, subtasks, askers: askers as string[] })
+        )
+    );
+    if (!claim.ok) {
+        claimPoll?.('error');
+        return reply;
+    }
+    if (claim.value === null) {
+        claimPoll?.('idle');
+        return reply.code(HTTP_NO_CONTENT).send();
+    }
+    claimPoll?.('claimed');
+    markClaimed(claim.value);
+    return reply.code(HTTP_OK).send(withoutModelRoute(claim.value));
 }
 
 export async function handleHeartbeat(orgs: OrgRegistry, request: FastifyRequest, reply: FastifyReply) {

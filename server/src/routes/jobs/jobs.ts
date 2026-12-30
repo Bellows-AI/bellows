@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyPluginAsync } from 'fastify';
 import { boardScan, fairBoardScan } from './job-context.js';
 import {
     handleClaimJob,
+    handleClaimSubtask,
     handleCreateJob,
     handleGates,
     handleHeartbeat,
@@ -50,6 +51,7 @@ import { registerRestoreRoutes } from './job-handlers-restore.js';
 import {
     BODY_LIMIT,
     BYTES_PER_KIB,
+    CLAIM_SUBTASK_BODY_LIMIT,
     CONCLUSION_BODY_LIMIT,
     CONTROL_BODY_LIMIT,
     QUESTION_BODY_LIMIT,
@@ -109,6 +111,7 @@ export const jobRoutes =
     async (app) => {
         const { orgs } = deps;
         const firstJobClaim = fairBoardScan();
+        const firstSubtaskClaim = boardScan();
 
         app.post('/api/jobs', { bodyLimit: BODY_LIMIT }, (request, reply) => handleCreateJob(orgs, request, reply));
 
@@ -116,6 +119,11 @@ export const jobRoutes =
         // says which container is holding a job when one has to be found and killed.
         app.post('/api/jobs/claim', { bodyLimit: CONTROL_BODY_LIMIT }, (request, reply) =>
             handleClaimJob({ ...deps, firstJobClaim }, request, reply)
+        );
+        // A full driver's claim of the subtasks of its own runs, which use their asker's slot (212). Static segment
+        // beside /claim, no demand reads.
+        app.post('/api/jobs/claim-subtask', { bodyLimit: CLAIM_SUBTASK_BODY_LIMIT }, (request, reply) =>
+            handleClaimSubtask({ ...deps, firstSubtaskClaim }, request, reply)
         );
         // The orphan reaper's batched lease lookup. Static segment, registered
         // beside /claim — it wins over /api/jobs/:id the same way the claim route already does.

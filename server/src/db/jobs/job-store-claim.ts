@@ -15,11 +15,15 @@ import { interruptionsSpent, retirementCause, type SpentRule, spentRule } from '
 import { resolveClaimSkills } from './job-store-claim-skills.js';
 import {
     admitInTx,
+    askerWork,
     awaitingTakeover,
+    behindAsker,
     type ClaimOptions,
     fullScope,
+    offeredWork,
     orgAdmission,
     repoRoom,
+    takeAskerSlot,
 } from './job-store-admission.js';
 import { type ResolvedClaimExecutor, recordClaimedExecutor } from './job-store-claim-executor.js';
 import { announceReadOnlyClaim, claimedExecutorOf, offeredAccess } from './job-store-read-only.js';
@@ -209,11 +213,12 @@ function claimRules({ sql, orgId }: JobStoreContext) {
 async function reserveCandidate(
     ctx: JobStoreContext,
     refused: readonly string[],
-    { refusal, takeoverOnly, readOnlyRuns, subtasks }: ClaimGate
+    { refusal, takeoverOnly, readOnlyRuns, subtasks, askers }: ClaimGate
 ): Promise<ReservedCandidate | null> {
     const { sql, orgId, admission, deploymentMode } = ctx;
     const { sameThreadRunning, recovering, baseBranch } = claimRules(ctx);
-    const full = await fullScope(sql, admission, orgId);
+    // A full driver's poll reads no budget: a subtask on its asker's slot is counted by none.
+    const full = askers === null ? await fullScope(sql, admission, orgId) : null;
     if (full === 'global') refusal.global = true;
     // A takeover-only claim has no room for new work whatever the budgets say: only rows already holding a slot.
     const room = full === null && !takeoverOnly;
@@ -241,8 +246,8 @@ async function reserveCandidate(
               -- org's attempts are handed back resumably (the heartbeat's release) and wait for its reactivation.
               and ${activeOrgOf(sql, deploymentMode, 'j')}
               and ${offeredAccess(sql, 'j', { readOnlyRuns, subtasks })}
-              and (j.status = 'running' or (${room}::boolean and ${repoRoom(sql, admission)}))
-            order by ${awaitingTakeover(sql, 'j')} desc, coalesce(j.claim_deferred_until, j.created_at), j.created_at, j.id
+              and ${offeredWork(sql, askers, sql`(${room}::boolean and ${repoRoom(sql, admission)})`)}
+            order by ${awaitingTakeover(sql, 'j')} desc, ${behindAsker(sql, 'j')}, coalesce(j.claim_deferred_until, j.created_at), j.created_at, j.id
             limit 1
             -- Below the limit in the plan, so a row another claimer is reserving is skipped
             -- rather than counted and then discarded.
@@ -275,33 +280,46 @@ async function prepareCandidate(ctx: JobStoreContext, reserved: ReservedCandidat
 }
 
 /** What this claim may take, and where it reports a global refusal. */
-type ClaimGate = Required<ClaimOptions>;
+type ClaimGate = Required<Omit<ClaimOptions, 'askers'>> & { askers: readonly string[] | null };
 
 /**
- * New work takes a slot in every budget; a takeover keeps the slots its row holds. A queued row is
- * REFUSED when the claim is takeover-only (the row changed under its reservation) or a budget is full.
+ * New work takes a slot in every budget; a takeover keeps the slots its row holds, and its `asker_slot`. A queued
+ * subtask first tries its asker's slot (212): taken, it counts in no budget. Otherwise a queued row is an ordinary run,
+ * REFUSED when the claim is takeover-only (the row changed under its reservation), when a full driver's poll takes no
+ * ordinary work, or when a budget is full.
  */
 async function slotsFor(
     tx: TransactionSql,
     ctx: JobStoreContext,
     reserved: ReservedCandidate,
     step: { status: string; gate: ClaimGate; probe: ReturnType<typeof startAcquire> }
-): Promise<{ slots: Fragment } | typeof REFUSED> {
+): Promise<{ slots: Fragment; askerSlot: Fragment } | typeof REFUSED> {
     // Wrapped: a bare fragment is a thenable, and returning it from an async function would run it as a query.
     const { sql, orgId, admission } = ctx;
     const { status, gate, probe } = step;
-    if (status !== 'queued') return { slots: sql`admission_slot_global, admission_slot_org, admission_slot_repo` };
+    if (status !== 'queued') {
+        return {
+            slots: sql`admission_slot_global, admission_slot_org, admission_slot_repo`,
+            askerSlot: sql`asker_slot`,
+        };
+    }
     // A refusal gives the reservation's deferral back under this row lock, so the next poll can claim the row at once.
     const restoreDeferral = () =>
         tx`update job set claim_deferred_until = ${reserved.prior_deferral}
            where org_id = ${orgId} and id = ${reserved.id}`;
-    if (gate.takeoverOnly) {
+    if (await takeAskerSlot(tx, orgId, reserved.id)) {
+        return { slots: sql`null::int, null::int, null::int`, askerSlot: sql`true` };
+    }
+    if (gate.takeoverOnly || gate.askers !== null) {
         await restoreDeferral();
         return REFUSED;
     }
     const admitted = await admitInTx(tx, admission, orgId, reserved.repo);
     if (!('full' in admitted)) {
-        return { slots: sql`${admitted.global}::int, ${admitted.org}::int, ${admitted.repo}::int` };
+        return {
+            slots: sql`${admitted.global}::int, ${admitted.org}::int, ${admitted.repo}::int`,
+            askerSlot: sql`false`,
+        };
     }
     if (admitted.full === 'global') gate.refusal.global = true;
     await restoreDeferral();
@@ -360,7 +378,7 @@ async function acquireCandidate(
         }
         const admission = await slotsFor(tx, ctx, reserved, { status: locked.status, gate: lease, probe });
         if (admission === REFUSED) return REFUSED;
-        const { slots } = admission;
+        const { slots, askerSlot } = admission;
 
         await announceReadOnlyClaim(tx, reserved, lease.subtasks);
         const rows = await tx<
@@ -419,6 +437,8 @@ async function acquireCandidate(
                 gates            = null,
                 claim_deferred_until = null,
                 (admission_slot_global, admission_slot_org, admission_slot_repo) = row(${slots}),
+                -- The asker's slot (212): taken above for a queued subtask, kept by a takeover.
+                asker_slot       = ${askerSlot},
                 lease_expires_at = clock_timestamp() + make_interval(secs => ${lease.leaseSeconds}::int)
             where org_id = ${orgId} and id = ${reserved.id}
               and claim_seq = ${reserved.claim_seq}
@@ -464,6 +484,7 @@ async function acquireCandidate(
                       (select r.access from job r where r.org_id = job.org_id and r.id = job.root_job_id) as access,
                       -- Whether another task asked for the run's request (205): the turn context says how to hand an answer over.
                       (select q.request_parent_root_job_id is not null from job q where q.org_id = job.org_id and q.id = coalesce(job.request_job_id, job.id)) as asked_by_task,
+                      case when asker_slot then asked_by_job_id end as asker_slot_of,
                       (select r.source_root_job_id from job r where r.org_id = job.org_id and r.id = job.root_job_id) as source_root_job_id,
                       (select r.source_identity from job r where r.org_id = job.org_id and r.id = job.root_job_id) as source_identity,
                       (select s.repo from job s where s.org_id = job.org_id and s.id =
@@ -508,7 +529,11 @@ async function claimNextCandidate(
 ): ReturnType<JobStore['claim']> {
     const refused: string[] = [];
     // The org budget is the plan's running limit where that is lower, read once for the poll.
-    const budgeted = { ...ctx, admission: await orgAdmission(ctx.sql, ctx.admission, ctx.orgId, ctx.planDefaults) };
+    // A full driver's poll reads no plan: no budget binds a subtask on its asker's slot.
+    const budgeted =
+        options.askers === null
+            ? { ...ctx, admission: await orgAdmission(ctx.sql, ctx.admission, ctx.orgId, ctx.planDefaults) }
+            : ctx;
     for (;;) {
         const reserved = await reserveCandidate(budgeted, refused, options);
         if (!reserved) return null;
@@ -653,9 +678,16 @@ export async function claimJob(
     leaseSeconds: number,
     options: ClaimOptions = {}
 ): ReturnType<JobStore['claim']> {
-    const sweepStart = performance.now();
-    await inBoardSpan('claim.sweep', () => sweepBeforeClaim(ctx));
-    ctx.metrics?.sweep(secondsSince(sweepStart));
+    const askers = options.askers ?? null;
+    // A full driver's poll is one statement while its askers have no subtask waiting or expired; the sweep runs only for an
+    // expired one, which only the sweep commits or retires (a verdict that never arrived must not hold the asker's slot).
+    const work = askers === null ? null : await askerWork(ctx.sql, ctx.orgId, askers);
+    if (work !== null && !work.expired && !work.queued) return null;
+    if (work === null || work.expired) {
+        const sweepStart = performance.now();
+        await inBoardSpan('claim.sweep', () => sweepBeforeClaim(ctx));
+        ctx.metrics?.sweep(secondsSince(sweepStart));
+    }
 
     /*
      * Reserve, prepare, acquire. The plan read — the claim's one remote call, tens of
@@ -672,6 +704,7 @@ export async function claimJob(
         takeoverOnly: options.takeoverOnly ?? false,
         readOnlyRuns: options.readOnlyRuns ?? false,
         subtasks: options.subtasks ?? false,
+        askers,
     });
 }
 

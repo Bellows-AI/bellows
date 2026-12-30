@@ -68,7 +68,110 @@ interface Budget {
     key: string;
 }
 
-const occupying = (sql: Sql | TransactionSql): Fragment => sql`(status = 'running' and review_of is null)`;
+/** A running row that is no review (081). The slot NUMBERS are read over these rows too (`admitInBudget`). */
+const runningRows = (sql: Sql | TransactionSql): Fragment => sql`(status = 'running' and review_of is null)`;
+
+/**
+ * What a budget counts: a running row that is no review, and no subtask on its asker's slot (212). The same
+ * condition is spelled in `repoRoom` and in the definer functions of 212_asker_slot.sql.
+ */
+const occupying = (sql: Sql | TransactionSql): Fragment => sql`(${runningRows(sql)} and not asker_slot)`;
+
+/**
+ * Whether the queued row of alias `table` may use the slot of the run that asked for it (212): its thread's root has a
+ * source (it is a subtask), the asker is `running`, and no other running row uses that asker's slot. One fragment for the
+ * reservation and, asked again under the advisory lock, the acquisition. An asker that is queued again, or ended, is not
+ * running: its subtask is an ordinary run.
+ */
+export const mayUseAskerSlot = (sql: Sql | TransactionSql, table: string): Fragment => sql`(
+    ${sql(table)}.asked_by_job_id is not null
+    and exists (
+        select 1 from job slot_root
+        where slot_root.org_id = ${sql(table)}.org_id and slot_root.id = ${sql(table)}.root_job_id
+          and slot_root.source_root_job_id is not null
+    )
+    and exists (
+        select 1 from job slot_asker
+        where slot_asker.org_id = ${sql(table)}.org_id and slot_asker.id = ${sql(table)}.asked_by_job_id
+          and slot_asker.status = 'running'
+    )
+    and not exists (
+        select 1 from job slot_user
+        where slot_user.org_id = ${sql(table)}.org_id and slot_user.asked_by_job_id = ${sql(table)}.asked_by_job_id
+          and slot_user.status = 'running' and slot_user.asker_slot and slot_user.id <> ${sql(table)}.id
+    )
+)`;
+
+/** The advisory key a claimer try-locks while it takes the slot of asker `askerId`. */
+export const askerSlotLockKey = (orgId: string, askerId: string): string => `admission:asker:${orgId}:${askerId}`;
+
+/**
+ * Takes the asker's slot for queued row `rowId`, inside the claim's transaction: the lock is only tried, so no claimer
+ * waits, and the rule is asked again after it. False is "no slot": the row is an ordinary run. A read that is not a
+ * boolean throws, and the claim rolls back.
+ */
+export async function takeAskerSlot(tx: TransactionSql, orgId: string, rowId: string): Promise<boolean> {
+    const [row] = await tx<{ asker: string | null }[]>`
+        select asked_by_job_id as asker from job where org_id = ${orgId} and id = ${rowId}
+    `;
+    if (row === undefined) throw new Error("the row that asks for its asker's slot could not be read");
+    if (row.asker === null) return false;
+    const [lock] = await tx<{ locked: boolean }[]>`
+        select pg_try_advisory_xact_lock(hashtextextended(${askerSlotLockKey(orgId, row.asker)}, 0)) as locked
+    `;
+    if (!lock?.locked) return false;
+    const [may] = await tx<{ may: boolean }[]>`
+        select ${mayUseAskerSlot(tx, 'job')} as may from job where org_id = ${orgId} and id = ${rowId}
+    `;
+    if (typeof may?.may !== 'boolean') throw new Error("whether the row may use its asker's slot could not be read");
+    return may.may;
+}
+
+/**
+ * The rows a reservation may offer, for candidate alias `j`. Ordinary (`askers` null): a running row (a takeover), a
+ * queued one that may use its asker's slot whatever the limits say, or `ordinary` (new work with room). For a full
+ * driver's poll (`askers`): only a queued subtask of those askers that may use the slot, or a running one on it whose
+ * lease expired; never an ordinary run.
+ */
+export function offeredWork(sql: Sql, askers: readonly string[] | null, ordinary: Fragment): Fragment {
+    if (askers === null) return sql`(j.status = 'running' or ${mayUseAskerSlot(sql, 'j')} or ${ordinary})`;
+    return sql`(j.asked_by_job_id = any(${askers}::uuid[])
+        and ((j.status = 'queued' and ${mayUseAskerSlot(sql, 'j')}) or (j.status = 'running' and j.asker_slot)))`;
+}
+
+/**
+ * A subtask of the asker waits behind the asker's own takeover: an expired asker is offered first, whatever their
+ * deferrals say, so its live runner waits only the takeover bound and the subtask never takes a slot for nobody.
+ * Sorts 1 for a subtask whose asker also awaits a takeover.
+ */
+export const behindAsker = (sql: Sql, table: string): Fragment => sql`(case
+    when ${sql(table)}.asked_by_job_id is not null and ${awaitingTakeover(sql, table)} and exists (
+        select 1 from job asker
+        where asker.org_id = ${sql(table)}.org_id and asker.id = ${sql(table)}.asked_by_job_id
+          and ${awaitingTakeover(sql, 'asker')}
+    ) then 1 else 0 end)`;
+
+/**
+ * What a full driver's poll asks of one organization in one statement: whether a subtask of `askers` that runs on its slot has
+ * an expired lease (the sweep settles it first) and whether one is queued. Neither: nothing to claim, nothing else read.
+ */
+export async function askerWork(
+    sql: Sql,
+    orgId: string,
+    askers: readonly string[]
+): Promise<{ expired: boolean; queued: boolean }> {
+    const [row] = await sql<{ expired: boolean; queued: boolean }[]>`
+        select
+            exists (select 1 from job j where j.org_id = ${orgId} and j.asked_by_job_id = any(${askers}::uuid[])
+                    and j.status = 'running' and j.asker_slot and j.lease_expires_at <= now()) as expired,
+            exists (select 1 from job j where j.org_id = ${orgId} and j.asked_by_job_id = any(${askers}::uuid[])
+                    and j.status = 'queued' and j.review_of is null) as queued
+    `;
+    if (typeof row?.expired !== 'boolean' || typeof row.queued !== 'boolean') {
+        throw new Error('the subtasks of the askers could not be read');
+    }
+    return row;
+}
 
 /** The budgets that bind a row of `orgId` and `repo`; a repo-less row has no repo budget. */
 function budgetsFor(
@@ -113,7 +216,7 @@ export function repoRoom(sql: Sql, budgets: AdmissionBudgets): Fragment {
     if (budgets.repo === undefined) return sql`true`;
     return sql`(j.repo is null or (
         select count(*) from job o
-        where o.org_id = j.org_id and o.repo = j.repo and o.status = 'running' and o.review_of is null
+        where o.org_id = j.org_id and o.repo = j.repo and o.status = 'running' and o.review_of is null and not o.asker_slot
     ) < ${budgets.repo})`;
 }
 
@@ -156,11 +259,14 @@ async function admitGlobal(tx: TransactionSql, limit: number): Promise<number | 
 async function admitInBudget(tx: TransactionSql, budget: Budget): Promise<number | null> {
     const { limit, where, scope, key } = budget;
     const column = tx(COLUMNS[scope]);
-    const rows = await tx<{ id: string; slot: number | null }[]>`
-        select id, ${column} as slot from job where ${occupying(tx)} and ${where}
+    // The numbers taken include a subtask on its asker's slot: an older replica may have given one a number, and the
+    // numbers are unique (081). Only the other rows count and are moved.
+    const present = await tx<{ id: string; slot: number | null; asker_slot: boolean }[]>`
+        select id, ${column} as slot, asker_slot from job where ${runningRows(tx)} and ${where}
     `;
+    const rows = present.filter((row) => !row.asker_slot);
     if (rows.length >= limit) return null;
-    const tried = new Set(rows.flatMap((row) => (row.slot !== null && row.slot <= limit ? [row.slot] : [])));
+    const tried = new Set(present.flatMap((row) => (row.slot !== null && row.slot <= limit ? [row.slot] : [])));
     const take = async (): Promise<number | null> => {
         for (let slot = 1; slot <= limit; slot++) {
             if (tried.has(slot)) continue;
@@ -170,7 +276,7 @@ async function admitInBudget(tx: TransactionSql, budget: Budget): Promise<number
             `;
             if (!lock!.locked) continue;
             const [held] =
-                await tx`select 1 from job where ${occupying(tx)} and ${where} and ${column} = ${slot} limit 1`;
+                await tx`select 1 from job where ${runningRows(tx)} and ${where} and ${column} = ${slot} limit 1`;
             if (!held) return slot;
         }
         return null;
@@ -310,6 +416,11 @@ export interface ClaimOptions {
     readOnlyRuns?: boolean;
     /** The driver can mount another thread's volume read-only; without it (and `readOnlyRuns`) no subtask is offered, a takeover included (204). */
     subtasks?: boolean;
+    /**
+     * A full driver's poll (212): offer only subtasks of these runs that may use their asker's slot (queued), or run on it
+     * with an expired lease, and never an ordinary run. Absent: the ordinary claim.
+     */
+    askers?: readonly string[];
     refusal?: ClaimRefusal;
 }
 
