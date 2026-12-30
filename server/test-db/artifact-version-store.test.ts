@@ -188,7 +188,7 @@ describe.skipIf(!enabled)('artifact version store', () => {
             if (first.result !== 'ok' || again.result !== 'ok') throw new Error('not ok');
             expect(again.version).toEqual(first.version);
             expect(first.version.version).toBe(1);
-            const [{ n }] = await db.sql<{ n: number }[]>`
+            const [{ n } = { n: -1 }] = await db.sql<{ n: number }[]>`
                 select count(*)::int as n from artifact_version where org_id = ${ORG} and producer_job_id = ${id}`;
             expect(n).toBe(1);
         });
@@ -214,7 +214,7 @@ describe.skipIf(!enabled)('artifact version store', () => {
             const stopped = await leased({ cancel: true });
             expect(await store().publishArtifactLeased(stopped.id, stopped.token, input())).toEqual({ result: 'lost' });
             expect(await store().publishArtifactLeased(randomUUID(), token, input())).toEqual({ result: 'missing' });
-            const [{ n }] = await db.sql<{ n: number }[]>`
+            const [{ n } = { n: -1 }] = await db.sql<{ n: number }[]>`
                 select count(*)::int as n from artifact_version where org_id = ${ORG} and producer_job_id in (${id}, ${stopped.id})`;
             expect(n).toBe(0);
         });
