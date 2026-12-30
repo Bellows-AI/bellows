@@ -1135,7 +1135,7 @@ describe.skipIf(!enabled)('a subtask', () => {
         expect([again.id, again.access, again.sourceVolume?.rootJobId]).toEqual([retry, 'read', caller.id]);
     });
 
-    it('the claim names the source\'s repository, or null for a coordinator', async () => {
+    it("the claim names the source's repository, or null for a coordinator", async () => {
         await scene();
         expect((await claimSubtask()).sourceVolume?.repo).toBe(REPO);
         // A coordinator has no repository: a source row written directly, as a null repo.

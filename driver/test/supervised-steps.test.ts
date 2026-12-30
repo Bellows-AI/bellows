@@ -972,7 +972,7 @@ describe('the source scan over the supervisor', () => {
         expect(s.submitted[0]?.timeoutMs).toBe(SOURCE_SCAN_DEADLINE_MS);
     });
 
-    it('scans the source\'s checkout, and the whole volume for a coordinator\'s subtask on a repository', async () => {
+    it("scans the source's checkout, and the whole volume for a coordinator's subtask on a repository", async () => {
         const envOf = async (source: BoardJob) => {
             const s = sink(() => ok('{"ok":true,"digest":"abc"}'));
             await scanSourceTree(source, supervisedStepRunner(s.host, source, { kind: 'probe' }));

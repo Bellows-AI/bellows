@@ -349,6 +349,7 @@ describe('a subtask’s source volume', () => {
         await resolveSourceVolume(deps, claimed);
         expect(claimed.sourceVolume).toEqual({
             rootJobId: SOURCE,
+            repo: null,
             volume: `factory-task-${SOURCE}-3`,
             identity: `${SOURCE}@uid-3`,
             beside: false,

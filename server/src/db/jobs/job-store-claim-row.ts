@@ -80,9 +80,7 @@ export const rootRowClaimFields = (
     // A read-only claim always says which commit, an explicit null while none is recorded.
     ...(row.access === 'write' ? {} : { access: row.access, startRevision: row.start_revision }),
     // Present only for a subtask: its absence is how the driver knows the run reads no other volume.
-    ...(row.source_root_job_id === null
-        ? {}
-        : { sourceVolume: sourceVolumeOf(row, row.source_root_job_id) }),
+    ...(row.source_root_job_id === null ? {} : { sourceVolume: sourceVolumeOf(row, row.source_root_job_id) }),
 });
 
 /** The claim's source: null `repo` means the source has no repository, so a row that was not found fails the claim. */

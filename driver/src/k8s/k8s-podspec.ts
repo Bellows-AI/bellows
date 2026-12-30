@@ -40,6 +40,7 @@ import {
     transcriptDir,
     workspacePathOf,
 } from '../claim.js';
+import { hasProtectedCheckout } from '../publish/publish.js';
 import { SOURCE_MOUNT, SOURCE_VOLUME, TASK_MOUNT, TASK_VOLUME, taskInitScript, taskPodVolume } from '../task-volume.js';
 import {
     claudeTurnsScript,
@@ -318,7 +319,7 @@ function supervisorContainer(
             ...(!group.agentless && job.sourceVolume
                 ? [{ name: SOURCE_VOLUME, mountPath: SOURCE_MOUNT, readOnly: true as const }]
                 : []),
-            ...mailboxesOf(group.reviewing).map((box) => mailboxMount(box, 'rw')),
+            ...mailboxesOf(group.reviewing, hasProtectedCheckout(job)).map((box) => mailboxMount(box, 'rw')),
             bindingMount,
             ...serviceRestartMounts(group.services),
         ],
@@ -638,6 +639,8 @@ function agentPart(
                 ...mounts,
                 mailboxMount(MAILBOXES.in, 'ro'),
                 mailboxMount(MAILBOXES.out, 'rw'),
+                // A protected checkout: the agent reads it, the supervisor made it (`hasProtectedCheckout`).
+                ...(hasProtectedCheckout(job) ? [mailboxMount(MAILBOXES.checkout, 'ro')] : []),
                 ...(docker ? dockerClientMounts() : []),
             ],
         },
@@ -778,7 +781,7 @@ export function runnerJobSpec(config: DriverConfig, job: BoardJob, session: RunS
                     ],
                     volumes: [
                         ...volumes,
-                        ...mailboxVolumes(reviewing),
+                        ...mailboxVolumes(reviewing, hasProtectedCheckout(job)),
                         bindingVolume(secretName(job)),
                         ...servicesFields.volumes,
                         ...(gateImage ? [{ name: GATE_TMP_VOLUME, emptyDir: { medium: 'Memory' as const } }] : []),

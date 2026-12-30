@@ -1,6 +1,7 @@
 import type { BoardJob } from '../board/board.js';
 import { UUID } from '../claim.js';
 import { ROLE_LABEL } from '../labels.js';
+import { hasProtectedCheckout } from '../publish/publish.js';
 import { AGENT_CONTAINER, type Mailbox, MAILBOXES, SUPERVISOR_BINDING } from '../supervisor-contract.js';
 import { agentMailboxEnv } from '../supervisor/supervisor-plan.js';
 
@@ -55,6 +56,8 @@ export const mailboxMountArgs = (job: BoardJob, box: Mailbox, access: 'ro' | 'rw
 export const agentMailboxArgs = (job: BoardJob): string[] => [
     ...mailboxMountArgs(job, MAILBOXES.in, 'ro'),
     ...mailboxMountArgs(job, MAILBOXES.out, 'rw'),
+    // A coordinator's subtask's checkout of a repository: read-only here, written by the supervisor alone.
+    ...(hasProtectedCheckout(job) ? mailboxMountArgs(job, MAILBOXES.checkout, 'ro') : []),
     ...agentMailboxEnv().flatMap(([name, value]) => ['-e', `${name}=${value}`]),
 ];
 

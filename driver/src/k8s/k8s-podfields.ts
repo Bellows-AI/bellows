@@ -354,8 +354,8 @@ export const bindingMount: RunnerMount = {
  * mailboxes it names, and kubelet-created subPath directories (root-owned) cannot lock a non-root
  * container out of its own.
  */
-export const mailboxVolumes = (reviewing: boolean): RunnerVolume[] =>
-    mailboxesOf(reviewing).map((box) => ({ name: box.name, emptyDir: {} }));
+export const mailboxVolumes = (reviewing: boolean, protectedCheckout: boolean): RunnerVolume[] =>
+    mailboxesOf(reviewing, protectedCheckout).map((box) => ({ name: box.name, emptyDir: {} }));
 
 /** One mailbox as a container mount — read-only where the contract says the container may only read it. */
 export const mailboxMount = (box: Mailbox, access: 'ro' | 'rw'): RunnerMount => ({
