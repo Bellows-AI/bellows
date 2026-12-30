@@ -1271,3 +1271,51 @@ describe('the confirmation of a read-only start commit', () => {
         expect(await boardOn(failing).confirmStartRevision(job, revisions)).toMatchObject({ state: 'unconfirmed' });
     });
 });
+
+describe('the runner’s artifact publish', () => {
+    const job = boardJob();
+    const input = { key: 'k1', name: 'plan', mediaType: 'text/markdown', body: '# plan' };
+    const version = { id: 'v-1', name: 'plan', version: 2, sha256: 'abc' };
+
+    it('posts the document and the key under the lease and reads the version', async () => {
+        const { calls, fetch } = recorder(() => Response.json(version, { status: 201 }));
+        expect(await boardOn(fetch).publishArtifact(job, input)).toEqual({
+            kind: 'published',
+            version: { id: 'v-1', name: 'plan', version: 2 },
+        });
+        expect(calls[0]!.url).toBe('http://board/api/jobs/job-1/artifact-versions');
+        expect(calls[0]!.body).toEqual({ leaseToken: 'token-1', ...input });
+    });
+
+    it('reads 409 as lost, a coded 404 as removed, and the board’s own refusals with their reason', async () => {
+        const lost = recorder(() => Response.json({ code: 'LEASE_LOST' }, { status: 409 }));
+        expect(await boardOn(lost.fetch).publishArtifact(job, input)).toEqual({ kind: 'lost' });
+        const gone = recorder(() => Response.json({ error: 'No such job', code: 'NOT_FOUND' }, { status: 404 }));
+        expect(await boardOn(gone.fetch).publishArtifact(job, input)).toEqual({ kind: 'removed' });
+        for (const status of [400, 403, 413]) {
+            const refused = recorder(() => Response.json({ error: 'too big', code: 'X' }, { status }));
+            expect(await boardOn(refused.fetch).publishArtifact(job, input)).toEqual({
+                kind: 'refused',
+                message: 'too big',
+            });
+        }
+    });
+
+    it('an older board’s 404, which carries no code, is unsupported and not a removed job', async () => {
+        const older = recorder(() => Response.json({ error: 'Not found' }, { status: 404 }));
+        expect(await boardOn(older.fetch).publishArtifact(job, input)).toEqual({ kind: 'unsupported' });
+    });
+
+    it.each([{}, { id: 'v-1' }, { id: 1, name: 'plan', version: 1 }])(
+        'throws on a 200 that is no version (%j), never decides',
+        async (body) => {
+            const { fetch } = recorder(() => Response.json(body, { status: 200 }));
+            await expect(boardOn(fetch).publishArtifact(job, input)).rejects.toThrow();
+        }
+    );
+
+    it('throws on a 5xx, which the caller retries with the same key', async () => {
+        const { fetch } = recorder(() => new Response('later', { status: 503 }));
+        await expect(boardOn(fetch).publishArtifact(job, input)).rejects.toThrow('503');
+    });
+});

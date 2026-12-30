@@ -21,6 +21,8 @@ import type { FinishPassWrite, GateRunRecord, GateRunWrite, RecordedPass } from 
 import type { PrOperationWrite } from '../../src/board/board-pr-operations.js';
 import type { CheckpointPhase, PhaseCheckpoint } from '../../src/board/board-phase-checkpoints.js';
 import { type DriverConfig, loadDriverConfig } from '../../src/config.js';
+import type { ArtifactRelay } from '../../src/artifact-control.js';
+import type { ArtifactInput, ArtifactVerdict } from '../../src/board/board-artifact.js';
 import type { ConnectionRelay } from '../../src/connection-control.js';
 import type { CheckpointRelay, ExportRelay } from '../../src/export-control.js';
 import type { ReviewControl } from '../../src/supervisor/supervised-steps.js';
@@ -127,6 +129,8 @@ export interface BoardStub extends Board {
     interrupted: ({ id: string } & Interruption)[];
     /** Every runtime connection ask the loop relayed to the board, in order. */
     connectionAsks: { id: string; provider: string; target?: string }[];
+    /** Every artifact publish the loop relayed to the board, in order. */
+    artifactPublishes: ({ id: string } & ArtifactInput)[];
     beats: number;
     gatesReported: { id: string; results: Parameters<Board['gates']>[1] }[];
     reclaimGrants: Reclaim[];
@@ -188,6 +192,8 @@ export function stubBoard(
         interruptVerdict?: LeaseState | 'exhausted';
         /** The board's answer to a runtime connection ask; `waiting` when absent. */
         connectionVerdict?: RequirementVerdict | (() => Promise<RequirementVerdict>);
+        /** The board's answer to an artifact publish; a published version when absent. */
+        artifactVerdict?: ArtifactVerdict | (() => Promise<ArtifactVerdict>);
         /** Every heartbeat answers `requirementWait: true`: an adopter of an attempt that asked. */
         requirementWait?: boolean;
         /** The board's answer to a phase checkpoint read; null (unreadable) when absent. */
@@ -247,6 +253,7 @@ export function stubBoard(
         suspended: [],
         interrupted: [],
         connectionAsks: [],
+        artifactPublishes: [],
         beats: 0,
         gatesReported: [],
         reclaimGrants: [],
@@ -306,6 +313,14 @@ export function stubBoard(
         async requireConnection(claimed, provider, target) {
             board.connectionAsks.push({ id: claimed.id, provider, ...(target === undefined ? {} : { target }) });
             const verdict = options.connectionVerdict ?? 'waiting';
+            return typeof verdict === 'function' ? verdict() : verdict;
+        },
+        async publishArtifact(claimed, input) {
+            board.artifactPublishes.push({ id: claimed.id, ...input });
+            const verdict = options.artifactVerdict ?? {
+                kind: 'published',
+                version: { id: 'v-1', name: input.name, version: 1 },
+            };
             return typeof verdict === 'function' ? verdict() : verdict;
         },
         async interrupt(claimed, interruption) {
@@ -920,6 +935,10 @@ export function stubGateStack(
             attachConnection: (token: string, connection: ConnectionRelay) => {
                 const control = stack.controls.get(token);
                 if (control) control.connecting.relay = connection;
+            },
+            attachArtifact: (token: string, artifact: ArtifactRelay) => {
+                const control = stack.controls.get(token);
+                if (control) control.artifacting.relay = artifact;
             },
             attachGateRun: () => {},
             attachTools: () => {},

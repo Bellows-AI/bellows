@@ -2690,6 +2690,7 @@ describe('the supervisor run: the agent and export relay (#829 S3c)', () => {
         ['POST', '/review', '{"profile":"a"}'],
         ['GET', '/review/key-1', undefined],
         ['POST', '/connection', '{"provider":"jira"}'],
+        ['POST', '/artifact', '{"key":"k1"}'],
         ['GET', '/tools', undefined],
         ['POST', '/tools/call', '{"tool":"gate:verify"}'],
         ['POST', '/gate/finish', '{}'],

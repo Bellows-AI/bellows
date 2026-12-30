@@ -1,3 +1,4 @@
+import { type ArtifactInput, type ArtifactVerdict, artifactVersionCalls } from './board-artifact.js';
 import { type ConnectionOutcome, connectionCalls, type RequirementVerdict } from './board-connection.js';
 import type { GateResult } from '../gates/gate-result.js';
 import type { ModelUsage } from '../model-usage.js';
@@ -651,6 +652,8 @@ export interface Board extends PhaseCheckpointBoard, StartRevisionBoard, RecordB
     interrupt(job: BoardJob, interruption: Interruption): Promise<LeaseState | 'exhausted'>;
     /** Tells the board the task lacks a connection its helper needs (docs/connections.md); a throw is no answer. */
     requireConnection(job: BoardJob, provider: string, target?: string): Promise<RequirementVerdict>;
+    /** Hands a document the agent's helper wrote to the board as an immutable artifact version, under the lease; a throw is no answer. */
+    publishArtifact(job: BoardJob, input: ArtifactInput): Promise<ArtifactVerdict>;
     /**
      * Asks the board what it thinks of a batch of job ids: each known id's status
      * and CURRENT lease token. Unknown ids are ABSENT from the answer — that absence is the
@@ -968,6 +971,7 @@ export function createBoard({
         ...attachmentCalls(post),
         ...skillCalls(post),
         ...connectionCalls(post),
+        ...artifactVersionCalls(post),
 
         ...reclaimCalls(post, leaseSeconds),
 
