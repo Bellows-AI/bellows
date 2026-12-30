@@ -75,7 +75,7 @@ describe('the review sheet', () => {
                 '- **remove**, by cleaner',
                 '  - allowed (D1, because of R1): folder.use = free, folder.pinned = false',
                 '  - forbidden (R1): folder.use = busy or unknown. D2 says keep',
-                '  - undecided (D3, U1): folder.use = free, folder.pinned = true',
+                '  - undecided (D3, U1, because of R1): folder.use = free, folder.pinned = true',
             ].join('\n')
         );
     });
