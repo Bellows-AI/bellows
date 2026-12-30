@@ -72,16 +72,28 @@ export function createAskerCascadeStore({
     /**
      * The reclaim of a source whose last subtask ended some way that queued none: each in a transaction of its own, a failed
      * one logged and tried again by the next pass, never holding back another. The stops do not use the pass up for it: one
-     * source is always tried, and the budget is checked between the others.
+     * source is always tried, and the budget is checked between the others. One that failed goes behind the others of the next
+     * pass, so a source that fails slowly each time does not take every pass for itself.
      */
+    const failedSources = new Set<string>();
     async function queueFreedSources(expired: () => boolean): Promise<void> {
         let tried = 0;
-        for (const source of await findFreedSources(sql, orgId, FREED_SOURCES_PER_PASS)) {
+        const freed = await findFreedSources(sql, orgId, FREED_SOURCES_PER_PASS);
+        const inTurn = [
+            ...freed.filter((id) => !failedSources.has(id)),
+            ...freed.filter((id) => failedSources.has(id)),
+        ];
+        // Only those of this list are remembered: one that is gone from it was reclaimed.
+        for (const id of failedSources) if (!freed.includes(id)) failedSources.delete(id);
+        for (const source of inTurn) {
             if (tried > 0 && expired()) break;
             tried += 1;
             try {
                 await sql.begin((tx) => reclaimSourceIfFree(tx, orgId, source));
+                failedSources.delete(source);
             } catch (e) {
+                failedSources.delete(source);
+                failedSources.add(source);
                 log.error({ orgId, source, err: e }, 'asker cascade: the reclaim of a freed source was not queued');
             }
         }
