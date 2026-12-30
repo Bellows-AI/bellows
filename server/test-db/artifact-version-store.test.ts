@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { MAX_ARTIFACT_BYTES } from '@factory-ai/core/contract';
 import { describe, expect, it } from 'vitest';
 import { ArtifactRefusedError, publishArtifactVersion, readArtifactVersion } from '../src/db/artifact-version-store.js';
+import { artifactMethods } from '../src/db/jobs/job-store-artifacts.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
 import { craftJob, withoutTransitionGuard } from './fixtures-jobs.js';
 import { useTestDb } from './harness.js';
@@ -158,6 +159,71 @@ describe.skipIf(!enabled)('artifact version store', () => {
     it('a name outside letters, digits, dot, underscore and dash is refused', async () => {
         await expect(publish(await runningRoot(), { name: '../etc/passwd' })).rejects.toMatchObject({
             reason: 'bad-name',
+        });
+    });
+
+    describe('publishing under a lease with a key', () => {
+        const store = () => artifactMethods({ sql: db.sql, orgId: ORG } as never);
+        const leased = async (shape: { cancel?: boolean; status?: 'running' | 'queued' } = {}) => {
+            const id = await craftJob(ctx(), { status: shape.status ?? 'running', lease: 'live' });
+            const token = randomUUID();
+            await db.sql`
+                update job set lease_token = ${token}, claim_seq = 3,
+                    cancel_requested_at = ${shape.cancel ? new Date() : null}
+                where org_id = ${ORG} and id = ${id}`;
+            return { id, token };
+        };
+        const input = (over: Record<string, unknown> = {}) => ({
+            name: 'plan',
+            mediaType: 'text/markdown',
+            body: '# plan',
+            publishKey: 'k1',
+            ...over,
+        });
+
+        it('a repeat with the same key returns the version already written, also after the answer was lost', async () => {
+            const { id, token } = await leased();
+            const first = await store().publishArtifactLeased(id, token, input());
+            const again = await store().publishArtifactLeased(id, token, input());
+            if (first.result !== 'ok' || again.result !== 'ok') throw new Error('not ok');
+            expect(again.version).toEqual(first.version);
+            expect(first.version.version).toBe(1);
+            const [{ n }] = await db.sql<{ n: number }[]>`
+                select count(*)::int as n from artifact_version where org_id = ${ORG} and producer_job_id = ${id}`;
+            expect(n).toBe(1);
+        });
+
+        it('the same key with other content is refused and writes nothing', async () => {
+            const { id, token } = await leased();
+            await store().publishArtifactLeased(id, token, input());
+            await expect(store().publishArtifactLeased(id, token, input({ body: '# other' }))).rejects.toMatchObject({
+                reason: 'key-reused',
+            });
+        });
+
+        it('a new key is a new version', async () => {
+            const { id, token } = await leased();
+            await store().publishArtifactLeased(id, token, input());
+            const next = await store().publishArtifactLeased(id, token, input({ publishKey: 'k2' }));
+            expect(next).toMatchObject({ result: 'ok', version: { version: 2 } });
+        });
+
+        it('a stale lease, a stopped run and an unknown job publish nothing', async () => {
+            const { id, token } = await leased();
+            expect(await store().publishArtifactLeased(id, randomUUID(), input())).toEqual({ result: 'lost' });
+            const stopped = await leased({ cancel: true });
+            expect(await store().publishArtifactLeased(stopped.id, stopped.token, input())).toEqual({ result: 'lost' });
+            expect(await store().publishArtifactLeased(randomUUID(), token, input())).toEqual({ result: 'missing' });
+            const [{ n }] = await db.sql<{ n: number }[]>`
+                select count(*)::int as n from artifact_version where org_id = ${ORG} and producer_job_id in (${id}, ${stopped.id})`;
+            expect(n).toBe(0);
+        });
+
+        it('a malformed key is refused by name', async () => {
+            const { id, token } = await leased();
+            await expect(store().publishArtifactLeased(id, token, input({ publishKey: 'a b' }))).rejects.toMatchObject({
+                reason: 'bad-key',
+            });
         });
     });
 });

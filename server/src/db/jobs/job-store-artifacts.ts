@@ -7,7 +7,7 @@ import {
     readArtifactVersion,
 } from '../artifact-version-store.js';
 import type { ArtifactVersionMeta } from '@factory-ai/core/contract';
-import type { TaskClaim } from './caller-claim.js';
+import { CallerClaimError, type TaskClaim } from './caller-claim.js';
 import type { JobStoreContext } from './job-store-context.js';
 
 /** The published artifact versions (202) a board reads: by id for a reader, and by id for the worker content route. */
@@ -29,7 +29,22 @@ export interface JobArtifactStore {
     publishArtifact(
         input: Omit<PublishInput, 'orgId' | 'producerJobId'> & { claim: TaskClaim }
     ): Promise<ArtifactVersionMeta>;
+
+    /**
+     * The same publish for the runner of job `id`, lease-fenced: `lost` when the lease is not the running attempt's or the
+     * run was stopped, `missing` for an unknown job. The claim sequence the lease names is held live by the writing
+     * transaction, so a stop or takeover in between is `lost` too. A repeat with the same `publishKey` returns the
+     * version the first one wrote. `ArtifactRefusedError` and a retryable `CallerClaimError` are thrown as in `publishArtifact`.
+     */
+    publishArtifactLeased(
+        id: string,
+        leaseToken: string,
+        input: Omit<PublishInput, 'orgId' | 'producerJobId' | 'producerClaimSeq'>
+    ): Promise<LeasedPublishResult>;
 }
+
+/** A runner's publish under its lease: the version, or why the lease does not hold. */
+export type LeasedPublishResult = { result: 'ok'; version: ArtifactVersionMeta } | { result: 'lost' | 'missing' };
 
 export function artifactMethods(ctx: JobStoreContext): JobArtifactStore {
     return {
@@ -49,6 +64,34 @@ export function artifactMethods(ctx: JobStoreContext): JobArtifactStore {
                 producerClaimSeq: claim.claimSeq,
                 claim,
             });
+        },
+
+        async publishArtifactLeased(id, leaseToken, input) {
+            const [held] = await ctx.sql<{ claim_seq: string }[]>`
+                select claim_seq from job
+                where org_id = ${ctx.orgId} and id = ${id} and status = 'running' and lease_token = ${leaseToken}
+                  and cancel_requested_at is null
+            `;
+            if (!held) {
+                const [known] = await ctx.sql<
+                    { id: string }[]
+                >`select id from job where org_id = ${ctx.orgId} and id = ${id}`;
+                return { result: known ? 'lost' : 'missing' };
+            }
+            const claim = { jobId: id, claimSeq: Number(held.claim_seq) };
+            try {
+                const version = await publishArtifactVersion(ctx.sql, {
+                    ...input,
+                    orgId: ctx.orgId,
+                    producerJobId: id,
+                    producerClaimSeq: claim.claimSeq,
+                    claim,
+                });
+                return { result: 'ok', version };
+            } catch (e) {
+                if (e instanceof CallerClaimError && !e.retryable) return { result: 'lost' };
+                throw e;
+            }
         },
     };
 }

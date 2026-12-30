@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ArtifactVersion } from '@factory-ai/core/contract';
 import type { ArtifactRead } from '../src/db/artifact-version-store.js';
-import type { JobArtifactStore } from '../src/db/jobs/job-store-artifacts.js';
+import type { JobArtifactStore, LeasedPublishResult } from '../src/db/jobs/job-store-artifacts.js';
 import { staticRepoSource } from '../src/github/repo-source.js';
 import { buildJobsApp } from './harness-area.js';
 import { memoryAuthStore } from './helpers-auth-store-credentials.js';
@@ -9,6 +9,7 @@ import { githubAuth, testConfig } from './helpers-config.js';
 import { signedIn } from './helpers-identity.js';
 import { jobStoreSlice, staticRegistry } from './helpers-registry.js';
 import { HTTP_FORBIDDEN, HTTP_OK, trackApps } from './helpers-http.js';
+import { ArtifactRefusedError } from '../src/db/artifact-version-store.js';
 
 /**
  * Offline: `GET /api/artifact-versions/:id` answers what the store decided, and a failed read is the retryable 503.
@@ -21,6 +22,10 @@ const ID = '11111111-1111-4111-8111-111111111111';
 const VERSION = '22222222-2222-4222-8222-222222222222';
 const HTTP_NOT_FOUND = 404;
 const HTTP_UNAVAILABLE = 503;
+const HTTP_CREATED = 201;
+const HTTP_CONFLICT = 409;
+const HTTP_BAD_REQUEST = 400;
+const HTTP_TOO_LARGE = 413;
 
 const version: ArtifactVersion = {
     id: VERSION,
@@ -83,5 +88,71 @@ describe('GET /api/artifact-versions/:id', () => {
             VERSION
         );
         expect(res.statusCode).toBe(HTTP_UNAVAILABLE);
+    });
+});
+
+describe('POST /api/jobs/:id/artifact-versions (the runner publishes under its lease)', () => {
+    const TOKEN = '44444444-4444-4444-8444-444444444444';
+    const { body: _body, ...meta } = version;
+    const fields = { leaseToken: TOKEN, key: 'k1', name: 'plan', mediaType: 'text/markdown', body: '# plan' };
+
+    async function bootWorker(answer: () => Promise<LeasedPublishResult>) {
+        const asks: unknown[][] = [];
+        const jobs = jobStoreSlice<JobArtifactStore>({
+            async publishArtifactLeased(...args: unknown[]) {
+                asks.push(args);
+                return answer();
+            },
+        });
+        const config = testConfig();
+        const app = await buildJobsApp({ config, orgs: staticRegistry({ config, jobs }) });
+        track(app);
+        return { app, asks };
+    }
+    const publish = (b: Awaited<ReturnType<typeof bootWorker>>, payload: Record<string, unknown>) =>
+        b.app.inject({ method: 'POST', url: `/api/jobs/${ID}/artifact-versions`, payload });
+
+    it('hands the store the lease and the key, and answers the version', async () => {
+        const b = await bootWorker(async () => ({ result: 'ok', version: meta }));
+        const res = await publish(b, fields);
+        expect(res.statusCode).toBe(HTTP_CREATED);
+        expect(res.json()).toMatchObject({ id: VERSION, version: 2 });
+        expect(b.asks).toEqual([
+            [ID, TOKEN, { name: 'plan', mediaType: 'text/markdown', body: '# plan', publishKey: 'k1' }],
+        ]);
+    });
+
+    it('answers a stale lease 409 and an unknown job 404, each with its code', async () => {
+        const lost = await publish(await bootWorker(async () => ({ result: 'lost' })), fields);
+        expect(lost.statusCode).toBe(HTTP_CONFLICT);
+        expect(lost.json()).toMatchObject({ code: 'LEASE_LOST' });
+        const gone = await publish(await bootWorker(async () => ({ result: 'missing' })), fields);
+        expect(gone.statusCode).toBe(HTTP_NOT_FOUND);
+        expect(gone.json()).toMatchObject({ code: 'NOT_FOUND' });
+    });
+
+    it('refuses a missing or malformed key and a malformed body before the store is asked', async () => {
+        const b = await bootWorker(async () => ({ result: 'ok', version: meta }));
+        for (const bad of [
+            { ...fields, key: undefined },
+            { ...fields, key: 'a b' },
+            { ...fields, body: 3 },
+        ]) {
+            expect((await publish(b, bad)).statusCode).toBe(HTTP_BAD_REQUEST);
+        }
+        expect(b.asks).toEqual([]);
+    });
+
+    it('answers what the store refused, and a failed write as the retryable 503', async () => {
+        const big = await publish(
+            await bootWorker(() => Promise.reject(new ArtifactRefusedError('too-large'))),
+            fields
+        );
+        expect(big.statusCode).toBe(HTTP_TOO_LARGE);
+        const down = await publish(
+            await bootWorker(() => Promise.reject(Object.assign(new Error('gone'), { code: 'ECONNRESET' }))),
+            fields
+        );
+        expect(down.statusCode).toBe(HTTP_UNAVAILABLE);
     });
 });
