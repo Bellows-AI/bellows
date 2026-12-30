@@ -1,7 +1,8 @@
 import { ORCHESTRATION_ANCESTOR_LIMIT } from '@factory-ai/core/contract';
 import { setTimeout } from 'node:timers/promises';
 import type { Sql, TransactionSql } from 'postgres';
-import { coveredRun, isCovered } from './task-stop-fence.js';
+import { archiveAsked, isBarred } from './task-archive-fence.js';
+import { coveredRun } from './task-stop-fence.js';
 
 /** The claim a task caller's token was minted for. A person's call has none. */
 export interface TaskClaim {
@@ -94,8 +95,10 @@ export async function derivedFromStopped(tx: TransactionSql, orgId: string, runI
 
 /**
  * `derivedFromStopped`, told apart: `covered` (a stop above covers the run: nothing derived from it may start, ever)
- * and `asked` (the run itself carries a stop request and has not ended: a derived run waits for it to end, it is not
- * covered by anything). A wake keeps waiting on `asked` and is dropped on `covered`; every other caller refuses both.
+ * and `asked` (the run itself carries a stop request and has not ended, or an archive above is asked of its thread and
+ * has not reached it: a derived run waits, it is not covered by anything). A wake keeps waiting on `asked` and is
+ * dropped on `covered`; once the archive reaches the thread, the follow-up refuses and the wake is dropped as
+ * archived. Every other caller refuses both.
  */
 export async function derivedState(
     tx: TransactionSql,
@@ -103,8 +106,8 @@ export async function derivedState(
     runId: string
 ): Promise<'covered' | 'asked' | 'free'> {
     await holdRootsAbove(tx, orgId, runId);
-    const rows = await tx<{ covered: boolean; asked: boolean }[]>`
-        select ${coveredRun(tx, 'c')} as covered, c.cancel_requested_at is not null as asked
+    const rows = await tx<{ covered: boolean; asked: boolean; root: string }[]>`
+        select ${coveredRun(tx, 'c')} as covered, c.cancel_requested_at is not null as asked, c.root_job_id as root
         from job c where c.org_id = ${orgId} and c.id = ${runId}
     `.catch((e: unknown) => {
         throw new CallerClaimError(true, e);
@@ -112,15 +115,19 @@ export async function derivedState(
     const row = rows[0];
     if (typeof row?.covered !== 'boolean' || typeof row.asked !== 'boolean') throw new CallerClaimError(true);
     if (row.covered) return 'covered';
-    return row.asked ? 'asked' : 'free';
+    if (row.asked) return 'asked';
+    const archive = await archiveAsked(tx, orgId, row.root).catch((e: unknown) => {
+        throw new CallerClaimError(true, e);
+    });
+    return archive === 'archive' ? 'asked' : 'free';
 }
 
 async function refuseCovered(tx: TransactionSql, orgId: string, runId: string): Promise<void> {
     await holdRootsAbove(tx, orgId, runId);
-    const covered = await isCovered(tx, orgId, runId).catch((e: unknown) => {
+    const barred = await isBarred(tx, orgId, runId).catch((e: unknown) => {
         throw new CallerClaimError(true, e);
     });
-    if (covered) throw new CallerClaimError(false);
+    if (barred) throw new CallerClaimError(false);
 }
 
 async function readHeld(tx: TransactionSql, orgId: string, claim: TaskClaim) {
