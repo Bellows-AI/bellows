@@ -11,6 +11,7 @@ format: 1
 id: task-volume-ownership
 revision: 4
 review: approved
+approval: sha256:8bf19769ee98cc43197b6f824b8dddd3c245f6ed03df84416722530b00a6fa49
 origin: The reaper could delete a task volume that a new claim had just adopted.
 scope: >-
   One generation of one thread's task volume on kubernetes, and only claims of that thread. Left out: a thread's first

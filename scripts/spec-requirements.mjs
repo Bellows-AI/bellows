@@ -3,7 +3,9 @@
 //   node scripts/spec-requirements.mjs <requirements.yaml>...
 // Prints `file:line:col: error: …` per finding; for a valid contract, where its sources resolve, its review
 // state and its questions, open or decided. Exit: 0 valid, 1 errors found, 2 usage.
+// An approval is bound to the content by `approval: sha256:…`; an edit after it exits 1 until the owner approves again.
 // It does not decide whether the rules conflict or leave an input out: scripts/spec-solve.mjs does.
+import { createHash } from 'node:crypto';
 import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -19,6 +21,10 @@ const HEADER = {
     id: (v) => (typeof v === 'string' && /^[a-z]+(-[a-z]+)*$/.test(v) ? null : 'must be a kebab-case name'),
     revision: (v) => (Number.isInteger(v) && v > 0 ? null : 'must be a whole number from 1'),
     review: (v) => (v === 'pending' || v === 'approved' ? null : 'must be pending or approved'),
+    approval: (v) =>
+        v === undefined || (typeof v === 'string' && /^sha256:[0-9a-f]{64}$/.test(v))
+            ? null
+            : 'must be sha256:<64 hex>',
     origin: (v) => (typeof v === 'string' ? null : 'must be text'),
     scope: (v) => (typeof v === 'string' ? null : 'must be text'),
 };
@@ -32,7 +38,10 @@ const SECTIONS = {
     inputs: { id: /^[a-z]+\.[a-z]+(_[a-z]+)*$/, fields: { type: 'type', values: 'values?', meaning: 'text' } },
     events: { id: NAME, fields: { meaning: 'text', changes: 'ref:inputs?' } },
     actions: { id: NAME, fields: { by: 'text', meaning: 'text', changes: 'ref:inputs?' } },
-    assumptions: { id: /^A\d+$/, fields: { statement: 'text', excludes: 'condition?', open: 'ref:unknowns?' } },
+    assumptions: {
+        id: /^A\d+$/,
+        fields: { statement: 'text', sources: 'ref:sources,unknowns?', excludes: 'condition?', open: 'ref:unknowns?' },
+    },
     guarantees: {
         id: /^R\d+$/,
         fields: {
@@ -108,7 +117,8 @@ export function checkContract(text, readSource) {
     const top = fieldsOf(doc.contents, [...Object.keys(HEADER), ...Object.keys(SECTIONS)], 'contract');
     for (const [name, problemOf] of Object.entries(HEADER)) {
         const node = top.get(name);
-        const problem = node === undefined ? 'is missing' : problemOf(isScalar(node) ? node.value : undefined);
+        const missing = node === undefined && problemOf(undefined) !== null;
+        const problem = missing ? 'is missing' : node && problemOf(isScalar(node) ? node.value : null);
         if (problem) report(node ?? doc.contents, `${name} ${problem}`);
     }
 
@@ -252,7 +262,8 @@ export function checkContract(text, readSource) {
                     report(ref, `${id}: ${show(ref)} is an action of the ${actor}, not the ${by}`);
             }
         } else if (section === 'unknowns') {
-            if (!referenced.has(id)) report(idNode, `${id}: no entry names it in open or sources, so nobody would see it`);
+            if (!referenced.has(id))
+                report(idNode, `${id}: no entry names it in open or sources, so nobody would see it`);
         } else if (section === 'sources') {
             const path = textOf(fields.get('path'));
             const quote = textOf(fields.get('quote'));
@@ -272,11 +283,36 @@ export function checkContract(text, readSource) {
     return result({ spans });
 }
 
+/** A value with every map's keys in one order, so that only what a contract says changes its hash. */
+const ordered = (value) => {
+    if (Array.isArray(value)) return value.map(ordered);
+    if (value === null || typeof value !== 'object') return value;
+    return Object.fromEntries(
+        Object.keys(value)
+            .sort()
+            .map((key) => [key, ordered(value[key])])
+    );
+};
+
+/** What an approval is bound to: everything the contract says, without its review state. Comments do not count. */
+export function hashOf({ review: _review, approval: _approval, ...content }) {
+    return `sha256:${createHash('sha256')
+        .update(JSON.stringify(ordered(content)))
+        .digest('hex')}`;
+}
+
+/** `approved` only for the very content the owner approved; `changed` when it was edited since, or never bound. */
+export function approvalOf(contract) {
+    if (contract.review !== 'approved') return 'pending';
+    return contract.approval === hashOf(contract) ? 'approved' : 'changed';
+}
+
 /** A cited file's text; a path that leaves the repository or names no file is null, any other failure throws. */
 export function readRepoFile(path) {
     const file = join(ROOT, path);
     const inside = relative(ROOT, file);
-    if (isAbsolute(path) || inside.startsWith('..') || !statSync(file, { throwIfNoEntry: false })?.isFile()) return null;
+    if (isAbsolute(path) || inside.startsWith('..') || !statSync(file, { throwIfNoEntry: false })?.isFile())
+        return null;
     return readFileSync(file, 'utf8');
 }
 
@@ -301,7 +337,14 @@ export function main(files, print = console.log) {
             failed = true;
             continue;
         }
-        print(`${file}: ${contract.id} revision ${contract.revision} is valid, review ${contract.review}`);
+        const { id: name, revision, review } = contract;
+        const approval = approvalOf(contract);
+        if (approval === 'changed') {
+            failed = true;
+            print(
+                `${file}: error: ${name} revision ${revision} is not what was approved: its content is ${hashOf(contract)}`
+            );
+        } else print(`${file}: ${name} revision ${revision} is valid, review ${review}, content ${hashOf(contract)}`);
         for (const [id, { path, line, col }] of Object.entries(spans)) print(`  ${id} ${path}:${line}:${col}`);
         for (const { id, question, decided } of contract.unknowns)
             print(decided ? `  decided ${id}: ${question} ${decided}` : `  open ${id}: ${question}`);
