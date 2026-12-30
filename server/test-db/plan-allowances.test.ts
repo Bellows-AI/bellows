@@ -71,7 +71,8 @@ const tokenRow = (over: Partial<MetricRow> = {}): MetricRow => ({
     ...over,
 });
 
-const report = (org: string, rows: MetricRow[]) => createPostgresStore({ sql }).insertMetrics(rows, org);
+const report = (org: string, rows: MetricRow[], attemptJobId?: string) =>
+    createPostgresStore({ sql }).insertMetrics(rows, org, attemptJobId);
 
 const refusal = async (run: Promise<unknown>) => {
     const error = await run.then(
@@ -144,6 +145,93 @@ describe.skipIf(!enabled)('token allowance per organization', () => {
             result: 'ok',
             cancelRequested: false,
         });
+    });
+});
+
+describe.skipIf(!enabled)('tokens per thread', () => {
+    const thread = () => craftJob({ sql, org: ORG, author: '' }, { author: null, repo: null });
+    const used = async (root: string): Promise<number | null> => {
+        const [row] = await sql<{ tokens: string }[]>`
+            select tokens::text from task_token_usage where org_id = ${ORG} and root_job_id = ${root}
+        `;
+        return row === undefined ? null : Number(row.tokens);
+    };
+    const orgTotal = async (): Promise<number> => {
+        const [row] = await sql<{ n: string }[]>`
+            select coalesce(sum(tokens), 0)::text as n from org_token_usage where org_id = ${ORG}
+        `;
+        return Number(row!.n);
+    };
+    const bind = async (job: string, sessionId: string, replay = false) => {
+        await sql`
+            insert into job_execution (org_id, job_id, claim_seq, root_job_id, is_replay)
+            values (${ORG}, ${job}, 1, ${job}, ${replay})
+        `;
+        await sql`
+            insert into job_execution_session (org_id, job_id, claim_seq, session_id, origin)
+            values (${ORG}, ${job}, 1, ${sessionId}, 'reported')
+        `;
+    };
+
+    it("tokens are added to the run's thread, and to the reviewed thread for a review", async () => {
+        const root = await thread();
+        const followUp = await craftJob({ sql, org: ORG, author: '' }, { author: null, repo: null, root, parent: root });
+        const review = randomUUID();
+        await sql`
+            insert into job (org_id, id, command, root_job_id, review_of, review_key, review_profile, review_spec,
+                             review_revision, review_ref)
+            values (${ORG}, ${review}, 'review', ${review}, ${followUp}, 'k', 'p', '{}'::jsonb, 'r', 'ref')
+        `;
+        const bound = await craftJob({ sql, org: ORG, author: '' }, { author: null, repo: null });
+        const sessionId = randomUUID();
+        await bind(bound, sessionId);
+
+        await report(ORG, [tokenRow({ value: 100 })], root);
+        await report(ORG, [tokenRow({ value: 20 })], followUp);
+        await report(ORG, [tokenRow({ value: 3 })], review);
+        await report(ORG, [tokenRow({ value: 7, sessionId })]);
+        expect(await used(root)).toBe(123);
+        expect(await used(bound)).toBe(7);
+        expect(await used(review)).toBeNull();
+    });
+
+    it('the same points twice count once', async () => {
+        const root = await thread();
+        const batch = [tokenRow({ value: 40 })];
+        await report(ORG, batch, root);
+        await report(ORG, batch, root);
+        expect(await used(root)).toBe(40);
+    });
+
+    it('a replay counts nowhere', async () => {
+        const replayed = await thread();
+        await sql`update job set is_replay = true where org_id = ${ORG} and id = ${replayed}`;
+        const sessionId = randomUUID();
+        const run = await thread();
+        await bind(run, sessionId, true);
+        const before = await orgTotal();
+        await report(ORG, [tokenRow({ value: 50 })], replayed);
+        await report(ORG, [tokenRow({ value: 60, sessionId })]);
+        expect(await used(replayed)).toBeNull();
+        expect(await used(run)).toBeNull();
+        expect(await orgTotal()).toBe(before);
+    });
+
+    it('points of a deleted task are stored and counted for no task', async () => {
+        const gone = randomUUID();
+        const before = await orgTotal();
+        await expect(report(ORG, [tokenRow({ value: 30 })], gone)).resolves.toBe(1);
+        expect(await used(gone)).toBeNull();
+        expect(await orgTotal()).toBe(before + 30);
+    });
+
+    it('organization totals are unchanged', async () => {
+        const root = await thread();
+        const before = await orgTotal();
+        await report(ORG, [tokenRow({ value: 11 }), tokenRow({ value: 12 })], root);
+        await report(ORG, [tokenRow({ value: 13 })]);
+        expect(await orgTotal()).toBe(before + 36);
+        expect(await used(root)).toBe(23);
     });
 });
 

@@ -65,15 +65,76 @@ export async function recordTokenUsage(
     );
     if (owners.attempt) return;
     const byOrg = new Map<string, number>();
+    const bySession = new Map<string | null, number>();
     for (const point of counted) {
         if (point.session_id !== null && owners.sessions.has(point.session_id)) continue;
         byOrg.set(point.org_id!, (byOrg.get(point.org_id!) ?? 0) + point.value);
+        bySession.set(point.session_id, (bySession.get(point.session_id) ?? 0) + point.value);
     }
+    await recordThreadTokens(tx, counted[0]!.org_id!, bySession, attemptJobId);
     for (const [orgId, tokens] of byOrg) {
         await tx`
             insert into org_token_usage (org_id, day, tokens)
             values (${orgId}, (now() at time zone 'UTC')::date, ${Math.round(tokens)})
             on conflict (org_id, day) do update set tokens = org_token_usage.tokens + excluded.tokens
+        `;
+    }
+}
+
+/**
+ * The thread root each of `sessionIds` is bound to, or the attempt's when `attemptJobId` is set; a declared review counts
+ * for the thread of the run it reviews. A read that fails throws; an id that resolves to nothing is absent.
+ */
+async function threadsOf(
+    tx: TransactionSql,
+    orgId: string,
+    sessionIds: readonly string[],
+    attemptJobId: string | null
+): Promise<{ attempt: string | null; sessions: Map<string, string> }> {
+    if (attemptJobId !== null) {
+        const [row] = await tx<{ root: string }[]>`
+            select coalesce(rv.root_job_id, j.root_job_id) as root
+            from job j left join job rv on rv.org_id = j.org_id and rv.id = j.review_of
+            where j.org_id = ${orgId} and j.id = ${attemptJobId}
+        `;
+        return { attempt: row?.root ?? null, sessions: new Map() };
+    }
+    const rows = await tx<{ session_id: string; root: string }[]>`
+        select distinct on (s.session_id) s.session_id, coalesce(rv.root_job_id, j.root_job_id) as root
+        from job_execution_session s
+        join job j on j.org_id = s.org_id and j.id = s.job_id
+        left join job rv on rv.org_id = j.org_id and rv.id = j.review_of
+        where s.org_id = ${orgId} and s.session_id = any(${tx.array([...sessionIds])}::text[])
+        order by s.session_id, s.last_seen_at desc
+    `;
+    return { attempt: null, sessions: new Map(rows.map((r) => [r.session_id, r.root])) };
+}
+
+/**
+ * Adds the counted tokens to the thread each belongs to (`task_token_usage`, 206), in ascending thread id so two
+ * requests cannot deadlock. The insert selects from `job` `for key share`: a deleted task adds nothing and never fails
+ * the ingest. Points that resolve to no thread count for the organization only.
+ */
+async function recordThreadTokens(
+    tx: TransactionSql,
+    orgId: string,
+    bySession: ReadonlyMap<string | null, number>,
+    attemptJobId: string | null
+): Promise<void> {
+    const sessionIds = [...bySession.keys()].flatMap((id) => (id === null ? [] : [id]));
+    const threads = await threadsOf(tx, orgId, sessionIds, attemptJobId);
+    const byThread = new Map<string, number>();
+    for (const [sessionId, tokens] of bySession) {
+        const root = threads.attempt ?? (sessionId === null ? undefined : threads.sessions.get(sessionId));
+        if (root !== undefined) byThread.set(root, (byThread.get(root) ?? 0) + tokens);
+    }
+    for (const [root, tokens] of [...byThread].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
+        await tx`
+            insert into task_token_usage (org_id, root_job_id, tokens)
+            select ${orgId}, j.id, ${Math.round(tokens)} from job j
+            where j.org_id = ${orgId} and j.id = ${root}
+            for key share of j
+            on conflict (org_id, root_job_id) do update set tokens = task_token_usage.tokens + excluded.tokens
         `;
     }
 }
