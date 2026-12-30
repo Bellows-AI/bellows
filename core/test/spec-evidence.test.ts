@@ -19,10 +19,24 @@ type Evidence = {
 };
 type Contract = { guarantees: { id: string }[]; unknowns: { decided?: string }[] } & Record<string, unknown>;
 
-const { blockersOf, collect, main, refresh } = (await load('spec-evidence.mjs')) as {
+type Finding = { kind: string; rules: string[]; input: object | null; message: string };
+type Model = {
+    ok: boolean;
+    id: string;
+    verdict: string;
+    missed: { kind: string; id: string; steps: string[] }[];
+    idle: string[];
+};
+type Suite = Record<'guarantees' | 'scenarios' | 'left_out', { id?: string; from: string; because?: string }[]> & {
+    constants: Record<string, unknown>;
+};
+
+const { blockersOf, collect, main, readModel, readSolver, refresh } = (await load('spec-evidence.mjs')) as {
     blockersOf: (contract: Contract, evidence: Evidence, required: string[]) => string[];
     collect: (name: string, contract: Contract, file: string, seconds: number, command?: string[]) => Result[];
     main: (args: string[], print: (line: string) => void) => number;
+    readModel: (contract: Contract, suite: Suite, reports: Model[]) => Result[];
+    readSolver: (contract: Contract, answer: { findings: Finding[]; unknown: string[] }) => Result[];
     refresh: (evidence: Evidence, contract: Contract, inputs: Record<string, string>) => Evidence;
 };
 const { checkContract, hashOf, readRepoFile } = (await load('spec-requirements.mjs')) as {
@@ -177,6 +191,84 @@ describe('what counts as support', () => {
     });
 });
 
+describe('what the tools said', () => {
+    const said = (results: Result[]) => Object.fromEntries(results.map((r) => [r.requirement, r.outcome]));
+    const solved = (findings: Finding[], unknown: string[] = [], contract = CONTRACT) =>
+        said(readSolver(contract, { findings, unknown }));
+    const finding = (kind: string, ...rules: string[]) => ({ kind, rules, input: null, message: 'm' });
+
+    it.each(['gap', 'conflict', 'unreachable', 'scenario'])('holds a %s against the table', (kind) => {
+        expect(solved([finding(kind, 'D1', 'D2')])).toMatchObject({ table: 'violated', R1: 'proved' });
+    });
+
+    it('keeps a finding against a rule that also speaks of time', () => {
+        expect(solved([])).toMatchObject({ R7: 'unsupported' });
+        expect(solved([finding('guarantee', 'D4', 'R7')])).toMatchObject({ R7: 'violated', table: 'proved' });
+    });
+
+    it('proves nothing when no input is left, or when the solver gave up', () => {
+        expect(solved([finding('domain', 'A8')])).toMatchObject({ table: 'violated', R1: 'failed', R7: 'failed' });
+        expect(new Set(Object.values(solved([], ['too hard'])))).toEqual(new Set(['timeout']));
+    });
+
+    const suite: Suite = {
+        constants: { Max: 2 },
+        guarantees: [
+            { id: 'kept', from: 'R1' },
+            { id: 'filled', from: 'R11' },
+        ],
+        scenarios: [
+            { id: 'race', from: 'R1.S1' },
+            { id: 'restored', from: 'R9.S1' },
+        ],
+        left_out: [
+            { from: 'R9', because: 'why' },
+            { from: 'R2', because: 'no such read' },
+        ],
+    };
+    const model = (change: Partial<Model> = {}): Model => ({
+        ok: true,
+        id: 'm',
+        verdict: '',
+        missed: [],
+        idle: [],
+        ...change,
+    });
+
+    it('takes a model only within its bounds and only for the rules it checks', () => {
+        const results = readModel(CONTRACT, suite, [model(), model()]);
+        expect(said(results)).toMatchObject({ R1: 'bounded', R2: 'unsupported', R9: 'unsupported', R11: 'bounded' });
+        expect(results.find((r) => r.requirement === 'R1')?.bounds).toBe('Max = 2');
+    });
+
+    it('loses no failure of the unchanged model', () => {
+        const missed = [{ kind: 'unreachable', id: 'restored', steps: [] }];
+        expect(said(readModel(CONTRACT, suite, [model({ missed, idle: ['filled'] })]))).toMatchObject({
+            R9: 'violated',
+            R11: 'failed',
+        });
+    });
+
+    it('trusts no expectation of a suite that lets a mutant pass', () => {
+        const outcomes = said(readModel(CONTRACT, suite, [model(), model({ ok: false, verdict: 'survived' })]));
+        expect(outcomes).toMatchObject({ R1: 'failed', R11: 'failed' });
+    });
+
+    it(
+        'credits a contract with no model written for another one',
+        () => {
+            const { file } = alone(TEXT);
+            for (const name of ['TaskVolume.tla', 'mutants.yaml', 'requirements.yaml'])
+                writeFileSync(join(file, '..', name), readFileSync(join(VOLUME, '..', name)));
+            const draft = join(file, '..', 'draft.yaml');
+            writeFileSync(draft, TEXT);
+            const results = collect('state model', CONTRACT, draft, 60);
+            expect(new Set(results.map((r) => r.outcome))).toEqual(new Set(['failed']));
+        },
+        RUN_MS
+    );
+});
+
 describe('a check in its own process', () => {
     const outcomes = (seconds: number, script: string) => {
         const results = collect('decision table', CONTRACT, VOLUME, seconds, ['-e', script]);
@@ -209,12 +301,12 @@ describe('scripts/spec-evidence.mjs', () => {
             expect(text).toContain('unsupported: state model');
             expect(text).toMatch(/^R7: .*\n.*\n.*unsupported: decision table.*\n {2}proved: cleanup game/m);
 
-            expect(run(['--enforce', '--reuse', saved, VOLUME]).code).toBe(0);
+            expect(run(['--reuse', saved, VOLUME]).text).toMatch(/ready$/);
             const old = JSON.parse(readFileSync(saved, 'utf8'));
             old.inputs['specs/task-volume/TaskVolume.tla'] = 'another';
             writeFileSync(saved, JSON.stringify(old));
-            const again = run(['--enforce', '--reuse', saved, VOLUME]);
-            expect(again.code).toBe(1);
+            const again = run(['--reuse', saved, VOLUME]);
+            expect(again.text).toMatch(/advice only/);
             expect(again.text).toContain('changed since: specs/task-volume/TaskVolume.tla');
         },
         RUN_MS
@@ -227,6 +319,7 @@ describe('scripts/spec-evidence.mjs', () => {
             ['--enforced', VOLUME],
             ['--timeout', 'soon', VOLUME],
             ['--save', saved, '--reuse', saved, VOLUME],
+            ['--enforce', '--reuse', saved, VOLUME],
             [file],
             ['--require', 'R1,R99', VOLUME],
             ['--reuse', saved, VOLUME],

@@ -17,7 +17,7 @@ Who may do what, and when, written so that a machine can check it before code ex
   broken check, an unsupported rule or stale evidence never does — `scripts/spec-evidence.mjs`,
   `core/test/spec-evidence.test.ts`.
 - `--reuse` calls saved evidence stale once the contract, a model, a spec script or a tool version differs. The file is
-  not signed, so a gate runs the checks itself instead of trusting one it was handed — `scripts/spec-evidence.mjs`.
+  not signed, so `--enforce` refuses `--reuse` and runs the checks itself — `scripts/spec-evidence.mjs`.
 - A contract quotes its sources word for word, so rewording a quoted sentence fails the suite until the contract is
   read again; a `then` beside `open` is today's behaviour, not a decision; a question with `decided` binds even where
   the code is behind; `review: pending` means the owner has not approved the table —
