@@ -3,7 +3,7 @@ import type { DriverConfig } from '../config.js';
 import { abortableSleep, anyOf, pollFor, type Sleep, timeLeft } from '../poll.js';
 import { GROUP_WATCH_READ_MS } from '../group-watch.js';
 import { type SourceWatch, SourceWaitExpired } from '../runner.js';
-import { StartupRefused } from '../startup-cause.js';
+import { SOURCE_GONE_REASON, StartupRefused } from '../startup-cause.js';
 import { TASK_BOARD_LABEL, TASK_ROOT_LABEL, boardIdentity, sourceIdentityOf, taskVolumeName } from '../task-volume.js';
 import { type ExecDocker, readDocker } from './docker-runner-support.js';
 import { listTaskVolumes } from './docker-task-volume.js';
@@ -29,6 +29,9 @@ const SOURCE_POLL_MS = 2_000;
 
 /** The source cannot be used yet: a read to be repeated until `SOURCE_WAIT_MS` ends, never a verdict. */
 class SourceNotReady extends Error {}
+
+/** A confirmed listing found no generation of the source: still a wait, but the one that ends it for good if it is the last. */
+class SourceAbsent extends SourceNotReady {}
 
 /**
  * Resolves the volume a subtask reads and records it on the claim: its name and its identity (creation time and
@@ -62,7 +65,7 @@ async function resolveOnce(
     }
     // The newest generation by name, labelled or not: an older one holds older files, so a newest that is not a
     // labelled volume (a mount made it empty) is a refusal to try again, never a fall-back.
-    if (listing.highest === 0) return notReady('is not there');
+    if (listing.highest === 0) throw new SourceAbsent(`the source volume of thread ${root} is not there`);
     if (!listing.live.includes(listing.highest))
         return notReady(`generation ${listing.highest} is not a labelled volume`);
     const name = taskVolumeName(sourceJob, listing.highest);
@@ -94,22 +97,38 @@ export async function resolveSourceVolume(
     signal?: AbortSignal
 ): Promise<void> {
     if (job.sourceVolume === undefined) return;
-    const ms = deps.sourceWaitMs ?? SOURCE_WAIT_MS;
+    // One limit for every look of this attempt: what an earlier look spent is gone, and time spent elsewhere (a sync between
+    // two looks) is not counted. The first read always runs, so a look right before the group is made still sees a replacement.
+    const source = job.sourceVolume;
+    const total = deps.sourceWaitMs ?? SOURCE_WAIT_MS;
+    const spent = source.waitedMs ?? 0;
+    const ms = Math.max(0, total - spent);
+    const lookStarted = Date.now();
     let last = 'was not read';
-    const found = await pollFor(
-        { ms, everyMs: SOURCE_POLL_MS, sleep: deps.sleep ?? abortableSleep, ...(signal ? { signal } : {}) },
-        async (deadline) => {
-            try {
-                // Every read ends by the one deadline, whatever the daemon does.
-                await resolveOnce(deps, job, anyOf(signal, AbortSignal.timeout(timeLeft(deadline))));
-                return true;
-            } catch (e) {
-                if (!(e instanceof SourceNotReady)) throw e;
-                last = e.message;
+    let absent = false;
+    let found: true | undefined;
+    try {
+        found = await pollFor(
+            { ms, everyMs: SOURCE_POLL_MS, sleep: deps.sleep ?? abortableSleep, ...(signal ? { signal } : {}) },
+            async (deadline) => {
+                try {
+                    // Every read ends by the one deadline, whatever the daemon does.
+                    await resolveOnce(deps, job, anyOf(signal, AbortSignal.timeout(timeLeft(deadline))));
+                    return true;
+                } catch (e) {
+                    if (!(e instanceof SourceNotReady)) throw e;
+                    last = e.message;
+                    absent = e instanceof SourceAbsent;
+                }
             }
-        }
-    );
-    if (!found) throw new SourceWaitExpired(`${last}; waited ${ms}ms`);
+        );
+    } finally {
+        source.waitedMs = spent + (Date.now() - lookStarted);
+    }
+    if (found) return;
+    // The files are gone only when the last read, at the end of the wait, confirmed it (see the kubernetes counterpart).
+    if (absent) throw new StartupRefused(`${SOURCE_GONE_REASON}: ${last}; waited ${ms}ms`, 'config');
+    throw new SourceWaitExpired(`${last}; waited ${ms}ms`);
 }
 
 /**

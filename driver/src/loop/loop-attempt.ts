@@ -163,6 +163,8 @@ export interface JobState {
     sourceMoved: boolean;
     /** The grace deadline's timer while draining; cleared when the attempt settles. */
     graceTimer: ReturnType<typeof setTimeout> | null;
+    /** When the hand-back drain's grace ends (epoch ms), so a shorter one can replace it; null before one is armed. */
+    graceEndsAt: number | null;
     /**
      * The reviews this attempt supervises, by key: each runs in this attempt's task
      * group and ends with it. A key already here starts no second supervisor (`loop-review.ts`).
@@ -254,6 +256,7 @@ export function newJobState(): JobState {
         orgSuspended: false,
         sourceMoved: false,
         graceTimer: null,
+        graceEndsAt: null,
         reviews: new Map(),
         endedReviewLeases: new Set(),
         pendingQuestions: new Set(),
@@ -401,20 +404,47 @@ const handBackWhy = (state: JobState): string =>
  * An agent that never reaches a boundary is killed when the grace passes, and the hand-back still follows.
  */
 export function startHandBackDrain(rt: LoopRuntime, job: BoardJob, state: JobState, control: string): void {
-    if (state.draining || state.graceTimer !== null) return;
+    // A person's Stop has its own drain and grace: it is left alone.
+    if (state.draining) return;
+    if (state.graceTimer !== null) {
+        shortenHandBackGrace(rt, job, state, control);
+        return;
+    }
     rt.gates?.server.raiseStop(control);
     rt.gates?.server.cancelQuestions(control);
     clearPendingQuestions(state);
-    const graceMs = state.sourceMoved
-        ? (rt.sourceMovedGraceMs ?? SOURCE_MOVED_GRACE_MS)
-        : (rt.stopGraceMs ?? STOP_GRACE_MS);
+    const graceMs = handBackGraceMs(rt, state);
     rt.log(`job ${job.id}: ${handBackWhy(state)}, letting the agent finish its current step (${graceMs}ms grace)`);
+    armHandBackGrace(rt, job, state, control);
+}
+
+const handBackGraceMs = (rt: LoopRuntime, state: JobState): number =>
+    state.sourceMoved ? (rt.sourceMovedGraceMs ?? SOURCE_MOVED_GRACE_MS) : (rt.stopGraceMs ?? STOP_GRACE_MS);
+
+/** The grace deadline: the hard kill for an agent that never reaches a boundary, the hand-back still following. */
+function armHandBackGrace(rt: LoopRuntime, job: BoardJob, state: JobState, control: string): void {
+    const graceMs = handBackGraceMs(rt, state);
+    state.graceEndsAt = Date.now() + graceMs;
     state.graceTimer = setTimeout(() => {
         if (state.phase === 'ended' || state.phase === 'concluding' || down(state)) return;
         rt.log(`job ${job.id}: the agent did not stop within ${graceMs}ms, killing the runner`);
         void killAgent(rt, job, control).catch(unkilled(rt, job));
     }, graceMs);
     state.graceTimer.unref?.();
+}
+
+/**
+ * A drain already runs (a suspended organization's, with the long grace) and the source moved: the moved parent cannot
+ * attach its volume meanwhile, so the grace ends at the earlier of the two. The stop and the questions are not raised a
+ * second time, and a repeat of the same answer moves nothing.
+ */
+function shortenHandBackGrace(rt: LoopRuntime, job: BoardJob, state: JobState, control: string): void {
+    if (!state.sourceMoved || state.graceEndsAt === null) return;
+    const graceMs = handBackGraceMs(rt, state);
+    if (Date.now() + graceMs >= state.graceEndsAt) return;
+    if (state.graceTimer) clearTimeout(state.graceTimer);
+    rt.log(`job ${job.id}: ${handBackWhy(state)}, the drain already running ends after ${graceMs}ms`);
+    armHandBackGrace(rt, job, state, control);
 }
 
 /**

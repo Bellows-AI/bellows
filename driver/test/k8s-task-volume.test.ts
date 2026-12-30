@@ -406,6 +406,53 @@ describe('a subtask’s source volume', () => {
         expect(Date.now() - started).toBeLessThan(5_000);
     });
 
+    it('ends for good, naming the files, when the last confirmed list at the deadline holds no generation', async () => {
+        const { deps, calls } = server({ listing: { items: [] } });
+        await expect(resolveSourceVolume({ ...deps, sourceWaitMs: 150 }, subtask())).rejects.toMatchObject({
+            name: 'StartupRefused',
+            startupCause: 'config',
+            message: expect.stringContaining('the files of the task it reads are gone'),
+        });
+        expect(reads(calls)).toEqual([]);
+    });
+
+    it('keeps waiting while a list that failed is the last answer', async () => {
+        const { deps } = server({ listing: { status: 500, body: 'boom' } });
+        await expect(resolveSourceVolume({ ...deps, sourceWaitMs: 150 }, subtask())).rejects.toBeInstanceOf(
+            SourceWaitExpired
+        );
+    });
+
+    it('both looks together end within one limit, and a slow sync between them does not shorten it', async () => {
+        // A clock the test moves: the first look finds the source after 6 s of the 10 s it may take, the sync takes 100 s.
+        vi.useFakeTimers({ toFake: ['Date'] });
+        try {
+            vi.setSystemTime(0);
+            const claimed = subtask();
+            const good = server({ listing: { items: [sourceClaim(1)] } });
+            const slowStart: K8sDeps['request'] = async (method, path, body, options) => {
+                if (Date.now() < 5_000) throw new Error('apiserver busy');
+                return good.deps.request(method, path, body, options);
+            };
+            const deps: K8sDeps = {
+                ...good.deps,
+                request: slowStart,
+                sourceWaitMs: 10_000,
+                sleep: async (ms) => void vi.setSystemTime(Date.now() + ms),
+            };
+            await resolveSourceVolume(deps, claimed);
+            vi.setSystemTime(Date.now() + 100_000);
+            const second = Date.now();
+            const failing: K8sDeps = { ...deps, request: async () => Promise.reject(new Error('apiserver gone')) };
+            await expect(resolveSourceVolume(failing, claimed)).rejects.toBeInstanceOf(SourceWaitExpired);
+            // What is left of the one limit, not a second 10 s.
+            expect(Date.now() - second).toBeLessThan(6_000);
+            await resolveSourceVolume({ ...deps, request: good.deps.request }, claimed);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
     it('asks the apiserver nothing for a run that is no subtask', async () => {
         const { deps, calls } = server();
         await resolveSourceVolume(deps, job());
@@ -431,7 +478,6 @@ describe('a subtask’s source volume', () => {
     });
 
     it.each([
-        ['an empty list', { items: [] }],
         ['a refused list', { status: 500, body: 'boom' }],
         ['a body that is no list', { nope: true }],
         ['a claim with no uid', { items: [sourceClaim(1, { uid: undefined })] }],

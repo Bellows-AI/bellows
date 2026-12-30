@@ -3,7 +3,7 @@
  * and reopen — and the reclaim a thread queues once its last member is done.
  */
 
-import { beginRetrying, callerRootOf, onTarget, retryOnBusy, type TaskClaim } from './caller-claim.js';
+import { beginRetrying, callerRootOf, onTarget, type TaskClaim } from './caller-claim.js';
 import type { ArchiveBelowStore, JobActionStore } from './job-store-action-types.js';
 import { waitAdvisoryXactLock } from '../pool.js';
 import { refuseCreateLimits, refuseOverBudget, type OrchestrationLimits } from './job-store-orchestration.js';
@@ -19,7 +19,7 @@ import * as grants from '../artifact-grant-store.js';
 import { exists, hasRunningMember, workspacePathFor } from './job-store-rows.js';
 import { stopJob } from './job-store-run-control.js';
 import * as archive from './job-store-archive.js';
-import { holdSubtaskSource } from './job-store-source.js';
+import { holdSubtaskSource, retryForPerson } from './job-store-source.js';
 import { queueReclaimIfThreadDone, reclaimSourceIfFree } from './job-store-reclaim-queue.js';
 import { recordCreateDecisionInTx, recordFollowUpDecisionInTx } from './job-store-skill-pin.js';
 import { threadRefusalOf } from './job-store-thread-refusal.js';
@@ -240,9 +240,7 @@ export type FollowUpRowResult = CreatedRef | 'missing' | 'task_done' | 'task_arc
 
 export async function createFollowUpRow(sql: Sql, input: FollowUpRowInput): Promise<FollowUpRowResult> {
     const { orgId, parentId, callerClaim: claim } = input;
-    const write = () => onTarget(sql, { orgId, id: parentId, claim }, (tx) => followUpInTx(tx, input));
-    // A task caller's `onTarget` tries again by itself; a person's write is tried again here, for the source's root it takes `nowait`.
-    return claim === undefined ? retryOnBusy(write) : write();
+    return retryForPerson(claim, () => onTarget(sql, { orgId, id: parentId, claim }, (tx) => followUpInTx(tx, input)));
 }
 
 /**
@@ -482,9 +480,7 @@ async function replayedFor(
  */
 export async function createRetryRow(sql: Sql, input: RetryRowInput): Promise<RetryRowResult> {
     const { orgId, id, callerClaim: claim } = input;
-    const write = () => onTarget(sql, { orgId, id, claim }, (tx) => retryInTx(tx, input));
-    // As `createFollowUpRow`: a person's write is tried again when the source's root is busy.
-    return claim === undefined ? retryOnBusy(write) : write();
+    return retryForPerson(claim, () => onTarget(sql, { orgId, id, claim }, (tx) => retryInTx(tx, input)));
 }
 
 /** A retry takes of a follow-up's input what they share (same meaning), the task it re-runs and the admin verdict. */

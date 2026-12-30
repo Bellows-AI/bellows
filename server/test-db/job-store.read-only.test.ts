@@ -1377,7 +1377,10 @@ describe.skipIf(!enabled)('a subtask', () => {
                 });
                 await holding;
                 try {
-                    const act = what === 'a retry' ? store.createRetry(sub, ALICE.id) : store.createFollowUp(sub, 'more', ALICE.id);
+                    const act =
+                        what === 'a retry'
+                            ? store.createRetry(sub, ALICE.id)
+                            : store.createFollowUp(sub, 'more', ALICE.id);
                     const timeout = new Promise((resolve) => setTimeout(() => resolve('waited'), 3000));
                     const outcome = await Promise.race([act.catch((e: unknown) => e), timeout]);
                     expect(outcome).not.toBe('waited');

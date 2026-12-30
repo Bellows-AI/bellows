@@ -7,7 +7,7 @@
 
 import type { TransactionSql } from 'postgres';
 import { lockThreadInTx, lockThreadRootInTx } from '../connection-bindings.js';
-import { beginRetrying } from './caller-claim.js';
+import { beginRetrying, retryOnBusy } from './caller-claim.js';
 import { tryLockRunningAttempt } from './job-store-rows.js';
 import type { JobStoreContext } from './job-store-context.js';
 import { SubtaskSourceGoneError } from './job-store-orchestration.js';
@@ -131,11 +131,7 @@ export function sourceMethods(ctx: JobStoreContext): SourceStore {
  * holds the subtask's, so a wait could close a cycle. A busy row is `55P03`, and the caller's retry loop
  * (`onTarget`, `retryOnBusy`) tries the whole transaction again. A read that fails throws; it is never "gone" and never "there".
  */
-export async function holdSubtaskSource(
-    tx: TransactionSql,
-    orgId: string,
-    threadRootId: string
-): Promise<void> {
+export async function holdSubtaskSource(tx: TransactionSql, orgId: string, threadRootId: string): Promise<void> {
     const [root] = await tx<{ source: string | null }[]>`
         select source_root_job_id as source from job where org_id = ${orgId} and id = ${threadRootId}
     `;
@@ -154,3 +150,10 @@ export async function holdSubtaskSource(
     if (typeof facts?.gone !== 'boolean') throw new Error('the files of the source of a subtask could not be read');
     if (facts.gone) throw new SubtaskSourceGoneError();
 }
+
+/**
+ * A person's write on a subtask thread is tried again while the source's root is busy (`holdSubtaskSource` takes it
+ * `nowait`); a task caller's `onTarget` already retries, and is not wrapped twice.
+ */
+export const retryForPerson = <T>(claim: unknown, write: () => Promise<T>): Promise<T> =>
+    claim === undefined ? retryOnBusy(write) : write();

@@ -22,6 +22,9 @@ export interface HeldContainer {
 export const heldWords = ({ role, service }: HeldContainer): string =>
     role === 'service' ? `service "${service}"` : role;
 
+/** What a subtask's end says when the last confirmed read of its source, at the end of its wait, found no generation of it. */
+export const SOURCE_GONE_REASON = 'the files of the task it reads are gone';
+
 /** A group start the platform refused, with the cause its own words prove and the container it held. */
 export class StartupRefused extends Error {
     readonly role: HeldContainer['role'];

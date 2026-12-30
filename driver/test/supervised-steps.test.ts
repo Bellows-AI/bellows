@@ -620,6 +620,35 @@ describe('the supervised-step members both executors share', () => {
     });
 });
 
+describe('which supervised steps the supervisor may end on a cancel', () => {
+    const request = (cancelOnAbort: boolean) => {
+        const s = sink();
+        const run = supervisedStepRunner(s.host, job, { kind: 'probe' });
+        return run({
+            label: 'x',
+            entrypoint: 'node',
+            args: [],
+            env: false,
+            inRepo: false,
+            ...(cancelOnAbort ? { cancelOnAbort: true as const } : {}),
+        }).then(() => s.submitted[0]);
+    };
+
+    it('marks a step the caller may cancel, and no other', async () => {
+        expect(await request(true)).toMatchObject({ cancellable: true });
+        expect(await request(false)).not.toHaveProperty('cancellable');
+    });
+
+    it('never marks the startup sync or a publish step', async () => {
+        const s = sink();
+        await runSyncStep(s.host, job);
+        const publish = supervisedStepRunner(s.host, job, { kind: 'publish' });
+        await publish({ label: 'push', entrypoint: 'git', args: ['push'], env: true, inRepo: true });
+        expect(s.submitted.length).toBeGreaterThan(1);
+        for (const step of s.submitted) expect(step).not.toHaveProperty('cancellable');
+    });
+});
+
 describe('the services’ generations over the supervisor (issue #773 D9)', () => {
     /** A sink whose steps never answer: only the signal of the call ends one. */
     const hanging = () => {
