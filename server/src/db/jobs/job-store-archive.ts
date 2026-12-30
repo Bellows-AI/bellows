@@ -4,6 +4,7 @@ import { beginRetrying, holdRootsAbove } from './caller-claim.js';
 import { archiveAsk, type ArchiveAsked } from './task-archive-fence.js';
 import { stopReviewsOf, stopRows } from './job-store-rows.js';
 import { recordStopFence } from './job-store-run-control.js';
+import type { ArchiveBelowStore } from './job-store-action-types.js';
 import type { JobStoreContext } from './job-store-context.js';
 
 /** The writes of an archive and an unarchive under the thread's root row and lock (docs/orchestration.md). */
@@ -130,4 +131,55 @@ export function followArchiveAbove(
         }
         return ask.asked;
     });
+}
+
+/** What an archive of a task takes along, before it is made. */
+export interface ArchivePreview {
+    /** The tasks below it, at any depth, that are not archived yet. */
+    below: number;
+    /** How many of them have an unfinished run, which the archive stops. */
+    running: number;
+}
+
+/**
+ * Says before the archive how many tasks go with it: the threads below the named one that are not archived yet, and
+ * how many of those have a queued or running run. `missing` for an unknown task. A failed read throws; it is never 0.
+ */
+export async function archivePreviewOf(
+    { sql, orgId }: Pick<JobStoreContext, 'sql' | 'orgId'>,
+    id: string
+): Promise<ArchivePreview | 'missing'> {
+    const [named] = await sql<{ root_job_id: string }[]>`
+        select root_job_id from job where org_id = ${orgId} and id = ${id}
+    `;
+    if (!named) return 'missing';
+    const [row] = await sql<{ below: number | null; running: number | null }[]>`
+        with recursive below(id) as (
+            select j.id from job j
+            where j.org_id = ${orgId} and j.orchestrator_root_job_id = ${named.root_job_id} and j.id = j.root_job_id
+            union
+            select j.id from below b
+            join job j on j.org_id = ${orgId} and j.orchestrator_root_job_id = b.id and j.id = j.root_job_id
+        ), open as (
+            select b.id from below b
+            where not exists (
+                select 1 from job m where m.org_id = ${orgId} and m.root_job_id = b.id and m.archived_at is not null)
+        )
+        select (select count(*) from open)::int as below,
+               (select count(*) from open o where exists (
+                   select 1 from job m where m.org_id = ${orgId} and m.root_job_id = o.id
+                     and m.review_of is null and m.status in ('queued', 'running')))::int as running
+    `;
+    if (typeof row?.below !== 'number' || typeof row.running !== 'number') {
+        throw new Error('the tasks below a task could not be counted');
+    }
+    return { below: row.below, running: row.running };
+}
+
+/** The archive cascade's and the dialog's reads and steps, as the job store slice that carries them. */
+export function archiveBelowMethods(ctx: JobStoreContext): ArchiveBelowStore {
+    return {
+        followArchive: (rootJobId) => followArchiveAbove(ctx, rootJobId),
+        archivePreview: (id) => archivePreviewOf(ctx, id),
+    };
 }

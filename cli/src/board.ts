@@ -232,6 +232,14 @@ export interface JobArchived {
     archived: boolean;
 }
 
+/** The 200 body of an archive preview: what an archive of the task takes along, counted before it is made. */
+export interface ArchivePreview {
+    /** The tasks below it, at any depth, that are not archived yet. */
+    below: number;
+    /** How many of them have an unfinished run, which the archive stops. */
+    running: number;
+}
+
 /**
  * The statuses a run never leaves. `done` is not among them — it is a person's verdict on a
  * finished task, orthogonal to how the run ended (docs/jobs.md), and a task can be marked done
@@ -359,6 +367,8 @@ export interface BoardClient extends OperatorRoutes, AgentRoutes, ReplayRoutes {
     stopJob(id: string): Promise<JobStopped>;
     reopenJob(id: string): Promise<JobReopened>;
     markDone(id: string): Promise<JobDone>;
+    /** How many tasks an archive of `id` takes along; the board's failed read is an error, never zero. */
+    archivePreview(id: string): Promise<ArchivePreview>;
     archiveJob(id: string): Promise<JobArchived>;
     unarchiveJob(id: string): Promise<JobArchived>;
     /**
@@ -672,6 +682,11 @@ export function createBoardClient({
             return (await request(at(`${jobPath(id)}/done`), { method: 'POST', headers: authHeaders() })) as JobDone;
         },
 
+        async archivePreview(id) {
+            return (await request(at(`${jobPath(id)}/archive-preview`), {
+                headers: authHeaders(),
+            })) as ArchivePreview;
+        },
         archiveJob: (id) => archiving(id, 'archive'),
         unarchiveJob: (id) => archiving(id, 'unarchive'),
 

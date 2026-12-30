@@ -469,3 +469,23 @@ describe.skipIf(!enabled)('the archive cascade', () => {
         expect(await archivedOf(m)).toBe(true);
     });
 });
+
+describe.skipIf(!enabled)('the preview of an archive', () => {
+    it('counts the tasks below that are not archived yet, and those with an unfinished run', async () => {
+        const a = await finished();
+        const link = async (parent: string, shape: CraftShape) => {
+            const id = await craft(shape);
+            await sql`update job set orchestrator_root_job_id = ${parent} where org_id = ${ORG} and id = ${id}`;
+            return id;
+        };
+        const running = await link(a, { status: 'running', lease: 'live' });
+        await link(running, { status: 'queued' });
+        await link(a, { status: 'succeeded', finishedMinutesAgo: 1 });
+        const done = await link(a, { status: 'succeeded', finishedMinutesAgo: 1 });
+        await store.archiveThread(done, AUTHOR);
+
+        expect(await store.archivePreview(a)).toEqual({ below: 3, running: 2 });
+        expect(await store.archivePreview(done)).toEqual({ below: 0, running: 0 });
+        expect(await store.archivePreview(randomUUID())).toBe('missing');
+    });
+});

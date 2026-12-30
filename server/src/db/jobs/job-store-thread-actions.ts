@@ -19,8 +19,8 @@ import * as grants from '../artifact-grant-store.js';
 import { exists, hasRunningMember, workspacePathFor } from './job-store-rows.js';
 import { stopJob } from './job-store-run-control.js';
 import {
+    archiveBelowMethods,
     archiveLockedThreadInTx,
-    followArchiveAbove,
     recordArchiveAct,
     unarchiveLockedThreadInTx,
 } from './job-store-archive.js';
@@ -977,7 +977,7 @@ export function threadActionMethods(
 ): Omit<JobActionStore, 'create' | 'bindConnection' | 'dismissRequirement' | 'stop' | 'suspend' | 'interrupt'> &
     ArchiveBelowStore {
     return {
-        followArchive: (rootJobId) => followArchiveAbove(ctx, rootJobId),
+        ...archiveBelowMethods(ctx),
 
         // The rest tuple keeps the interface's five parameters (the params ceiling is for hand-written signatures).
         async createFollowUp(

@@ -36,7 +36,7 @@ import {
     noBoard,
     notFoundJob,
 } from './job-limits.js';
-import type { JobActionStore } from '../../db/jobs/job-store-action-types.js';
+import type { ArchiveBelowStore, JobActionStore } from '../../db/jobs/job-store-action-types.js';
 import type { JobReadStore } from '../../db/jobs/job-store-reads.js';
 import type { JobReclaimStore } from '../../db/jobs/job-store-reclaims.js';
 import type { JobWorkerStore } from '../../db/jobs/job-store-worker.js';
@@ -265,6 +265,23 @@ export async function handleArchive(orgs: OrgRegistry, request: FastifyRequest, 
     // a small budget, and a failure of it never changes the answer. The loop finishes the rest.
     await cascadeWithinBudget(orgs, request, id, archiveCascadeFor);
     return reply.code(HTTP_OK).send({ id, archived: true });
+}
+
+// What an archive would take along: the tasks below that are not archived yet, and how many of them have a run that
+// is stopped. Read before the archive; a read that fails is the retryable 503, never a count of zero.
+export async function handleArchivePreview(orgs: OrgRegistry, request: FastifyRequest, reply: FastifyReply) {
+    const route = await resolveJobRoute<keyof ArchiveBelowStore>(orgs, request, reply);
+    if (!route) return reply;
+    const { store, id } = route;
+
+    const result = await guard(
+        reply,
+        (e) => request.log.error({ err: e }, 'job archive preview failed'),
+        () => store.archivePreview(id)
+    );
+    if (!result.ok) return reply;
+    if (result.value === 'missing') return notFoundJob(reply);
+    return reply.code(HTTP_OK).send(result.value);
 }
 
 // Archive's inverse. Not idempotent, like reopen: a thread nobody archived answers the state it is in.

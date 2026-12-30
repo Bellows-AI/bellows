@@ -228,6 +228,7 @@ function stubStore(
         stop?: StopResult;
         archive?: ArchiveResult;
         unarchive?: UnarchiveResult;
+        archivePreview?: { below: number; running: number } | 'missing';
         remove?: RemoveResult;
         cancelWait?: CancelWaitResult;
         pokeWait?: PokeWaitResult;
@@ -446,6 +447,10 @@ function stubStore(
         async followArchive() {
             boom();
             return 'none';
+        },
+        async archivePreview() {
+            boom();
+            return options.archivePreview ?? { below: 0, running: 0 };
         },
         async archiveThread(id, archivedBy) {
             boom();
@@ -2829,6 +2834,22 @@ describe('POST /api/jobs/:id/archive and /unarchive', () => {
         expect(response.statusCode).toBe(200);
         expect(response.json()).toEqual({ id: ID, archived: false });
         expect(store.unarchived).toEqual([ID]);
+    });
+
+    it('says how many tasks an archive takes along, before it', async () => {
+        const instance = await harnessWith(stubStore({ archivePreview: { below: 7, running: 2 } }));
+        const response = await instance.inject({ method: 'GET', url: `/api/jobs/${ID}/archive-preview` });
+        expect(response.statusCode).toBe(200);
+        expect(response.json()).toEqual({ below: 7, running: 2 });
+    });
+
+    it('answers a preview of an unknown task 404, and a failed read 503, never zero', async () => {
+        const missing = await harnessWith(stubStore({ archivePreview: 'missing' }));
+        expect((await missing.inject({ method: 'GET', url: `/api/jobs/${ID}/archive-preview` })).statusCode).toBe(404);
+        const failing = await harnessWith(stubStore({ fail: true }));
+        const response = await failing.inject({ method: 'GET', url: `/api/jobs/${ID}/archive-preview` });
+        expect(response.statusCode).toBe(503);
+        expect(response.json()).not.toHaveProperty('below');
     });
 
     it('refuses to unarchive a task that is not archived', async () => {

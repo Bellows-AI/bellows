@@ -7,6 +7,7 @@ import type {
     JobActivity,
     JobDone,
     JobEdited,
+    ArchivePreview,
     JobArchived,
     JobReopened,
     JobStopped,
@@ -65,6 +66,23 @@ export function renderReopened(reopened: JobReopened): string {
 /** The answer to an edit: the run keeps its id and its place in the queue. */
 export function renderEdited(edited: JobEdited): string {
     return `${edited.status} ${edited.id}`;
+}
+
+const plural = (count: number, one: string, many: string): string => (count === 1 ? one : many);
+
+/**
+ * What an archive takes along, said before it is made: the count of the tasks below the task, and how many of them
+ * are stopped. `null` is a count that could not be read: the archive goes on and the line says so.
+ */
+export function renderArchivePreview(preview: ArchivePreview | null): string {
+    if (preview === null) {
+        return 'The tasks it started are archived too, and their number is not known.';
+    }
+    const { below, running } = preview;
+    if (below === 0) return 'No task it started is archived with it.';
+    const head = `${below} ${plural(below, 'task it started is', 'tasks it started are')} archived too`;
+    if (running === 0) return `${head}.`;
+    return `${head}, ${running} of them ${plural(running, 'is', 'are')} running and will be stopped.`;
 }
 
 /** The answer to an archive or an unarchive: the task's id and where it now stands. */

@@ -518,4 +518,7 @@ export interface ArchiveBelowStore {
      * lock. `gone`: the thread is being deleted. A read that could not be confirmed throws and changes nothing.
      */
     followArchive(rootJobId: string): Promise<'archive' | 'unarchive' | 'none' | 'gone'>;
+
+    /** How many tasks an archive of `id` takes along and how many of them have an unfinished run; a failed read throws. */
+    archivePreview(id: string): Promise<{ below: number; running: number } | 'missing'>;
 }

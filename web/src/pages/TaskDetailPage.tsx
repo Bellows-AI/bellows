@@ -11,6 +11,7 @@ import type { SubmittedFiles } from '../api/taskWrites.js';
 import type { UseTasks } from '../api/useTasks.js';
 import { useComposerDraftStore } from '../composer-draft.js';
 import { TaskDeletionNote } from '../components/TaskDeletionNote.js';
+import { useArchivePreview } from '../api/useArchivePreview.js';
 import { TaskArchiveDialog } from '../components/TaskArchiveDialog.js';
 import { TaskRenameDialog } from '../components/TaskRenameDialog.js';
 import { TaskControls, TaskHeader } from '../panels/TaskHeader.js';
@@ -161,6 +162,7 @@ function useTaskArchive({
     const [archiveOpen, setArchiveOpen] = useState(false);
     const [archiveError, setArchiveError] = useState<string | null>(null);
     const [unarchiveError, setUnarchiveError] = useState<string | null>(null);
+    const archivePreview = useArchivePreview(latest?.id ?? null, archiveOpen);
     const generation = useRef(0);
     useEffect(() => {
         generation.current += 1;
@@ -191,6 +193,8 @@ function useTaskArchive({
             if (generation.current !== atStart) return;
             if (message !== null) {
                 setArchiveError(message);
+                // The answer may have been lost after the board archived: the page reads the task again.
+                refresh();
                 return;
             }
             // Discarded on purpose: the route change is the last thing this does, and the
@@ -214,6 +218,7 @@ function useTaskArchive({
     return {
         archivingId,
         archiveOpen,
+        archivePreview,
         archiveError,
         unarchiveError,
         openArchive,
@@ -338,6 +343,7 @@ export function TaskDetailPage() {
     const {
         archivingId,
         archiveOpen,
+        archivePreview,
         archiveError,
         unarchiveError,
         openArchive,
@@ -400,6 +406,7 @@ export function TaskDetailPage() {
                     open={archiveOpen}
                     name={taskTitleText(detail.jobs[0]!)}
                     running={detail.jobs.some((job) => job.status === 'running')}
+                    preview={archivePreview}
                     archiving={archivingId !== null}
                     error={archiveError}
                     onClose={closeArchive}

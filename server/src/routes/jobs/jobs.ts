@@ -25,6 +25,7 @@ import {
     handleReclaimsClaim,
     handleReclaimsRenew,
     handleArchive,
+    handleArchivePreview,
     handleUnarchive,
     handleReopen,
     handleRetry,
@@ -73,7 +74,7 @@ export interface JobRouteDeps {
     gitIdentity?: () => Promise<GitIdentity>;
 }
 
-/** Archive and its inverse: a person's action on a thread, registered beside stop/done like them. */
+/** Archive and its inverse: a person's action on a thread, registered beside stop/done like them, and the count it announces. */
 function archiveRoutes(app: FastifyInstance, orgs: OrgRegistry): void {
     app.post('/api/jobs/:id/archive', { bodyLimit: CONTROL_BODY_LIMIT }, (request, reply) =>
         handleArchive(orgs, request, reply)
@@ -81,6 +82,7 @@ function archiveRoutes(app: FastifyInstance, orgs: OrgRegistry): void {
     app.post('/api/jobs/:id/unarchive', { bodyLimit: CONTROL_BODY_LIMIT }, (request, reply) =>
         handleUnarchive(orgs, request, reply)
     );
+    app.get('/api/jobs/:id/archive-preview', (request, reply) => handleArchivePreview(orgs, request, reply));
 }
 
 /** The worktree-reclaim queue's routes: the driver's claim, ack and renew, and the reaper's holds lookup. */
