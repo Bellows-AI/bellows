@@ -149,19 +149,22 @@ function proofFor(source, mutant) {
     const takes = old.text.startsWith(`${name}(`);
     if (takes !== (over !== undefined))
         throw new Error(`${mutant.id}: over must give the values of ${name}'s argument`);
+    let uses = 0;
     // The values compared must be the ones the model asks about: an empty set would prove anything.
     for (const [side, offset] of [
         [old.before, 0],
         [old.after, old.before.length + old.text.length],
     ]) {
-        for (const use of side.matchAll(new RegExp(`\\b${name}\\((\\w+)\\)`, 'g'))) {
+        for (const use of side.matchAll(new RegExp(`\\b${name}\\(([^)]*)\\)`, 'g'))) {
             const bound = [...source.slice(0, offset + use.index).matchAll(/(\w+) \\in (\w+)/g)]
                 .filter((match) => match[1] === use[1])
                 .at(-1)?.[2];
+            uses += 1;
             if (bound !== over)
                 throw new Error(`${mutant.id}: the model asks ${use[0]} over ${bound}, not over ${over}`);
         }
     }
+    if (takes && uses === 0) throw new Error(`${mutant.id}: the model never asks ${name}`);
     const renamed = `Mutant_${mutant.id}`;
     const claim = takes ? `\\A x \\in ${over} : ${name}(x) = ${renamed}(x)` : `${name} = ${renamed}`;
     return `${edited.text.replace(name, renamed)}\n${operator(proofOf(mutant))} == ${claim}`;

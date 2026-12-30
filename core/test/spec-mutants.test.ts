@@ -120,6 +120,11 @@ describe('scripts/spec-mutants.mjs', () => {
             equivalent: { because: 'x', definition: 'Deletable', over: '{}' },
         });
         await expect(runSuite(nowhere, source)).rejects.toThrow('over Gens, not over {}');
+        const byValue = only(['no_uid_check'], {
+            edits: [{ find: 'vol[g].st = st}', replace: 'vol[g].st = st /\\ TRUE}' }],
+            equivalent: { because: 'x', definition: 'In', over: '{}' },
+        });
+        await expect(runSuite(byValue, source)).rejects.toThrow('the model asks In("unschedulable") over undefined');
         const primed = only(['no_last_read'], {
             breaks: undefined,
             equivalent: { because: 'x', definition: 'Reread' },
