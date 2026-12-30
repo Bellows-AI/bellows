@@ -20,7 +20,7 @@ const deadlineOf = ({ rt }: AttemptCtx): number =>
 
 /**
  * Settles the commit the sync reported: `null` to go on, else how the attempt ends here. An ordinary task's write is
- * best effort and never stops the run. A read-only run with no recorded commit stops until the board confirms the one
+ * best effort and never stops the run. A read-only run on a repository with no recorded commit stops until the board confirms the one
  * its whole thread will use, so "none recorded" always means that no agent of the thread started.
  */
 export async function settleStartCommit(
@@ -31,7 +31,8 @@ export async function settleStartCommit(
     const { rt, job, state } = ctx;
     const { head, base } = synced;
     const reported = typeof head === 'string' && typeof base === 'string' ? { head, base } : null;
-    if (isReadOnly(job) && startPin(job) === undefined) {
+    // A run with no repository has no checkout to name a commit of: there is nothing to pin.
+    if (isReadOnly(job) && job.repo && startPin(job) === undefined) {
         if (reported && FULL_SHA.test(reported.head)) return confirm(ctx, reported, deadlineMs);
         return startFaultHalt(job, { record: 'unanswered', reason: 'the checkout reported no start commit' });
     }

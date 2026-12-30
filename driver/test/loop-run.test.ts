@@ -923,7 +923,7 @@ describe('the start commit of a read-only run', () => {
         runner.releaseFence = async () => {
             events.push('released');
         };
-        const claimed = { ...job(1), access: 'read', publish: false, ...over } as BoardJob;
+        const claimed = { ...job(1), repo: 'acme/widgets', access: 'read', publish: false, ...over } as BoardJob;
         const logs: string[] = [];
         // Half of this lease bounds the whole wait.
         await runJob(
@@ -982,6 +982,13 @@ describe('the start commit of a read-only run', () => {
         expect(run.board.startRevisionsWritten).toEqual([]);
     });
 
+    it('of a run with no repository is none: it starts, and records nothing', async () => {
+        const run = await attempt({}, { over: { repo: null }, sync: { ok: true, reason: null } });
+        expect(run.events).toContain('launched');
+        expect(run.board.interrupted).toEqual([]);
+        expect(run.board.startRevisionsWritten).toEqual([]);
+    });
+
     it('a stop during the wait parks the run at once and launches nothing', async () => {
         const options: Options = {
             startConfirmation: (_call, signal) => {
@@ -1013,7 +1020,7 @@ describe('the start commit of a read-only run', () => {
 });
 
 describe('a group the platform refused to start for a read-only run', () => {
-    const read = { ...job(1), access: 'read', publish: false } as BoardJob;
+    const read = { ...job(1), repo: 'acme/widgets', access: 'read', publish: false } as BoardJob;
     const refusedFor = async (syncError: Error) => {
         const { board } = stubBoard([], {});
         await runJob(
@@ -1042,7 +1049,7 @@ describe('a group the platform refused to start for a read-only run', () => {
 });
 
 describe('the bound on the wait for the start commit', () => {
-    const read = { ...job(1), access: 'read', publish: false } as BoardJob;
+    const read = { ...job(1), repo: 'acme/widgets', access: 'read', publish: false } as BoardJob;
 
     it('hands the run back once one deadline over every request and pause has passed', async () => {
         const { board } = stubBoard([], {});

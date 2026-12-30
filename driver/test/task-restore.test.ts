@@ -212,6 +212,35 @@ describe('planTaskVolume', () => {
         ).rejects.toBeInstanceOf(CheckpointUnrestorable);
     });
 
+    describe('a read-only subtask with a session and no recorded commit', () => {
+        const readOnly = (over: Partial<BoardJob>) =>
+            continuing({ access: 'read', resumeSessionId: SESSION, ...over });
+        const SESSION = '33333333-3333-4333-8333-333333333333';
+
+        it('without a repository resumes its session on its volume', async () => {
+            const job = readOnly({ repo: null });
+            expect(await planTaskVolume(board({ state: 'none' }), job, { live: [2], highest: 2, unschedulable: [] })).toEqual({
+                create: false,
+            });
+            expect(job.taskGeneration).toBe(2);
+        });
+
+        it('without a repository and with its volume lost is restored as a repository-free task is', async () => {
+            const job = readOnly({ repo: null, executorType: 'claude-code' });
+            expect(await planTaskVolume(board({ state: 'none' }), job, { live: [], highest: 2, unschedulable: [] })).toEqual({
+                create: true,
+            });
+            expect(job.taskGeneration).toBe(3);
+            expect(job.taskRestore).toEqual({ checkpoint: null, older: [], restored: false, sessionsOnly: true });
+        });
+
+        it('on a repository is still refused: the board contradicts itself', async () => {
+            await expect(
+                planTaskVolume(board({ state: 'none' }), readOnly({}), { live: [2], highest: 2, unschedulable: [] })
+            ).rejects.toThrow(/no start commit is recorded/);
+        });
+    });
+
     it('refuses a continuing claim with no checkpoint source rather than starting it empty', async () => {
         await expect(
             planTaskVolume(undefined, continuing(), { live: [], highest: 0, unschedulable: [] })
