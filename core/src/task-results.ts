@@ -8,7 +8,7 @@ const BYTES_PER_KIB = 1024;
 const MAX_RESULT_KIB = 64;
 
 export const RESULT_SCHEMA_V1 = 'result/v1';
-/** The schemas a request may require and a run may submit. */
+/** The schemas a run may submit. */
 export const RESULT_SCHEMAS = [RESULT_SCHEMA_V1] as const;
 export type ResultSchema = (typeof RESULT_SCHEMAS)[number];
 
@@ -17,16 +17,9 @@ export const MAX_RESULT_BYTES = MAX_RESULT_KIB * BYTES_PER_KIB;
 export const MAX_RESULT_SUMMARY_CHARS = 8_000;
 /** Artifact versions one result names. */
 export const MAX_RESULT_ARTIFACTS = 20;
-export const RESULT_VERDICTS = ['approved', 'changes_requested'] as const;
-export type ResultVerdict = (typeof RESULT_VERDICTS)[number];
 
-/** Whether `value` names a schema a request may require. */
-export const isResultSchema = (value: unknown): value is ResultSchema =>
-    (RESULT_SCHEMAS as readonly unknown[]).includes(value);
-
-/** `result/v1`: an optional verdict, a summary, the versions that carry the work and free structured data. */
+/** `result/v1`: a summary, the versions that carry the work and free structured data. A judgment is text in either. */
 export interface ResultV1 {
-    verdict?: ResultVerdict;
     summary: string;
     artifacts?: string[];
     data?: Record<string, unknown>;
@@ -36,7 +29,6 @@ export type ResultRefusal =
     | 'not-object'
     | 'unknown-schema'
     | 'unknown-field'
-    | 'bad-verdict'
     | 'bad-summary'
     | 'bad-artifacts'
     | 'bad-data'
@@ -48,7 +40,7 @@ export type ResultValidation =
     | { ok: false; reason: ResultRefusal; message: string };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const FIELDS: readonly string[] = ['verdict', 'summary', 'artifacts', 'data'];
+const FIELDS: readonly string[] = ['summary', 'artifacts', 'data'];
 
 const refuse = (reason: ResultRefusal, message: string): ResultValidation => ({ ok: false, reason, message });
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -96,12 +88,9 @@ const artifactsRefusal = (artifacts: unknown): ResultValidation | undefined => {
     return refuse('bad-artifacts', `artifacts is a list of at most ${MAX_RESULT_ARTIFACTS} artifact version ids`);
 };
 
-/** The first thing wrong with a result's verdict, summary, artifacts or data, or undefined. */
+/** The first thing wrong with a result's summary, artifacts or data, or undefined. */
 function fieldsRefusal(fields: Record<string, unknown>): ResultValidation | undefined {
-    const { verdict, summary, data } = fields;
-    if (verdict !== undefined && !(RESULT_VERDICTS as readonly unknown[]).includes(verdict)) {
-        return refuse('bad-verdict', `verdict is one of ${RESULT_VERDICTS.join(', ')}`);
-    }
+    const { summary, data } = fields;
     if (typeof summary !== 'string' || summary.trim() === '' || summary.length > MAX_RESULT_SUMMARY_CHARS) {
         return refuse('bad-summary', `summary is text of 1 to ${MAX_RESULT_SUMMARY_CHARS} characters`);
     }
@@ -136,9 +125,8 @@ export function validateResult(schema: string, payload: unknown): ResultValidati
             'a result holds text that cannot be stored: no NUL (\\u0000) and no unpaired surrogate, in a string or a key'
         );
     }
-    const { verdict, summary, artifacts, data } = payload;
+    const { summary, artifacts, data } = payload;
     const normal: ResultV1 = {
-        ...(verdict === undefined ? {} : { verdict: verdict as ResultVerdict }),
         summary: summary as string,
         ...(artifacts === undefined
             ? {}
@@ -150,28 +138,32 @@ export function validateResult(schema: string, payload: unknown): ResultValidati
     return { ok: true, payload: normal, bytes };
 }
 
-/** How a request ended. `submitted`: a run's payload; `none`: nothing was submitted and none was required; `contract_error`: one was required and is missing or of another schema. */
-export const REQUEST_RESULT_STATES = ['submitted', 'none', 'contract_error'] as const;
+/** How a request ended: `submitted` (a run's payload) or `none` (nothing was submitted). */
+export const REQUEST_RESULT_STATES = ['submitted', 'none'] as const;
 export type RequestResultState = (typeof REQUEST_RESULT_STATES)[number];
 /** The execution status the request's last run ended in, apart from the result. */
 export const REQUEST_RESULT_STATUSES = ['succeeded', 'failed', 'dead', 'stopped'] as const;
 export type RequestResultStatus = (typeof REQUEST_RESULT_STATUSES)[number];
 
 /**
- * What a read of a request's result answers: `pending` while the request is not over (every other field null), or its final,
- * written-once row. `reason` says why a `contract_error` (`missing`, `schema`), or a `none` the board could not write better
- * (`internal`). `jobId` and `claimSeq` name the run, and the claim of it, that produced the answer.
+ * What a read of a request's result answers: `pending` while the request is not over (every other field empty), or its
+ * final, written-once row. `reason` is `internal` for a `none` the board could not write better. `jobId` and `claimSeq`
+ * name the run, and the claim of it, that produced the answer. `submitted` is false unless a run handed an answer over;
+ * then `summary` is the summary of the run that ended the request (the text `get_task_result` shows), read when the
+ * result is read, never part of the row, and null for a run that left none. It is not an answer the run submitted.
  */
 export interface RequestResultAnswer {
     requestId: string;
     state: 'pending' | RequestResultState;
+    submitted: boolean;
     jobId: string | null;
     claimSeq: number | null;
     /** The execution status the request's last run ended in, apart from the result. */
     status: RequestResultStatus | null;
-    reason: 'missing' | 'schema' | 'internal' | null;
+    reason: 'internal' | null;
     schema: string | null;
     payload: ResultV1 | null;
+    summary: string | null;
     createdAt: string | null;
 }
 

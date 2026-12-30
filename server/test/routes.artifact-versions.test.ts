@@ -277,6 +277,8 @@ describe('GET /api/requests/:id/result', () => {
     const pending = {
         requestId: ID,
         state: 'pending',
+        submitted: false,
+        summary: null,
         jobId: null,
         claimSeq: null,
         status: null,
@@ -288,11 +290,12 @@ describe('GET /api/requests/:id/result', () => {
     const final = {
         ...pending,
         state: 'submitted',
+        submitted: true,
         jobId: VERSION,
         claimSeq: 2,
         status: 'succeeded',
         schema: 'result/v1',
-        payload: { verdict: 'changes_requested', summary: 'two files need work' },
+        payload: { summary: 'two files need work' },
         createdAt: '2026-01-01 00:00:00+00',
     } as const;
 

@@ -18,7 +18,7 @@ const ORG = testOrg();
 const USER = testUser('request-result');
 const OK = { status: 'succeeded', exitCode: 0, output: 'ok' } as const;
 const FAILED = { status: 'failed', exitCode: 1, output: 'no' } as const;
-const PAYLOAD = { verdict: 'changes_requested', summary: 'two files need work' };
+const PAYLOAD = { summary: 'two files need work', data: { files: ['a.ts', 'b.ts'] } };
 
 interface ResultRow {
     request_job_id: string;
@@ -37,14 +37,11 @@ describe.skipIf(!process.env.DATABASE_URL)('the final result of a request — da
     const craft = (shape: Parameters<typeof craftJob>[1] = {}) =>
         craftJob({ sql: db.sql, org: ORG, author: USER.id }, shape);
 
-    /** A run that starts a request a task asked for (or, with `asked: false`, a person); `expected` is the schema it requires. */
-    const request = async (
-        options: { asked?: boolean; expected?: string; status?: 'queued' | 'running' } = {}
-    ): Promise<string> => {
+    /** A run that starts a request a task asked for (or, with `asked: false`, a person). */
+    const request = async (options: { asked?: boolean; status?: 'queued' | 'running' } = {}): Promise<string> => {
         const id = await craft({ status: options.status ?? 'running', lease: 'live' });
         await db.sql`
-            update job set request_parent_root_job_id = ${options.asked === false ? null : randomUUID()},
-                           expected_result = ${options.expected ?? null}
+            update job set request_parent_root_job_id = ${options.asked === false ? null : randomUUID()}
             where org_id = ${ORG} and id = ${id}`;
         return id;
     };
@@ -130,13 +127,13 @@ describe.skipIf(!process.env.DATABASE_URL)('the final result of a request — da
     });
 
     it('a stale claim’s submission is ignored', async () => {
-        const id = await request({ expected: 'result/v1' });
+        const id = await request();
         await submit(id);
         await db.sql`update job set claim_seq = claim_seq + 1 where org_id = ${ORG} and id = ${id}`;
         await settle(id, 'succeeded');
-        expect(await resultsOf(id)).toMatchObject([{ state: 'contract_error', reason: 'missing', payload: null }]);
+        expect(await resultsOf(id)).toMatchObject([{ state: 'none', reason: null, payload: null }]);
 
-        const current = await request({ expected: 'result/v1' });
+        const current = await request();
         await submit(current, { summary: 'old' });
         await db.sql`update job set claim_seq = claim_seq + 1 where org_id = ${ORG} and id = ${current}`;
         await submit(current, { summary: 'current' });
@@ -151,7 +148,7 @@ describe.skipIf(!process.env.DATABASE_URL)('the final result of a request — da
         ['dead', 'dead'],
         ['failed', 'failed'],
     ] as const)('a %s run finalizes with its status', async (_, status) => {
-        const id = await request({ expected: 'result/v1' });
+        const id = await request();
         await settle(id, status);
         expect(await resultsOf(id)).toMatchObject([{ status, state: 'none', reason: null }]);
     });
@@ -171,7 +168,7 @@ describe.skipIf(!process.env.DATABASE_URL)('the final result of a request — da
         expect(await resultsOf(broke)).toMatchObject([{ status: 'failed', state: 'none' }]);
     });
 
-    it('records only a request a task asked for, one with an expected schema, or one that has a submission', async () => {
+    it('records only a request a task asked for, or one that has a submission', async () => {
         const person = await request({ asked: false });
         await settle(person, 'succeeded');
         expect(await resultsOf(person)).toEqual([]);
@@ -180,10 +177,6 @@ describe.skipIf(!process.env.DATABASE_URL)('the final result of a request — da
         await submit(submitted);
         await settle(submitted, 'succeeded');
         expect(await resultsOf(submitted)).toMatchObject([{ state: 'submitted' }]);
-
-        const expecting = await request({ asked: false, expected: 'result/v1' });
-        await settle(expecting, 'succeeded');
-        expect(await resultsOf(expecting)).toMatchObject([{ state: 'contract_error', reason: 'missing' }]);
     });
 
     it('a review that ends last does not answer: the newest run that is no review does', async () => {
@@ -229,38 +222,20 @@ describe.skipIf(!process.env.DATABASE_URL)('the final result of a request — da
         expect(await db.sql`select 1 from result_submission where org_id = ${ORG} and job_id = ${id}`).toHaveLength(0);
     });
 
-    describe('a required result', () => {
-        it('changes_requested on a succeeded run is a normal result', async () => {
-            const id = await request({ expected: 'result/v1' });
-            await submit(id, { verdict: 'changes_requested', summary: 'two files need work' });
-            await settle(id, 'succeeded');
-            expect(await resultsOf(id)).toMatchObject([
-                { status: 'succeeded', state: 'submitted', reason: null, payload: { verdict: 'changes_requested' } },
-            ]);
+    describe('nothing requires an answer', () => {
+        it('a run that submitted nothing ends `none`, whatever its status', async () => {
+            for (const status of ['succeeded', 'failed'] as const) {
+                const id = await request();
+                await settle(id, status);
+                expect(await resultsOf(id)).toMatchObject([{ status, state: 'none', reason: null, payload: null }]);
+            }
         });
 
-        it('a missing one is visible as a contract error, and the run stays succeeded', async () => {
-            const id = await request({ expected: 'result/v1' });
-            await settle(id, 'succeeded');
-            expect(await resultsOf(id)).toMatchObject([
-                { status: 'succeeded', state: 'contract_error', reason: 'missing', payload: null },
-            ]);
-            expect((await db.sql`select status from job where org_id = ${ORG} and id = ${id}`)[0]).toMatchObject({
-                status: 'succeeded',
-            });
-        });
-
-        it('a submission of another schema than the one required is a contract error, not an answer', async () => {
-            const id = await request({ expected: 'result/v1' });
+        it('a submission of another schema is never an answer', async () => {
+            const id = await request();
             await submit(id, PAYLOAD, 'other/v1');
             await settle(id, 'succeeded');
-            expect(await resultsOf(id)).toMatchObject([{ state: 'contract_error', reason: 'schema', payload: null }]);
-        });
-
-        it('a failed run that required one and submitted none is `none`: its status already says what happened', async () => {
-            const id = await request({ expected: 'result/v1' });
-            await settle(id, 'failed');
-            expect(await resultsOf(id)).toMatchObject([{ status: 'failed', state: 'none', reason: null }]);
+            expect(await resultsOf(id)).toMatchObject([{ state: 'submitted', schema: 'other/v1' }]);
         });
     });
 
@@ -272,7 +247,7 @@ describe.skipIf(!process.env.DATABASE_URL)('the final result of a request — da
                 values (${ORG}, ${root}, 'review', 'acme/widgets', 7)`;
 
         it('a cancelled wait finalizes the request', async () => {
-            const id = await request({ expected: 'result/v1' });
+            const id = await request();
             await openWait(id);
             await settle(id, 'succeeded');
             expect(await pass().finalizeLeftovers(10)).toEqual({ written: 0, failed: 0 });
@@ -282,9 +257,7 @@ describe.skipIf(!process.env.DATABASE_URL)('the final result of a request — da
                 update workflow_wait set cancelled_at = now(), terminal_reason = 'closed'
                 where org_id = ${ORG} and root_job_id = ${id}`;
             expect(await pass().finalizeLeftovers(10)).toEqual({ written: 1, failed: 0 });
-            expect(await resultsOf(id)).toMatchObject([
-                { state: 'contract_error', reason: 'missing', status: 'succeeded' },
-            ]);
+            expect(await resultsOf(id)).toMatchObject([{ state: 'none', status: 'succeeded' }]);
         });
 
         it('a dropped wake finalizes the request', async () => {
@@ -341,7 +314,7 @@ describe.skipIf(!process.env.DATABASE_URL)('the final result of a request — da
         });
 
         it('keeps to its time budget and marks only the requests it tried, the least recently tried first', async () => {
-            const ids = await Promise.all(Array.from({ length: 4 }, () => request({ expected: 'result/v1' })));
+            const ids = await Promise.all(Array.from({ length: 4 }, () => request()));
             for (const id of ids) await openWait(id);
             for (const id of ids) await settle(id, 'succeeded');
             await db.sql`update workflow_wait set cancelled_at = now() where org_id = ${ORG}`;
@@ -364,8 +337,8 @@ describe.skipIf(!process.env.DATABASE_URL)('the final result of a request — da
         });
 
         it('marks a failed try, so a request that keeps failing goes last', async () => {
-            const bad = await request({ expected: 'result/v1' });
-            const good = await request({ expected: 'result/v1' });
+            const bad = await request();
+            const good = await request();
             for (const id of [bad, good]) await openWait(id);
             for (const id of [bad, good]) await settle(id, 'succeeded');
             await db.sql`update workflow_wait set cancelled_at = now() where org_id = ${ORG}`;
@@ -402,10 +375,10 @@ describe.skipIf(!process.env.DATABASE_URL)('the final result of a request — da
     });
 
     describe('submitting', () => {
-        const GOOD = { verdict: 'approved', summary: 'looks right' };
+        const GOOD = { summary: 'looks right' };
         /** A running run with a live lease, a held lease token and the claim it runs under. */
         const running = async () => {
-            const id = await request({ expected: 'result/v1' });
+            const id = await request();
             const [row] = await db.sql<{ lease_token: string; claim_seq: string }[]>`
                 update job set lease_token = gen_random_uuid(), claim_seq = 1 where org_id = ${ORG} and id = ${id}
                 returning lease_token, claim_seq::text`;
@@ -474,8 +447,8 @@ describe.skipIf(!process.env.DATABASE_URL)('the final result of a request — da
         it.each([
             ['a payload that is not an object', [], 'not-object'],
             ['a field the schema does not have', { summary: 'x', extra: 1 }, 'unknown-field'],
-            ['a verdict it does not allow', { summary: 'x', verdict: 'maybe' }, 'bad-verdict'],
-            ['no summary', { verdict: 'approved' }, 'bad-summary'],
+            ['a verdict, which an answer does not carry', { summary: 'x', verdict: 'approved' }, 'unknown-field'],
+            ['no summary', { data: {} }, 'bad-summary'],
             ['an artifact that is no id', { summary: 'x', artifacts: ['nope'] }, 'bad-artifacts'],
             ['data that is no object', { summary: 'x', data: 3 }, 'bad-data'],
             ['more than 64 KiB', { summary: 'x', data: { text: 'y'.repeat(70_000) } }, 'too-large'],
@@ -525,8 +498,8 @@ describe.skipIf(!process.env.DATABASE_URL)('the final result of a request — da
 
     describe('a workflow whose last step runs no agent', () => {
         /** A thread that walks `fix` (an agent) and `verify` (no agent), as the merge-conflict repair does. */
-        const walk = async (expected = 'result/v1') => {
-            const first = await request({ expected });
+        const walk = async () => {
+            const first = await request();
             await db.sql`
                 update job set workflow_snapshot = '{"nodes":[{"name":"fix","agent":true},{"name":"again","agent":true},{"name":"verify","agent":false}]}'::jsonb,
                                workflow_node = 'fix', mode = 'workflow'
@@ -559,7 +532,7 @@ describe.skipIf(!process.env.DATABASE_URL)('the final result of a request — da
             await settle(again, 'succeeded');
             await settle(verify, 'succeeded');
             expect(await resultsOf(first)).toMatchObject([
-                { status: 'succeeded', state: 'contract_error', reason: 'missing', payload: null },
+                { status: 'succeeded', state: 'none', reason: null, payload: null },
             ]);
         });
     });
@@ -580,7 +553,7 @@ describe.skipIf(!process.env.DATABASE_URL)('the final result of a request — da
         it.each(['40P01', '40001', '55P03', '53200'])(
             '%s writes nothing: the request is left to the pass',
             async (code) => {
-                const id = await request({ expected: 'result/v1' });
+                const id = await request();
                 await withInsertFailing(code, () => settle(id, 'succeeded'));
                 expect((await db.sql`select status from job where org_id = ${ORG} and id = ${id}`)[0]).toMatchObject({
                     status: 'succeeded',
@@ -591,12 +564,12 @@ describe.skipIf(!process.env.DATABASE_URL)('the final result of a request — da
                         written: 1,
                     }
                 );
-                expect(await resultsOf(id)).toMatchObject([{ state: 'contract_error', reason: 'missing' }]);
+                expect(await resultsOf(id)).toMatchObject([{ state: 'none' }]);
             }
         );
 
         it('another error still writes `none` with the reason `internal`', async () => {
-            const id = await request({ expected: 'result/v1' });
+            const id = await request();
             await withInsertFailing('XX000', () => settle(id, 'succeeded'));
             expect(await resultsOf(id)).toMatchObject([{ state: 'none', reason: 'internal', status: 'succeeded' }]);
         });

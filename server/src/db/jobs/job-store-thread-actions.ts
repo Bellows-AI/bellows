@@ -24,7 +24,7 @@ import { queueReclaimIfThreadDone, reclaimSourceIfFree } from './job-store-recla
 import { recordCreateDecisionInTx, recordFollowUpDecisionInTx } from './job-store-skill-pin.js';
 import { threadRefusalOf } from './job-store-thread-refusal.js';
 import { type IdempotencyInput, keyOfCaller, replayOf, stampKey } from './job-store-idempotency.js';
-import { editJobCommand } from './job-store-edit-command.js';
+import type { EditCommandResult } from './job-store-action-types.js';
 import type { JobStatus } from './job-store-job-types.js';
 import type { JobStore } from './job-store-types.js';
 import type { JobStoreContext } from './job-store-context.js';
@@ -45,7 +45,6 @@ import { refuseInactiveOrg } from '../org-status.js';
 
 /** A workflow column's value: the JSON when a workflow was named, SQL null otherwise. */
 const jsonOrNull = (sql: Sql, value: object | undefined) => (value ? sql.json(value as never) : null);
-const orNull = <T>(value: T | null | undefined): T | null => value ?? null; // the driver refuses undefined
 
 /**
  * Refuses a create once the org queues `cap` rows (its plan's queued limit), naming `queued`. The org's creates take
@@ -142,7 +141,7 @@ export async function insertJobInTx(
                 workflow_id, workflow_name, workflow_node, workflow_snapshot, workflow_params, mode,
                 execution_user_id, skills, base_branch, skill_pin, skill_hidden, agent_model, gate_fix_rounds,
                 agent_id, agent_snapshot, orchestrator_root_job_id, request_parent_root_job_id,
-                source_root_job_id, asked_by_job_id, is_replay, replay_of, replay_overrides, replay_start_revision, replay_start_exact, expected_result
+                source_root_job_id, asked_by_job_id, is_replay, replay_of, replay_overrides, replay_start_revision, replay_start_exact
             )
             select ${orgId}, ${command}, ${createdBy}, ${target.repo}, ${target.executor}, ${target.executorScope ?? USER_SCOPE}, x, x,
                    ${target.workflow?.id ?? null},
@@ -166,7 +165,7 @@ export async function insertJobInTx(
                    ${replayValues.of}::uuid,
                    ${sql.json(replayValues.overrides as never)}::jsonb,
                    ${replayValues.startRevision}::text,
-                   ${replayValues.startExact}::boolean, ${orNull(target.expectedResult)}::text
+                   ${replayValues.startExact}::boolean
             from (select gen_random_uuid() as x) s
             returning id, access
         `;
@@ -228,7 +227,6 @@ export interface FollowUpRowInput {
     orchestration?: OrchestrationLimits | undefined;
     /** The board continues the parent's request (an orchestration wake) instead of starting a new one. */
     continuation?: boolean | undefined;
-    expectedResult?: string | null | undefined; // the request's required result (205); a continuation has its own
 }
 
 /**
@@ -409,7 +407,7 @@ export async function followUpInTx(tx: TransactionSql, input: FollowUpRowInput):
                     end as session_id
                 from parent, root
             )
-            insert into job (org_id, command, created_by, repo, executor, executor_scope, agent_model, parent_job_id, session_id, root_job_id, workflow_name, mode, skill_pin, skill_hidden, agent_id, agent_snapshot, request_parent_root_job_id, request_job_id, asked_by_job_id, expected_result)
+            insert into job (org_id, command, created_by, repo, executor, executor_scope, agent_model, parent_job_id, session_id, root_job_id, workflow_name, mode, skill_pin, skill_hidden, agent_id, agent_snapshot, request_parent_root_job_id, request_job_id, asked_by_job_id)
             select ${orgId}, ${command}, ${createdBy}, parent.repo, coalesce(parent.executor, ${fallback?.name ?? null}::text),
                    case when parent.executor is null then ${fallback?.scope ?? null}::text else parent.executor_scope end,
                    coalesce(${input.model ?? null}::text, parent.agent_model), parent.id,
@@ -417,8 +415,7 @@ export async function followUpInTx(tx: TransactionSql, input: FollowUpRowInput):
                    parent.root_job_id, parent.workflow_name, parent.mode, '[]'::jsonb, '[]'::jsonb,
                    parent.agent_id, parent.agent_snapshot, ${askedBy}::uuid,
                    case when ${input.continuation === true}::boolean then parent.request_id end,
-                   coalesce(${input.callerClaim?.jobId ?? null}::uuid, case when ${input.continuation === true}::boolean then parent.asked_by_job_id end),
-                   case when ${input.continuation === true}::boolean then null else ${orNull(input.expectedResult)}::text end
+                   coalesce(${input.callerClaim?.jobId ?? null}::uuid, case when ${input.continuation === true}::boolean then parent.asked_by_job_id end)
             from parent, root, primary_session
             -- Eligibility is the THREAD's, as a retry's is: a finished parent whose thread
             -- still holds unfinished work, or carries a done on any member, refuses — so a repeat
@@ -522,18 +519,18 @@ async function retryInTx(tx: TransactionSql, input: RetryRowInput): Promise<Retr
             ),
             head as (
                 select id, command, repo, executor, executor_scope, agent_model, root_job_id, workflow_name, mode, agent_id, agent_snapshot,
-                       skill_pin, skill_hidden, (select f.expected_result from job f where f.org_id = job.org_id and f.id = coalesce(job.request_job_id, job.id)) as expected_result
+                       skill_pin, skill_hidden
                 from job
                 where org_id = ${orgId} and root_job_id = (select root_job_id from named)
                 order by created_at desc, id desc
                 limit 1
             )
             -- The pin is the head's, as the command is: a retry re-runs the head with the versions it was locked to.
-            insert into job (org_id, command, created_by, repo, executor, executor_scope, agent_model, root_job_id, workflow_name, mode, skill_pin, skill_hidden, agent_id, agent_snapshot, request_parent_root_job_id, asked_by_job_id, expected_result)
+            insert into job (org_id, command, created_by, repo, executor, executor_scope, agent_model, root_job_id, workflow_name, mode, skill_pin, skill_hidden, agent_id, agent_snapshot, request_parent_root_job_id, asked_by_job_id)
             select ${orgId}, head.command, ${createdBy}, head.repo, coalesce(head.executor, ${fallback?.name ?? null}::text),
                    case when head.executor is null then ${fallback?.scope ?? null}::text else head.executor_scope end,
                    head.agent_model, head.root_job_id, head.workflow_name, head.mode, head.skill_pin, head.skill_hidden, head.agent_id, head.agent_snapshot,
-                   ${askedBy}::uuid, ${input.callerClaim?.jobId ?? null}::uuid, head.expected_result
+                   ${askedBy}::uuid, ${input.callerClaim?.jobId ?? null}::uuid
             from named, head
             where ${threadIdleFragment(tx, orgId, 'head.root_job_id')}
             returning id, root_job_id, (select id from head) as head_id
@@ -547,6 +544,50 @@ async function retryInTx(tx: TransactionSql, input: RetryRowInput): Promise<Retr
     // Nothing inserted — one of the preconditions failed, and which one decides the answer
     // the route turns into a status code.
     return threadRefusalOf(tx, orgId, id);
+}
+
+/**
+ * editCommand's body. One conditional UPDATE carries every precondition — queued,
+ * off-graph, the caller's own task — so an edit can never land on a row a worker already holds:
+ * the UPDATE takes the row's lock, and under READ COMMITTED whichever statement gets the lock
+ * second re-checks its predicates against the row's newest committed version. A claim that
+ * commits first turns the edit's 0-rows answer into `not_queued`; an edit that commits first is
+ * what the claim's `RETURNING command` delivers. No advisory lock — this touches ONE row, and
+ * the row lock is the serialization, exactly as stop's single statement already relies on it;
+ * the advisory lock is the pattern for thread-wide operations (claim, remove, reopen).
+ *
+ * The author predicate is null-safe (`is not distinct from`): a null caller may only edit an
+ * authorless row, and an authored row refuses a caller with no account. `workflow_node is null`
+ * is the prompt-built discriminator: a workflow root's and a queued continuation's command are
+ * interpolated prompt text, never the member's own words — there is no raw line to edit from.
+ * On 0 rows, one classification read answers which precondition failed — state before author,
+ * the follow-up refusal's ordering.
+ */
+export async function editJobCommand(
+    ctx: JobStoreContext,
+    id: string,
+    command: string,
+    caller: string | null
+): Promise<EditCommandResult> {
+    const { sql, orgId } = ctx;
+    return sql.begin(async (tx) => {
+        const rows = await tx<{ id: string }[]>`
+            update job set command = ${command}
+            where org_id = ${orgId} and id = ${id}
+              and status = 'queued'
+              and workflow_node is null
+              and created_by is not distinct from ${caller}
+            returning id
+        `;
+        if (rows[0]) return { result: 'ok', command };
+        const [row] = await tx<{ status: JobStatus; workflow_node: string | null; created_by: string | null }[]>`
+            select status, workflow_node, created_by from job where org_id = ${orgId} and id = ${id}
+        `;
+        if (!row) return 'missing';
+        if (row.status !== 'queued') return { result: 'not_queued', status: row.status };
+        if (row.workflow_node !== null) return 'workflow';
+        return 'forbidden';
+    });
 }
 
 export async function markJobDone(
@@ -950,7 +991,6 @@ export function threadActionMethods(
                 model,
                 callerClaim,
                 artifactIds,
-                expectedResult,
             ]: Parameters<JobActionStore['createFollowUp']>
         ) {
             return createFollowUpRow(ctx.sql, {
@@ -965,7 +1005,6 @@ export function threadActionMethods(
                 model,
                 callerClaim,
                 artifactIds,
-                expectedResult,
                 githubApp: ctx.githubApp,
                 orchestration: ctx.orchestration,
             });

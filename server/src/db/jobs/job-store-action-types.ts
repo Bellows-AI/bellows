@@ -8,7 +8,7 @@ import type { IdempotencyInput } from './job-store-idempotency.js';
 import type { SuspendResult } from './job-store-job-types.js';
 import type { JobStore } from './job-store-types.js';
 import type { ParamValues, WorkflowDefinition } from '../workflows/workflow-schema.js';
-import type { ExecutorScope, ReplayOverrides, ResultSchema } from '@factory-ai/core/contract';
+import type { ExecutorScope, ReplayOverrides } from '@factory-ai/core/contract';
 import type { TaskClaim } from './caller-claim.js';
 import type { JobStatus } from './job-store-job-types.js';
 import type { AgentSnapshot } from '../agents/agent-store.js';
@@ -75,8 +75,6 @@ export interface JobActionStore {
              * by the caller or the create is refused with `ArtifactGrantRefusedError`. Absent is none.
              */
             artifactIds?: readonly string[];
-            /** The result schema the request requires (205); a run that succeeds without one is a contract error. Absent is none. */
-            expectedResult?: ResultSchema | null;
             /**
              * When the task runs a workflow: the resolved workflow — the id, the NAME frozen on
              * the root row as workflow_name, the ENTRY node the thread's first run walks, the
@@ -141,9 +139,7 @@ export interface JobActionStore {
         /** The task caller's own claim, held by the writing transaction; absent for everyone else. */
         callerClaim?: TaskClaim,
         /** Published artifact versions (202) granted to the thread by this follow-up; `ArtifactGrantRefusedError` when any is unreadable. */
-        artifactIds?: readonly string[],
-        /** The result schema the follow-up's request requires (205); absent or null requires none. */
-        expectedResult?: ResultSchema | null
+        artifactIds?: readonly string[]
     ): Promise<{ id: string; replayed?: boolean } | FollowUpRefusal>;
 
     /**

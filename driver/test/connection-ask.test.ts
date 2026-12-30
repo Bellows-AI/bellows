@@ -355,7 +355,7 @@ describe('the artifact helper', () => {
 });
 
 describe('the artifact helper’s second verb, `submit-result`', () => {
-    const PAYLOAD = { verdict: 'changes_requested', summary: 'two files need work', artifacts: [VERSION.id] };
+    const PAYLOAD = { summary: 'two files need work', artifacts: [VERSION.id] };
     const kept = json(200, JSON.stringify({ submitted: true }));
 
     it('posts the file’s JSON object with the schema to /result and says it was kept', async () => {

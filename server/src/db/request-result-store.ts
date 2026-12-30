@@ -89,6 +89,7 @@ interface ResultRow {
     schema: string | null;
     payload: RequestResultAnswer['payload'];
     created_at: string;
+    summary: string | null;
 }
 
 /**
@@ -106,11 +107,16 @@ export async function readRequestResult(
     if (!run) return { result: 'missing' };
     if (run.request_job_id !== null) return { result: 'not-first', requestId: run.request_job_id };
     const [row] = await sql<ResultRow[]>`
-        select job_id, claim_seq::int as claim_seq, status, state, reason, schema, payload, created_at::text as created_at
-        from request_result where org_id = ${orgId} and request_job_id = ${id}
+        select q.job_id, q.claim_seq::int as claim_seq, q.status, q.state, q.reason, q.schema, q.payload,
+               q.created_at::text as created_at, j.summary
+        from request_result q
+        left join job j on j.org_id = q.org_id and j.id = q.job_id
+        where q.org_id = ${orgId} and q.request_job_id = ${id}
     `;
     if (!row) {
         const none = {
+            submitted: false,
+            summary: null,
             jobId: null,
             claimSeq: null,
             status: null,
@@ -126,12 +132,15 @@ export async function readRequestResult(
         answer: {
             requestId: id,
             state: row.state,
+            submitted: row.state === 'submitted',
             jobId: row.job_id,
             claimSeq: row.claim_seq,
             status: row.status,
             reason: row.reason,
             schema: row.schema,
             payload: row.payload,
+            // Of the run that ended the request, read now, never part of the row; an answer that was submitted has its own.
+            summary: row.state === 'submitted' ? null : row.summary,
             createdAt: row.created_at,
         },
     };

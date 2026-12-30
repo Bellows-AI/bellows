@@ -12,7 +12,7 @@ import { claimMethods } from '../src/db/jobs/job-store-claim.js';
 import { readMethods } from '../src/db/jobs/job-store-reads.js';
 import { reclaimMethods } from '../src/db/jobs/job-store-reclaims.js';
 import { runControlMethods } from '../src/db/jobs/job-store-run-control.js';
-import { createFollowUpRow, threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js';
+import { threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js';
 import { titleMethods } from '../src/db/jobs/job-store-title.js';
 import { workerMethods } from '../src/db/jobs/job-store-worker.js';
 
@@ -136,88 +136,13 @@ describe.skipIf(!enabled)('follow-ups and done', () => {
         });
     });
 
-    describe('a request that requires a result (205)', () => {
-        const REQUIRED = 'result/v1';
-        const requiring = async (parent: string) => {
-            const ref = await store.createFollowUp(
-                parent,
-                'review it',
-                null,
-                undefined,
-                undefined,
-                undefined,
-                undefined,
-                undefined,
-                undefined,
-                undefined,
-                REQUIRED
-            );
-            if (typeof ref === 'string') throw new Error(`createFollowUp refused: ${ref}`);
-            return ref.id;
-        };
-        const expectedOf = async (id: string) =>
-            (await sql<{ expected_result: string | null }[]>`select expected_result from job where id = ${id}`)[0]!
-                .expected_result;
-
-        it('is stored on the request’s first run and told to the run in its turn context', async () => {
-            const parent = await finishWithSession('drive me');
-            const other = await finishWithSession('another thread');
-            const required = await requiring(parent);
-            const plain = await mustFollowUp(other, 'and another', null);
-            expect(await expectedOf(required)).toBe(REQUIRED);
-            expect(await expectedOf(plain.id)).toBeNull();
-
-            const claim = await store.claim('w1', LEASE_SECONDS);
-            expect(claim).toMatchObject({ id: required });
-            expect(claim!.turnContext).toContain('requires a typed result (result/v1)');
-        });
-
-        it('stays with the request through a continuation the board queues, which carries none of its own', async () => {
-            const parent = await finishWithSession('drive me');
-            const required = await requiring(parent);
-            const first = await store.claim('w1', LEASE_SECONDS);
-            await store.complete(required, first!.leaseToken, { status: 'succeeded', exitCode: 0, output: 'ok' });
-
-            const continued = await createFollowUpRow(sql, {
-                orgId: ORG,
-                parentId: required,
-                command: 'woken',
-                createdBy: null,
-                continuation: true,
-            });
-            if (typeof continued === 'string') throw new Error(`continuation refused: ${continued}`);
-
-            expect(await expectedOf(continued.id)).toBeNull();
-            const claim = await store.claim('w1', LEASE_SECONDS);
-            expect(claim).toMatchObject({ id: continued.id });
-            expect(claim!.turnContext).toContain('requires a typed result (result/v1)');
-        });
-
-        it('is carried by a retry, which is a request of its own', async () => {
-            const parent = await finishWithSession('drive me');
-            const required = await requiring(parent);
-            const claim = await store.claim('w1', LEASE_SECONDS);
-            await store.complete(required, claim!.leaseToken, { status: 'failed', exitCode: 1, output: 'no' });
-
-            const retried = await store.createRetry(required, null);
-            if (typeof retried === 'string') throw new Error(`createRetry refused: ${retried}`);
-
-            expect(await expectedOf(retried.id)).toBe(REQUIRED);
-            const [row] = await sql<
-                { request_job_id: string | null }[]
-            >`select request_job_id from job where id = ${retried.id}`;
-            expect(row!.request_job_id).toBeNull();
-        });
-    });
-
     describe('a submitted result goes on with the conversation (205)', () => {
         const PAYLOAD = { summary: 'kept' };
         const OK = { status: 'succeeded', exitCode: 0, output: 'ok' } as const;
-        /** A required-result task, claimed, that submitted under its claim (and reported a session when asked). */
+        /** A task asked for by another, claimed, that submitted under its claim (and reported a session when asked). */
         const submitted = async (withSession: boolean) => {
-            const { id } = await mustCreate(
-                store.create('check it', null, { repo: null, executor: null, expectedResult: 'result/v1' })
-            );
+            const { id } = await mustCreate(store.create('check it', null, { repo: null, executor: null }));
+            await sql`update job set request_parent_root_job_id = ${randomUUID()} where id = ${id}`;
             const first = await store.claim('w1', LEASE_SECONDS);
             if (withSession) await store.session(id, first!.leaseToken, randomUUID());
             await sql`
@@ -273,7 +198,7 @@ describe.skipIf(!enabled)('follow-ups and done', () => {
             expect(await submissionClaims(id)).toHaveLength(1);
 
             await store.complete(id, second!.leaseToken, OK);
-            expect(await finalOf(id)).toMatchObject({ state: 'contract_error', payload: null });
+            expect(await finalOf(id)).toMatchObject({ state: 'none', payload: null });
         });
     });
 

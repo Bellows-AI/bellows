@@ -26,7 +26,7 @@
  *
  * `factory-artifact submit-result <file.json> [--schema <name>]`: the second verb. It hands the TYPED RESULT of the request this run
  * answers to the board (`result/v1` unless another schema is named): a JSON object of at most 64 KiB, e.g.
- * { "verdict": "approved", "summary": "...", "artifacts": ["<version-id>"], "data": {} }. One `POST /result {schema, payload}` to
+ * { "summary": "...", "artifacts": ["<version-id>"], "data": {} } (a judgment is text in the summary or a field of data). One `POST /result {schema, payload}` to
  * the same socket. A submission replaces the run's earlier one until the run ends, so a repeat of a lost answer is always safe:
  * the board keeps the last. A payload the board refuses (shape, size, an artifact this task may not read) comes back as
  * `refused` with the reason, so it can be fixed and submitted again.

@@ -83,7 +83,6 @@ export function createIdempotencyOf(request: FastifyRequest, reply: FastifyReply
         baseBranch,
         title,
         model,
-        expectResult,
     } = fields;
     return idempotencyOf(request, reply, 'create', {
         command,
@@ -99,8 +98,6 @@ export function createIdempotencyOf(request: FastifyRequest, reply: FastifyReply
         baseBranch,
         title,
         model,
-        // Left out when not set (absent or null), so a request saved before expectResult existed still repeats.
-        expectResult: expectResult ?? undefined,
     });
 }
 

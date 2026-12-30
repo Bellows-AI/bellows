@@ -4,8 +4,8 @@ import { logger } from '../log.js';
 /**
  * The leftovers of the final result of a request (205, docs/orchestration.md): a request at rest that no run settles again.
  * Its PR wait was cancelled, its last wake was dropped, or the trigger gave way to an error that passes, so nothing fires
- * the trigger that writes the row. The pass finds those requests from recorded state (a request a task asked for or that
- * requires a result, and any request that has a submission) and writes each row by the trigger's own rule
+ * the trigger that writes the row. The pass finds those requests from recorded state (a request a task asked for, and any
+ * request that has a submission) and writes each row by the trigger's own rule
  * (`request_result_write`): a request that is not over is never a candidate, and one that is was written once, by whichever
  * replica got there first. Like the cascades of the loop it keeps to a time budget, takes the least recently tried first
  * and marks only what it tried (`job.result_tried_at`), a failed try included.
@@ -51,7 +51,7 @@ export function createRequestResultStore({
         with asked as (
             select r.id from job r
             where r.org_id = ${orgId} and r.created_at > now() - (${LEFTOVER_LOOKBACK_DAYS} * interval '1 day')
-              and (r.request_parent_root_job_id is not null or r.expected_result is not null)
+              and r.request_parent_root_job_id is not null
             union
             select coalesce(x.request_job_id, x.id) from result_submission s
             join job x on x.org_id = s.org_id and x.id = s.job_id

@@ -23,7 +23,6 @@ const VERSION_B = '33333333-3333-4333-8333-333333333333';
 
 type CreateTarget = {
     artifactIds?: string[];
-    expectedResult?: string;
     idempotency?: { fingerprint: string } | undefined;
 };
 
@@ -33,7 +32,6 @@ async function boot(overrides: Record<string, unknown> = {}) {
     const creates: CreateTarget[] = [];
     const followUps: {
         artifactIds: string[] | undefined;
-        expectedResult: string | null | undefined;
         fingerprint: string | undefined;
     }[] = [];
     const jobs = jobStoreSlice<JobActionStore & JobReadStore>({
@@ -44,7 +42,6 @@ async function boot(overrides: Record<string, unknown> = {}) {
         async createFollowUp(...args: unknown[]) {
             followUps.push({
                 artifactIds: args[9] as string[] | undefined,
-                expectedResult: args[10] as string | null | undefined,
                 fingerprint: (args[3] as { fingerprint: string } | undefined)?.fingerprint,
             });
             return { id: crypto.randomUUID() };
@@ -153,72 +150,16 @@ describe('POST /api/jobs/:id/follow-up artifacts', () => {
     });
 });
 
-describe('the result a request requires (`expectResult`)', () => {
-    it('hands the store the schema on a create, and nothing when none is asked', async () => {
-        const b = await boot();
-        expect((await create(b, { expectResult: 'result/v1' })).statusCode).toBe(HTTP_CREATED);
-        expect((await create(b, {})).statusCode).toBe(HTTP_CREATED);
-        expect(b.creates.map((c) => c.expectedResult)).toEqual(['result/v1', undefined]);
-    });
-
-    it('hands the store the schema on a follow-up', async () => {
-        const b = await boot();
-        expect((await followUp(b, { expectResult: 'result/v1' })).statusCode).toBe(HTTP_CREATED);
-        expect((await followUp(b, {})).statusCode).toBe(HTTP_CREATED);
-        expect(b.followUps.map((f) => f.expectedResult)).toEqual(['result/v1', null]);
-    });
-
-    it.each([
-        ['a schema that does not exist', 'plan-review/v9'],
-        ['a boolean', true],
-        ['a list', ['result/v1']],
-    ])('refuses %s with BAD_BODY on both routes and queues nothing', async (_name, expectResult) => {
-        const b = await boot();
-        for (const res of [await create(b, { expectResult }), await followUp(b, { expectResult })]) {
-            expect(res.statusCode).toBe(HTTP_BAD_REQUEST);
-            expect(res.json()).toMatchObject({ code: 'BAD_BODY' });
-        }
-        expect(b.creates).toEqual([]);
-        expect(b.followUps).toEqual([]);
-    });
-
-    it('is part of the idempotency fingerprint: the same key with another requirement is another request', async () => {
-        const b = await boot();
-        const key = 'expect-key-0001';
-        await create(b, { expectResult: 'result/v1' }, key);
-        await create(b, {}, key);
-        await create(b, { expectResult: 'result/v1' }, key);
-        const prints = b.creates.map((c) => c.idempotency?.fingerprint);
-        expect(prints[0]).toBe(prints[2]);
-        expect(prints[0]).not.toBe(prints[1]);
-
-        const withKey = (extra: Record<string, unknown>) =>
-            b.instance.inject({
-                method: 'POST',
-                url: `/api/jobs/${ID}/follow-up`,
-                headers: { cookie: b.cookie, 'idempotency-key': key },
-                payload: { command: 'again', ...extra },
-            });
-        await withKey({ expectResult: 'result/v1' });
-        await withKey({});
-        const kept = b.followUps.map((f) => f.fingerprint);
-        expect(kept[0]).not.toBe(kept[1]);
-    });
-});
-
-describe('the fingerprint of a request that does not use expectResult', () => {
-    // The sha256 of what each request was fingerprinted as before expectResult existed: a repeat of a request saved then
-    // is the same request now, and is never answered IDEMPOTENCY_KEY_REUSED.
+describe('the fingerprint of a create, a follow-up and a retry', () => {
+    // The sha256 of what each request was fingerprinted as before the typed results existed: a repeat of a request saved
+    // then is the same request now, and is never answered IDEMPOTENCY_KEY_REUSED.
     const BEFORE = {
         create: 'af494c2965933dd78577036ec2b1536b34b61a59e1adff9df069ddedc4e00f1c',
         followUp: '6823f03b3417ac4e92cdb3f9184a721829afe6f04e4a051de058687cf2c98bfe',
         retry: '3e36e7f0bc9dd7304c24ed409c26df6134745426daa15423ba359e82510df0af',
     };
 
-    it.each([
-        ['absent', undefined],
-        ['null', null],
-    ])('is unchanged for a create, a follow-up and a retry when expectResult is %s', async (_name, expectResult) => {
+    it('is the one from before the typed results', async () => {
         const retries: { fingerprint: string }[] = [];
         const b = await boot({
             async createRetry(_id: string, _by: string | null, idempotency: { fingerprint: string }) {
@@ -226,14 +167,13 @@ describe('the fingerprint of a request that does not use expectResult', () => {
                 return { id: crypto.randomUUID() };
             },
         });
-        const extra = expectResult === undefined ? {} : { expectResult };
         const key = 'pinned-key-0001';
-        await create(b, extra, key);
+        await create(b, {}, key);
         await b.instance.inject({
             method: 'POST',
             url: `/api/jobs/${ID}/follow-up`,
             headers: { cookie: b.cookie, 'idempotency-key': key },
-            payload: { command: 'again', ...extra },
+            payload: { command: 'again' },
         });
         await b.instance.inject({
             method: 'POST',

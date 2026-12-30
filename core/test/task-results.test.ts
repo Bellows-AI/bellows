@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-    isResultSchema,
     MAX_RESULT_ARTIFACTS,
     MAX_RESULT_BYTES,
     MAX_RESULT_SUMMARY_CHARS,
@@ -19,16 +18,15 @@ describe('validateResult: result/v1', () => {
         });
     });
 
-    it('takes a verdict, artifact ids (lowercased, each once) and data', () => {
+    it('takes artifact ids (lowercased, each once) and data', () => {
         const checked = validateResult('result/v1', {
-            verdict: 'changes_requested',
             summary: 'two files need work',
             artifacts: [ID.toUpperCase(), ID],
             data: { files: ['a.ts', 'b.ts'] },
         });
         expect(checked).toMatchObject({
             ok: true,
-            payload: { verdict: 'changes_requested', artifacts: [ID], data: { files: ['a.ts', 'b.ts'] } },
+            payload: { artifacts: [ID], data: { files: ['a.ts', 'b.ts'] } },
         });
     });
 
@@ -37,8 +35,12 @@ describe('validateResult: result/v1', () => {
         ['an array', ['result/v1', []], 'not-object'],
         ['null', ['result/v1', null], 'not-object'],
         ['a field it does not have', ['result/v1', { summary: 'x', status: 'ok' }], 'unknown-field'],
-        ['a verdict it does not allow', ['result/v1', { summary: 'x', verdict: 'maybe' }], 'bad-verdict'],
-        ['no summary', ['result/v1', { verdict: 'approved' }], 'bad-summary'],
+        [
+            'a verdict, which an answer does not carry',
+            ['result/v1', { summary: 'x', verdict: 'approved' }],
+            'unknown-field',
+        ],
+        ['no summary', ['result/v1', { data: {} }], 'bad-summary'],
         ['a blank summary', ['result/v1', { summary: '  ' }], 'bad-summary'],
         ['a summary over the cap', ['result/v1', { summary: 'x'.repeat(MAX_RESULT_SUMMARY_CHARS + 1) }], 'bad-summary'],
         ['an artifact that is no id', ['result/v1', { summary: 'x', artifacts: ['nope'] }], 'bad-artifacts'],
@@ -81,10 +83,5 @@ describe('validateResult: result/v1', () => {
             ok: false,
             reason: 'too-large',
         });
-    });
-
-    it('names the schemas a request may require', () => {
-        expect(isResultSchema('result/v1')).toBe(true);
-        expect([true, 'plan-review/v1', undefined, ['result/v1']].some(isResultSchema)).toBe(false);
     });
 });

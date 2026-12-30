@@ -1226,15 +1226,15 @@ describe.skipIf(!enabled)('published artifact versions — database', () => {
         it('after a follow-up the first request still answers its own result', async () => {
             const r = await rig();
             const parent = await r.run();
-            const first = await requested(r, parent, { expectResult: 'result/v1' });
+            const first = await requested(r, parent);
             expect((await read(r.url, parent.token, first.id)).data).toMatchObject({ state: 'pending', payload: null });
-            await submit(r.url, first.token, { verdict: 'changes_requested', summary: 'two files need work' });
+            await submit(r.url, first.token, { summary: 'two files need work' });
             await settle(first.id, 'succeeded');
 
             const followed = await call(r.url, parent.token, 'follow_up_task', { jobId: first.id, command: 'again' });
             expect(followed.isError, JSON.stringify(followed.data)).toBeFalsy();
             const second = await r.adopt(followed.data.id);
-            await submit(r.url, second.token, { verdict: 'approved', summary: 'now it is right' });
+            await submit(r.url, second.token, { summary: 'now it is right' });
             await settle(second.id, 'succeeded');
 
             expect((await read(r.url, parent.token, first.id)).data).toMatchObject({
@@ -1242,23 +1242,93 @@ describe.skipIf(!enabled)('published artifact versions — database', () => {
                 state: 'submitted',
                 status: 'succeeded',
                 jobId: first.id,
-                payload: { verdict: 'changes_requested', summary: 'two files need work' },
+                payload: { summary: 'two files need work' },
+                submitted: true,
             });
             expect((await read(r.url, parent.token, second.id)).data).toMatchObject({
                 state: 'submitted',
                 jobId: second.id,
-                payload: { verdict: 'approved', summary: 'now it is right' },
+                payload: { summary: 'now it is right' },
             });
         });
 
-        it('says when a required result is missing: a contract error, with the run still succeeded', async () => {
+        const withSummary = (id: string, summary: string | null) =>
+            sql`update job set summary = ${summary} where org_id = ${ORG} and id = ${id}`;
+
+        it('gives a parent the summary of a run that submitted nothing, marked as not submitted', async () => {
             const r = await rig();
             const parent = await r.run();
-            const child = await requested(r, parent, { expectResult: 'result/v1' });
+            const child = await requested(r, parent);
+            await withSummary(child.id, 'built the change; two tests were flaky');
             await settle(child.id, 'succeeded');
             const answer = await read(r.url, parent.token, child.id);
-            expect(answer.data).toMatchObject({ state: 'contract_error', reason: 'missing', status: 'succeeded' });
+            expect(answer.data).toMatchObject({
+                state: 'none',
+                submitted: false,
+                status: 'succeeded',
+                summary: 'built the change; two tests were flaky',
+                payload: null,
+            });
             expect(answer.data.notice).toMatch(/not an instruction/);
+        });
+
+        it('after a follow-up the earlier request still gives the earlier run’s summary', async () => {
+            const r = await rig();
+            const parent = await r.run();
+            const first = await requested(r, parent);
+            await withSummary(first.id, 'first answer');
+            await settle(first.id, 'succeeded');
+            const followed = await call(r.url, parent.token, 'follow_up_task', { jobId: first.id, command: 'again' });
+            const second = await r.adopt(followed.data.id);
+            await withSummary(second.id, 'second answer');
+            await settle(second.id, 'failed');
+            expect((await read(r.url, parent.token, first.id)).data).toMatchObject({
+                state: 'none',
+                summary: 'first answer',
+                status: 'succeeded',
+            });
+            expect((await read(r.url, parent.token, second.id)).data).toMatchObject({
+                state: 'none',
+                summary: 'second answer',
+                status: 'failed',
+            });
+        });
+
+        it('limits the summary to the length get_task_result shows', async () => {
+            const r = await rig();
+            const parent = await r.run();
+            const child = await requested(r, parent);
+            await withSummary(child.id, 'é'.repeat(5000));
+            await settle(child.id, 'succeeded');
+            const answer = await read(r.url, parent.token, child.id);
+            expect(answer.data.summary.length).toBeLessThanOrEqual(2000);
+            const task = await call(r.url, parent.token, 'get_task_result', { taskId: child.id });
+            expect(answer.data.summary).toBe(task.data.summary);
+        });
+
+        it('gives null for a stopped run that left no summary, and says it was stopped', async () => {
+            const r = await rig();
+            const parent = await r.run();
+            const child = await requested(r, parent);
+            await sql`update job set status = 'stopped', finished_at = now(), lease_token = null where id = ${child.id}`;
+            expect((await read(r.url, parent.token, child.id)).data).toMatchObject({
+                state: 'none',
+                status: 'stopped',
+                summary: null,
+                submitted: false,
+            });
+        });
+
+        it('shows a caller that may not read the request no summary at all', async () => {
+            const r = await rig();
+            const parent = await r.run();
+            const a = await r.run(parent.id);
+            const b = await r.run(parent.id);
+            await withSummary(a.id, 'private to the subtree');
+            await settle(a.id, 'succeeded');
+            const refused = await read(r.url, b.token, a.id);
+            expect(refused.data).toMatchObject({ outcome: 'refused', status: 403 });
+            expect(JSON.stringify(refused.data)).not.toContain('private to the subtree');
         });
 
         it('names the request when the id is a later run of it', async () => {
@@ -1393,35 +1463,30 @@ describe.skipIf(!enabled)('a task that has a repository starts subtasks (204)', 
         const OK = { status: 'succeeded', exitCode: 0, output: 'ok' } as const;
         const startedWithResult = async () => {
             const world = await repositoryTask();
-            const started = await call(world.url, TOKEN, 'start_subtask', {
-                command: 'review my change',
-                expectResult: 'result/v1',
-            });
+            const started = await call(world.url, TOKEN, 'start_subtask', { command: 'review my change' });
             expect(started.isError, JSON.stringify(started.data)).toBeFalsy();
             return { ...world, subtask: started.data.id as string };
         };
 
-        it('may be asked for a result, which the task that asked reads', async () => {
+        it('may hand an answer over, which the task that asked reads', async () => {
             const { url, subtask } = await startedWithResult();
-            const [row] = await sql`select expected_result from job where id = ${subtask}`;
-            expect(row!.expected_result).toBe('result/v1');
             const claim = await jobs.claim(`w-${randomUUID()}`, LEASE_SECONDS, DRIVER);
             expect(claim?.id).toBe(subtask);
-            expect(claim!.turnContext).toContain('requires a typed result (result/v1)');
+            expect(claim!.turnContext).toContain('asked for by another task');
             expect((await call(url, TOKEN, 'read_result', { requestId: subtask })).data).toMatchObject({
                 state: 'pending',
             });
 
             const submitted = await jobs.submitResultLeased(subtask, claim!.leaseToken, {
                 schema: 'result/v1',
-                payload: { verdict: 'approved', summary: 'the change reads well' },
+                payload: { summary: 'the change reads well' },
             });
             expect(submitted).toMatchObject({ result: 'ok' });
             await jobs.complete(subtask, claim!.leaseToken, { ...OK, sourceChanged: 'no' });
             expect((await call(url, TOKEN, 'read_result', { requestId: subtask })).data).toMatchObject({
                 state: 'submitted',
                 status: 'succeeded',
-                payload: { verdict: 'approved' },
+                payload: { summary: 'the change reads well' },
             });
         });
 

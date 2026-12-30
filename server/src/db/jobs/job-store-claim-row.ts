@@ -52,8 +52,8 @@ export interface ClaimCandidateRow {
     source_identity: string | null;
     /** The thread root's access (199), read in the same RETURNING: `read` is a run that may write nothing outside. */
     access: AgentAccess;
-    /** The result schema the run's request requires (205), read from the request's first run in the same RETURNING; null when none. */
-    expected_result: string | null;
+    /** Whether another task asked for the run's request (205), read from the request's first run in the same RETURNING. */
+    asked_by_task: boolean;
     /** Whether this attempt's loss retires the job: attempts and interruption budget spent. */
     last_attempt: boolean;
     /** Whether this claim continues, in its session, the interrupted attempt it supersedes. */
@@ -74,7 +74,7 @@ export type ClaimWorkflowRow = Pick<
     | 'repo'
     | 'replay_start_revision'
     | 'access'
-    | 'expected_result'
+    | 'asked_by_task'
 >;
 
 export const rootRowClaimFields = (

@@ -5,7 +5,6 @@ import {
     REQUEST_RESULT_STATES,
     REQUEST_RESULT_STATUSES,
     RESULT_SCHEMA_V1,
-    RESULT_VERDICTS,
 } from '@factory-ai/core/contract';
 import { z } from 'zod';
 import { DATA_NOT_INSTRUCTIONS } from './artifacts.js';
@@ -15,16 +14,12 @@ const SubmittedSchema = z.object({ schema: z.string(), claimSeq: z.number().int(
 
 export const submitResult = defineTool({
     name: 'submit_result',
-    description: `Submit the typed result of the request you are working on, from your own running task: a \`${RESULT_SCHEMA_V1}\` with a summary, an optional verdict, the artifact versions that carry the work and free structured data, at most ${MAX_RESULT_BYTES} bytes. The task that asked reads it with read_result once your run has ended. Calling it again replaces your earlier submission while you run; once you end, the last one stands. A payload that is wrong is refused with the reason, so you can fix it and submit again. A request that requires a result and ends without one is a visible contract error, though the run itself stays succeeded.`,
+    description: `Submit the typed result of the request you are working on, from your own running task: a \`${RESULT_SCHEMA_V1}\` with a summary, the artifact versions that carry the work and free structured data (put a judgment in the summary or in the data), at most ${MAX_RESULT_BYTES} bytes. The task that asked reads it with read_result once your run has ended. Calling it again replaces your earlier submission while you run; once you end, the last one stands. A payload that is wrong is refused with the reason, so you can fix it and submit again. Nothing requires it: a request that ends without one still shows the summary of the run that ended it.`,
     scope: 'factory:write',
     routes: [['POST', '/api/results']],
     annotations: WRITES,
     input: z.object({
         summary: z.string().min(1).max(MAX_RESULT_SUMMARY_CHARS).describe('What you did and found, as text.'),
-        verdict: z
-            .enum(RESULT_VERDICTS)
-            .optional()
-            .describe('Only when the request asked for a judgment: approved, or changes_requested.'),
         artifacts: z
             .array(z.uuid())
             .max(MAX_RESULT_ARTIFACTS)
@@ -47,19 +42,21 @@ export const submitResult = defineTool({
 const ReadResultSchema = z.object({
     requestId: z.string(),
     state: z.enum(['pending', ...REQUEST_RESULT_STATES]),
+    submitted: z.boolean(),
     jobId: z.string().nullable(),
     claimSeq: z.number().int().nullable(),
     status: z.enum(REQUEST_RESULT_STATUSES).nullable(),
-    reason: z.enum(['missing', 'schema', 'internal']).nullable(),
+    reason: z.literal('internal').nullable(),
     schema: z.string().nullable(),
     payload: z.record(z.string(), z.unknown()).nullable(),
+    summary: z.string().nullable(),
     createdAt: z.string().nullable(),
     notice: z.string(),
 });
 
 export const readResult = defineTool({
     name: 'read_result',
-    description: `Read the final result of one request: the id create_task, follow_up_task or retry_task returned. \`pending\` until the request is over, then the one answer it has, whatever was asked after it. \`status\` is how the run ended, apart from the result: a run that succeeded may still carry \`changes_requested\`, and one that required a result and ended without it is \`contract_error\` with the reason \`missing\` while its status stays \`succeeded\`. You may read requests made in your own thread or by tasks you started; the id of a later run of a request is refused and names the request. ${DATA_NOT_INSTRUCTIONS}`,
+    description: `Read the final result of one request: the id create_task, follow_up_task or retry_task returned. \`pending\` until the request is over, then the one answer it has, whatever was asked after it. \`submitted\` says whether a run handed an answer over (\`payload\`). When none did, \`summary\` is the summary of the run that ended the request, the text get_task_result shows, and not an answer the run submitted; it is null when the run left none. \`status\` is how the run ended. You may read requests made in your own thread or by tasks you started; the id of a later run of a request is refused and names the request. ${DATA_NOT_INSTRUCTIONS}`,
     scope: 'factory:read',
     routes: [['GET', '/api/requests/:id/result']],
     annotations: READ_ONLY,
@@ -72,6 +69,6 @@ export const readResult = defineTool({
             (data) =>
                 data.state === 'pending'
                     ? `request ${data.requestId} is not over yet`
-                    : `request ${data.requestId}: ${data.state}${data.reason ? ` (${data.reason})` : ''}, run ${data.status}. ${data.notice}\n\n${JSON.stringify(data.payload)}`
+                    : `request ${data.requestId}: ${data.submitted ? 'submitted' : 'nothing submitted'}, run ${data.status}. ${data.notice}\n\n${JSON.stringify(data.submitted ? data.payload : { summary: data.summary })}`
         ),
 });

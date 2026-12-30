@@ -409,7 +409,7 @@ describe('a runtime connection requirement', () => {
     });
 
     describe('the result submission beside it', () => {
-        const PAYLOAD = { verdict: 'approved', summary: 'done' };
+        const PAYLOAD = { summary: 'done' };
         const submit = (control: ControlEntry, body: unknown = { schema: 'result/v1', payload: PAYLOAD }) =>
             serveResult(control.artifacting, JSON.stringify(body));
 
