@@ -14,8 +14,7 @@ import type { JobStoreContext } from './job-store-context.js';
  * this thread: it records the act that the cascade carries to the tasks below, and the stop fence, always (also when
  * nothing ran: a finished coordinator still has tasks below to stop). A task that was taken along and is archived by a
  * person now becomes theirs; a repeat records nothing. `from` set is the cascade's: the thread is archived because
- * the archive of that root asked it, with no act of its own, and a thread that is archived already only follows the
- * act (`archive_settled_at`) and keeps whatever archived it.
+ * the archive of that root asked it, with no act of its own, and a thread that is archived already is left as it is.
  *
  * The thread's live rows are locked `nowait` before they are stopped, so a settle holding its row and waiting for the
  * root fails this transaction instead of deadlocking with it (`beginRetrying`).
@@ -49,12 +48,8 @@ export async function archiveLockedThreadInTx(
     if (!root) throw new Error('the root of a locked thread could not be read');
     const archived = root.archived_at !== null;
     const takenAlong = archived && root.archived_from !== null;
-    if (archived && (from !== null || !takenAlong)) {
-        // A repeat of a person's archive records nothing; an archive from above meeting an archived thread follows it.
-        if (from !== null) {
-            await tx`update job set archive_settled_at = clock_timestamp() where org_id = ${orgId} and id = ${rootJobId}`;
-        }
-    } else {
+    // A repeat of a person's archive records nothing, and an archive from above meeting an archived thread leaves it.
+    if (!archived || (from === null && takenAlong)) {
         await tx`
             update job set archived_at = coalesce(archived_at, now()),
                            archived_by = case when ${takenAlong} then ${archivedBy}::uuid
@@ -62,7 +57,7 @@ export async function archiveLockedThreadInTx(
             where org_id = ${orgId} and root_job_id = ${rootJobId}
         `;
         await tx`
-            update job set archived_from = ${from}, archive_settled_at = clock_timestamp()
+            update job set archived_from = ${from}
             where org_id = ${orgId} and id = ${rootJobId}
         `;
         if (from === null) {
@@ -91,14 +86,14 @@ export async function recordArchiveAct(
     `;
 }
 
-/** The unarchive of a thread whose root row and lock the caller holds: the stamp goes, the thread follows the act. */
+/** The unarchive of a thread whose root row and lock the caller holds: the stamp goes. */
 export async function unarchiveLockedThreadInTx(tx: TransactionSql, orgId: string, rootJobId: string): Promise<void> {
     await tx`
         update job set archived_at = null, archived_by = null
         where org_id = ${orgId} and root_job_id = ${rootJobId}
     `;
     await tx`
-        update job set archived_from = null, archive_settled_at = clock_timestamp()
+        update job set archived_from = null
         where org_id = ${orgId} and id = ${rootJobId}
     `;
 }
@@ -109,9 +104,10 @@ export type ArchiveFollowed = ArchiveAsked | 'gone';
 /**
  * The archive cascade's step on one thread (`orchestration/archive-cascade.ts`): in one transaction, the thread's root
  * row and lock, then every root above `for share nowait` (an archive or unarchive above that is written and not
- * committed is a busy root, retried, and is never skipped for good by the time `archive_settled_at` moves past it),
- * then the question `archiveAsk` in a statement of its own, and only then the write. So a late archive does not undo a
- * person's unarchive of this thread, nor the other way round. `archive` stops what still runs and keeps whatever
+ * committed is a busy root and is retried: the answer is from the acts committed, and an act that lands later is read
+ * by the next pass),
+ * then the question `archiveAsk` in a statement of its own, and only then the write. The answer depends on the acts
+ * alone, so a late archive does not undo a person's unarchive of this thread, nor the other way round. `archive` stops what still runs and keeps whatever
  * archived the thread already (`archiveLockedThreadInTx`); `unarchive` brings back a thread that was taken along.
  * A read that could not be confirmed throws and changes nothing.
  */

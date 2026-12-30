@@ -875,7 +875,7 @@ describe.skipIf(!enabled)('a task below an archived one', () => {
     it('a task a person unarchived alone below an archived one still expires', async () => {
         await settle(org, 7);
         const { below } = await archivedAbove();
-        await db.sql`update job set archive_settled_at = clock_timestamp() where id = ${below}`;
+        await archiveAct(db.sql, org, below, false);
 
         await pass();
 

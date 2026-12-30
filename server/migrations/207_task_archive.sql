@@ -1,14 +1,14 @@
 -- Task archive acts (207): one row per thread root on which a PERSON last acted: `archived` is true for an archive and
--- false for an unarchive. The archive cascade (server/src/orchestration/archive-cascade.ts) carries the act to the
+-- false for an unarchive. The archive cascade (server/src/orchestration/archive-cascade.ts) carries the acts to the
 -- threads below the root, at any depth (`orchestrator_root_job_id`, 188), and the one rule `archiveAsked`
--- (server/src/db/jobs/task-archive-fence.ts) reads it. `acted_at` is `clock_timestamp()` read after the locks are
+-- (server/src/db/jobs/task-archive-fence.ts) decides from the acts alone what a thread shall be. `acted_at` is `clock_timestamp()` read after the locks are
 -- held; `cascaded_at` only tells the cascade where work is left, null while some is; `tried_at` is the last pass that
 -- worked the act, so acts that keep failing never hold every place of a pass. A later act on the same root moves
 -- `acted_at` forward, adds one to `revision` and clears `cascaded_at`.
 --
--- Two columns on a thread's root row: `archived_from` is the root whose archive took the thread along (null when a
--- person archived it by itself), and `archive_settled_at` is when the thread last followed an act. No backfill: a
--- thread archived before this file counts as archived by a person, and takes nothing along afterwards.
+-- One column on a thread's root row: `archived_from`, the root whose archive took the thread along (null when a person
+-- archived it by itself). No backfill: a thread archived before this file counts as archived by a person, and takes
+-- nothing along afterwards.
 -- This file must contain NO `create extension`, per 005's header.
 create table if not exists task_archive (
     org_id       text not null,
@@ -35,4 +35,3 @@ create policy org_isolation on task_archive using (org_id = current_setting('app
     with check (org_id = current_setting('app.org_id', true));
 
 alter table job add column if not exists archived_from uuid;
-alter table job add column if not exists archive_settled_at timestamptz;

@@ -152,9 +152,8 @@ describe.skipIf(!enabled)('the act of a person on a task', () => {
 
         expect(await actOf(id)).toMatchObject({ archived: true, acted_by: AUTHOR, revision: '1' });
         expect(await fenceOf(id)).toMatchObject({ stopped_by: AUTHOR });
-        const [root] = await sql<{ archived_from: string | null; archive_settled_at: Date | null }[]>`
-            select archived_from, archive_settled_at from job where id = ${id}`;
-        expect(root).toMatchObject({ archived_from: null, archive_settled_at: expect.any(Date) });
+        const [root] = await sql<{ archived_from: string | null }[]>`select archived_from from job where id = ${id}`;
+        expect(root).toMatchObject({ archived_from: null });
     });
 
     it('a repeat records one act', async () => {
@@ -401,6 +400,39 @@ describe.skipIf(!enabled)('the archive cascade', () => {
         expect(await archivedOf(t)).toBe(false);
     });
 
+    describe('the acts in force decide, whichever order they came in and wherever the cascade stopped', () => {
+        type Step = 'archive A' | 'archive M' | 'unarchive A' | 'unarchive M';
+        const SEQUENCES: { steps: Step[]; archived: [boolean, boolean, boolean] }[] = [
+            // [A, M, T] after the cascade has finished. M's own archive is still in force in the first two.
+            { steps: ['archive M', 'archive A', 'unarchive A'], archived: [false, true, true] },
+            { steps: ['archive A', 'archive M', 'unarchive A'], archived: [false, true, true] },
+            { steps: ['archive A', 'archive M', 'unarchive A', 'unarchive M'], archived: [false, false, false] },
+            { steps: ['archive M', 'archive A', 'unarchive A', 'unarchive M'], archived: [false, false, false] },
+        ];
+        /** Every way of running the cascade (or not) after each step, then once more at the end. */
+        const runs = (count: number) => Array.from({ length: 2 ** count }, (_, mask) => mask);
+
+        for (const { steps, archived } of SEQUENCES) {
+            it.each(runs(steps.length))(`${steps.join(', ')}: cascade after steps %i`, async (mask) => {
+                const a = await finished();
+                const m = await below(a);
+                const t = await below(m);
+                const roots = { A: a, M: m };
+                for (const [at, step] of steps.entries()) {
+                    const [verb, which] = step.split(' ') as ['archive' | 'unarchive', 'A' | 'M'];
+                    if (verb === 'archive') await store.archiveThread(roots[which], AUTHOR);
+                    else await store.unarchiveThread(roots[which], AUTHOR);
+                    if ((mask >> at) % 2 === 1) await cascadeOf().run();
+                }
+                await cascadeOf().run();
+                await cascadeOf().run();
+
+                expect([await archivedOf(a), await archivedOf(m), await archivedOf(t)]).toEqual(archived);
+                expect(await actOpen(a)).toBe(false);
+            });
+        }
+    });
+
     it('a slow act that fails each time does not starve the one after it', async () => {
         const slow = await finished();
         const slowChild = await below(slow);
@@ -504,7 +536,7 @@ describe.skipIf(!enabled)('the archive cascade', () => {
         const m = await below(a);
         const t = await below(m);
         // T was taken along by M's archive; a person unarchived M, and an archive of A is being written right now.
-        await sql`update job set archived_at = now(), archived_from = ${m}, archive_settled_at = now() - interval '1 hour'
+        await sql`update job set archived_at = now(), archived_from = ${m}
                   where org_id = ${ORG} and root_job_id = ${t}`;
         await archiveAct(sql, ORG, m, false);
         const archiving = await uncommittedArchive(sql, ORG, a);

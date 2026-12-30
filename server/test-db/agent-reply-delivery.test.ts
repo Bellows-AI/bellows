@@ -727,7 +727,7 @@ describe.skipIf(!enabled)('orchestration wakes — database', () => {
         expect(await followUpsOf(mid)).toHaveLength(0);
 
         // Once the archive reaches the parent (the stamp the cascade writes) the wake is dropped as archived.
-        await sql`update job set archived_at = now(), archived_from = ${top}, archive_settled_at = clock_timestamp() where org_id = ${ORG} and root_job_id = ${mid}`;
+        await sql`update job set archived_at = now(), archived_from = ${top} where org_id = ${ORG} and root_job_id = ${mid}`;
         expect(await wakes.deliver(25)).toEqual({ delivered: 0, waiting: 0, dropped: 1 });
         expect(await wakeRows(mid)).toMatchObject([{ state: 'dropped', reason: 'task_archived' }]);
     });

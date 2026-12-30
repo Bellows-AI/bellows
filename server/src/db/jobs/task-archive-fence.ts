@@ -6,45 +6,54 @@ import { coveredRun } from './task-stop-fence.js';
 export type ArchiveAsked = 'archive' | 'unarchive' | 'none';
 
 /**
- * The one rule of the archive (`task_archive`, 207): what the acts of people on the thread roots strictly ABOVE a thread
- * (reached through `orchestrator_root_job_id`, at any depth) ask of it. Only the acts newer than the thread's own
- * `archive_settled_at` count, newest first, and the first that applies answers:
- * - an archive act applies while the root it names still carries `archived_at` (an older replica that unarchives
- *   writes no act, and its archive must not go on): the thread shall be archived;
- * - an unarchive act applies only to a thread that is archived and was taken along (`archived_from`), when the act is
- *   on that root or on one between it and the thread: the thread shall be brought back.
+ * The one rule of the archive (`task_archive`, 207), decided from the acts of people alone, never from which act
+ * arrived first or where a cascade was interrupted. An ARCHIVE is in force for a thread when a root R at or above it
+ * (reached through `orchestrator_root_job_id`, at any depth) has an archive act, R still carries `archived_at` (an older
+ * replica that unarchives writes no act, and its archive must not go on), and no root U below R and at or above the
+ * thread has an unarchive act newer than it. So an unarchive of a task brings back what it holds, a task a person
+ * archived by itself stays archived whatever happens above it, and a task comes back only when no archive of a person is
+ * in force on any task above it, whichever act took it along.
+ * The thread is then asked
+ * - `archive` when an archive is in force and it carries no `archived_at`;
+ * - `unarchive` when none is in force, it was taken along (`archived_from`) and an unarchive act stands above it (a
+ *   thread a person archived by itself, or one archived before the acts existed, is never brought back);
+ * - nothing otherwise.
  * The cascade, the claim, the caller's write and retention all ask it, so they cannot disagree.
  *
- * `thread` is the alias of the thread's ROOT row in the caller's FROM, which must carry `org_id`, `id`,
- * `archived_at`, `archived_from` and `archive_settled_at`. A scalar: the first act that applies as
- * `{ kind, root, by }` (the root it was written on and its person), or null. A chain the walk cannot confirm is not
- * seen here: `archiveAsk` checks it.
+ * `thread` is the alias of the thread's ROOT row in the caller's FROM, which must carry `org_id`, `id`, `archived_at`
+ * and `archived_from`. A scalar: `{ kind, root, by }` (for an archive, the newest act in force: its root and person), or
+ * null. A chain the walk cannot confirm is not seen here: `archiveAsk` checks it.
  */
 export function archiveAskOf(sql: Sql | TransactionSql, thread: string): Fragment {
     const t = sql(thread);
     return sql`(
-        with recursive above(id, depth) as (
-            select r.orchestrator_root_job_id, 1
-            from job r where r.org_id = ${t}.org_id and r.id = ${t}.id and r.orchestrator_root_job_id is not null
+        with recursive chain(id, depth) as (
+            select ${t}.id, 0
             union
-            select a.orchestrator_root_job_id, above.depth + 1
-            from above join job a on a.org_id = ${t}.org_id and a.id = above.id
-            where a.orchestrator_root_job_id is not null and above.depth <= ${ORCHESTRATION_ANCESTOR_LIMIT}
+            select r.orchestrator_root_job_id, chain.depth + 1
+            from chain join job r on r.org_id = ${t}.org_id and r.id = chain.id
+            where r.orchestrator_root_job_id is not null and chain.depth <= ${ORCHESTRATION_ANCESTOR_LIMIT}
+        ),
+        acts as (
+            select c.depth, act.root_job_id, act.archived, act.acted_at, act.acted_by, named.archived_at is not null as carries
+            from chain c
+            join task_archive act on act.org_id = ${t}.org_id and act.root_job_id = c.id
+            join job named on named.org_id = ${t}.org_id and named.id = c.id
+        ),
+        held as (
+            select x.* from acts x
+            where x.archived and x.carries
+              and not exists (
+                  select 1 from acts u where not u.archived and u.depth < x.depth and u.acted_at > x.acted_at)
         )
-        select jsonb_build_object(
-            'kind', case when act.archived then 'archive' else 'unarchive' end,
-            'root', act.root_job_id, 'by', act.acted_by)
-        from above
-        join task_archive act on act.org_id = ${t}.org_id and act.root_job_id = above.id
-        join job named on named.org_id = ${t}.org_id and named.id = above.id
-        where act.acted_at > coalesce(${t}.archive_settled_at, '-infinity'::timestamptz)
-          and (
-              (act.archived and named.archived_at is not null)
-              or (not act.archived and ${t}.archived_at is not null and ${t}.archived_from is not null
-                  and above.depth <= (select min(f.depth) from above f where f.id = ${t}.archived_from))
-          )
-        order by act.acted_at desc, above.depth
-        limit 1
+        select case
+            when exists (select 1 from held) and ${t}.archived_at is null then (
+                select jsonb_build_object('kind', 'archive', 'root', h.root_job_id, 'by', h.acted_by)
+                from held h order by h.acted_at desc, h.depth limit 1)
+            when not exists (select 1 from held) and ${t}.archived_at is not null and ${t}.archived_from is not null
+                 and exists (select 1 from acts u where not u.archived and u.depth > 0) then
+                jsonb_build_object('kind', 'unarchive', 'root', null, 'by', null)
+        end
     )`;
 }
 
@@ -90,10 +99,10 @@ export async function archiveAsk(tx: Sql | TransactionSql, orgId: string, rootJo
     }
     if (row.ask === null) return none;
     const { kind, root, by } = row.ask;
-    if ((kind !== 'archive' && kind !== 'unarchive') || typeof root !== 'string') {
+    if ((kind !== 'archive' && kind !== 'unarchive') || (kind === 'archive' && typeof root !== 'string')) {
         throw new Error('the archive asked of a task is not an answer');
     }
-    return { asked: kind, root, by: typeof by === 'string' ? by : null };
+    return { asked: kind, root: typeof root === 'string' ? root : null, by: typeof by === 'string' ? by : null };
 }
 
 /** `archiveAsk`'s answer alone. */
