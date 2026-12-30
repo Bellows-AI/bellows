@@ -202,10 +202,9 @@ function inputsOf(file) {
 
 /** Fresh evidence for a valid contract. */
 function gather(contract, file, timeoutS) {
-    const git = spawnSync('git', ['describe', '--always', '--dirty', '--abbrev=40', '--exclude=*'], {
-        cwd: ROOT,
-        encoding: 'utf8',
-    });
+    const git = (...args) => spawnSync('git', args, { cwd: ROOT, encoding: 'utf8' });
+    const head = git('rev-parse', 'HEAD');
+    const dirty = git('status', '--porcelain').stdout?.trim() ? '-dirty' : '';
     const dir = dirname(resolve(file));
     return {
         format: FORMAT,
@@ -215,7 +214,7 @@ function gather(contract, file, timeoutS) {
             revision: contract.revision,
             content: hashOf(contract),
         },
-        commit: git.status === 0 ? git.stdout.trim() : null,
+        commit: head.status === 0 ? `${head.stdout.trim()}${dirty}` : null,
         inputs: inputsOf(file),
         results: Object.entries(CHECKS)
             .filter(([, check]) => check.for(contract, dir))

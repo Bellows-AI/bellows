@@ -32,7 +32,7 @@ const { main, mutate, problemsOf, readSuite, runSuite } = (await load('spec-muta
     main: (args: string[], print: (line: string) => void) => Promise<number>;
     mutate: (source: string, mutant: Mutant) => string;
     problemsOf: (suite: Suite, source: string, rules: string[]) => string[];
-    readSuite: (file: string, text?: string) => { suite: Suite; source: string; problems: string[] };
+    readSuite: (file: string, text?: string) => { suite: Suite; source: string; problems: string[]; outdated: boolean };
     runSuite: (suite: Suite, source: string) => Promise<Report[]>;
 };
 
@@ -140,6 +140,12 @@ describe('scripts/spec-mutants.mjs', () => {
             equivalent: { because: 'x', definition: 'Reread' },
         });
         await expect(runSuite(primed, source)).rejects.toThrow('next state');
+    });
+
+    it('notices that the contract moved on without its expectations', () => {
+        const text = readFileSync(FILE, 'utf8');
+        expect(readSuite(FILE, text).outdated).toBe(false);
+        expect(readSuite(FILE, text.replace(/^content: .*$/m, 'content: sha256:0')).outdated).toBe(true);
     });
 
     it('refuses a field nothing reads', () => {

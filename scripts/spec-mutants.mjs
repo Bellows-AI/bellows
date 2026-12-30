@@ -11,7 +11,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { check } from 'tla';
 import { parseDocument } from 'yaml';
-import { checkContract, readRepoFile } from './spec-requirements.mjs';
+import { checkContract, hashOf, readRepoFile } from './spec-requirements.mjs';
 
 const FORMS = ['always', 'step', 'eventually'];
 const SCENARIO_FORMS = ['reach', 'take'];
@@ -300,7 +300,8 @@ export function readSuite(file, text = readFileSync(file, 'utf8')) {
     const { errors, contract } = checkContract(beside(suite.contract), readRepoFile);
     if (contract === null) return { problems: errors.map((e) => `${suite.contract}: ${e.message}`) };
     const rules = [...contract.guarantees, ...contract.scenarios].map(({ id }) => id);
-    return { suite, source, problems: problemsOf(suite, source, rules) };
+    const outdated = suite.content !== hashOf(contract);
+    return { suite, source, outdated, problems: problemsOf(suite, source, rules) };
 }
 
 function writeModels(dir, suite, source) {
@@ -334,7 +335,13 @@ export async function main(args, print = console.log) {
             for (const problem of read.problems) print(`${file}: error: ${problem}`);
             return 2;
         }
-        const { suite, source } = read;
+        const { suite, source, outdated } = read;
+        if (outdated) {
+            found = true;
+            print(
+                `${file}: finding: ${suite.contract} changed since the expectations were written from it. Read them again`
+            );
+        }
         try {
             if (dir !== undefined) writeModels(dir, suite, source);
             for (const { id, ok, verdict, missed, idle } of await runSuite(suite, source)) {
