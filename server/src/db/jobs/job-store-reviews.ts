@@ -143,9 +143,12 @@ export async function requestReviewFor(
     const { sql } = ctx;
     // Before the transaction: the profiles' conversion takes pool connections of its own.
     await ctx.executorConfig?.ready?.();
-    const tally = createTally();
-    const answer = await retryOnBusy(() =>
-        sql.begin((tx) => requestReviewInTx(ctx, tx, { id, leaseToken, request, tally }))
+    // Each try has a tally of its own; only the one that committed is reported.
+    const { answer, tally } = await retryOnBusy(() =>
+        sql.begin(async (tx) => {
+            const tally = createTally();
+            return { answer: await requestReviewInTx(ctx, tx, { id, leaseToken, request, tally }), tally };
+        })
     );
     tally.report(ctx.metrics);
     return answer;

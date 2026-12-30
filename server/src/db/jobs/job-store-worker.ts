@@ -14,7 +14,7 @@ import { planLimits, type StopCause } from '../plan-limits.js';
 import type { EvidencePolicy } from '../evidence-policy.js';
 import { type RequireConnectionResult, requireConnectionRow } from './job-store-connections.js';
 import { enforceCompletionPolicy } from './job-store-evidence.js';
-import { createTally, type OutcomeTally } from './job-store-outcome-tally.js';
+import { type OutcomeTally, reportCommitted, withTally } from './job-store-outcome-tally.js';
 import { ignoresPublication } from './job-store-read-only.js';
 import { recordReportedSession, recordRunEnvironment, type SessionEvidence } from './job-store-provenance.js';
 import { answeredQuestionsOf } from './job-store-questions.js';
@@ -380,13 +380,11 @@ export async function completeJob(
     leaseToken: string,
     result: CompleteResult
 ): ReturnType<JobStore['complete']> {
-    // One transaction, because the terminality answer must describe the thread AS THE VERDICT
-    // lands: the walk runs on the same connection, where the just-updated row's new status is
-    // visible and no follow-up inserted after the commit can be.
-    const tally = createTally();
-    const outcome = await beginRetrying(ctx.sql, (tx) => completeInTx(tx, ctx, { id, leaseToken, result }, tally));
-    tally.report(ctx.metrics);
-    return outcome;
+    // One transaction, because the terminality answer must describe the thread AS THE VERDICT lands: the walk runs on
+    // the same connection, where the just-updated row's new status is visible and no later follow-up can be.
+    return reportCommitted(ctx.metrics, () =>
+        beginRetrying(ctx.sql, (tx) => withTally((t) => completeInTx(tx, ctx, { id, leaseToken, result }, t)))
+    );
 }
 
 /** Whether the attempt staged a conclusion other than this request under its lease. */

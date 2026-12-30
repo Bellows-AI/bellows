@@ -82,14 +82,21 @@ async function stopRun(
     // first asker is the actor that survives. Under the row's lock, an expired attempt that staged its
     // conclusion is committed first, its Stop stamped with it: the verdict stands, and
     // the row the statement then finds terminal answers the conflict below with the committed status.
-    const tally = createTally();
-    const rows = await onTarget(sql, { orgId, id, claim: callerClaim, holdTarget: true }, async (tx) => {
+    // A try rolled back on a busy row has recorded outcomes of its own: each try gets a tally, and only the one that
+    // committed is reported.
+    const { rows, tally } = await onTarget(sql, { orgId, id, claim: callerClaim, holdTarget: true }, async (tx) => {
+        const tally = createTally();
         await commitStagedForStop(ctx, tx, { id, stoppedBy }, tally);
         const where = below ? tx`id = ${id} and cancel_requested_at is null` : tx`id = ${id}`;
         const stopped = await stopRows(tx, { orgId, wallTick, stoppedBy, where });
+        const settledNow = stopped[0] !== undefined && stopped[0].cancel_requested_at === null;
+        // A settled stop ends the thread's turn: its PR waits have nothing left to fold for. Cancelled here, in the
+        // transaction that stops, with the thread's root held: a follow-up that lands after the commit opens a wait
+        // of its own, which a cancel made after the commit would take with it.
+        if (stopped[0] && settledNow && prs) await prs.cancelWaitsForRoot(stopped[0].root_job_id, 'task stopped', tx);
         // The fence is written under the locks above, in the transaction that stops the run, and only when it did.
         if (stopped[0] && !below) await recordStopFence(tx, { orgId, rootJobId: stopped[0].root_job_id, stoppedBy });
-        return stopped;
+        return { rows: stopped, tally };
     });
     tally.report(ctx.metrics);
     const row = rows[0];
@@ -104,11 +111,6 @@ async function stopRun(
     // The caller's reviews go with it: a Stop reaches every separate run it started.
     await stopReviewsOf(sql, { orgId, wallTick, stoppedBy }, [id]);
     if (row.cancel_requested_at === null) {
-        // A settled stop ends the thread's turn: its PR waits have nothing left to
-        // fold for — the session a follow-up continues from starts its own wait cycle.
-        if (prs) {
-            await prs.cancelWaitsForRoot(row.root_job_id, 'task stopped');
-        }
         // A merge-marked thread whose last moving member just stopped is closed by that stop:
         // done stamp, reclaim — the shared conditional settle, a no-op on any
         // thread the closure never marked.

@@ -169,7 +169,11 @@ export async function threadRests(
 /** A busy row (`55P03`): the insert of a derived run waits for the next pass, never reads it as "not covered". */
 export const isBusy = (e: unknown): boolean => (e as { code?: unknown }).code === LOCK_NOT_AVAILABLE;
 
-/** `sql.begin`, run again while a row it needs `nowait` is busy (`retryOnBusy`). */
+/**
+ * `sql.begin`, run again while a row it needs `nowait` is busy (`retryOnBusy`). A try rolled back on a busy row keeps
+ * nothing: state the work collects outside the transaction (an outcome tally, ids, notices) is built inside it and
+ * returned, so only the try that committed is reported.
+ */
 export function beginRetrying<T>(sql: Sql, work: (tx: TransactionSql) => Promise<T>): Promise<T> {
     return retryOnBusy(() => sql.begin(work) as Promise<T>);
 }

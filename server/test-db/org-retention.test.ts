@@ -274,6 +274,22 @@ describe.skipIf(!enabled)('a task and everything below it', () => {
         expect(await objectsUnder(org)).toEqual([]);
     });
 
+    it('keeps a stopped coordinator and its open fence while a task below it runs', async () => {
+        await settle(org, 7);
+        const top = await thread(org, 30 * DAY, { status: 'stopped' });
+        const child = await childOf(org, top, 30 * DAY, {
+            status: 'running',
+            createdMinutesAgo: 30 * DAY,
+            startedMinutesAgo: 30 * DAY,
+        });
+        await db.sql`insert into task_stop (org_id, root_job_id, stopped_at) values (${org}, ${top}, now())`;
+
+        await pass();
+
+        for (const id of [top, child]) expect(await present(id)).toBe(true);
+        expect(await db.sql`select 1 from task_stop where org_id = ${org} and root_job_id = ${top}`).toHaveLength(1);
+    });
+
     it('keeps all of them while one below runs, waits, or is inside the window', async () => {
         await settle(org, 7);
         const shapes: CraftShape[] = [

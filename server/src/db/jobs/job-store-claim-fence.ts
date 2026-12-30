@@ -42,6 +42,12 @@ export async function settleCancelledContinuation(
  * execution is recorded, so a follow-up whose transaction began before the stop and committed after the cascade had
  * looked is caught too. The attempt is handed back: a settle here is not a failed try. A read that fails throws, and
  * the claim rolls back to be tried again. True when the row was settled and the claim must move to the next candidate.
+ *
+ * The roots above are NOT held until the claim commits, on purpose: every claim would then lock the roots of its
+ * coordinator, and the children of one busy coordinator would wait for each other. It is not needed. A claim that read
+ * "not stopped" and commits just after the stop is the same as one that came just before it: the run is covered, the
+ * fence stays open until no covered run is left, and the cascade stops it while it runs (pinned by
+ * `server/test-db/job-store.caller-claim.test.ts`).
  */
 async function settleCoveredRun(
     ctx: JobStoreContext,

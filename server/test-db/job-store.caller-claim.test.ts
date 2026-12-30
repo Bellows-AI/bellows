@@ -14,6 +14,7 @@ import { titleMethods } from '../src/db/jobs/job-store-title.js';
 import { workerMethods } from '../src/db/jobs/job-store-worker.js';
 import { waitAdvisoryXactLock } from '../src/db/pool.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
+import { createStopCascadeStore } from '../src/orchestration/stop-cascade.js';
 import { craftJob, expireLease } from './fixtures-jobs.js';
 import { useTestDb } from './harness.js';
 import { jobSlices } from './job-slices.js';
@@ -467,6 +468,48 @@ describe.skipIf(!enabled)('a task caller’s write holds its own claim — datab
         it('claims a run started after the stop', async () => {
             const { child } = await below({}, 'after');
             expect(await store.claim('worker', 60)).toMatchObject({ id: child });
+        });
+
+        // The claim does not hold the roots above until it commits, on purpose: children of one busy coordinator
+        // would wait for each other on every claim. A claim that read "not stopped" and commits just after the stop is
+        // the same as one that came just before it: the run is covered, the fence stays open until no covered run is
+        // left, and the cascade stops it while it runs.
+        it('stops a run claimed while the stop committed between the check and the commit of the claim', async () => {
+            const author = { sql: db.sql, org: ORG, author: USER.id };
+            const top = await craftJob(author, { status: 'running', lease: 'live' });
+            const child = await craftJob(author, {});
+            await db.sql`
+                update job set orchestrator_root_job_id = ${top}, session_id = 'race-session'
+                where org_id = ${ORG} and id = ${child}`;
+            // The claim waits on this owner row after its check, in the step that records the execution.
+            const blocker = await holding(
+                db.sql,
+                (tx) => tx`insert into telemetry_session_owner (session_id, org_id) values ('race-session', ${ORG})`
+            );
+            const claiming = store.claim('worker', 60);
+            await untilBlocked(db.sql);
+            await store.stop(top, USER.id);
+            await blocker.release();
+            expect(await claiming).toMatchObject({ id: child });
+
+            const fence = async () =>
+                (
+                    await db.sql<{ cascaded_at: Date | null }[]>`
+                        select cascaded_at from task_stop where org_id = ${ORG} and root_job_id = ${top}`
+                )[0]!.cascaded_at;
+            expect(await fence()).toBeNull();
+            const cascade = createStopCascadeStore({
+                sql: db.sql,
+                orgId: ORG,
+                stopBelow: (id, by) => store.stopBelow(id, by),
+            });
+            await cascade.run();
+
+            expect((await claimStatusOf(child))?.status).toBe('running');
+            const [row] = await db.sql<{ cancel_requested_at: Date | null }[]>`
+                select cancel_requested_at from job where org_id = ${ORG} and id = ${child}`;
+            expect(row!.cancel_requested_at).not.toBeNull();
+            expect(await fence()).not.toBeNull();
         });
     });
 

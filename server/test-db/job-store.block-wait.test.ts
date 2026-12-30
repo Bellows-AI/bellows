@@ -959,4 +959,35 @@ describe.skipIf(!enabled)('durable block waits — below a stopped task', () => 
         expect(await roundRows(root)).toEqual([]);
         expect(await prs.waitOf(root)).toBeNull();
     });
+
+    it('reports one outcome when the verdict is tried again after a busy root above', async () => {
+        const settled: string[] = [];
+        const metered = jobStoreOf({
+            sql,
+            orgId: ORG,
+            prs,
+            // Every other observation is a no-op; only the settled outcomes are kept.
+            metrics: new Proxy(
+                { settled: (outcome: string) => void settled.push(outcome) },
+                { get: (target, key) => (target as Record<PropertyKey, unknown>)[key] ?? (() => undefined) }
+            ) as never,
+        });
+        const root = await queueWaitingThread('stop-tally');
+        const claim = (await metered.claim(WORKER, 60)) as Claim;
+        const top = (await mustCreate(store.create('the top', null, { repo: null, executor: null }))).id;
+        await linkBelow(sql, ORG, root, top);
+        const stopping = await uncommittedStop(sql, ORG, top);
+
+        const completing = metered.complete(claim.id, claim.leaseToken, {
+            status: 'succeeded',
+            exitCode: 0,
+            output: 'ok',
+        });
+        // The first try meets the busy root and rolls back; the stop lands before the last one.
+        await new Promise((resolve) => setTimeout(resolve, 80));
+        await stopping.commit();
+        await completing;
+
+        expect(settled).toEqual(['succeeded']);
+    });
 });
