@@ -30,15 +30,26 @@ const showRule = (rule) =>
         .map((name) => `${name.replace('_', ' ')} ${either(rule[name])}`)
         .join(', ')}`;
 
-/** Whether some input meets both conditions. */
-const overlap = (a, b) =>
-    Object.entries(a).every(([input, value]) => !(input in b) || list(value).some((v) => list(b[input]).includes(v)));
+/** Whether some input that no assumption excludes meets all the conditions. */
+function permitted(contract, ...conditions) {
+    const excluded = contract.assumptions.flatMap(({ excludes }) => (excludes === undefined ? [] : [excludes]));
+    const read = new Set([...conditions, ...excluded].flatMap(Object.keys));
+    const allows = (when, input) => Object.entries(when).every(([id, value]) => list(value).includes(input[id]));
+    const search = ([id, ...rest], input) => {
+        if (id === undefined) return !excluded.some((when) => allows(when, input));
+        const values = contract.inputs.find((entry) => entry.id === id).values ?? [true, false];
+        return values
+            .filter((value) => conditions.every((when) => !(id in when) || list(when[id]).includes(value)))
+            .some((value) => search(rest, { ...input, [id]: value }));
+    };
+    return search([...read], {});
+}
 
 /** The rules a row goes against: it allows what one forbids, or something else than what one demands. */
 export function againstOf(contract, row) {
     const mine = contract.actions.filter(({ by }) => by === row.by).map(({ id }) => id);
     return contract.guarantees
-        .filter((rule) => overlap(rule.when, row.when))
+        .filter((rule) => permitted(contract, rule.when, row.when))
         .filter((rule) => {
             const must = list(rule.must).filter((id) => mine.includes(id));
             const strays = must.length > 0 && list(row.then).some((id) => !must.includes(id));
@@ -60,7 +71,7 @@ export function examplesOf(contract) {
             allowed: takes.filter((row) => !undecided(row)),
             forbidden: guarantees
                 .filter((rule) => list(rule.must_not).includes(id))
-                .map((rule) => ({ rule, rows: rows.filter((row) => overlap(rule.when, row.when)) })),
+                .map((rule) => ({ rule, rows: rows.filter((row) => permitted(contract, rule.when, row.when)) })),
             undecided: [...takes.filter(undecided), ...guarantees.filter((rule) => rule.open && names(rule, id))],
         };
     });
@@ -228,7 +239,7 @@ export function sheetOf(contract, spans, before) {
     const questions = contract.unknowns.flatMap(({ id, question, today: now, options, decided }) => [
         `- **${id}** ${line(question)} ${decided ? `Decided: ${line(decided)}` : 'NOT DECIDED.'}`,
         `  - when it was asked: ${line(now)}`,
-        ...options.map((option) => `  - option: ${line(option)}`),
+        ...list(options).map((option) => `  - option: ${line(option)}`),
     ]);
     section('Questions', questions);
     const changes = (item) => (item.changes === undefined ? '' : ` Changes ${list(item.changes).join(', ')}.`);

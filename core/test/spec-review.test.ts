@@ -115,6 +115,26 @@ describe('the review sheet', () => {
         expect(text).toContain('folder.use = busy or unknown. AGAINST R1');
     });
 
+    it('reports no clash over a case an assumption rules out', () => {
+        const row = edited(
+            '{ folder.use: free, folder.pinned: false }',
+            '{ folder.use: [free, busy], folder.pinned: false }'
+        );
+        expect(sheet(row)).toContain('- D1 goes against R1');
+        const never = '    statement: Only the cleaner removes folders.\n';
+        const text = sheet(edited(never, `${never}    excludes: { folder.use: busy }\n`, row));
+        expect(text).not.toContain('goes against');
+        expect(text).not.toContain('AGAINST');
+    });
+
+    it('takes a question with one option', () => {
+        const one = edited(
+            'options:\n      - Remove it, as today.\n      - Keep it until it is unpinned.',
+            'options: Keep it.'
+        );
+        expect(sheet(one)).toContain('  - option: Keep it.');
+    });
+
     it('flags what is assumed, undecided, unread, without a scenario or without a guarantee', () => {
         const flags = (text: string) => sheet(text).split('## Cases')[0];
         expect(flags(DRAFT)).toContain('- A1 is assumed, with no source: Only the cleaner');

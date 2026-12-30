@@ -76,6 +76,22 @@
         "plugins/dev-toolkit/",
         "scripts/"
     ],
+    "core/test/spec-review.test.ts": [
+        "AGENTS.md",
+        "core/test/fixtures/spec-review/",
+        "docs/api.md",
+        "docs/gateway.md",
+        "docs/mcp.md",
+        "docs/workspace.md",
+        "driver/src/k8s/k8s-task-volume.ts",
+        "driver/src/reaper.ts",
+        "scripts/",
+        "server/src/auth/task-caller.ts",
+        "server/src/db/jobs/job-store-orchestration.ts",
+        "server/src/db/jobs/job-store-thread-refusal.ts",
+        "server/src/gateway/routes/bellows.ts",
+        "specs/"
+    ],
     "core/test/spec-solve.test.ts": [
         "AGENTS.md",
         "core/package.json",
