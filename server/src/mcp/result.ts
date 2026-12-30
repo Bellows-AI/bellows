@@ -38,6 +38,10 @@ export interface RefusedBudget {
 
 const issueText = (issue: RefusalIssue): string => `${issue.path || '(body)'}: ${issue.message}`;
 
+/** The budget as a sentence, so a client that reads only text learns the limit and the branch to look at. */
+const budgetTextOf = ({ limit, max, used, branch }: RefusedBudget): string =>
+    `(${limit}: ${used} of ${max} used${branch === undefined ? '' : `; branch ${branch.taskId} used ${branch.used}`})`;
+
 /** Past this many issues the text counts the rest; `structuredContent` keeps the whole bounded list. */
 const TEXT_ISSUES = 3;
 
@@ -74,7 +78,10 @@ export const refusal = (
             ...(status === undefined ? {} : { status }),
             ...(issues.length === 0 ? {} : { issues }),
         },
-        issues.length === 0 ? `${code}: ${message}` : `${code}: ${message} (${issuesTextOf(issues)})`
+        [
+            issues.length === 0 ? `${code}: ${message}` : `${code}: ${message} (${issuesTextOf(issues)})`,
+            ...(budget === undefined ? [] : [budgetTextOf(budget)]),
+        ].join(' ')
     );
 
 /** No verdict: the board did not answer, or answered something that cannot be trusted. Never success, never failure. */

@@ -77,6 +77,13 @@ describe('mapping a bridge outcome to a tool result', () => {
             used: 900,
             branch: { taskId, used: 700 },
         });
+        const text = (
+            map(respond(409, { ...body, used: 900, branch: { taskId, used: 700 } })).result.content as {
+                text: string;
+            }[]
+        )[0]!.text;
+        expect(text).toContain('tokens: 900 of 1000 used');
+        expect(text).toContain(`${taskId} used 700`);
         expect(budgetOf({ used: 900, branch: { taskId: '<script>', used: 700 } })).toEqual({
             limit: 'tokens',
             max: 1000,

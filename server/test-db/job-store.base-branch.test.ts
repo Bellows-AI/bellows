@@ -275,6 +275,16 @@ describe.skipIf(!enabled)('orchestration — database', () => {
         expect(await store.treeBudget(randomUUID(), null)).toBeNull();
     });
 
+    it('counts the parent links as the claim does: 32 above the caller pass, 33 do not', async () => {
+        const store = storeWith(40, 10, 1000);
+        let tip = (await make(store)).id;
+        for (let link = 1; link <= 32; link += 1) tip = (await make(store, tip)).id;
+        // The tip has 32 parent links above it, the most `holdRootsAbove` confirms.
+        const last = (await make(store, tip)).id;
+        expect(await parentOf(db.sql, last)).toBe(tip);
+        await expect(make(store, last)).rejects.toMatchObject({ name: 'CallerClaimError', retryable: true });
+    });
+
     it('a repeat with the same key at the cap answers the first task', async () => {
         const store = storeWith(1, 10, 1);
         const top = (await make(store)).id;

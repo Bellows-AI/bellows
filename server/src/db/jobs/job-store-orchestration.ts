@@ -78,18 +78,19 @@ export class ParentExpiringError extends Error {
     }
 }
 
-/** Longest chain of parent links `topRootOf` walks, as `holdRootsAbove` (caller-claim.ts) does. */
+/** Most parent links `topRootOf` follows, counted as `holdRootsAbove` (caller-claim.ts) counts them: links, not rows. */
 const ANCESTOR_LIMIT = 32;
 
 /**
  * The topmost root above `rootId` (itself when nothing starts it). Every link is confirmed: a missing row, or a chain
- * past `ANCESTOR_LIMIT`, throws a retryable `CallerClaimError`; it is never "this is the top". A task caller holds
+ * past `ANCESTOR_LIMIT` links, throws a retryable `CallerClaimError`; it is never "this is the top". A task caller holds
  * the roots above it `for share` (`holdCallerClaim`), so the answer cannot change under the create.
  */
 async function topRootOf(tx: Sql | TransactionSql, orgId: string, rootId: string): Promise<string> {
     let top = rootId;
+    // `walked` is the links followed so far; the row at the top of ANCESTOR_LIMIT links is still read.
     for (let walked = 0; ; walked += 1) {
-        if (walked === ANCESTOR_LIMIT) throw new CallerClaimError(true);
+        if (walked > ANCESTOR_LIMIT) throw new CallerClaimError(true);
         const rows = await tx<{ link: string | null }[]>`
             select orchestrator_root_job_id as link from job where org_id = ${orgId} and id = ${top}
         `.catch((e: unknown) => {
@@ -104,7 +105,8 @@ async function topRootOf(tx: Sql | TransactionSql, orgId: string, rootId: string
 }
 
 /**
- * Refuses a child of `parentRootId` past a cap, in the create transaction and after the idempotent replay check.
+ * Refuses a child of `parentRootId` past either cap, in the create transaction and after the idempotent replay check.
+ * The tree-wide descendants cap (`maxDescendants`) is checked beside them, under the tree's lock.
  * Lock order: the tree's lock (its topmost root), then the parent's. The parent's serializes concurrent creates of one
  * parent so two cannot both pass the children count; the tree's does the same for the threads below the top, which
  * two parents of one tree share. A parent whose thread is stamped for expiry (`org-retention.ts`) refuses with
