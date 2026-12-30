@@ -5,7 +5,9 @@ import { startIntervalLoop } from '../interval-loop.js';
 import { removingVersionsInTx } from './artifact-grant-store.js';
 import { recordAudit } from './audit-log.js';
 import { lockThreadInTx } from './connection-bindings.js';
+import { CallerClaimError, holdRootsAbove, isBusy } from './jobs/caller-claim.js';
 import { terminalFragment } from './jobs/job-store-sql-fragments.js';
+import { archiveAskedOf } from './jobs/task-archive-fence.js';
 import { removeLockedThreadInTx } from './jobs/job-store-thread-actions.js';
 import { OBJECT_WRITE_DRAIN_MS } from './object-write-fence.js';
 import { REQUEST_ROLE } from './org-sql.js';
@@ -114,7 +116,8 @@ const leaseSecs = (deps: OrgRetentionDeps) => (deps.passMs ?? RETENTION_PASS_MS)
 /**
  * The thread `root` is settled before `cutoff`: every member and every review of one is terminal and finished before
  * it, and no workflow wait of the root is pending. Suspended-interrupted runs are queued again, never terminal.
- * An archived thread is never settled: archiving keeps the thread, its runs and its objects.
+ * An archived thread is never settled: archiving keeps the thread, its runs and its objects. A thread an archive above
+ * has not reached yet is kept by `notArchiveAsked`, where a unit is judged.
  */
 function settledBefore(sql: Sql | TransactionSql, orgId: string, root: Fragment, cutoff: Fragment): Fragment {
     return sql`(
@@ -131,6 +134,35 @@ function settledBefore(sql: Sql | TransactionSql, orgId: string, root: Fragment,
             select 1 from workflow_wait w where w.org_id = ${orgId} and w.root_job_id = ${root}
               and w.completed_at is null and w.cancelled_at is null)
     )`;
+}
+
+/**
+ * No archive above is asked of the thread `root` (`archiveAsked`, 207): an archive that is recorded and has not reached
+ * the task yet keeps it, or it would expire between the archive above and its own. A unit is JUDGED with it (the
+ * candidates, `stampSubtree`, `unitSettled`) and not by `settledBefore`: `lockUnitThreads` asks that after objects are
+ * deleted, and a unit whose deletion has begun may only be finished.
+ */
+function notArchiveAsked(sql: Sql | TransactionSql, orgId: string, root: Fragment): Fragment {
+    return sql`not exists (
+        select 1 from job x
+        where x.org_id = ${orgId} and x.id = ${root} and x.root_job_id = x.id and ${archiveAskedOf(sql, 'x')} = 'archive')`;
+}
+
+/**
+ * The roots above each of `roots` that still exist, held `for share nowait`: an archive being written there is a busy
+ * root, thrown raw. A root already gone (a unit whose rows were deleted before its stamp was marked) has nothing above.
+ */
+async function holdAbove(tx: TransactionSql, orgId: string, roots: readonly string[]): Promise<void> {
+    const present = await tx<{ id: string }[]>`
+        select id from job where org_id = ${orgId} and id = any(${roots as string[]}::uuid[]) and root_job_id = id
+        order by id
+    `;
+    for (const { id } of present) await holdRootsAbove(tx, orgId, id);
+}
+
+/** A busy root, or a chain above that could not be confirmed: not now. Anything else is a failure. */
+function notNow(e: unknown): boolean {
+    return isBusy(e) || e instanceof CallerClaimError;
 }
 
 /** Locks the given thread roots (ascending), then each thread's advisory lock; the ids that are still roots. */
@@ -256,6 +288,7 @@ async function stampEligible(pass: OrgPass, days: number): Promise<void> {
         where r.org_id = ${orgId} and r.root_job_id = r.id and r.review_of is null and r.created_at < ${cutoff}
           and not exists (select 1 from thread_expiry e where e.org_id = r.org_id and e.root_job_id = r.id)
           and ${settledBefore(sql, orgId, sql`r.id`, cutoff)}
+          and ${notArchiveAsked(sql, orgId, sql`r.id`)}
           and not exists (
               with recursive below (id) as (
                   select j.id from job j
@@ -267,12 +300,19 @@ async function stampEligible(pass: OrgPass, days: number): Promise<void> {
               select 1 from below b
               where exists (select 1 from thread_expiry e where e.org_id = ${orgId} and e.root_job_id = b.id)
                  or not ${settledBefore(sql, orgId, sql`b.id`, cutoff)}
+                 or not ${notArchiveAsked(sql, orgId, sql`b.id`)}
           )
         order by r.created_at, r.id limit ${bound}
     `;
     for (const { id } of roots) {
         if (pass.expired()) return;
-        const stamped = await fencedStep(pass, (ftx, window) => stampSubtree(ftx, orgId, id, window.cutoff));
+        // A busy root above means an archive is being written there: not now, the next pass asks again.
+        const stamped = await fencedStep(pass, (ftx, window) => stampSubtree(ftx, orgId, id, window.cutoff)).catch(
+            (e: unknown) => {
+                if (notNow(e)) return false;
+                throw e;
+            }
+        );
         if (stamped) counts.stamped += 1;
     }
 }
@@ -299,13 +339,17 @@ async function subtreeOf(tx: TransactionSql, orgId: string, top: string): Promis
  * carry a stamp of another unit: that one is finished first. Every root of the unit gets the unit `thread:<top>`.
  */
 async function stampSubtree(ftx: FencedTx, orgId: string, top: string, cutoff: Fragment): Promise<boolean> {
+    // The roots above the unit first: an archive written there and not committed would be missed by the judgement below.
+    await holdAbove(ftx, orgId, [top]);
     const listed = await subtreeOf(ftx, orgId, top);
     const locked = await lockStampedRoots(ftx, orgId, listed);
     if (locked.length !== listed.length) return false;
     const again = await subtreeOf(ftx, orgId, top);
     if (again.length !== listed.length || again.some((id, at) => id !== listed[at])) return false;
     const [judged] = await ftx<{ n: number; ok: boolean | null }[]>`
-        select count(*)::int as n, bool_and(${settledBefore(ftx, orgId, ftx`r.id`, cutoff)}) as ok
+        select count(*)::int as n,
+               bool_and(${settledBefore(ftx, orgId, ftx`r.id`, cutoff)}
+                        and ${notArchiveAsked(ftx, orgId, ftx`r.id`)}) as ok
         from job r where r.org_id = ${orgId} and r.id = any(${listed}::uuid[])
     `;
     if (judged?.n !== listed.length || judged.ok !== true) return false;
@@ -412,7 +456,8 @@ async function expireObjects(pass: OrgPass, unit: Unit, jobIds: readonly string[
  */
 async function unitSettled(sql: Sql | TransactionSql, orgId: string, unit: Unit, cutoff: Fragment): Promise<boolean> {
     const [row] = await sql<{ n: number | null; ok: boolean | null }[]>`
-        select count(*)::int as n, bool_and(${settledBefore(sql, orgId, sql`r.id`, cutoff)}) as ok
+        select count(*)::int as n,
+               bool_and(${settledBefore(sql, orgId, sql`r.id`, cutoff)} and ${notArchiveAsked(sql, orgId, sql`r.id`)}) as ok
         from job r where r.org_id = ${orgId} and r.id = any(${unit.roots}::uuid[]) and r.review_of is null
     `;
     if (typeof row?.n !== 'number') throw new Error('unconfirmed unit read');
@@ -436,9 +481,12 @@ async function unitSettled(sql: Sql | TransactionSql, orgId: string, unit: Unit,
  * The deletion start, a fenced step: the unit re-checked against the window derived there; only then is `deleting_at`
  * written, before any secret or object is touched. `'revive'` when the window no longer covers the unit.
  */
-async function beginDeletion(pass: OrgPass, unit: Unit): Promise<'revive' | null> {
+async function beginDeletion(pass: OrgPass, unit: Unit): Promise<'revive' | 'later' | null> {
     const { orgId } = pass;
     return fencedStep(pass, async (ftx, window) => {
+        // The roots above the unit are held from the fresh judgement to the mark: an archive that commits between the two
+        // is a busy root, and the deletion is put off to the next pass.
+        await holdAbove(ftx, orgId, unit.roots);
         if (window.days === null || !(await unitSettled(ftx, orgId, unit, window.cutoff))) return 'revive';
         await ftx`update thread_expiry set deleting_at = now() where org_id = ${orgId} and unit = ${unit.unit}`;
         return null;
@@ -591,7 +639,12 @@ async function expireUnit(pass: OrgPass, unit: Unit, days: number | null): Promi
         // An upgrade (or an unlimited window) lifts the stamp before anything is deleted: the window covers it again.
         if (days === null || !(await unitSettled(sql, pass.orgId, unit, cutoffOf(sql, days)))) return 'revive';
         if (!unit.drained) return 'writes-draining';
-        if ((await beginDeletion(pass, unit)) === 'revive') return 'revive';
+        const begun = await beginDeletion(pass, unit).catch((e: unknown) => {
+            if (notNow(e)) return 'later' as const;
+            throw e;
+        });
+        if (begun === 'revive') return 'revive';
+        if (begun === 'later') return 'writes-draining';
     }
     const jobIds = await unitJobIds(sql, pass.orgId, unit.roots);
     return (
