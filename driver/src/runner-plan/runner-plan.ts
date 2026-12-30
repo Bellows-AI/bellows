@@ -17,6 +17,8 @@ import { agentPrompt } from '../continuation.js';
 import { OPENCODE } from '../executors.js';
 import {
     BELLOWS_MCP_URL,
+    CLAUDE_RELAY_KEY_REF,
+    RELAY_KEY_HEADER,
     claudeSystemPromptArgs,
     claudeTurnContextEnv,
     opencodeAgentArgs,
@@ -251,7 +253,18 @@ function claudePlan(
         ...claudeHiddenArgs(job),
         ...(job.repo
             ? []
-            : ['--mcp-config', JSON.stringify({ mcpServers: { bellows: { type: 'http', url: BELLOWS_MCP_URL } } })]),
+            : [
+                  '--mcp-config',
+                  JSON.stringify({
+                      mcpServers: {
+                          bellows: {
+                              type: 'http',
+                              url: BELLOWS_MCP_URL,
+                              headers: { [RELAY_KEY_HEADER]: CLAUDE_RELAY_KEY_REF },
+                          },
+                      },
+                  }),
+              ]),
     ];
     // Auto mode is pinned on the command line as well as in managed settings: a resumed session
     // otherwise restores the mode it recorded, and default mode denies every unlisted command.

@@ -689,5 +689,15 @@ check_subtask_source opencode opencode
 # shellcheck source=../tool-isolation-checks.sh
 . "$HERE/../tool-isolation-checks.sh"
 
+# The model relay refuses a caller that does not hold the run's key (a declared reviewer shares this loopback).
+relay_got="$(docker run --rm --entrypoint sh "$IMAGE" -c 'BELLOWS_RELAY_KEY=probe-key node /usr/local/bin/model-relay.cjs >/dev/null 2>&1 & sleep 1; node -e "
+const req = (headers) => fetch('http://127.0.0.1:18788/bellows/mcp', { method: 'POST', headers }).then((r) => r.status);
+(async () => console.log('without=' + (await req({})) + ' wrong=' + (await req({ 'x-bellows-relay-key': 'other' }))))();
+"' 2>&1)"
+case "$relay_got" in
+*'without=403 wrong=403'*) ok 'the relay refuses a caller without the key' ;;
+*) bad 'the relay refuses a caller without the key' "$relay_got" ;;
+esac
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

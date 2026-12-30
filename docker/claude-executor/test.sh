@@ -547,5 +547,13 @@ iso_check 'a repo skill linking to /proc/self/environ yields no copy and no secr
      find /tmp/.factory-repo-skills -mindepth 1 -maxdepth 1 -name "probe-leak*" | wc -l; grep -rl top-secret-probe /tmp/.factory-repo-skills /home/node/.claude 2>/dev/null || echo none'
 rm -rf "$leak_ws"
 
+# The model relay refuses a caller that does not hold the run's key (a declared reviewer shares this loopback); the key
+# itself is checked by driver/test/model-relay.test.ts, which cannot start the image's CLI.
+check 'the relay refuses a caller without the key' 'without=403 wrong=403' \
+    docker run --rm --entrypoint sh "$IMAGE" -c 'BELLOWS_RELAY_KEY=probe-key node /usr/local/bin/model-relay.cjs >/dev/null 2>&1 & sleep 1; node -e "
+const req = (headers) => fetch('http://127.0.0.1:18788/bellows/mcp', { method: 'POST', headers }).then((r) => r.status);
+(async () => console.log('without=' + (await req({})) + ' wrong=' + (await req({ 'x-bellows-relay-key': 'other' }))))();
+"'
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [[ "$fail" -eq 0 ]]

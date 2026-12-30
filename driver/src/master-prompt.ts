@@ -96,7 +96,42 @@ function withoutReservedAgent(value: unknown): Record<string, unknown> {
 /** The bellows MCP server a repository-free claim names: the loopback relay (docker/executor-common/model-relay.cjs) on review-gateway.ts's RELAY_PORT. */
 export const BELLOWS_MCP_URL = 'http://127.0.0.1:18788/bellows/mcp';
 
+/** The loopback form the board writes for a routed provider (`modelRouteBaseUrl` of core/src/gateway-model-route.ts); a test pins the copy. */
+export const RELAY_ROUTED_PREFIX = 'http://127.0.0.1:18788/openai/';
+/** The relay's per-container key: the header every call carries and the variable the entrypoint sets (docker/executor-common/model-relay.cjs pins the same two). */
+export const RELAY_KEY_HEADER = 'x-bellows-relay-key';
+export const RELAY_KEY_ENV = 'BELLOWS_RELAY_KEY';
+/** The header as each CLI's own config spells a reference to the variable, so the value never sits in a config. */
+export const CLAUDE_RELAY_KEY_REF = `\${${RELAY_KEY_ENV}}`;
+export const OPENCODE_RELAY_KEY_REF = `{env:${RELAY_KEY_ENV}}`;
+
 const isObject = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
+
+/** The provider blocks routed through the relay carry its key as a header, a reference to the variable; others stay as they are. */
+function withRelayKey(providers: Record<string, unknown>): Record<string, unknown> {
+    const out: Record<string, unknown> = {};
+    for (const [id, block] of Object.entries(providers)) {
+        const options = isObject(block) ? block.options : undefined;
+        const routed =
+            isObject(block) &&
+            isObject(options) &&
+            typeof options.baseURL === 'string' &&
+            options.baseURL.startsWith(RELAY_ROUTED_PREFIX);
+        out[id] = routed
+            ? {
+                  ...block,
+                  options: {
+                      ...options,
+                      headers: {
+                          ...(isObject(options.headers) ? options.headers : {}),
+                          [RELAY_KEY_HEADER]: OPENCODE_RELAY_KEY_REF,
+                      },
+                  },
+              }
+            : block;
+    }
+    return out;
+}
 
 /**
  * Merges the reserved `factory` primary agent into whatever `OPENCODE_CONFIG_CONTENT` the claim
@@ -139,9 +174,15 @@ export function opencodeConfigContent(job: BoardJob, existing?: string): string 
     if (!job.repo) {
         merged.mcp = {
             ...(isObject(rest.mcp) ? rest.mcp : {}),
-            bellows: { type: 'remote', url: BELLOWS_MCP_URL, enabled: true },
+            bellows: {
+                type: 'remote',
+                url: BELLOWS_MCP_URL,
+                enabled: true,
+                headers: { [RELAY_KEY_HEADER]: OPENCODE_RELAY_KEY_REF },
+            },
         };
     }
+    if (isObject(merged.provider)) merged.provider = withRelayKey(merged.provider);
     if (mode !== undefined) merged.mode = withoutReservedAgent(mode);
     return JSON.stringify(merged);
 }

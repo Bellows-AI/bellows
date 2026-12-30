@@ -40,6 +40,9 @@ case "$*" in
     # The subtask's own prompt: a subtask that names a repository works in its read-only checkout, so its reader must look there.
     subtask_prompt='look at the files factory-stub-subtask-reader factory-stub-patient'
     if [ -n "$subtask_repo" ]; then subtask_prompt="$subtask_prompt factory-stub-subtask-checkout"; fi
+    # The relay refuses a call without its key (the image entrypoint makes a random one); the probes read it from the environment.
+    BELLOWS_RELAY_KEY=lane-relay-key
+    export BELLOWS_RELAY_KEY
     FACTORY_CONTROL_SOCKET="$FACTORY_CTL_OUT/control.sock" node /usr/local/bin/model-relay.cjs &
     subtask_relay=$!
     # The probe's call repeats within a bound while the relay comes up. The hold outlasts the lane's longest check, the loss
@@ -65,6 +68,9 @@ esac
 # wrote, retrying what a lost gateway looks like. A failed call fails the run; the relay is stopped on both paths.
 case "$*" in
 *factory-stub-opencode-gateway*)
+    # The relay refuses a call without its key (the image entrypoint makes a random one); the probes read it from the environment.
+    BELLOWS_RELAY_KEY=lane-relay-key
+    export BELLOWS_RELAY_KEY
     FACTORY_CONTROL_SOCKET="$FACTORY_CTL_OUT/control.sock" node /usr/local/bin/model-relay.cjs &
     relay_pid=$!
     echo "relay up in ${HOSTNAME:-stub}"
