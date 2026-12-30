@@ -14,6 +14,7 @@ import type { SecretIdentity } from '../src/secrets/secret-store.js';
 import { testSecretStore } from './env-secrets-harness.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
 import { craftJob, type CraftShape } from './fixtures-jobs.js';
+import { archiveAct, uncommittedArchive } from './fixtures-stop.js';
 import { useTestDb } from './harness.js';
 
 /**
@@ -787,5 +788,97 @@ describe.skipIf(!enabled)('the pass', () => {
         }
         expect(await present(old)).toBe(true);
         expect(lines).toEqual([expect.stringContaining('retention.refused')]);
+    });
+});
+
+describe.skipIf(!enabled)('a task below an archived one', () => {
+    /** A recent coordinator the person archives, and a settled task below it that is past the window. */
+    const archivedAbove = async (archive = true) => {
+        const top = await thread(org, HOUR);
+        const below = await childOf(org, top, 30 * DAY);
+        if (archive) await archiveAct(db.sql, org, top);
+        return { top, below };
+    };
+
+    it('a settled task below an archived one is kept before the archive reaches it', async () => {
+        await settle(org, 7);
+        const { top, below } = await archivedAbove();
+
+        await pass();
+
+        expect(await present(top)).toBe(true);
+        expect(await present(below)).toBe(true);
+        expect(await stamps()).toBe(0);
+    });
+
+    it('an archive after the stamp and before the deletion revives the unit', async () => {
+        await settle(org, 7);
+        const { top, below } = await archivedAbove(false);
+        await pass({ writeDrainMs: 60_000 });
+        expect(await stamps()).toBe(1);
+
+        await archiveAct(db.sql, org, top);
+        await pass({ writeDrainMs: 0 });
+
+        expect(await stamps()).toBe(0);
+        expect(await present(below)).toBe(true);
+    });
+
+    it('an archive after the deletion began: the unit is finished', async () => {
+        await settle(org, 7);
+        const { top, below } = await archivedAbove(false);
+        await db.sql`
+            insert into thread_expiry (org_id, root_job_id, unit, stamped_at, deleting_at)
+            values (${org}, ${below}, ${`thread:${below}`}, now() - interval '1 day', now() - interval '1 day')
+        `;
+
+        await archiveAct(db.sql, org, top);
+        await pass();
+
+        expect(await present(below)).toBe(false);
+        expect(await stamps()).toBe(0);
+    });
+
+    it('an archive that is not committed yet stamps nothing', async () => {
+        await settle(org, 7);
+        const { top, below } = await archivedAbove(false);
+        const archiving = await uncommittedArchive(db.sql, org, top);
+
+        await pass();
+        expect(await present(below)).toBe(true);
+        expect(await stamps()).toBe(0);
+
+        await archiving.commit();
+        await pass();
+        expect(await present(below)).toBe(true);
+        expect(await stamps()).toBe(0);
+    });
+
+    it('an archive that commits between the judgement and the deletion start deletes nothing', async () => {
+        await settle(org, 7);
+        const { top, below } = await archivedAbove(false);
+        await pass({ writeDrainMs: 60_000 });
+        expect(await stamps()).toBe(1);
+        const archiving = await uncommittedArchive(db.sql, org, top);
+
+        // The judgement reads no archive yet; the roots above are busy, so the mark is put off.
+        await pass({ writeDrainMs: 0 });
+        expect(await present(below)).toBe(true);
+        expect(await db.sql`select 1 from thread_expiry where deleting_at is not null`).toHaveLength(0);
+
+        await archiving.commit();
+        await pass({ writeDrainMs: 0 });
+        expect(await present(below)).toBe(true);
+        expect(await stamps()).toBe(0);
+    });
+
+    it('a task a person unarchived alone below an archived one still expires', async () => {
+        await settle(org, 7);
+        const { below } = await archivedAbove();
+        await archiveAct(db.sql, org, below, false);
+
+        await pass();
+
+        expect(await present(below)).toBe(false);
     });
 });

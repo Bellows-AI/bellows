@@ -176,6 +176,30 @@ async function raceWithClaim<W>(
     return { claimed: value(claimed), result: value(result) };
 }
 
+describe.skipIf(!enabled)('archive vs a verdict', () => {
+    it('an archive and a verdict at once both finish', async () => {
+        const root = await queued();
+        const lease = await mustClaim();
+        // The thread's root is held: the verdict takes its own row and waits for the root, the archive queues for the
+        // root first, so it holds the root when the row it needs is the verdict's.
+        const rootHeld = await holder(sql, (tx) => tx`select id from job where id = ${root} for no key update`);
+        const archive = writer.archiveThread(root, ALICE.id);
+        await waitForLockWait(sql, WRITER, Date.now() + DEADLINE_MS);
+        const verdict = jobStoreOf({ sql: claimPool, orgId: ORG }).complete(root, lease.leaseToken, succeeded);
+        await waitForLockWait(sql, CLAIMER, Date.now() + DEADLINE_MS);
+        rootHeld.release();
+        await rootHeld.done;
+
+        const [archived, completed] = await settledWithin([archive, verdict]);
+        expect(value(archived)).toMatchObject({ result: 'ok', rootJobId: root });
+        expect(value(completed)).toMatchObject({ result: 'ok' });
+        const row = await rowOf(root);
+        expect(['succeeded', 'stopped']).toContain(row.status);
+        const [archivedRow] = await sql<{ archived_at: Date | null }[]>`select archived_at from job where id = ${root}`;
+        expect(archivedRow!.archived_at).not.toBeNull();
+    });
+});
+
 describe.skipIf(!enabled)('claim vs thread writers', () => {
     it('L1: retry of a queued root the claim holds answers not_finished, without a deadlock', async () => {
         const root = await queued();

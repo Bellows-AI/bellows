@@ -22,7 +22,7 @@ import { captureLogs } from '../test/helpers-log.js';
 import { startFakeGitHub, type FakeGitHub } from '../test/fake-github-comments.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
 import { insertAgent, insertInvocation } from './fixtures-agent-replies.js';
-import { linkBelow, stopFence, uncommittedStop } from './fixtures-stop.js';
+import { archiveAct, linkBelow, stopFence, uncommittedStop } from './fixtures-stop.js';
 import { jobSlices } from './job-slices.js';
 import { useTestDb } from './harness.js';
 
@@ -664,6 +664,31 @@ describe.skipIf(!enabled)('orchestration wakes — database', () => {
         expect(await wakeRows(p)).toMatchObject([{ state: 'delivered', reason: null }]);
     });
 
+    it('a child started after the stop wakes the coordinator once it has stopped', async () => {
+        const p = await runningCoordinator();
+        const child = await create(p);
+        await stopWithCascade(p);
+        // A person follows up on the stopped child: a run the stop does not cover, ended while the coordinator still
+        // has its stop request.
+        const again = await jobs.createFollowUp(child, 'carry on', USER.id);
+        if (typeof again === 'string') throw new Error(again);
+        await settle(again.id, 'succeeded');
+
+        // The stop's own wake is dropped; the later one waits for the coordinator to end.
+        expect(await wakes.deliver(25)).toEqual({ delivered: 0, waiting: 1, dropped: 0 });
+        expect(await wakeRows(p)).toMatchObject([
+            { state: 'dropped', reason: 'task_stopped' },
+            { state: 'pending', reason: null },
+        ]);
+        expect(await followUpsOf(p)).toHaveLength(0);
+
+        const lease = (await sql<{ lease_token: string }[]>`select lease_token from job where id = ${p}`)[0]!;
+        await jobs.suspend(p, lease.lease_token);
+        expect(await wakes.deliver(25)).toEqual({ delivered: 1, waiting: 0, dropped: 0 });
+        expect(await followUpsOf(p)).toHaveLength(1);
+        expect(await wakes.deliver(25)).toEqual({ delivered: 0, waiting: 0, dropped: 0 });
+    });
+
     it('stopping only a child still wakes its coordinator', async () => {
         const { p, c } = await parentAndChild();
         await stopWithCascade(c);
@@ -713,6 +738,22 @@ describe.skipIf(!enabled)('orchestration wakes — database', () => {
         await stopping.commit();
         expect(await wakes.deliver(25)).toEqual({ delivered: 0, waiting: 0, dropped: 1 });
         expect(await wakeRows(mid)).toMatchObject([{ state: 'dropped', reason: 'task_stopped' }]);
+    });
+
+    it('a parent below an archived task is not woken', async () => {
+        const { top, mid, settledChild } = await belowTop();
+        await settledChild();
+        // The archive above is recorded and has not reached the parent: the wake waits, nothing is followed up.
+        await archiveAct(sql, ORG, top);
+
+        expect(await wakes.deliver(25)).toEqual({ delivered: 0, waiting: 1, dropped: 0 });
+        expect(await wakeRows(mid)).toMatchObject([{ state: 'pending', reason: null }]);
+        expect(await followUpsOf(mid)).toHaveLength(0);
+
+        // Once the archive reaches the parent (the stamp the cascade writes) the wake is dropped as archived.
+        await sql`update job set archived_at = now(), archived_from = ${top} where org_id = ${ORG} and root_job_id = ${mid}`;
+        expect(await wakes.deliver(25)).toEqual({ delivered: 0, waiting: 0, dropped: 1 });
+        expect(await wakeRows(mid)).toMatchObject([{ state: 'dropped', reason: 'task_archived' }]);
     });
 
     it('drops the wake of a coordinator a committed stop covers, though its child started after the stop', async () => {
@@ -771,6 +812,27 @@ describe.skipIf(!enabled)('orchestration wakes — database', () => {
 
         await wakes.deliver(1);
         expect((await wakeRows(p2))[0]!.state).toBe('delivered');
+    });
+
+    it('a parent whose root above is busy is marked tried, so it never holds the first place', async () => {
+        const { top, mid, settledChild } = await belowTop();
+        await settledChild();
+        await sql`
+            update orchestration_wake set created_at = now() - interval '1 minute'
+            where org_id = ${ORG} and parent_root_job_id = ${mid}
+        `;
+        const other = await create();
+        await settle(other, 'succeeded');
+        const child = await create(other);
+        await settle(child, 'succeeded');
+        const stopping = await uncommittedStop(sql, ORG, top);
+
+        await wakes.deliver(1);
+        expect((await wakeRows(mid))[0]!.tried_at).not.toBeNull();
+
+        await wakes.deliver(1);
+        expect((await wakeRows(other))[0]!.state).toBe('delivered');
+        await stopping.commit();
     });
 });
 

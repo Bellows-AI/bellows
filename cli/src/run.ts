@@ -39,6 +39,7 @@ import {
     renderJobDetail,
     renderJobLine,
     renderQuestions,
+    renderArchivePreview,
     renderArchived,
     renderReopened,
     renderRepos,
@@ -57,7 +58,7 @@ import {
  * A command never prints: it returns a `CommandResult`, and `run` alone decides how that is shown.
  * That is what keeps `--json` clean — one envelope on stdout, nothing on stderr, for success,
  * refusal, network failure, interruption and a command line that never parsed alike — except `--attach`,
- * whose upload progress goes to stderr as it happens. The outcome
+ * whose upload progress goes to stderr as it happens, and `job archive`, whose count goes there before it acts. The outcome
  * and exit-code vocabulary lives in `outcome.ts`.
  */
 
@@ -428,12 +429,19 @@ async function runDone(args: readonly string[], io: RunIo): Promise<CommandResul
     return ok(done, renderDone(done));
 }
 
-// Archive stops a running task first, as `job stop` does, and nothing is lost: unarchive brings it back.
+// Archive stops a running task first, as `job stop` does, archives everything below it, and nothing is lost: unarchive
+// brings it back. It says how many tasks go with it before the request: on stdout, on stderr with --json, which keeps
+// stdout to the one envelope. A count that could not be read is said so, and the archive goes on.
 const runArchiving =
     (verb: 'archive' | 'unarchive') =>
     async (args: readonly string[], io: RunIo): Promise<CommandResult> => {
-        const { id } = onlyId(args, verb);
-        const archived = await boardFor(io)[verb === 'archive' ? 'archiveJob' : 'unarchiveJob'](id);
+        const { id, values } = onlyId(args, verb);
+        const board = boardFor(io);
+        if (verb === 'archive') {
+            const preview = await board.archivePreview(id).catch(() => null);
+            (values.json === true ? io.stderr : io.stdout)(`${renderArchivePreview(preview)}\n`);
+        }
+        const archived = await board[verb === 'archive' ? 'archiveJob' : 'unarchiveJob'](id);
         return ok(archived, renderArchived(archived));
     };
 

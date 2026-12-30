@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { JobActionStore, StopBelowStore } from '../src/db/jobs/job-store-action-types.js';
+import type { ArchiveBelowStore, JobActionStore, StopBelowStore } from '../src/db/jobs/job-store-action-types.js';
 import type { JobAdmissionStore } from '../src/db/jobs/job-store-admission.js';
 import type { JobArtifactStore } from '../src/db/jobs/job-store-artifacts.js';
 import type { JobClaimStore } from '../src/db/jobs/job-store-claim.js';
@@ -33,6 +33,7 @@ import type { JobWorkerStore } from '../src/db/jobs/job-store-worker.js';
 type Slices =
     | JobActionStore
     | StopBelowStore
+    | ArchiveBelowStore
     | JobAdmissionStore
     | JobArtifactStore
     | JobClaimStore
@@ -70,6 +71,7 @@ type Alone<S> = Equal<keyof S & KeysOfEach<Exclude<Slices, S>>, never>;
 type Disjoint = [
     Expect<Alone<JobActionStore>>,
     Expect<Alone<StopBelowStore>>,
+    Expect<Alone<ArchiveBelowStore>>,
     Expect<Alone<AgentInvokeStore>>,
     Expect<Alone<AgentThreadStore>>,
     Expect<Alone<JobAdmissionStore>>,

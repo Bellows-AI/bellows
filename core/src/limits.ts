@@ -5,3 +5,10 @@
  * substituted prompt at the same number, so a thread never hands the driver what a create refuses.
  */
 export const COMMAND_LIMIT = 16_384;
+
+/**
+ * The longest chain of tasks that started tasks the board walks upward (the roots above a run). The configuration
+ * refuses an `ORCHESTRATION_MAX_DEPTH` above it at boot: a deeper create would pass the depth cap and then be refused
+ * for ever as retryable by the walk that holds the roots above (`holdRootsAbove`).
+ */
+export const ORCHESTRATION_ANCESTOR_LIMIT = 32;

@@ -14,6 +14,7 @@ import type { AppConfig } from './config.js';
 import type { PrFollower } from './pr-follower.js';
 import type { ConnectionGrants } from './db/connection-grants.js';
 import type { AskerCascadeStore } from './orchestration/asker-cascade.js';
+import type { ArchiveCascadeStore } from './orchestration/archive-cascade.js';
 import type { StopCascadeStore } from './orchestration/stop-cascade.js';
 import type { OrchestrationWakeStore } from './orchestration/wake-store.js';
 import type { OrgConnectionStore } from './db/org-connections.js';
@@ -130,6 +131,8 @@ export interface OrgRuntime {
     stopCascade?: StopCascadeStore | undefined;
     /** The end of a subtask with the run that asked for it (204); present with the other stores. */
     askerCascade?: AskerCascadeStore | undefined;
+    /** The archive of everything below an archived task (207); present with the other stores. */
+    archiveCascade?: ArchiveCascadeStore | undefined;
     /** The usage outbox and the pushed plan (094); present with the other stores, and only when COMMERCE_ENABLED. */
     commerce?: CommerceStore | undefined;
 }

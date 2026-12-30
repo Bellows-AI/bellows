@@ -214,7 +214,7 @@ describe.skipIf(!enabled)('agent thread links', () => {
         expect(await openKinds(root)).toEqual(['github_issue']);
         await store.archiveThread(root, null);
         expect(await openKinds(root)).toEqual([]);
-        await store.unarchiveThread(root);
+        await store.unarchiveThread(root, null);
         expect(await openKinds(root)).toEqual([]);
     });
 

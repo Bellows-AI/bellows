@@ -1,3 +1,4 @@
+import { ORCHESTRATION_ANCESTOR_LIMIT } from '@factory-ai/core/contract';
 import type { Fragment, Sql, TransactionSql } from 'postgres';
 import { waitAdvisoryXactLock } from '../pool.js';
 import { CallerClaimError } from './caller-claim.js';
@@ -81,19 +82,16 @@ export class ParentExpiringError extends Error {
     }
 }
 
-/** Most parent links `topRootOf` follows, counted as `holdRootsAbove` (caller-claim.ts) counts them: links, not rows. */
-const ANCESTOR_LIMIT = 32;
-
 /**
  * The topmost root above `rootId` (itself when nothing starts it). Every link is confirmed: a missing row, or a chain
- * past `ANCESTOR_LIMIT` links, throws a retryable `CallerClaimError`; it is never "this is the top". A task caller holds
+ * past `ORCHESTRATION_ANCESTOR_LIMIT` links, throws a retryable `CallerClaimError`; it is never "this is the top". A task caller holds
  * the roots above it `for share` (`holdCallerClaim`), so the answer cannot change under the create.
  */
 async function topRootOf(tx: Sql | TransactionSql, orgId: string, rootId: string): Promise<string> {
     let top = rootId;
-    // `walked` is the links followed so far; the row at the top of ANCESTOR_LIMIT links is still read.
+    // `walked` is the links followed so far; the row at the top of ORCHESTRATION_ANCESTOR_LIMIT links is still read.
     for (let walked = 0; ; walked += 1) {
-        if (walked > ANCESTOR_LIMIT) throw new CallerClaimError(true);
+        if (walked > ORCHESTRATION_ANCESTOR_LIMIT) throw new CallerClaimError(true);
         const rows = await tx<{ link: string | null }[]>`
             select orchestrator_root_job_id as link from job where org_id = ${orgId} and id = ${top}
         `.catch((e: unknown) => {

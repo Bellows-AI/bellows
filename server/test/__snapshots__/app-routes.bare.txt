@@ -352,6 +352,12 @@
 │       ├── /archive (POST)
 │       │   • (onRequest) ["anonymous()"]
 │       │   • (onSend) ["anonymous()"]
+│       │   └── -preview (GET)
+│       │       • (onRequest) ["anonymous()"]
+│       │       • (onSend) ["anonymous()"]
+│       │       -preview (HEAD)
+│       │       • (onRequest) ["anonymous()"]
+│       │       • (onSend) ["anonymous()","headRouteOnSendHandler()"]
 │       ├── /artifacts (GET)
 │       │   • (onRequest) ["anonymous()"]
 │       │   • (onSend) ["anonymous()"]

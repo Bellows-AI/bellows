@@ -68,6 +68,7 @@ export const ORG_TABLES = [
     'session',
     'session_branch',
     'skill',
+    'task_archive',
     'task_reclaim',
     'task_reclaim_ack',
     'task_stop',

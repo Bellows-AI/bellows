@@ -13,12 +13,12 @@ import type { Track } from '../shutdown.js';
 export const ORCHESTRATION_WAKE_INTERVAL_MS = 5_000;
 export const PARENTS_PER_PASS = 25;
 
-/** One pass of an org's, whose failure is logged and never thrown. */
-async function tryPass(orgId: string, name: string, pass: () => Promise<unknown> | undefined): Promise<void> {
+/** Runs one cascade of an org's pass in a try of its own: its failure is logged and never holds back what follows. */
+async function guarded(orgId: string, what: string, pass: (() => Promise<unknown>) | undefined): Promise<void> {
     try {
-        await pass();
+        await pass?.();
     } catch (e) {
-        logger('orchestration').error({ orgId, err: e }, `${name} pass failed`);
+        logger('orchestration').error({ orgId, err: e }, `${what} pass failed`);
     }
 }
 
@@ -28,10 +28,16 @@ export function createOrchestrationWaker({ orgs }: { orgs: Pick<OrgRegistry, 'li
         for (const org of await orgs.list()) {
             try {
                 const runtime = await orgs.for(org.id);
-                // The stop cascade first, then the subtasks whose asker ended, each in a try of its own: a cancellation
-                // unfinished by a restart is finished here, and a failure of either never holds back the wakes.
-                await tryPass(org.id, 'stop cascade', () => runtime?.stopCascade?.run());
-                await tryPass(org.id, 'asker cascade', () => runtime?.askerCascade?.run());
+                // The stop cascade first, then the archive cascade, each in a try of its own: a cancellation unfinished
+                // by a restart is finished here, and a failure of either never holds back the wakes.
+                await guarded(org.id, 'stop cascade', runtime?.stopCascade && (() => runtime.stopCascade!.run()));
+                await guarded(
+                    org.id,
+                    'archive cascade',
+                    runtime?.archiveCascade && (() => runtime.archiveCascade!.run())
+                );
+                // The subtasks whose asker ended, last of the cascades.
+                await guarded(org.id, 'asker cascade', runtime?.askerCascade && (() => runtime.askerCascade!.run()));
                 if (runtime?.orchestrationWakes) await runtime.orchestrationWakes.deliver(PARENTS_PER_PASS);
             } catch (e) {
                 logger('orchestration').error({ orgId: org.id, err: e }, 'orchestration wake pass failed');

@@ -57,3 +57,4 @@ How long an organization's task history is kept: its plan's window, after which 
 - A volume is reaped only by a running driver stamped with this board's identity ([workspace.md](workspace.md)).
 - An artifact index row a writer inserts after the row step, whose put the fence then refuses, stays: ids and a digest, no content.
 - A telemetry point with no `org_id` (its session was never resolved to an org) is under no window and stays.
+- **A task below an archived one is kept until the archive reaches it.** Where a unit is judged (the candidates, `stampSubtree`, `unitSettled`) a thread of which `archiveAsked` says archive is not settled; not in `settledBefore`, which `lockUnitThreads` asks after objects are deleted, so a unit whose deletion began is only finished. The roots above are held `nowait` from the judgement to the stamp and to the deletion mark: a busy one puts the step off (`server/src/db/org-retention.ts`, `server/test-db/org-retention.test.ts`).

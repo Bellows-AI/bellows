@@ -42,3 +42,44 @@ export async function uncommittedStop(sql: Sql, org: string, top: string): Promi
         },
     };
 }
+
+/**
+ * The act of a person on `top`, as `archiveJobThread` writes it, without the stop fence and the cascade: the stamp on
+ * the thread (an archive act counts only while the root it names carries it) and the row of `task_archive`.
+ */
+export async function archiveAct(sql: Sql, org: string, top: string, archived = true): Promise<void> {
+    await sql`
+        update job set archived_at = ${archived ? sql`now()` : null}
+        where org_id = ${org} and root_job_id = ${top}
+    `;
+    await sql`
+        insert into task_archive (org_id, root_job_id, archived, acted_at) values (${org}, ${top}, ${archived}, clock_timestamp())
+        on conflict (org_id, root_job_id) do update set archived = excluded.archived, acted_at = clock_timestamp(),
+            revision = task_archive.revision + 1, cascaded_at = null
+    `;
+}
+
+/** An archive of `top` that holds its root and has written the stamp and the act but not committed. */
+export async function uncommittedArchive(sql: Sql, org: string, top: string): Promise<{ commit(): Promise<void> }> {
+    let release!: () => void;
+    const go = new Promise<void>((resolve) => {
+        release = resolve;
+    });
+    let begun!: () => void;
+    const started = new Promise<void>((resolve) => {
+        begun = resolve;
+    });
+    const done = sql.begin(async (tx) => {
+        await tx`select id from job where org_id = ${org} and id = ${top} for no key update`;
+        await archiveAct(tx as unknown as Sql, org, top);
+        begun();
+        await go;
+    });
+    await Promise.race([started, done]);
+    return {
+        commit: async () => {
+            release();
+            await done;
+        },
+    };
+}
