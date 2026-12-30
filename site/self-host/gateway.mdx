@@ -72,7 +72,7 @@ The driver refuses to pass any model credential name to a runner (`runner.env`),
 
 The supervisor is the only process that holds the gateway token. It is not in any agent or tool environment, any command line, or any env file.
 
-- **Model calls.** Claude Code asks a local helper for the token on each call. OpenCode talks to a relay on `127.0.0.1:18788`, which adds the current token to every request.
+- **Model calls.** Claude Code asks a local helper for the token on each call. OpenCode talks to a relay on `127.0.0.1:18788`, which adds the current token to every request. The relay answers only calls that carry a random per-container key (`x-bellows-relay-key`), which another container sharing the loopback, such as a declared reviewer, does not hold.
 - **git.** `github.com` is rewritten to the gateway, and a credential helper answers the gateway token for that origin only.
 - **`gh`.** Each call goes through a per-call unix socket relay that forwards to the gateway's GitHub API route. `git remote` still shows `github.com`, so `gh pr create` finds the origin.
 - **Gates and supervised steps** (publish, helpers) get the token for one step, fixed when the step starts. A takeover during the step fails that step's gateway call; it never reuses a stale token.

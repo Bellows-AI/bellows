@@ -45,7 +45,7 @@ describe('the docker run arguments', () => {
             '--add-dir',
             '.',
             '--mcp-config',
-            '{"mcpServers":{"bellows":{"type":"http","url":"http://127.0.0.1:18788/bellows/mcp"}}}',
+            '{"mcpServers":{"bellows":{"type":"http","url":"http://127.0.0.1:18788/bellows/mcp","headers":{"x-bellows-relay-key":"${BELLOWS_RELAY_KEY}"}}}}',
             '--permission-mode',
             'auto',
             '--append-system-prompt',
@@ -660,7 +660,7 @@ describe('an opencode runner', () => {
         it('merges the reserved factory agent into the runner env file', () => {
             const body = envFileBody(opencodeJob, loadDriverConfig({}));
             expect(body).toContain(
-                `OPENCODE_CONFIG_CONTENT={"agent":{"factory":{"mode":"primary","prompt":${JSON.stringify(MASTER_PROMPT)},"disable":false}},"mcp":{"bellows":{"type":"remote","url":"http://127.0.0.1:18788/bellows/mcp","enabled":true}}}`
+                `OPENCODE_CONFIG_CONTENT={"agent":{"factory":{"mode":"primary","prompt":${JSON.stringify(MASTER_PROMPT)},"disable":false}},"mcp":{"bellows":{"type":"remote","url":"http://127.0.0.1:18788/bellows/mcp","enabled":true,"headers":{"x-bellows-relay-key":"{env:BELLOWS_RELAY_KEY}"}}}}`
             );
         });
 

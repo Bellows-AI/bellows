@@ -6,12 +6,18 @@ import { CLAUDE_GATEWAY_NAMES, MODEL_CREDENTIAL_NAMES, MODEL_KEYS } from '../src
 
 const broker = createRequire(import.meta.url)('../../docker/executor-common/factory-tool.cjs') as {
     RUNNER_INTERNAL: string[];
+    toolEnv: (env: Record<string, string>) => Record<string, string>;
 };
 
 /** `driver/` and `docker/` import nothing from `core`, so the broker keeps a copy of the credential names. */
 describe('the tool broker’s copy of the model credential names', () => {
     it('withholds every name core knows a model credential by', () => {
         expect(MODEL_CREDENTIAL_NAMES.filter((name) => !broker.RUNNER_INTERNAL.includes(name))).toEqual([]);
+    });
+
+    it('withholds the relay key: a command the repository runs must not call the relay as the task', () => {
+        expect(broker.RUNNER_INTERNAL).toContain('BELLOWS_RELAY_KEY');
+        expect(broker.toolEnv({ PATH: '/usr/bin', BELLOWS_RELAY_KEY: 'k' })).not.toHaveProperty('BELLOWS_RELAY_KEY');
     });
 
     it('withholds both inline executor configs', () => {

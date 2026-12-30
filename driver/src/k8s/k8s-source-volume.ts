@@ -1,7 +1,8 @@
 import type { BoardJob } from '../board/board.js';
 import { SourceWaitExpired } from '../runner.js';
 import { pollFor } from '../poll.js';
-import { StartupRefused } from '../startup-cause.js';
+import { lookBudgetMs, spendLookMs } from '../source-wait.js';
+import { SOURCE_GONE_REASON, StartupRefused } from '../startup-cause.js';
 import { THREAD_LABEL } from '../labels.js';
 import {
     TASK_BOARD_LABEL,
@@ -22,6 +23,9 @@ const SOURCE_POLL_MS = 2_000;
 
 /** The source cannot be used yet: a read to be repeated until `SOURCE_WAIT_MS` ends, never a verdict. */
 class SourceNotReady extends Error {}
+
+/** A confirmed read found no generation of the source: still a wait, but the one that ends it for good if it is the last. */
+class SourceAbsent extends SourceNotReady {}
 
 /** The access mode that admits one pod only: a source on it cannot be mounted beside its own thread's pod. */
 export const ONE_POD_MODE = 'ReadWriteOncePod';
@@ -83,7 +87,7 @@ async function resolveOnce(deps: K8sDeps, job: BoardJob): Promise<void> {
     // The newest generation of every claim listed, usable or not: an older one holds older files, so a newest that
     // cannot be used (being deleted, marked unschedulable) is a refusal to try again, never a fall-back.
     const [chosen] = [...read.value].sort((a, b) => b.generation - a.generation);
-    if (!chosen) return notReady('is not there');
+    if (!chosen) throw new SourceAbsent(`the source volume of thread ${root} is not there`);
     if (chosen.terminating) return notReady(`generation ${chosen.generation} is being deleted`);
     if (chosen.unschedulable) return notReady(`generation ${chosen.generation} is marked unschedulable`);
     if (chosen.uid === null) return notReady('was listed without an identity');
@@ -145,19 +149,35 @@ export async function listSourcePods(deps: K8sDeps, root: string): Promise<Sourc
  */
 export async function resolveSourceVolume(deps: K8sDeps, job: BoardJob, signal?: AbortSignal): Promise<void> {
     if (job.sourceVolume === undefined) return;
-    const ms = deps.sourceWaitMs ?? SOURCE_WAIT_MS;
+    // One limit for every look of this attempt: what an earlier look spent is gone, and time spent elsewhere (a sync between
+    // two looks) is not counted. A later look still gets the time of one read (`lookBudgetMs`), so a look right before the
+    // group is made sees a replacement however long the first one waited.
+    const source = job.sourceVolume;
+    const ms = lookBudgetMs(source, deps.sourceWaitMs ?? SOURCE_WAIT_MS);
+    const lookStarted = Date.now();
     let last = 'was not read';
-    const found = await pollFor(
-        { ms, everyMs: SOURCE_POLL_MS, sleep: deps.sleep, ...(signal ? { signal } : {}) },
-        async (deadline) => {
-            try {
-                await resolveOnce(withSignal(boundedBy(deps, deadline), signal), job);
-                return true;
-            } catch (e) {
-                if (!(e instanceof SourceNotReady)) throw e;
-                last = e.message;
+    let absent = false;
+    let found: true | undefined;
+    try {
+        found = await pollFor(
+            { ms, everyMs: SOURCE_POLL_MS, sleep: deps.sleep, ...(signal ? { signal } : {}) },
+            async (deadline) => {
+                try {
+                    await resolveOnce(withSignal(boundedBy(deps, deadline), signal), job);
+                    return true;
+                } catch (e) {
+                    if (!(e instanceof SourceNotReady)) throw e;
+                    last = e.message;
+                    absent = e instanceof SourceAbsent;
+                }
             }
-        }
-    );
-    if (!found) throw new SourceWaitExpired(`${last}; waited ${ms}ms`);
+        );
+    } finally {
+        spendLookMs(source, Date.now() - lookStarted);
+    }
+    if (found) return;
+    // The files are gone only when the last read, at the end of the wait, confirmed it: a pause mends a source that is being
+    // replaced, a failed read proves nothing, and a person's follow-up must not wait for ever on a volume the idle clean-up took.
+    if (absent) throw new StartupRefused(`${SOURCE_GONE_REASON}: ${last}; waited ${ms}ms`, 'config');
+    throw new SourceWaitExpired(`${last}; waited ${ms}ms`);
 }

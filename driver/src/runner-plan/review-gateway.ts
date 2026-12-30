@@ -2,6 +2,7 @@ import type { ReviewClaim } from '../board/board.js';
 import { REVIEW_GATEWAY_TOKEN_ENV, REVIEW_GATEWAY_URL_ENV } from '../claim.js';
 import type { DriverConfig } from '../config.js';
 import { CLAUDE_CODE, OPENCODE } from '../executors.js';
+import { RELAY_KEY_HEADER } from '../master-prompt.js';
 
 /** The loopback form the board writes for a routed provider (`modelRouteBaseUrl` of core/src/gateway-model-route.ts); a test pins the copy. */
 const ROUTED_PREFIX = 'http://127.0.0.1:18788/openai/';
@@ -57,8 +58,12 @@ function kindOf(id: string, block: unknown): BlockKind {
 
 /** The routed provider block pointed at the gateway under the review's token. */
 function routedBlock(id: string, block: Record<string, unknown>, pair: Pair): Record<string, unknown> {
+    // The reviewer goes around the relay and holds no key; the header the task's own CLI carries is not its.
+    const { headers, ...own } = block.options as Record<string, unknown>;
+    const { [RELAY_KEY_HEADER]: _key, ...otherHeaders } = (headers ?? {}) as Record<string, unknown>;
     const options = {
-        ...(block.options as Record<string, unknown>),
+        ...own,
+        ...(Object.keys(otherHeaders).length > 0 ? { headers: otherHeaders } : {}),
         baseURL: `${pair.url}/openai/${id}`,
         apiKey: pair.token,
     };
