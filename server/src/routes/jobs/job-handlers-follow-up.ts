@@ -60,7 +60,8 @@ export async function handleFollowUp(orgs: OrgRegistry, request: FastifyRequest,
         attachments: fields.attachments,
         artifacts: fields.artifacts,
         model: model.value,
-        expectResult: expectResult.value,
+        // Left out when not set, so a request saved before expectResult existed still repeats.
+        ...(expectResult.value === null ? {} : { expectResult: expectResult.value }),
     };
     const idempotency = idempotencyOf(request, reply, 'follow-up', fingerprint);
     if (!idempotency.ok) return reply;

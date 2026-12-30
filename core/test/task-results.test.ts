@@ -59,6 +59,22 @@ describe('validateResult: result/v1', () => {
         expect((checked as { message: string }).message.length).toBeGreaterThan(0);
     });
 
+    it.each([
+        ['a NUL in the summary', { summary: 'a\u0000b' }],
+        ['a NUL in a key of data', { summary: 'x', data: { 'k\u0000': 1 } }],
+        ['a NUL deep in data', { summary: 'x', data: { a: [{ b: ['c\u0000'] }] } }],
+        ['an unpaired high surrogate in the summary', { summary: 'a\uD800b' }],
+        ['an unpaired low surrogate in data', { summary: 'x', data: { t: '\uDC00' } }],
+    ])('refuses %s as text PostgreSQL cannot store, naming the reason', (_name, payload) => {
+        expect(validateResult('result/v1', payload)).toMatchObject({ ok: false, reason: 'invalid-text' });
+    });
+
+    it('takes a valid surrogate pair and other control characters', () => {
+        expect(validateResult('result/v1', { summary: 'ok 😀\t\n', data: { e: '\u0001' } })).toMatchObject({
+            ok: true,
+        });
+    });
+
     it('counts bytes, not characters', () => {
         const wide = 'é'.repeat(MAX_RESULT_BYTES / 2 - 5);
         expect(validateResult('result/v1', { summary: 'x', data: { t: wide } })).toMatchObject({

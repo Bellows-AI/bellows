@@ -42,7 +42,7 @@ export function createOrchestrationWaker({ orgs }: { orgs: Pick<OrgRegistry, 'li
                 // Every step below is guarded as well: one parent whose delivery always throws ends nothing behind it.
                 await guarded(
                     org.id,
-                    'wake delivery',
+                    'orchestration wake',
                     runtime?.orchestrationWakes && (() => runtime.orchestrationWakes!.deliver(PARENTS_PER_PASS))
                 );
                 // Last: the wakes delivered above may have ended what the leftovers pass would write.

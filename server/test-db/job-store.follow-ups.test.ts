@@ -210,6 +210,73 @@ describe.skipIf(!enabled)('follow-ups and done', () => {
         });
     });
 
+    describe('a submitted result goes on with the conversation (205)', () => {
+        const PAYLOAD = { summary: 'kept' };
+        const OK = { status: 'succeeded', exitCode: 0, output: 'ok' } as const;
+        /** A required-result task, claimed, that submitted under its claim (and reported a session when asked). */
+        const submitted = async (withSession: boolean) => {
+            const { id } = await mustCreate(
+                store.create('check it', null, { repo: null, executor: null, expectedResult: 'result/v1' })
+            );
+            const first = await store.claim('w1', LEASE_SECONDS);
+            if (withSession) await store.session(id, first!.leaseToken, randomUUID());
+            await sql`
+                insert into result_submission (org_id, job_id, claim_seq, schema, payload, size_bytes)
+                values (${ORG}, ${id}, ${first!.claimSeq}, 'result/v1', ${sql.json(PAYLOAD)}, 20)`;
+            return { id, first: first! };
+        };
+        const finalOf = async (id: string) =>
+            (
+                await sql<{ state: string; claim_seq: string; payload: { summary: string } | null }[]>`
+                select state, claim_seq::text, payload from request_result where request_job_id = ${id}`
+            )[0];
+        const submissionClaims = async (id: string) =>
+            (
+                await sql<
+                    { claim_seq: string }[]
+                >`select claim_seq::text from result_submission where job_id = ${id} order by claim_seq`
+            ).map((r) => r.claim_seq);
+
+        it.each([
+            ['a takeover that resumes the reported session', true],
+            ['an adopted run that never reported a session', false],
+        ])('is carried through %s, and a late write by the old claim stays refused', async (_name, withSession) => {
+            const { id, first } = await submitted(withSession);
+            await expireLease(sql, id);
+            const second = await store.claim('w2', LEASE_SECONDS);
+            expect(second!.claimSeq).toBeGreaterThan(first.claimSeq);
+            expect(await submissionClaims(id)).toEqual([String(first.claimSeq), String(second!.claimSeq)]);
+
+            await store.complete(id, second!.leaseToken, OK);
+            expect(await finalOf(id)).toMatchObject({ state: 'submitted', payload: { summary: 'kept' } });
+            expect((await finalOf(id))!.claim_seq).toBe(String(second!.claimSeq));
+        });
+
+        it('is carried through a hand-back that resumes the session, and a later submission still replaces it', async () => {
+            const { id, first } = await submitted(true);
+            await store.interrupt(id, first.leaseToken, { reason: 'stop', release: true });
+            const second = await store.claim('w2', LEASE_SECONDS);
+            expect(second).toMatchObject({ id, resumeSessionId: expect.any(String) });
+            await sql`
+                update result_submission set payload = '{"summary":"newer"}'::jsonb
+                where job_id = ${id} and claim_seq = ${second!.claimSeq}`;
+            await store.complete(id, second!.leaseToken, OK);
+            expect(await finalOf(id)).toMatchObject({ state: 'submitted', payload: { summary: 'newer' } });
+        });
+
+        it('is not inherited by a claim that starts a new conversation', async () => {
+            const { id } = await submitted(true);
+            await spendInterruptionBudget(sql, id);
+            await expireLease(sql, id);
+            const second = await store.claim('w2', LEASE_SECONDS);
+            expect(second).toMatchObject({ id, resumeSessionId: null });
+            expect(await submissionClaims(id)).toHaveLength(1);
+
+            await store.complete(id, second!.leaseToken, OK);
+            expect(await finalOf(id)).toMatchObject({ state: 'contract_error', payload: null });
+        });
+    });
+
     // A stopped parent is a finished turn, not a dead end: the stop kept the session, so the
     // conversation continues from exactly where the user ended it.
     it('creates a follow-up on a task the user stopped', async () => {

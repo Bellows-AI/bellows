@@ -142,6 +142,7 @@ export const startSubtask = defineTool({
         model: model(
             "The model the subtask runs. Omit it for yours on your own executor, or the named executor's own default."
         ),
+        expectResult,
         idempotencyKey,
     }),
     output: QueuedSchema,

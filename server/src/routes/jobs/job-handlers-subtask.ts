@@ -20,6 +20,7 @@ import { CONTROL_BODY_LIMIT, HTTP_FORBIDDEN, noBoard } from './job-limits.js';
 import { sourceRoutes } from './job-handlers-source.js';
 import { launchableSelection } from './launch-checks.js';
 import { callerClaimOf } from './job-handlers-follow-up.js';
+import { validateExpectResultField } from './job-result-field.js';
 
 /** Said when a person, or a run with no claim, asks for a subtask: it reads the volume of the run that asks. */
 export const SUBTASK_CALLER_MESSAGE = 'Only a running task starts a subtask';
@@ -40,7 +41,10 @@ function subtaskFields(reply: FastifyReply, fields: Record<string, unknown>) {
     if (!scope.ok) return void bad(reply, ERROR_CODES.BAD_EXECUTOR_SCOPE, scope.message);
     const model = validateModelField(fields.model);
     if (!model.ok) return void bad(reply, ERROR_CODES.BAD_BODY, model.message);
+    const expectResult = validateExpectResultField(fields.expectResult);
+    if (!expectResult.ok) return void bad(reply, ERROR_CODES.BAD_BODY, expectResult.message);
     return {
+        expectResult: expectResult.value,
         command: command.value,
         repo: repo.value,
         executor: executor.value,
@@ -124,6 +128,7 @@ export async function handleCreateSubtask(orgs: OrgRegistry, request: FastifyReq
                 executorScope: selection.scope,
                 // The caller's model is the default only on the caller's own executor: another executor has its own default.
                 agentModel: fields.model ?? (fields.executor === null ? own.agentModel : null),
+                ...(fields.expectResult === null ? {} : { expectedResult: fields.expectResult }),
                 idempotency: idempotency.value,
                 callerClaim: claim,
             })

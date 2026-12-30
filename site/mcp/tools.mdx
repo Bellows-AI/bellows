@@ -51,7 +51,7 @@ All of these act as you. Tools that create runs accept an `idempotencyKey` (8-12
 | Tool | What it does | Key inputs |
 | --- | --- | --- |
 | `create_task` | Queues a new task and returns its id | `command` (required); `repo` (omit for a task with no repository), `baseBranch`, `executor`, `executorScope`, `model`, `skills`, `connections`, `attachmentIds`, `artifacts`, `expectResult`, `idempotencyKey` |
-| `start_subtask` | Starts a read-only subtask that reads the files of the calling task's own volume, and returns its id. Offered only to a running task, and not yet to a task with a repository | `command` (required); `repo` (a task without a repository only), `executor`, `executorScope`, `model`, `idempotencyKey` |
+| `start_subtask` | Starts a read-only subtask that reads the files of the calling task's own volume, and returns its id. Offered only to a running task, and not yet to a task with a repository | `command` (required); `repo` (a task without a repository only), `executor`, `executorScope`, `model`, `expectResult`, `idempotencyKey` |
 | `follow_up_task` | Queues a follow-up run on a finished task, in the same session and checkout | `jobId`, `command`, `model`, `attachmentIds`, `artifacts`, `expectResult`, `idempotencyKey` |
 | `retry_task` | Queues a retry of a failed run | `jobId`, `idempotencyKey` |
 | `edit_task` | Replaces the command of a task still queued that you queued. Refused once claimed | `jobId`, `command` |
@@ -90,9 +90,9 @@ A version is never changed. It is kept as long as its task's thread, and longer 
 
 Every create, follow-up and retry is a request, and its id is the id of the run it queued. Pass `expectResult: "result/v1"` to `create_task` or `follow_up_task` to require a result: the run is told to submit one before it ends. A task with board access calls `submit_result`; a sandboxed run writes the JSON object to a file and runs `factory-artifact submit-result <file>`. A payload the board refuses (a wrong field, more than 64 KiB, an artifact version the task may not read) comes back with the reason, so the task can fix it and submit again. A later submission replaces an earlier one until the run ends, and only a run that is still running on its current claim can submit.
 
-`read_result` answers `pending` until the request is over: no run of it is unfinished, and its thread has no open pull request wait, undelivered wake or unfinished task below it. Then it answers one final result, written once, and a follow-up never changes it. `status` is how the run ended, apart from the result: a run that succeeded can return `changes_requested`, and a run that required a result and ended without one stays `succeeded` while its result is `contract_error` with the reason `missing`. A retry is a request of its own and requires what the retried request required.
+`read_result` answers `pending` until the request is over: no run of it is unfinished, and its thread has no open pull request wait, undelivered wake or unfinished task below it. Then it answers one final result, written once, and a follow-up never changes it. `status` is how the run ended, apart from the result: a run that succeeded can return `changes_requested`, and a run that required a result and ended without one stays `succeeded` while its result is `contract_error` with the reason `missing`. A retry is a request of its own and requires what the retried request required. A subtask is a request like any other: it may be asked for a result (`expectResult` on `start_subtask`), the task that asked reads it with `read_result`, and a subtask that ends with its asker has `status` `stopped`.
 
-A request that a person made, and that required nothing and submitted nothing, has no result and stays `pending`.
+A request that a person made, and that required nothing and submitted nothing, has no result and stays `pending`. A result the agent submitted is kept when the runner is replaced while the same conversation goes on; a run that starts a new conversation starts without one. A workflow step that runs no agent never answers for the request: the status is the last run's, the result is the newest agent step's.
 
 ### Attach a file
 

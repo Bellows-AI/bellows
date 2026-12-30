@@ -57,6 +57,8 @@ const ANSWER_LIMIT_BYTES = 64 * 1024;
 /** `MAX_RESULT_BYTES` of core/src/task-results.ts: the board refuses a longer payload. */
 const MAX_RESULT_BYTES = 64 * 1024;
 const RESULT_SCHEMA = 'result/v1';
+/** How much of a result file is read: a pretty-printed file may be larger than its payload, which is what the board bounds. */
+const MAX_RESULT_FILE_BYTES = 1024 * 1024;
 const SCHEMA_NAME = /^[A-Za-z0-9._\/-]{1,64}$/;
 const EXIT_REFUSED = 1;
 const EXIT_USAGE = 2;
@@ -194,7 +196,7 @@ function resultRequestOf({ file, schema = RESULT_SCHEMA }) {
     let bytes;
     try {
         if (!fs.statSync(file).isFile()) return unusable(`${file} is not a file`);
-        if (fs.statSync(file).size > MAX_RESULT_BYTES) return unusable(`${file} is over ${MAX_RESULT_BYTES} bytes`);
+        if (fs.statSync(file).size > MAX_RESULT_FILE_BYTES) return unusable(`${file} is over ${MAX_RESULT_FILE_BYTES} bytes`);
         bytes = fs.readFileSync(file);
     } catch (error) {
         return unusable(`cannot read ${file}: ${error.code ?? error.message}`);
@@ -206,6 +208,8 @@ function resultRequestOf({ file, schema = RESULT_SCHEMA }) {
         return unusable(`${file} is not a JSON document`);
     }
     if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) return unusable(`${file} is not a JSON object`);
+    // The limit is the payload's JSON, as the board counts it, not the file with its whitespace.
+    if (Buffer.byteLength(JSON.stringify(payload)) > MAX_RESULT_BYTES) return unusable(`the payload in ${file} is over ${MAX_RESULT_BYTES} bytes as JSON`);
     const text = JSON.stringify({ schema, payload });
     if (Buffer.byteLength(text) > MAX_REQUEST_BYTES) return unusable(`${file} is too large once it is escaped for transport`);
     return { text };

@@ -12,6 +12,7 @@ import { publishArtifactVersion } from '../src/db/artifact-version-store.js';
 import { createJobStore } from '../src/db/jobs/job-store.js';
 import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
 import type { JobStore } from '../src/db/jobs/job-store-types.js';
+import { createAskerCascadeStore } from '../src/orchestration/asker-cascade.js';
 import { createPrLifecycleStore } from '../src/db/pr-lifecycle-store.js';
 import { staticRepoSource } from '../src/github/repo-source.js';
 import type { OrgRegistry } from '../src/orgs.js';
@@ -1328,7 +1329,7 @@ describe.skipIf(!enabled)('a task that has a repository starts subtasks (204)', 
         const run = await claimed(id);
         const task = { jobId: id, rootJobId: id, claimSeq: run.claimSeq, kind: 'task' as const };
         callers.set(TOKEN, { ...alice, scopes: ['factory:read', 'factory:write'], task });
-        return { url, id };
+        return { url, id, run };
     }
     const subtasksOf = (id: string) =>
         sql<{ id: string; repo: string | null; source: string | null; asker: string | null }[]>`
@@ -1386,5 +1387,57 @@ describe.skipIf(!enabled)('a task that has a repository starts subtasks (204)', 
         const read = await call(url, TOKEN, 'get_task_result', { taskId: started.data.id });
         expect(read.data).toMatchObject({ error: { kind: 'config', message: text }, sourceChanged: 'unknown' });
         expect(id).not.toBe(started.data.id);
+    });
+
+    describe('as a request like any other (205)', () => {
+        const OK = { status: 'succeeded', exitCode: 0, output: 'ok' } as const;
+        const startedWithResult = async () => {
+            const world = await repositoryTask();
+            const started = await call(world.url, TOKEN, 'start_subtask', {
+                command: 'review my change',
+                expectResult: 'result/v1',
+            });
+            expect(started.isError, JSON.stringify(started.data)).toBeFalsy();
+            return { ...world, subtask: started.data.id as string };
+        };
+
+        it('may be asked for a result, which the task that asked reads', async () => {
+            const { url, subtask } = await startedWithResult();
+            const [row] = await sql`select expected_result from job where id = ${subtask}`;
+            expect(row!.expected_result).toBe('result/v1');
+            const claim = await jobs.claim(`w-${randomUUID()}`, LEASE_SECONDS, DRIVER);
+            expect(claim?.id).toBe(subtask);
+            expect(claim!.turnContext).toContain('requires a typed result (result/v1)');
+            expect((await call(url, TOKEN, 'read_result', { requestId: subtask })).data).toMatchObject({
+                state: 'pending',
+            });
+
+            const submitted = await jobs.submitResultLeased(subtask, claim!.leaseToken, {
+                schema: 'result/v1',
+                payload: { verdict: 'approved', summary: 'the change reads well' },
+            });
+            expect(submitted).toMatchObject({ result: 'ok' });
+            await jobs.complete(subtask, claim!.leaseToken, { ...OK, sourceChanged: 'no' });
+            expect((await call(url, TOKEN, 'read_result', { requestId: subtask })).data).toMatchObject({
+                state: 'submitted',
+                status: 'succeeded',
+                payload: { verdict: 'approved' },
+            });
+        });
+
+        it('ends with its asker, and its result says so', async () => {
+            const { url, run, id, subtask } = await startedWithResult();
+            await jobs.complete(id, run.leaseToken, OK);
+            const asker = createAskerCascadeStore({
+                sql,
+                orgId: ORG,
+                stopBelow: (runId, by) => jobs.stopBelow(runId, by),
+            });
+            expect(await asker.run()).toMatchObject({ stopped: 1 });
+            expect((await call(url, 'alice', 'read_result', { requestId: subtask })).data).toMatchObject({
+                state: 'none',
+                status: 'stopped',
+            });
+        });
     });
 });

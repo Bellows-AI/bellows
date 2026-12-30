@@ -72,7 +72,7 @@ const EXPECTED: string[] = [
     'read_result | factory:read | TFTF | e7f0beec6ba2 | e94ebade80ec',
     'reopen_task | factory:write | FFTF | 8d0cb9539b48 | 8a4d3e663f7b',
     'retry_task | factory:write | FFFF | 178f76e58a2f | 2ebd99310448',
-    'start_subtask | factory:write | FFFF | 917e7bb68372 | 2ebd99310448',
+    'start_subtask | factory:write | FFFF | 3eaa92ed8ab9 | 2ebd99310448',
     'stop_task | factory:write | FTFF | 8d0cb9539b48 | fe46880c0bac',
     'submit_result | factory:write | FFFF | acc5ff75c0e0 | e2d97a5fc2f2',
     'unarchive_task | factory:write | FFFF | 8d0cb9539b48 | f7b3d9825b3e',

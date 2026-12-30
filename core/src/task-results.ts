@@ -40,6 +40,7 @@ export type ResultRefusal =
     | 'bad-summary'
     | 'bad-artifacts'
     | 'bad-data'
+    | 'invalid-text'
     | 'too-large';
 
 export type ResultValidation =
@@ -52,6 +53,34 @@ const FIELDS: readonly string[] = ['verdict', 'summary', 'artifacts', 'data'];
 const refuse = (reason: ResultRefusal, message: string): ResultValidation => ({ ok: false, reason, message });
 const isRecord = (value: unknown): value is Record<string, unknown> =>
     typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** A surrogate with no partner: text PostgreSQL's jsonb refuses, as it refuses a NUL. */
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+const NUL = String.fromCharCode(0);
+
+/** Whether `text` is text the database cannot store: this insert would fail again and again. */
+const unstorable = (text: string): boolean => text.includes(NUL) || LONE_SURROGATE.test(text);
+
+/** Every string and key in `value`, at any depth; walked with a stack, so a deep value is no recursion limit. */
+function* textsIn(value: unknown): Generator<string> {
+    const pending: unknown[] = [value];
+    while (pending.length > 0) {
+        const next = pending.pop();
+        if (typeof next === 'string') yield next;
+        else if (Array.isArray(next)) pending.push(...next);
+        else if (typeof next === 'object' && next !== null) {
+            for (const [key, inner] of Object.entries(next)) {
+                yield key;
+                pending.push(inner);
+            }
+        }
+    }
+}
+
+const holdsUnstorableText = (value: unknown): boolean => {
+    for (const text of textsIn(value)) if (unstorable(text)) return true;
+    return false;
+};
 
 /** The first thing wrong with a result's `artifacts`, or undefined. */
 const artifactsRefusal = (artifacts: unknown): ResultValidation | undefined => {
@@ -101,6 +130,12 @@ export function validateResult(schema: string, payload: unknown): ResultValidati
     }
     const wrong = fieldsRefusal(payload);
     if (wrong) return wrong;
+    if (holdsUnstorableText(payload)) {
+        return refuse(
+            'invalid-text',
+            'a result holds text that cannot be stored: no NUL (\\u0000) and no unpaired surrogate, in a string or a key'
+        );
+    }
     const { verdict, summary, artifacts, data } = payload;
     const normal: ResultV1 = {
         ...(verdict === undefined ? {} : { verdict: verdict as ResultVerdict }),

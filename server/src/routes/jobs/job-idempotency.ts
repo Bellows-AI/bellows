@@ -99,7 +99,8 @@ export function createIdempotencyOf(request: FastifyRequest, reply: FastifyReply
         baseBranch,
         title,
         model,
-        expectResult,
+        // Left out when not set (absent or null), so a request saved before expectResult existed still repeats.
+        expectResult: expectResult ?? undefined,
     });
 }
 

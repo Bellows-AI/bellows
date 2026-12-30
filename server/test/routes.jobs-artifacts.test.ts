@@ -205,3 +205,44 @@ describe('the result a request requires (`expectResult`)', () => {
         expect(kept[0]).not.toBe(kept[1]);
     });
 });
+
+describe('the fingerprint of a request that does not use expectResult', () => {
+    // The sha256 of what each request was fingerprinted as before expectResult existed: a repeat of a request saved then
+    // is the same request now, and is never answered IDEMPOTENCY_KEY_REUSED.
+    const BEFORE = {
+        create: 'af494c2965933dd78577036ec2b1536b34b61a59e1adff9df069ddedc4e00f1c',
+        followUp: '6823f03b3417ac4e92cdb3f9184a721829afe6f04e4a051de058687cf2c98bfe',
+        retry: '3e36e7f0bc9dd7304c24ed409c26df6134745426daa15423ba359e82510df0af',
+    };
+
+    it.each([
+        ['absent', undefined],
+        ['null', null],
+    ])('is unchanged for a create, a follow-up and a retry when expectResult is %s', async (_name, expectResult) => {
+        const retries: { fingerprint: string }[] = [];
+        const b = await boot({
+            async createRetry(_id: string, _by: string | null, idempotency: { fingerprint: string }) {
+                retries.push(idempotency);
+                return { id: crypto.randomUUID() };
+            },
+        });
+        const extra = expectResult === undefined ? {} : { expectResult };
+        const key = 'pinned-key-0001';
+        await create(b, extra, key);
+        await b.instance.inject({
+            method: 'POST',
+            url: `/api/jobs/${ID}/follow-up`,
+            headers: { cookie: b.cookie, 'idempotency-key': key },
+            payload: { command: 'again', ...extra },
+        });
+        await b.instance.inject({
+            method: 'POST',
+            url: `/api/jobs/${ID}/retry`,
+            headers: { cookie: b.cookie, 'idempotency-key': key },
+            payload: {},
+        });
+        expect(b.creates[0]?.idempotency?.fingerprint).toBe(BEFORE.create);
+        expect(b.followUps[0]?.fingerprint).toBe(BEFORE.followUp);
+        expect(retries[0]?.fingerprint).toBe(BEFORE.retry);
+    });
+});

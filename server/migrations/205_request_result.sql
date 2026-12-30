@@ -10,11 +10,14 @@
 -- of it is unfinished, its thread has an open PR wait or a pending wake, or a task below it is unfinished. The trigger and the
 -- board's pass over leftovers (server/src/orchestration/result-pass.ts) both ask it, so a row is written by one rule.
 -- request_result_write never raises: a failure writes a `none` row with the reason `internal` and warns, because the
--- settle that fired it must not fail.
+-- settle that fired it must not fail; an error that passes writes nothing and leaves the request to the pass.
 --
 -- Expand only (docs/persistence.md): a nullable column, new tables and functions, a trigger that writes only here.
 -- This file must contain NO `create extension`, per 005's header.
+--   job.result_tried_at: on a request's first run, when the pass over leftovers last tried to write its result, a failed try
+--     included: the least recently tried first, so a request that keeps failing never holds the front of every pass.
 alter table job add column if not exists expected_result text;
+alter table job add column if not exists result_tried_at timestamptz;
 alter table job drop constraint if exists job_expected_result_ck;
 alter table job add constraint job_expected_result_ck
     check (expected_result is null or char_length(expected_result) between 1 and 64) not valid;
@@ -77,6 +80,9 @@ create table if not exists request_result (
     )
 );
 
+-- A deletion of a run (retention, a removed thread) finds its rows by the producing run.
+create index if not exists request_result_job_idx on request_result (org_id, job_id);
+
 alter table request_result enable row level security;
 drop policy if exists org_isolation on request_result;
 create policy org_isolation on request_result using (org_id = current_setting('app.org_id', true))
@@ -92,7 +98,28 @@ drop trigger if exists request_result_immutable on request_result;
 create trigger request_result_immutable before update on request_result
     for each row execute function request_result_immutable();
 
--- The run whose claim answers the request, or null while it is not over or nothing records its answer.
+-- The run whose submission answers the request: the newest run that is no review and has an agent. A step with `agent: false`
+-- (the merge-conflict repair's `verify`) launches none and can submit nothing, so it never answers for the request; an agent
+-- step followed by another agent step still does not answer for the earlier one. Null when no run of it has ended.
+create or replace function request_result_agent_run(p_org text, p_request uuid) returns uuid
+language sql stable as $$
+    select r.id
+    from job r
+    join job root on root.org_id = r.org_id and root.id = r.root_job_id
+    where r.org_id = p_org and (r.id = p_request or r.request_job_id = p_request) and r.review_of is null
+      and r.status in ('succeeded', 'failed', 'dead', 'stopped')
+      and coalesce((
+          select (n.node ->> 'agent') <> 'false'
+          from jsonb_array_elements(case when jsonb_typeof(root.workflow_snapshot -> 'nodes') = 'array'
+                                         then root.workflow_snapshot -> 'nodes' else '[]'::jsonb end) as n (node)
+          where n.node ->> 'name' = r.workflow_node
+          limit 1
+      ), true)
+    order by r.created_at desc, r.id desc
+    limit 1
+$$;
+
+-- The last run of the request, whose status it ends in, or null while it is not over or nothing records its answer.
 create or replace function request_result_producer(p_org text, p_request uuid) returns uuid
 language plpgsql stable as $$
 declare
@@ -146,8 +173,8 @@ begin
         return null;
     end if;
     if first_run.request_parent_root_job_id is null and first_run.expected_result is null and not exists (
-        select 1 from result_submission s
-        where s.org_id = p_org and s.job_id = producer.id and s.claim_seq = producer.claim_seq
+        select 1 from job a join result_submission s on s.org_id = a.org_id and s.job_id = a.id and s.claim_seq = a.claim_seq
+        where a.org_id = p_org and a.id = request_result_agent_run(p_org, p_request)
     ) then
         return null;
     end if;
@@ -155,7 +182,10 @@ begin
 end;
 $$;
 
--- Writes the request's final row when it is over; true when this call wrote it. Never raises.
+-- Writes the request's final row when it is over; true when this call wrote it. Never raises. The row's run and status are
+-- the last run's; its payload is the submission of the newest run that has an agent, under the claim that run ended on.
+-- An error that passes (a deadlock, a serialization failure, a busy row, a lack of resources) writes nothing: the request
+-- is left to the pass over leftovers. Any other error writes a `none` row with the reason `internal` and warns.
 create or replace function request_result_write(p_org text, p_request uuid) returns boolean
 language plpgsql as $$
 declare
@@ -183,12 +213,16 @@ begin
                         then s.payload end
         from job j
         join job f on f.org_id = j.org_id and f.id = p_request
-        left join result_submission s on s.org_id = j.org_id and s.job_id = j.id and s.claim_seq = j.claim_seq
+        left join job a on a.org_id = j.org_id and a.id = request_result_agent_run(p_org, p_request)
+        left join result_submission s on s.org_id = a.org_id and s.job_id = a.id and s.claim_seq = a.claim_seq
         where j.org_id = p_org and j.id = producer
         on conflict (org_id, request_job_id) do nothing;
         return found;
     exception when others then
-        raise warning 'request_result_write % %: %', p_org, p_request, sqlerrm;
+        raise warning 'request_result_write % %: % (%)', p_org, p_request, sqlerrm, sqlstate;
+        if sqlstate in ('40001', '40P01', '55P03') or sqlstate like '53%' then
+            return false;
+        end if;
         begin
             insert into request_result (org_id, request_job_id, job_id, claim_seq, status, state, reason)
             select p_org, p_request, j.id, j.claim_seq, j.status, 'none', 'internal'

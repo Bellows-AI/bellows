@@ -1,6 +1,7 @@
 import type { Sql, TransactionSql } from 'postgres';
 import { lockThreadRootInTx } from '../db/connection-bindings.js';
-import { derivedState, nullOnBusy } from '../db/jobs/caller-claim.js';
+import { derivedState, isBusy } from '../db/jobs/caller-claim.js';
+import { logger } from '../log.js';
 import { followUpInTx } from '../db/jobs/job-store-thread-actions.js';
 import { renderWakeCommand, type SettledChild } from './wake-command.js';
 
@@ -132,6 +133,18 @@ async function deliverParent(
     throw new Error(`the wake follow-up answered ${created}, which is not a confirmed close: left pending`);
 }
 
+/** Marks a parent's pending wakes tried, in a statement of its own, a failed try included; a failure of this alone is only logged. */
+async function markTried(sql: Sql, orgId: string, parentRootId: string): Promise<void> {
+    try {
+        await sql`
+            update orchestration_wake set tried_at = now()
+            where org_id = ${orgId} and parent_root_job_id = ${parentRootId} and state = 'pending'
+        `;
+    } catch (e) {
+        logger('orchestration').error({ orgId, parentRootId, err: e }, 'a wake could not be marked tried');
+    }
+}
+
 export function createOrchestrationWakeStore({
     sql,
     orgId,
@@ -154,21 +167,23 @@ export function createOrchestrationWakeStore({
                 limit ${maxParents}
             `;
             const tally = { delivered: 0, waiting: 0, dropped: 0 };
+            let failure: { error: unknown } | undefined;
             for (const { parent_root_job_id: parentRootId } of parents) {
-                // A root above is busy (a stop in flight): nothing was written, the next pass asks again.
+                // A root above is busy (a stop in flight), or this parent's delivery failed: nothing was written and the next
+                // pass asks again. The failure is held until every parent was tried, so none is held back by it.
                 const outcome = await sql
                     .begin((tx) => deliverParent(tx, { orgId, parentRootId, githubApp }))
-                    .catch(nullOnBusy);
+                    .catch((e: unknown) => {
+                        if (!isBusy(e)) failure ??= { error: e };
+                        return null;
+                    });
                 // A parent that could not be worked (a busy root, a root that is gone or being deleted) is marked tried
                 // like one that is not idle: it goes behind the others and never holds the first places of every pass.
-                if (outcome === null || outcome === 'waiting') {
-                    await sql`
-                        update orchestration_wake set tried_at = now()
-                        where org_id = ${orgId} and parent_root_job_id = ${parentRootId} and state = 'pending'
-                    `;
-                }
+                if (outcome === null || outcome === 'waiting') await markTried(sql, orgId, parentRootId);
                 tally[outcome ?? 'waiting'] += 1;
             }
+            // Every parent was tried first; a delivery that failed is reported to the loop, which logs it and goes on.
+            if (failure) throw failure.error;
             return tally;
         },
     };

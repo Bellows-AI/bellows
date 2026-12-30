@@ -403,6 +403,33 @@ describe('the artifact helper’s second verb, `submit-result`', () => {
         expect(seen).toEqual([]);
     });
 
+    it('judges the payload, not the file: a pretty-printed file over 64 KiB whose JSON fits is sent', async () => {
+        const { socket, seen } = await relay(kept);
+        const data = Object.fromEntries(Array.from({ length: 4000 }, (_, i) => [`k${i}`, i]));
+        const payload = { summary: 'x', data };
+        const pretty = JSON.stringify(payload, null, 8);
+        expect(pretty.length).toBeGreaterThan(64 * 1024);
+        expect(JSON.stringify(payload).length).toBeLessThan(64 * 1024);
+        expect(await artifact.submitResult({ file: fileOf('r.json', pretty) }, { socket, deadlineMs: 2000 })).toEqual({
+            kind: 'submitted',
+        });
+        expect(JSON.parse(seen[0]!.body)).toEqual({ schema: 'result/v1', payload });
+    });
+
+    it('bounds the read of the file separately, and refuses a payload whose JSON is over 64 KiB', async () => {
+        const { socket, seen } = await relay(kept);
+        const huge = fileOf('r.json', ' '.repeat(2 * 1024 * 1024) + '{"summary":"x"}');
+        expect(await artifact.submitResult({ file: huge }, { socket, deadlineMs: 500 })).toMatchObject({
+            kind: 'unusable',
+        });
+        const over = fileOf('r2.json', JSON.stringify({ summary: 'x', data: { t: 'y'.repeat(64 * 1024) } }, null, 2));
+        expect(await artifact.submitResult({ file: over }, { socket, deadlineMs: 500 })).toMatchObject({
+            kind: 'unusable',
+            message: expect.stringContaining('as JSON'),
+        });
+        expect(seen).toEqual([]);
+    });
+
     it('refuses a payload over 64 KiB and a schema that is no name before it is sent', async () => {
         const { socket, seen } = await relay(kept);
         const big = fileOf('r.json', JSON.stringify({ summary: 'x'.repeat(64 * 1024) }));

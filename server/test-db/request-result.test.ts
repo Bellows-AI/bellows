@@ -329,6 +329,65 @@ describe.skipIf(!process.env.DATABASE_URL)('the final result of a request — da
             expect(await resultsOf(id)).toEqual([]);
         });
 
+        it('a person’s request that has a submission is found too', async () => {
+            const id = await request({ asked: false });
+            await submit(id);
+            await openWait(id);
+            await settle(id, 'succeeded');
+            expect(await resultsOf(id)).toEqual([]);
+            await db.sql`update workflow_wait set cancelled_at = now() where org_id = ${ORG} and root_job_id = ${id}`;
+            expect(await pass().finalizeLeftovers(10)).toEqual({ written: 1, failed: 0 });
+            expect(await resultsOf(id)).toMatchObject([{ state: 'submitted' }]);
+        });
+
+        it('keeps to its time budget and marks only the requests it tried, the least recently tried first', async () => {
+            const ids = await Promise.all(Array.from({ length: 4 }, () => request({ expected: 'result/v1' })));
+            for (const id of ids) await openWait(id);
+            for (const id of ids) await settle(id, 'succeeded');
+            await db.sql`update workflow_wait set cancelled_at = now() where org_id = ${ORG}`;
+            // The clock runs out after two tries.
+            let ticks = 0;
+            const budgeted = createRequestResultStore({
+                sql: db.sql,
+                orgId: ORG,
+                passBudgetMs: 100,
+                now: () => (ticks++ < 5 ? 0 : 1_000),
+            });
+            const first = await budgeted.finalizeLeftovers(10);
+            const marked =
+                await db.sql`select id from job where org_id = ${ORG} and result_tried_at is not null and id = any(${ids})`;
+            expect(first.written).toBe(marked.length);
+            expect(marked.length).toBeLessThan(ids.length);
+            // The next pass starts with the ones never tried.
+            await pass().finalizeLeftovers(10);
+            expect(await db.sql`select 1 from request_result where org_id = ${ORG}`).toHaveLength(ids.length);
+        });
+
+        it('marks a failed try, so a request that keeps failing goes last', async () => {
+            const bad = await request({ expected: 'result/v1' });
+            const good = await request({ expected: 'result/v1' });
+            for (const id of [bad, good]) await openWait(id);
+            for (const id of [bad, good]) await settle(id, 'succeeded');
+            await db.sql`update workflow_wait set cancelled_at = now() where org_id = ${ORG}`;
+            await db.sql`update job set created_at = now() - interval '1 hour' where org_id = ${ORG} and id = ${bad}`;
+            await db.sql.unsafe(`create or replace function request_result_fail() returns trigger language plpgsql as $$
+                begin raise exception 'forced' using errcode = '40P01'; end; $$`);
+            await db.sql.unsafe(
+                `create trigger request_result_fail before insert on request_result for each row when (new.request_job_id = '${bad}'::uuid) execute function request_result_fail()`
+            );
+            try {
+                expect(await pass().finalizeLeftovers(10)).toMatchObject({ written: 1 });
+                const [row] = await db.sql<
+                    { tried: boolean }[]
+                >`select result_tried_at is not null as tried from job where org_id = ${ORG} and id = ${bad}`;
+                expect(row!.tried).toBe(true);
+                expect(await resultsOf(bad)).toEqual([]);
+                expect(await resultsOf(good)).toHaveLength(1);
+            } finally {
+                await db.sql`drop trigger request_result_fail on request_result`;
+            }
+        });
+
         it('a request that cannot be answered holds no place of one that can', async () => {
             const busy = await Promise.all(Array.from({ length: 3 }, () => request({ status: 'queued' })));
             const ready = await request();
@@ -461,6 +520,85 @@ describe.skipIf(!process.env.DATABASE_URL)('the final result of a request — da
             expect(await store().submitResultLeased(randomUUID(), lease, input)).toEqual({ result: 'missing' });
             await db.sql`update job set cancel_requested_at = now() where org_id = ${ORG} and id = ${id}`;
             expect(await store().submitResultLeased(id, lease, input)).toEqual({ result: 'stopping' });
+        });
+    });
+
+    describe('a workflow whose last step runs no agent', () => {
+        /** A thread that walks `fix` (an agent) and `verify` (no agent), as the merge-conflict repair does. */
+        const walk = async (expected = 'result/v1') => {
+            const first = await request({ expected });
+            await db.sql`
+                update job set workflow_snapshot = '{"nodes":[{"name":"fix","agent":true},{"name":"again","agent":true},{"name":"verify","agent":false}]}'::jsonb,
+                               workflow_node = 'fix', mode = 'workflow'
+                where org_id = ${ORG} and id = ${first}`;
+            const step = async (node: string, status: 'queued' | 'running' = 'queued') => {
+                const id = await continuing(first, { status });
+                await db.sql`update job set workflow_node = ${node}, mode = 'workflow' where org_id = ${ORG} and id = ${id}`;
+                return id;
+            };
+            return { first, step };
+        };
+
+        it('takes the status from the last run and the submission from the newest run that has an agent', async () => {
+            const { first, step } = await walk();
+            const verify = await step('verify');
+            await submit(first);
+            await settle(first, 'succeeded');
+            await settle(verify, 'failed');
+            expect(await resultsOf(first)).toMatchObject([
+                { job_id: verify, status: 'failed', state: 'submitted', payload: PAYLOAD },
+            ]);
+        });
+
+        it('an agent step followed by another agent step does not answer for it', async () => {
+            const { first, step } = await walk();
+            const again = await step('again');
+            const verify = await step('verify');
+            await submit(first);
+            await settle(first, 'succeeded');
+            await settle(again, 'succeeded');
+            await settle(verify, 'succeeded');
+            expect(await resultsOf(first)).toMatchObject([
+                { status: 'succeeded', state: 'contract_error', reason: 'missing', payload: null },
+            ]);
+        });
+    });
+
+    describe('a failure that passes', () => {
+        const withInsertFailing = async (code: string, settleIt: () => Promise<void>) => {
+            await db.sql.unsafe(`
+                create or replace function request_result_fail() returns trigger language plpgsql as $$
+                begin raise exception 'forced' using errcode = '${code}'; end; $$`);
+            await db.sql`create trigger request_result_fail before insert on request_result for each row when (new.reason is distinct from 'internal') execute function request_result_fail()`;
+            try {
+                await settleIt();
+            } finally {
+                await db.sql`drop trigger request_result_fail on request_result`;
+            }
+        };
+
+        it.each(['40P01', '40001', '55P03', '53200'])(
+            '%s writes nothing: the request is left to the pass',
+            async (code) => {
+                const id = await request({ expected: 'result/v1' });
+                await withInsertFailing(code, () => settle(id, 'succeeded'));
+                expect((await db.sql`select status from job where org_id = ${ORG} and id = ${id}`)[0]).toMatchObject({
+                    status: 'succeeded',
+                });
+                expect(await resultsOf(id)).toEqual([]);
+                expect(await createRequestResultStore({ sql: db.sql, orgId: ORG }).finalizeLeftovers(10)).toMatchObject(
+                    {
+                        written: 1,
+                    }
+                );
+                expect(await resultsOf(id)).toMatchObject([{ state: 'contract_error', reason: 'missing' }]);
+            }
+        );
+
+        it('another error still writes `none` with the reason `internal`', async () => {
+            const id = await request({ expected: 'result/v1' });
+            await withInsertFailing('XX000', () => settle(id, 'succeeded'));
+            expect(await resultsOf(id)).toMatchObject([{ state: 'none', reason: 'internal', status: 'succeeded' }]);
         });
     });
 });

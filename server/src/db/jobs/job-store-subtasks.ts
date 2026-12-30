@@ -3,7 +3,7 @@
  * thread's volume. Written like a create by a task: its own claim first, then the insert, so a stop above refuses it.
  */
 
-import type { ExecutorScope } from '@factory-ai/core/contract';
+import type { ExecutorScope, ResultSchema } from '@factory-ai/core/contract';
 import { beginRetrying, CallerClaimError, callerRootOf, holdCallerClaim, type TaskClaim } from './caller-claim.js';
 import type { CreatedRef } from './job-store-action-types.js';
 import type { IdempotencyInput } from './job-store-idempotency.js';
@@ -25,6 +25,8 @@ export interface SubtaskTarget {
     executorScope: ExecutorScope;
     agentModel: string | null;
     idempotency?: IdempotencyInput | undefined;
+    /** The result schema the subtask's request requires (205). Absent is none. */
+    expectedResult?: ResultSchema | undefined;
     /** The caller's own claim: a subtask is only ever started by a run. */
     callerClaim: TaskClaim;
 }
@@ -83,6 +85,7 @@ export function subtaskMethods(ctx: JobStoreContext): SubtaskStore {
                         executorScope: target.executorScope,
                         agentModel: target.agentModel,
                         skills: [],
+                        ...(target.expectedResult === undefined ? {} : { expectedResult: target.expectedResult }),
                         idempotency: target.idempotency,
                         orchestratorRootJobId: root,
                         sourceRootJobId: root,

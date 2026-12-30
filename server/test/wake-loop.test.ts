@@ -102,4 +102,32 @@ describe('the orchestration pass', () => {
         expect(calls).toEqual(['cascade', 'asker']);
         expect(deliver).toHaveBeenCalledOnce();
     });
+
+    it('a failing wake delivery does not stop the results of the same organization, nor its other wakes', async () => {
+        const calls: string[] = [];
+        const orgs = {
+            list: async () => [
+                { id: 'one', name: 'one', installationId: null },
+                { id: 'two', name: 'two', installationId: null },
+            ],
+            for: async (id: string) =>
+                ({
+                    orchestrationWakes: {
+                        deliver: async () => {
+                            calls.push(`wakes:${id}`);
+                            if (id === 'one') throw new Error('the parent could not be woken');
+                            return { delivered: 0, waiting: 0, dropped: 0 };
+                        },
+                    },
+                    requestResults: {
+                        finalizeLeftovers: async () => {
+                            calls.push(`results:${id}`);
+                            return { written: 0, failed: 0 };
+                        },
+                    },
+                }) as never,
+        };
+        await expect(createOrchestrationWaker({ orgs })()).resolves.toBeUndefined();
+        expect(calls).toEqual(['wakes:one', 'results:one', 'wakes:two', 'results:two']);
+    });
 });
