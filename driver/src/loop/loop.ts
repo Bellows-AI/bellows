@@ -220,18 +220,21 @@ export function runSets() {
     const active = new Set<Promise<void>>();
     const onAskerSlot = new Map<Promise<void>, string>();
     const askers = new Map<string, Promise<void>>();
-    // One promise that settles when some run leaves, replaced each time: a wait adds a handler to this alone, never to the runs.
-    const latch = () => {
-        let resolve: () => void = () => {};
-        const promise = new Promise<void>((r) => {
-            resolve = r;
-        });
-        return { promise, resolve };
-    };
-    let ended = latch();
+    // Whoever waits for some run to leave. A wait that ends by its timer takes itself off, so nothing piles up over the polls.
+    const waiting = new Set<() => void>();
     return {
         subtaskPoll: { note: '' },
-        anyEnded: () => ended.promise,
+        waiting,
+        /** Resolves when some run leaves, or when `timer` settles. */
+        anyEnded: (timer?: Promise<unknown>): Promise<void> =>
+            new Promise((resolve) => {
+                const done = () => {
+                    waiting.delete(done);
+                    resolve();
+                };
+                waiting.add(done);
+                timer?.then(done, done);
+            }),
         active,
         onAskerSlot,
         askers,
@@ -247,9 +250,7 @@ export function runSets() {
             if (job.sourceVolume === undefined) askers.set(job.id, promise);
         },
         leave(job: BoardJob, promise: Promise<void>): void {
-            const settled = ended;
-            ended = latch();
-            settled.resolve();
+            for (const done of [...waiting]) done();
             active.delete(promise);
             onAskerSlot.delete(promise);
             if (askers.get(job.id) !== promise) return;
@@ -297,7 +298,7 @@ export async function waitWhileFull(
     rt: LoopRuntime,
     held: {
         active: ReadonlySet<Promise<void>>;
-        anyEnded: () => Promise<void>;
+        anyEnded: (timer?: Promise<unknown>) => Promise<void>;
         onAskerSlot: ReadonlyMap<unknown, string>;
         askers: ReadonlyMap<string, unknown>;
         subtaskPoll: { note: string };
@@ -309,7 +310,7 @@ export async function waitWhileFull(
         await anyEnded();
         return null;
     }
-    await Promise.race([anyEnded(), rt.sleep(rt.config.pollMs)]);
+    await anyEnded(rt.sleep(rt.config.pollMs));
     if (!stillRunning() || active.size < rt.config.concurrency || askers.size === 0) return null;
     // Only the askers with no subtask beside them: the board frees an asker's slot at its subtask's verdict, before the
     // subtask's teardown here ends.

@@ -289,5 +289,11 @@ describe('subtasks on their asker’s slot', () => {
         const rt = { config: config({ DRIVER_CONCURRENCY: '1' }), sleep, board: stubBoard([]).board, log: () => {} };
         for (let i = 0; i < 50; i++) await waitWhileFull(rt as never, sets, () => true);
         expect(handlers).toBe(0);
+        // Nor to the notification: a wait that ended by its timer is off the list, one that is under way is told of an end.
+        expect(sets.waiting.size).toBe(0);
+        const wait = sets.anyEnded();
+        sets.leave(A, counted);
+        await wait;
+        expect(sets.waiting.size).toBe(0);
     });
 });
