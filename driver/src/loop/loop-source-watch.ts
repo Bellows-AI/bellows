@@ -2,6 +2,7 @@ import { describeError } from '../log.js';
 import { GROUP_WATCH_MS, GROUP_WATCH_READ_MS } from '../group-watch.js';
 import type { SourceWatch } from '../runner.js';
 import { type KillRecord } from '../termination.js';
+import { raceStep } from './loop-race.js';
 import { down, drainableControl, killAgent, startHandBackDrain } from './loop-attempt.js';
 import { recordEnding, SOURCE_MOVED_REASON } from './loop-phase.js';
 import type { AttemptCtx } from './loop-types.js';
@@ -32,7 +33,10 @@ async function yieldSource(ctx: AttemptCtx): Promise<boolean> {
     const { rt, job, state } = ctx;
     if (down(state) || state.draining || state.sourceMoved || !state.running) return true;
     try {
-        await rt.runner.recordKill(job, MOVED_KILL);
+        // Bounded: a write that never answers is no confirmation, and the watch asks again at its own pace.
+        const bound = AbortSignal.timeout(rt.sourceMarkBoundMs ?? GROUP_WATCH_READ_MS);
+        const written = await raceStep(bound, rt.runner.recordKill(job, MOVED_KILL));
+        if (written === null) throw new Error('the write was not confirmed in time');
     } catch (e) {
         rt.log(`job ${job.id}: the source moved but the mark could not be written, asking again: ${describeError(e)}`);
         return false;

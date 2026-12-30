@@ -230,24 +230,24 @@ export function supervisedStepRunner(
     return async (publish: PublishStep) => {
         counter += 1;
         const id = publish.op ? `${hash16(publish.op)}-${slug(publish.label)}` : `${nonce}-${counter}`;
-        const result = await submitStep(
-            host,
-            job,
-            stepRequest(job, options.kind, {
-                id,
-                argv: [publish.entrypoint, ...publish.args],
-                cwd: publish.inRepo ? repo : null,
-                // The literals are paths and code; the claim env only for a step that reads it.
-                env: {
-                    ...(publish.env ? claimStepEnv(job) : {}),
-                    ...(publish.envLiterals ?? {}),
-                },
-                timeoutMs: PUBLISH_STEP_TIMEOUT_MS,
-                ...(options.kind === 'publish' ? { github: true as const } : {}),
-            }),
-            options.signal
-        );
-        if (result.exitCode !== 0 || result.timedOut) throw new Error(detailOf(result, PUBLISH_STEP_TIMEOUT_MS));
+        const timeoutMs = publish.timeoutMs ?? PUBLISH_STEP_TIMEOUT_MS;
+        const request = stepRequest(job, options.kind, {
+            id,
+            argv: [publish.entrypoint, ...publish.args],
+            cwd: publish.inRepo ? repo : null,
+            // The literals are paths and code; the claim env only for a step that reads it.
+            env: {
+                ...(publish.env ? claimStepEnv(job) : {}),
+                ...(publish.envLiterals ?? {}),
+            },
+            timeoutMs,
+            ...(options.kind === 'publish' ? { github: true as const } : {}),
+        });
+        const result = await submitStep(host, job, request, options.signal).catch((error: unknown) => {
+            if (publish.cancelOnAbort && options.signal?.aborted) host.sink.cancel(controlTokenOf(job), request.id);
+            throw error;
+        });
+        if (result.exitCode !== 0 || result.timedOut) throw new Error(detailOf(result, timeoutMs));
         return { stdout: result.stdout };
     };
 }

@@ -127,6 +127,14 @@ export interface SettledEnd {
 export const nodeLossField = (end: SettledEnd): { infraNodeLoss?: true } =>
     end.infraNodeLoss ? { infraNodeLoss: true } : {};
 
+/**
+ * The order between the ends of a run that yielded its source: a person's stop first, then the run budget, then the
+ * yield. Whether a yielded source decides the end is asked here, by the loop for an attached run and by `settleEnd` for
+ * an adopted one, so the two cannot drift: a timeout is a verdict on the run, never a loss of the machine.
+ */
+export const sourceMovedDecides = ({ stopped, timedOut }: { stopped: boolean; timedOut: boolean }): boolean =>
+    !stopped && !timedOut;
+
 /** What a run that yielded its source ends as: an infrastructure loss, whatever the exit code and the report say. */
 const sourceMovedLossOf = (detail: string): string =>
     `the source the subtask reads moved${detail ? `: ${detail}` : ''}; it runs again beside the new one`;
@@ -163,7 +171,8 @@ export function settleEnd(e: EndEvidence): SettledEnd {
     const finalized = reportFinalized(e.report);
     // A yielded source is a loss whatever the exit code and the report say; a run budget that ran out still wins.
     const moved = e.kills.find((k) => k.reason === 'source_moved');
-    const movedLoss = !timedOut && moved ? sourceMovedLossOf(moved.detail) : null;
+    const movedLoss =
+        moved && sourceMovedDecides({ stopped: false, timedOut }) ? sourceMovedLossOf(moved.detail) : null;
     const infraLoss =
         movedLoss ??
         infraLossOf({

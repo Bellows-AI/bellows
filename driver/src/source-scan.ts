@@ -34,6 +34,9 @@ export async function scanSourceTree(job: BoardJob, runStep: RunPublishStep): Pr
             SCAN_DEADLINE_MS: String(SOURCE_SCAN_DEADLINE_MS),
         },
         inRepo: false,
+        // The supervisor ends the scan itself at its deadline, and a scan the caller gave up on is cancelled.
+        timeoutMs: SOURCE_SCAN_DEADLINE_MS,
+        cancelOnAbort: true,
     }).catch(() => null);
     const scanned = parseLastJsonLine<{ ok?: unknown; digest?: unknown }>(answer?.stdout ?? '', () => ({}));
     return scanned.ok === true && typeof scanned.digest === 'string' && scanned.digest ? scanned.digest : null;

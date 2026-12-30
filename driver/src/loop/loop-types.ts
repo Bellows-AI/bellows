@@ -38,6 +38,8 @@ export interface LoopRuntime {
     sourceMovedGraceMs?: number;
     /** Overrides the bound on one source scan (`SOURCE_SCAN_DEADLINE_MS` and the supervisor's pause) — a test seam, never set in production. */
     sourceScanBoundMs?: number;
+    /** Overrides the bound on the write of the `source_moved` mark (`GROUP_WATCH_READ_MS`) — a test seam, never set in production. */
+    sourceMarkBoundMs?: number;
     log: (message: string) => void;
     sleep: (ms: number) => Promise<void>;
     reclaims: Map<string, Promise<void>>;

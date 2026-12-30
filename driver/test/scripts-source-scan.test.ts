@@ -138,6 +138,15 @@ describe('the source scan', () => {
         });
     });
 
+    it('a flat directory whose clock runs out in the middle of it is unknown, not a digest', () => {
+        for (let i = 0; i < 6_000; i++) writeFileSync(join(root, `f${i}`), '');
+        expect(scan({ SCAN_DEADLINE_MS: '5' })).toMatchObject({
+            ok: false,
+            status: 1,
+            reason: expect.stringContaining('deadline'),
+        });
+    });
+
     it('a source that is not there is unknown', () => {
         expect(scan({ SOURCE_ROOT: join(root, 'gone') })).toMatchObject({ ok: false, status: 1 });
     });

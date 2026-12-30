@@ -8,6 +8,7 @@ import {
     reportVerdictOf,
     type EndEvidence,
     settleEnd,
+    sourceMovedDecides,
     type TerminationEvidence,
 } from '../src/termination.js';
 import { finalReportOf, SUPERVISOR_REPORT_PREFIX } from '../src/supervisor-contract.js';
@@ -153,6 +154,25 @@ describe('settleEnd', () => {
             const failed = { ...REPORT, outcome: 'failed', cause: 'agent_exit', agentExit: 1 };
             expect(settleEnd({ ...END, kills: MOVED, report: failed }).infraLoss).not.toBeNull();
             expect(settleEnd({ ...END, kills: MOVED }).infraNodeLoss).toBe(true);
+        });
+
+        it('one order for both places: a stop, then the run budget, then the yield', () => {
+            expect(sourceMovedDecides({ stopped: false, timedOut: false })).toBe(true);
+            expect(sourceMovedDecides({ stopped: false, timedOut: true })).toBe(false);
+            expect(sourceMovedDecides({ stopped: true, timedOut: false })).toBe(false);
+            expect(sourceMovedDecides({ stopped: true, timedOut: true })).toBe(false);
+        });
+
+        it('an adopted run the budget ended (its exit 124 or report) is a timeout, whatever the mark says', () => {
+            expect(settleEnd({ ...END, kills: MOVED, budgetEnded: true })).toMatchObject({
+                timedOut: true,
+                infraLoss: null,
+            });
+            const timedOut = { ...REPORT, outcome: 'timed_out', agentExit: 124 };
+            expect(settleEnd({ ...END, kills: MOVED, report: timedOut })).toMatchObject({
+                timedOut: true,
+                infraLoss: null,
+            });
         });
 
         it('a run budget that ran out still wins', () => {

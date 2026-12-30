@@ -23,6 +23,11 @@ const SKIP_AT_ROOT = new Set(['.factory']);
 const DEFAULT_DEADLINE_MS = 120000;
 const DEADLINE_MS = Number(process.env.SCAN_DEADLINE_MS) || DEFAULT_DEADLINE_MS;
 
+/** Throws once the deadline has passed: looked at before every entry, so one large flat directory cannot run past it. */
+const checkDeadline = () => {
+    if (Date.now() - started > DEADLINE_MS) throw new Error(`the scan passed its ${DEADLINE_MS}ms deadline`);
+};
+
 const hash = createHash('sha256');
 const started = Date.now();
 let entries = 0;
@@ -69,7 +74,7 @@ const record = (rel, stat) => {
  * @param {string} rel
  */
 const walk = (dir, rel) => {
-    if (Date.now() - started > DEADLINE_MS) throw new Error(`the scan passed its ${DEADLINE_MS}ms deadline`);
+    checkDeadline();
     let names;
     try {
         names = fs.readdirSync(dir);
@@ -78,7 +83,9 @@ const walk = (dir, rel) => {
         throw e;
     }
     names.sort();
+    checkDeadline();
     for (const name of names) {
+        checkDeadline();
         if (SKIP_ANYWHERE.has(name) || (rel === '' && SKIP_AT_ROOT.has(name))) continue;
         const file = path.join(dir, name);
         const stat = lstatOrGone(file);
@@ -97,6 +104,8 @@ try {
     if (top === null) throw new Error(`${root} is not there`);
     record('.', top);
     walk(root, '');
+    // A scan that finished past its deadline is no answer either: the caller has stopped waiting.
+    checkDeadline();
     process.stdout.write(`${JSON.stringify({ ok: true, digest: hash.digest('hex'), entries })}\n`);
 } catch (e) {
     process.stdout.write(`${JSON.stringify({ ok: false, reason: String(e instanceof Error ? e.message : e) })}\n`);

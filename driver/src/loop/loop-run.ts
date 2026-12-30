@@ -1,3 +1,4 @@
+import { sourceMovedDecides } from '../termination.js';
 import type { BoardJob, VerdictEvidence } from '../board/board.js';
 import { repoCacheProblem } from '../claim.js';
 import { pickSession } from '../runner-plan/runner-plan.js';
@@ -411,7 +412,8 @@ async function runAttempt(ctx: AttemptCtx, inputs: RunInputs): Promise<RunPhaseD
     // Its organization was suspended: the attempt stood down to be handed back, resumed on the reactivation.
     if (state.orgSuspended && !state.draining) recordEnding(state, 'org-suspended');
     // Its source moved: the subtask stood down to run again beside the new one, and a Stop that came meanwhile wins.
-    if (state.sourceMoved && !state.draining) recordEnding(state, 'source-moved');
+    if (state.sourceMoved && sourceMovedDecides({ stopped: state.draining, timedOut: outcome.timedOut === true }))
+        recordEnding(state, 'source-moved');
     stopIfDraining(state);
     const lastWords = () => pump.flush(outcome.output).then(() => reportRunTail(ctx, executorType, outcome));
     if (await endIfDown(ctx, 'its run', lastWords)) return { done: true };
