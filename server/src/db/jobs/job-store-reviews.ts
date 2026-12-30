@@ -385,6 +385,8 @@ async function reviewClaim(ctx: JobStoreContext, tx: TransactionSql, reviewId: s
             finish_rounds: null,
             replay_start_revision: null,
             start_revision: null,
+            // A review answers no request's result: it submits nothing and is told of no requirement.
+            expected_result: null,
             last_attempt: false,
             own_session: row!.session_id !== null,
         },
