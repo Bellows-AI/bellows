@@ -903,7 +903,10 @@ export function createBoard({
                 subtasks: true,
                 askers,
             });
-            if (response.status === HTTP_NO_CONTENT) return null;
+            if (response.status === HTTP_NO_CONTENT) {
+                markIdlePoll();
+                return null;
+            }
             const parsed = parseClaim(await response.json().catch(() => null));
             if ('claim' in parsed) {
                 onPoll('claimed');

@@ -14,6 +14,8 @@ begin_phase subtasks
 # gateway: the board with MCP_ENABLED on a loopback PUBLIC_URL (the config refuses any other http origin, and a loopback bind
 # is what lets it), the gateway with GATEWAY_BOARD_URL naming it. Only host processes reach the board (the lane, the driver,
 # the gateway), so its base is the loopback address for the phase. The phase puts the ordinary board and gateway back.
+# A driver with one slot (the end of the phase): a coordinator starts two subtasks, an ordinary task queued beside it waits, the
+# subtasks run one after the other on the coordinator's slot, and the ordinary task starts after the coordinator.
 # Not here: the cases that need part C (a repository task as the caller, the relay, delegation off).
 # LANE_CLAUDE_IMAGE names the image; the default is the one `make runners` builds.
 
@@ -278,6 +280,86 @@ else
     fi
     lane_endpoint_stop "$st_reader2_pid"
     lane_endpoint_stop "$st_coord2_pid"
+
+    # --- A driver with one slot: the asker's subtasks use its slot, one at a time -------------------
+    # The coordinator holds the only slot. An ordinary task queued beside it waits, and its two subtasks run one after the other
+    # on the coordinator's slot while it runs; the ordinary task starts once the coordinator has ended.
+    stop_driver
+    env RUNNER_SKIP_PERMISSIONS=1 JOB_BOARD_URL="$BASE" CLAUDE_EXECUTOR_IMAGE="$ST_IMAGE" OPENCODE_EXECUTOR_IMAGE="$ST_IMAGE" \
+        RUNNER_SERVICES=0 REPO_CLONE_BASE="$CLONE_BASE" RUNNER_NETWORK="$NETWORK" DRIVER_POLL_MS=500 DRIVER_CONCURRENCY=1 \
+        DRIVER_LEASE_SECONDS=60 GATE_LISTEN_HOST="$LANE_HOST" GATEWAY_URL="http://host.docker.internal:$GATEWAY_PORT" \
+        node driver/dist/index.js >>"$work/driver.log" 2>&1 &
+    driver_pid=$!
+    st_status() { field "$(body "$(api GET "/api/jobs/$1")")" status; }
+    st_model reader3a "$(st_steps "$(st_probe reader /source)")"
+    st_reader3a_pid="$st_fake_pid"
+    st_executor "st-reader3a-$ST_TAG" "$st_fake_port" >/dev/null
+    st_model reader3b "$(st_steps "$(st_probe reader /source)")"
+    st_reader3b_pid="$st_fake_pid"
+    st_executor "st-reader3b-$ST_TAG" "$st_fake_port" >/dev/null
+    st_model ordinary3 "$(st_steps 'echo ordinary')"
+    st_ordinary3_pid="$st_fake_pid"
+    st_executor "st-ordinary3-$ST_TAG" "$st_fake_port" >/dev/null
+    st_model coord3 "$(st_steps "$(st_probe coordinator-two "st-reader3a-$ST_TAG" "st-reader3b-$ST_TAG" 'review the files')")"
+    st_coord3_pid="$st_fake_pid"
+    st_executor "st-coord3-$ST_TAG" "$st_fake_port" >/dev/null
+    st_job3="$(st_coordinator 'start two subtasks' "st-coord3-$ST_TAG")"
+    if ! lane_is_uuid "$st_job3"; then
+        bad 'subtasks: a coordinator on a driver with one slot is created' "job: $st_job3"
+    else
+        lane_use "$st_job3"
+        lane_await_file 240 /task/.lane-st-up && ok 'subtasks: the coordinator holds the only slot' ||
+            bad 'subtasks: the coordinator holds the only slot' "$(body "$(api GET "/api/jobs/$st_job3")" | cut -c1-300)"
+        st_ord3="$(st_coordinator 'an ordinary task' "st-ordinary3-$ST_TAG")"
+        sleep 5
+        lane_check 'subtasks: an ordinary task queued beside it waits for the slot' "$(st_status "$st_ord3")" queued
+        lane_touch /task/.lane-st-go-start
+        lane_await_file 240 /task/.lane-st-sub && ok 'subtasks: the coordinator started two subtasks' ||
+            bad 'subtasks: the coordinator started two subtasks' 'no ids written'
+        st_ids="$(st_cat /task/.lane-st-sub)"
+        st_s1="$(printf '%s\n' "$st_ids" | sed -n 1p)"
+        st_s2="$(printf '%s\n' "$st_ids" | sed -n 2p)"
+        if lane_is_uuid "$st_s1" && lane_is_uuid "$st_s2"; then
+            printf '%s\n%s\n' "$st_s1" "$st_s2" >>"$work/created-jobs"
+            # The one that runs first writes its report; the other is not started on the full driver meanwhile.
+            st_first="" st_other=""
+            for _ in $(seq 1 240); do
+                for st_id in "$st_s1" "$st_s2"; do
+                    lane_use "$st_id"
+                    if [ -n "$(st_cat /task/.lane-st-report)" ]; then
+                        st_first="$st_id"
+                        break 2
+                    fi
+                done
+                sleep 1
+            done
+            if [ -z "$st_first" ]; then
+                bad 'subtasks: a subtask runs on the coordinator’s slot' 'no report from either'
+            else
+                ok 'subtasks: a subtask runs on the coordinator’s slot'
+                if [ "$st_first" = "$st_s1" ]; then st_other="$st_s2"; else st_other="$st_s1"; fi
+                lane_check 'subtasks: the other subtask waits while the first runs' "$(st_status "$st_other")" queued
+                lane_use "$st_first"
+                lane_touch /task/.lane-st-go
+                expect_contains 'subtasks: the first subtask settles' "$(await_settled "$st_first" 240)" succeeded
+                lane_use "$st_other"
+                lane_await_file 240 /task/.lane-st-report && ok 'subtasks: the other subtask runs once the first ended' ||
+                    bad 'subtasks: the other subtask runs once the first ended' "$(body "$(api GET "/api/jobs/$st_other")" | cut -c1-300)"
+                lane_touch /task/.lane-st-go
+                expect_contains 'subtasks: the other subtask settles' "$(await_settled "$st_other" 240)" succeeded
+                lane_check 'subtasks: the coordinator still runs' "$(st_status "$st_job3")" running
+                lane_check 'subtasks: the ordinary task still waits' "$(st_status "$st_ord3")" queued
+            fi
+        else
+            bad 'subtasks: the coordinator started two subtasks' "ids '$st_s1' '$st_s2'"
+        fi
+        lane_use "$st_job3"
+        lane_touch /task/.lane-st-go-coord
+        expect_contains 'subtasks: the coordinator on one slot settles' "$(await_settled "$st_job3" 240)" succeeded
+        expect_contains 'subtasks: the ordinary task starts after the coordinator' "$(await_settled "$st_ord3" 240)" succeeded
+        st_quiet "$st_job3" || true
+    fi
+    for st_pid in "$st_reader3a_pid" "$st_reader3b_pid" "$st_ordinary3_pid" "$st_coord3_pid"; do lane_endpoint_stop "$st_pid"; done
     stop_driver
 
     # The ordinary board and gateway, as the phases after this one expect them.

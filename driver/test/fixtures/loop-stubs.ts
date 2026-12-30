@@ -182,6 +182,8 @@ export function stubBoard(
         idleBeforeStop?: number;
         /** What the subtask route hands out, one per poll; an Error entry throws (a board without the route). */
         subtasks?: (BoardJob | Error)[];
+        /** Runs inside every subtask poll, before it answers: a slow board. */
+        onSubtaskPoll?: () => void;
         failClaims?: number;
         failSession?: boolean;
         reclaimId?: string | null;
@@ -391,6 +393,7 @@ export function stubBoard(
         },
         async claimSubtask(_worker, askers) {
             board.subtaskPolls.push([...askers]);
+            options.onSubtaskPoll?.();
             const next = subtasks.shift();
             if (next instanceof Error) throw next;
             return next ?? null;

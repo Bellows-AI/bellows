@@ -254,11 +254,16 @@ export async function handleClaimJob(
  * the fair scan, so a poll of an organization with nothing to offer is one statement.
  */
 export async function handleClaimSubtask(
-    claiming: { orgs: OrgRegistry; firstSubtaskClaim: BoardScanner; claimPoll?: (outcome: ClaimPollOutcome) => void },
+    claiming: {
+        orgs: OrgRegistry;
+        firstSubtaskClaim: BoardScanner;
+        claimPoll?: (outcome: ClaimPollOutcome) => void;
+        gitIdentity?: () => Promise<GitIdentity>;
+    },
     request: FastifyRequest,
     reply: FastifyReply
 ) {
-    const { orgs, firstSubtaskClaim, claimPoll } = claiming;
+    const { orgs, firstSubtaskClaim, claimPoll, gitIdentity } = claiming;
     const claimRoute = await resolveClaimRoute<keyof JobClaimStore>(orgs, request, reply);
     if (!claimRoute) return reply;
     const { boards, worker, lease, readOnlyRuns, subtasks } = claimRoute;
@@ -283,11 +288,14 @@ export async function handleClaimSubtask(
     }
     if (claim.value === null) {
         claimPoll?.('idle');
+        markIdlePoll();
         return reply.code(HTTP_NO_CONTENT).send();
     }
     claimPoll?.('claimed');
     markClaimed(claim.value);
-    return reply.code(HTTP_OK).send(withoutModelRoute(claim.value));
+    // The identity every claim carries, never rejecting: a subtask publishes nothing, but its answer is the claim's shape.
+    const routed = withoutModelRoute(claim.value);
+    return reply.code(HTTP_OK).send(gitIdentity ? { ...routed, gitIdentity: await gitIdentity() } : routed);
 }
 
 export async function handleHeartbeat(orgs: OrgRegistry, request: FastifyRequest, reply: FastifyReply) {

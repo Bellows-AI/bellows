@@ -1553,6 +1553,25 @@ describe('POST /api/jobs/claim', () => {
         expect(claimed).toEqual([['w1', 300, expect.objectContaining({ readOnlyRuns: true, subtasks: true, askers })]]);
     });
 
+    it('stamps a subtask claim with the board’s commit identity, as every claim is', async () => {
+        const config = testConfig();
+        const gitIdentity = async () => ({ name: 'acme[bot]', email: '9+acme[bot]@users.noreply.github.com' });
+        const withIdentity = track(
+            await buildJobsApp({ config, orgs: staticRegistry({ config, jobs: stubStore({ claim }) }), gitIdentity })
+        );
+        const stamped = await post(withIdentity, '/api/jobs/claim-subtask', {
+            worker: 'w1',
+            leaseSeconds: 300,
+            readOnlyRuns: true,
+            subtasks: true,
+            askers: [ID],
+        });
+        expect(stamped.json()).toEqual({
+            ...claim,
+            gitIdentity: { name: 'acme[bot]', email: '9+acme[bot]@users.noreply.github.com' },
+        });
+    });
+
     it('refuses no askers, too many or a malformed id on the subtask claim with a 400', async () => {
         const claimed: unknown[][] = [];
         const instance = await harnessWith(stubStore({ claim, claimed }));

@@ -130,13 +130,13 @@ export async function takeAskerSlot(tx: TransactionSql, orgId: string, rowId: st
 /**
  * The rows a reservation may offer, for candidate alias `j`. Ordinary (`askers` null): a running row (a takeover), a
  * queued one that may use its asker's slot whatever the limits say, or `ordinary` (new work with room). For a full
- * driver's poll (`askers`): only a queued subtask of those askers that may use the slot, or a running one on it whose
- * lease expired; never an ordinary run.
+ * driver's poll (`askers`): only a subtask of those askers that may use the slot (queued, or running with an expired
+ * lease, one that ran without the mark included), or one running on it; never an ordinary run.
  */
 export function offeredWork(sql: Sql, askers: readonly string[] | null, ordinary: Fragment): Fragment {
     if (askers === null) return sql`(j.status = 'running' or ${mayUseAskerSlot(sql, 'j')} or ${ordinary})`;
     return sql`(j.asked_by_job_id = any(${askers}::uuid[])
-        and ((j.status = 'queued' and ${mayUseAskerSlot(sql, 'j')}) or (j.status = 'running' and j.asker_slot)))`;
+        and (j.status in ('queued', 'running') and (j.asker_slot or ${mayUseAskerSlot(sql, 'j')})))`;
 }
 
 /**
@@ -152,7 +152,7 @@ export const behindAsker = (sql: Sql, table: string): Fragment => sql`(case
     ) then 1 else 0 end)`;
 
 /**
- * What a full driver's poll asks of one organization in one statement: whether a subtask of `askers` that runs on its slot has
+ * What a full driver's poll asks of one organization in one statement: whether a running subtask of `askers`, marked or not, has
  * an expired lease (the sweep settles it first) and whether one is queued. Neither: nothing to claim, nothing else read.
  */
 export async function askerWork(
@@ -163,7 +163,9 @@ export async function askerWork(
     const [row] = await sql<{ expired: boolean; queued: boolean }[]>`
         select
             exists (select 1 from job j where j.org_id = ${orgId} and j.asked_by_job_id = any(${askers}::uuid[])
-                    and j.status = 'running' and j.asker_slot and j.lease_expires_at <= now()) as expired,
+                    and j.status = 'running' and j.review_of is null and j.lease_expires_at <= now()
+                    and exists (select 1 from job r where r.org_id = j.org_id and r.id = j.root_job_id
+                                and r.source_root_job_id is not null)) as expired,
             exists (select 1 from job j where j.org_id = ${orgId} and j.asked_by_job_id = any(${askers}::uuid[])
                     and j.status = 'queued' and j.review_of is null) as queued
     `;

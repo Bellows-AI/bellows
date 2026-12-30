@@ -28,6 +28,25 @@ export async function slotsFor(
     // Wrapped: a bare fragment is a thenable, and returning it from an async function would run it as a query.
     const { sql, orgId, admission } = ctx;
     const { status, gate, probe } = step;
+    if (status !== 'queued' && gate.askers !== null) {
+        // A running subtask a full driver takes over: one that ran without the mark (claimed as an ordinary run by a driver
+        // since lost, or while its asker was queued, or by an older replica) takes the asker's slot, giving up its numbers.
+        const [held] = await tx<
+            { marked: boolean }[]
+        >`select asker_slot as marked from job where org_id = ${orgId} and id = ${reserved.id}`;
+        if (typeof held?.marked !== 'boolean')
+            throw new Error("whether the row uses its asker's slot could not be read");
+        if (held.marked)
+            return {
+                slots: sql`admission_slot_global, admission_slot_org, admission_slot_repo`,
+                askerSlot: sql`asker_slot`,
+            };
+        if (await takeAskerSlot(tx, orgId, reserved.id)) {
+            return { slots: sql`null::int, null::int, null::int`, askerSlot: sql`true` };
+        }
+        await tx`update job set claim_deferred_until = ${reserved.prior_deferral} where org_id = ${orgId} and id = ${reserved.id}`;
+        return REFUSED;
+    }
     if (status !== 'queued') {
         return {
             slots: sql`admission_slot_global, admission_slot_org, admission_slot_repo`,

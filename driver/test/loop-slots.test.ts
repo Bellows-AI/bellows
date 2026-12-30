@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { BoardJob } from '../src/board/board.js';
-import { createLoop } from '../src/loop/loop.js';
+import { claimSubtask, createLoop } from '../src/loop/loop.js';
 import { config, job, ok, sleep, stubBoard, stubRunner } from './fixtures/loop-stubs.js';
 
 const until = async (condition: () => boolean) => {
@@ -74,14 +74,20 @@ describe('subtasks on their asker’s slot', () => {
         jobs: BoardJob[],
         subtasks: (BoardJob | Error)[],
         concurrency: number,
-        run: ReturnType<typeof controlled>
+        run: ReturnType<typeof controlled>,
+        env: NodeJS.ProcessEnv = {},
+        onSubtaskPoll?: () => void
     ) => {
         const log = logTo.current;
-        const { board, attach } = stubBoard(jobs, { idleBeforeStop: 1_000_000, subtasks });
+        const { board, attach } = stubBoard(jobs, {
+            idleBeforeStop: 1_000_000,
+            subtasks,
+            ...(onSubtaskPoll ? { onSubtaskPoll } : {}),
+        });
         const loop = createLoop({
             board,
             runner: run.runner,
-            config: config({ DRIVER_CONCURRENCY: String(concurrency) }),
+            config: config({ DRIVER_CONCURRENCY: String(concurrency), ...env }),
             sleep,
             log,
         });
@@ -211,5 +217,66 @@ describe('subtasks on their asker’s slot', () => {
         run.release(B);
         run.release(C);
         await finished;
+    });
+
+    it('asks only for the askers that have no subtask beside them, while that subtask’s teardown goes on', async () => {
+        const run = controlled();
+        const { board, loop } = driverOf([A, B], [subtask(3, A), subtask(4, A)], 2, run);
+        const finished = loop.start();
+
+        await until(() => run.started.includes(C.id));
+        // The board frees A's slot at the verdict of C, but C is still here: no second subtask of A is asked for.
+        await until(() => board.subtaskPolls.length >= 2);
+        expect(board.subtaskPolls[0]).toEqual([A.id, B.id]);
+        for (const poll of board.subtaskPolls.slice(1)) expect(poll).toEqual([B.id]);
+
+        loop.stop();
+        for (const claimed of [A, B, C, D]) run.release(claimed);
+        await finished;
+    });
+
+    it('counts a second subtask of one asker in the driver’s own slots, never beside the first', async () => {
+        const run = controlled();
+        const { loop } = driverOf([A, subtask(2, A), subtask(3, A)], [], 3, run);
+        const finished = loop.start();
+
+        await until(() => run.started.length === 3);
+        // A and the second subtask fill slots; only the first subtask is beside its asker.
+        expect(loop.slots()).toEqual({ busy: 3, open: 1 });
+
+        loop.stop();
+        for (const claimed of [A, B, C]) run.release(claimed);
+        await finished;
+    });
+
+    it('takes the lease clock before the request, never after a slow answer', async () => {
+        const real = Date.now.bind(Date);
+        let skew = 0;
+        const clock = vi.spyOn(Date, 'now').mockImplementation(() => real() + skew);
+        try {
+            const { board } = stubBoard([], { subtasks: [subtask(2, A)], onSubtaskPoll: () => (skew = 9_500) });
+            const sentBefore = Date.now();
+            const answered = await claimSubtask({ board, config: config(), log: () => {} }, [A.id], { note: '' });
+            expect(answered?.job.id).toBe(B.id);
+            // 9.5 s of the lease went while the board answered: the clock is from the send.
+            expect(answered!.claimSentAt).toBeLessThanOrEqual(sentBefore + 1_000);
+            expect(Date.now() - answered!.claimSentAt).toBeGreaterThanOrEqual(9_500);
+        } finally {
+            clock.mockRestore();
+        }
+    });
+
+    it('hands over both sets on a handover: the asker and its subtask are interrupted', async () => {
+        const run = controlled();
+        const { board, loop } = driverOf([A], [subtask(2, A)], 1, run);
+        const finished = loop.start();
+        await until(() => run.started.length === 2);
+
+        loop.stop();
+        await loop.handover('the driver was drained');
+        await finished;
+
+        expect(board.interrupted.map(({ id }) => id).sort()).toEqual([A.id, B.id].sort());
+        expect(board.completed).toEqual([]);
     });
 });

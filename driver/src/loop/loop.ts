@@ -225,8 +225,11 @@ function runSets() {
         onAskerSlot,
         askers,
         enter(job: BoardJob, promise: Promise<void>): void {
-            if (job.askerSlotOf !== undefined && askers.has(job.askerSlotOf)) {
-                onAskerSlot.set(promise, job.askerSlotOf);
+            // One run per asker beside it: the board frees the slot at the first one's verdict, while its teardown may still
+            // run here, so a second one of the same asker counts in `active`.
+            const asker = job.askerSlotOf;
+            if (asker !== undefined && askers.has(asker) && ![...onAskerSlot.values()].includes(asker)) {
+                onAskerSlot.set(promise, asker);
                 return;
             }
             active.add(promise);
@@ -253,15 +256,17 @@ function runSets() {
  * slots, and for nothing else. An answer other than a claim or "none" (a board without the route answers 404, a refused
  * credential, a failure) means nothing to start: logged when it changes, and the loop goes on.
  */
-async function claimSubtask(
+export async function claimSubtask(
     { board, config, log }: Pick<LoopRuntime, 'board' | 'config' | 'log'>,
     asking: readonly string[],
     poll: { note: string }
-): Promise<BoardJob | null> {
+): Promise<{ job: BoardJob; claimSentAt: number } | null> {
+    // The board's lease runs from when it received the request, so the clock starts here, never at the answer.
+    const claimSentAt = Date.now();
     try {
         const job = await withClaimSpan('claim', config.executor, () => board.claimSubtask(config.worker, asking));
         poll.note = '';
-        return job;
+        return job ? { job, claimSentAt } : null;
     } catch (e) {
         const note = `subtask claim failed, starting none: ${describeError(e)}`;
         if (note !== poll.note) log(note);
@@ -276,17 +281,26 @@ async function claimSubtask(
  */
 async function waitWhileFull(
     rt: LoopRuntime,
-    held: { active: ReadonlySet<Promise<void>>; askers: ReadonlyMap<string, unknown>; subtaskPoll: { note: string } },
+    held: {
+        active: ReadonlySet<Promise<void>>;
+        onAskerSlot: ReadonlyMap<unknown, string>;
+        askers: ReadonlyMap<string, unknown>;
+        subtaskPoll: { note: string };
+    },
     stillRunning: () => boolean
-): Promise<BoardJob | null> {
-    const { active, askers, subtaskPoll } = held;
+): Promise<{ job: BoardJob; claimSentAt: number } | null> {
+    const { active, onAskerSlot, askers, subtaskPoll } = held;
     if (askers.size === 0) {
         await Promise.race(active);
         return null;
     }
     await Promise.race([Promise.race(active), rt.sleep(rt.config.pollMs)]);
     if (!stillRunning() || active.size < rt.config.concurrency || askers.size === 0) return null;
-    return claimSubtask(rt, [...askers.keys()], subtaskPoll);
+    // Only the askers with no subtask beside them: the board frees an asker's slot at its subtask's verdict, before the
+    // subtask's teardown here ends.
+    const beside = new Set(onAskerSlot.values());
+    const asking = [...askers.keys()].filter((id) => !beside.has(id));
+    return asking.length === 0 ? null : claimSubtask(rt, asking, subtaskPoll);
 }
 
 /**
@@ -528,8 +542,12 @@ export function createLoop({
 
             while (running) {
                 if (active.size >= config.concurrency) {
-                    const subtask = await waitWhileFull(rt, { active, askers, subtaskPoll }, () => running);
-                    if (subtask) await startClaimed(subtask, Date.now());
+                    const subtask = await waitWhileFull(
+                        rt,
+                        { active, onAskerSlot, askers, subtaskPoll },
+                        () => running
+                    );
+                    if (subtask) await startClaimed(subtask.job, subtask.claimSentAt);
                     continue;
                 }
                 await claimAndTrack();

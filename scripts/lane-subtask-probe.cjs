@@ -5,6 +5,10 @@
 //   coordinator <executor|-> <repo|-> <command>   starts a subtask through the board's MCP tool `start_subtask`, with the
 //                                                 run's own token (the model relay adds it), writes its id to
 //                                                 /task/.lane-st-sub, and holds until /task/.lane-st-go-coord exists
+//   coordinator-two <executor|-> <executor|-> <command>
+//                                                 the same with two subtasks, for a driver with one slot: writes
+//                                                 /task/.lane-st-up, waits for /task/.lane-st-go-start, starts both and
+//                                                 writes both ids, one per line, to /task/.lane-st-sub
 //   reader <dir>                                  the subtask: reads <dir>/note.txt (or the first file of a checkout),
 //                                                 tries to write, rename and delete there, writes in its scratch,
 //                                                 writes the JSON line /task/.lane-st-report, holds until
@@ -31,6 +35,8 @@ const REPORT_AGAIN = `${SCRATCH}/.lane-st-report2`;
 const GO = `${SCRATCH}/.lane-st-go`;
 const SUBTASK_ID = `${SCRATCH}/.lane-st-sub`;
 const GO_COORDINATOR = `${SCRATCH}/.lane-st-go-coord`;
+const UP = `${SCRATCH}/.lane-st-up`;
+const GO_START = `${SCRATCH}/.lane-st-go-start`;
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/;
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -158,6 +164,15 @@ if (require.main === module) {
             const started = await startSubtask(executor, repo, command);
             fs.writeFileSync(SUBTASK_ID, `${started.id}\n`);
             console.log(`subtask probe: ${JSON.stringify(started)}`);
+            await holdUntil(GO_COORDINATOR);
+        } else if (role === 'coordinator-two') {
+            const [first, second, command] = rest;
+            fs.writeFileSync(UP, 'up\n');
+            await holdUntil(GO_START);
+            const one = await startSubtask(first, '-', command);
+            const two = await startSubtask(second, '-', command);
+            fs.writeFileSync(SUBTASK_ID, `${one.id}\n${two.id}\n`);
+            console.log(`subtask probe: ${JSON.stringify([one, two])}`);
             await holdUntil(GO_COORDINATOR);
         } else if (role === 'reader') {
             console.log(`subtask probe: ${JSON.stringify(await reader(rest[0]))}`);
