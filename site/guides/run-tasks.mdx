@@ -28,7 +28,7 @@ Everything here also works from the [CLI](/cli/commands) and the [MCP server](/m
 | **Answer**                | The agent asked a question                                                                         |
 | **Stop run**              | The run is going the wrong way                                                                     |
 | **Mark done**             | Close the task in Bellows; it doesn't merge or close the PR                                        |
-| **Archive task**          | Take a task off the list without losing it. It moves to **Archived**, where its thread, logs and PR links stay readable. A running task is stopped first. **Unarchive task** (on the archived task's page) brings it back. An archived task takes no follow-up until then |
+| **Archive task**          | Take a task off the list without losing it. It moves to **Archived**, where its thread, logs and PR links stay readable. A running task is stopped first, and so is everything it started: the tasks below it, at any depth, are archived with it, and the dialog says how many before you confirm (and how many of them are running). **Unarchive task** (on the archived task's page) brings back the tasks that were archived with it, and starts no run again; a task you archived by itself stays archived, and one you unarchive alone stays on the list. An archived task takes no follow-up until then |
 
 **Retry** (same prompt, new job), **Edit** (replace the command of a queued run) and **Reopen** (undo done) are not buttons in the app. Use `bellows job retry`, `bellows job edit` and `bellows job reopen`, or the MCP tools `retry_task`, `edit_task` and `reopen_task`.
 

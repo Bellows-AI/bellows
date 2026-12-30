@@ -151,8 +151,8 @@ A replay is a task of its own: `bellows job activity <id>`, `job streams`, `job 
 | `bellows job stop <id>` | Stop the run, and every unfinished task and review below it. A run started after the stop is not touched. |
 | `bellows job done <id>` | Mark the task done. |
 | `bellows job reopen <id>` | Undo done. |
-| `bellows job archive <id>` | Archive the task: it leaves the active list and stays readable. A running task is stopped first. |
-| `bellows job unarchive <id>` | Bring an archived task back to the active list. |
+| `bellows job archive <id>` | Archive the task: it leaves the active list and stays readable. Everything below it is archived with it, and running tasks are stopped first. It prints how many tasks go with it before it archives (on stderr with `--json`), and goes on if the count cannot be read. |
+| `bellows job unarchive <id>` | Bring an archived task back to the active list, with the tasks that were archived with it. No run starts again. |
 
 `retry` re-runs the old command. `follow-up` sends new instructions.
 
