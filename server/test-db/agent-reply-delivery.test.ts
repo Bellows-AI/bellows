@@ -789,6 +789,27 @@ describe.skipIf(!enabled)('orchestration wakes — database', () => {
         await wakes.deliver(1);
         expect((await wakeRows(p2))[0]!.state).toBe('delivered');
     });
+
+    it('a parent whose root above is busy is marked tried, so it never holds the first place', async () => {
+        const { top, mid, settledChild } = await belowTop();
+        await settledChild();
+        await sql`
+            update orchestration_wake set created_at = now() - interval '1 minute'
+            where org_id = ${ORG} and parent_root_job_id = ${mid}
+        `;
+        const other = await create();
+        await settle(other, 'succeeded');
+        const child = await create(other);
+        await settle(child, 'succeeded');
+        const stopping = await uncommittedStop(sql, ORG, top);
+
+        await wakes.deliver(1);
+        expect((await wakeRows(mid))[0]!.tried_at).not.toBeNull();
+
+        await wakes.deliver(1);
+        expect((await wakeRows(other))[0]!.state).toBe('delivered');
+        await stopping.commit();
+    });
 });
 
 describe('startOrchestrationWakes', () => {

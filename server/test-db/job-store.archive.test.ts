@@ -401,6 +401,36 @@ describe.skipIf(!enabled)('the archive cascade', () => {
         expect(await archivedOf(t)).toBe(false);
     });
 
+    it('a slow act that fails each time does not starve the one after it', async () => {
+        const slow = await finished();
+        const slowChild = await below(slow);
+        await store.archiveThread(slow, AUTHOR);
+        const next = await finished();
+        const nextChild = await below(next);
+        await store.archiveThread(next, AUTHOR);
+        const clock = { t: 0 };
+        const cascade = createArchiveCascadeStore({
+            sql,
+            orgId: ORG,
+            passBudgetMs: 100,
+            now: () => clock.t,
+            followArchive: async (root) => {
+                if (root === slowChild) {
+                    clock.t += 150;
+                    throw new Error('this one is slow and fails');
+                }
+                return store.followArchive(root);
+            },
+        });
+
+        await cascade.run();
+        clock.t = 0;
+        await cascade.run();
+
+        expect(await archivedOf(nextChild)).toBe(true);
+        expect(await archivedOf(slowChild)).toBe(false);
+    });
+
     it('a failed read changes nothing and leaves the act open', async () => {
         const a = await finished();
         const t = await below(a);

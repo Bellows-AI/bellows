@@ -322,6 +322,37 @@ describe.skipIf(!process.env.DATABASE_URL)('the stop cascade — database', () =
         for (const top of tops) expect((await fenceOf(top)).cascaded_at).not.toBeNull();
     });
 
+    it('a slow fence that fails each time does not starve the one after it', async () => {
+        const slow = await runningTop();
+        const slowChild = await childOf(slow);
+        await store().stop(slow, USER.id);
+        const next = await runningTop();
+        const nextChild = await childOf(next);
+        await store().stop(next, USER.id);
+        const jobs = store();
+        const clock = { t: 0 };
+        const cascade = createStopCascadeStore({
+            sql: db.sql,
+            orgId: ORG,
+            passBudgetMs: 100,
+            now: () => clock.t,
+            stopBelow: async (id, by) => {
+                if (id === slowChild) {
+                    clock.t += 150;
+                    throw new Error('this one is slow and fails');
+                }
+                return jobs.stopBelow(id, by);
+            },
+        });
+
+        await cascade.run();
+        clock.t = 0;
+        await cascade.run();
+
+        expect((await statusOf(nextChild)).status).toBe('stopped');
+        expect((await statusOf(slowChild)).status).toBe('queued');
+    });
+
     it('runFor works the fence of the run alone', async () => {
         const mine = await runningTop();
         const mineChild = await childOf(mine);

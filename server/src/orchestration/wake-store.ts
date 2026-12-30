@@ -159,6 +159,14 @@ export function createOrchestrationWakeStore({
                 const outcome = await sql
                     .begin((tx) => deliverParent(tx, { orgId, parentRootId, githubApp }))
                     .catch(nullOnBusy);
+                // A parent that could not be worked (a busy root, a root that is gone or being deleted) is marked tried
+                // like one that is not idle: it goes behind the others and never holds the first places of every pass.
+                if (outcome === null || outcome === 'waiting') {
+                    await sql`
+                        update orchestration_wake set tried_at = now()
+                        where org_id = ${orgId} and parent_root_job_id = ${parentRootId} and state = 'pending'
+                    `;
+                }
                 tally[outcome ?? 'waiting'] += 1;
             }
             return tally;

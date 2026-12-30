@@ -136,11 +136,17 @@ export function createArchiveCascadeStore({
         const tally: ArchiveCascadeTally = { changed: 0, closed: 0, open: 0 };
         for (const act of acts) {
             if (expired()) {
-                // The budget is spent: the act stays open, and the order by last try keeps the next pass fair.
+                // The budget is spent: the act stays open and is NOT marked tried, so it keeps its place at the front
+                // of the next pass while what was really tried goes behind it.
                 tally.open += 1;
                 continue;
             }
             try {
+                // Marked when it is really tried, a failed try included: an act that keeps failing goes last.
+                await sql`
+                    update task_archive set tried_at = clock_timestamp()
+                    where org_id = ${orgId} and root_job_id = ${act.root_job_id}
+                `;
                 const done = await followThreads(act, expired);
                 tally.changed += done.changed;
                 if (!done.failed && (await close(act))) tally.closed += 1;
@@ -157,18 +163,12 @@ export function createArchiveCascadeStore({
     return {
         async run() {
             await ready;
-            // The least recently tried first, stamped as they are taken, so an act that keeps failing is tried again
-            // after the others and never holds every place.
+            // The least recently tried first, in the order of the selection; `workAll` marks each as it is tried.
             const acts = await sql<Act[]>`
-                update task_archive set tried_at = clock_timestamp()
-                where (org_id, root_job_id) in (
-                    select org_id, root_job_id from task_archive
-                    where org_id = ${orgId} and cascaded_at is null
-                    order by tried_at nulls first, acted_at, root_job_id
-                    limit ${actsPerPass}
-                    for update skip locked
-                )
-                returning root_job_id, revision::text as revision
+                select root_job_id, revision::text as revision from task_archive
+                where org_id = ${orgId} and cascaded_at is null
+                order by tried_at nulls first, acted_at, root_job_id
+                limit ${actsPerPass}
             `;
             const deadline = now() + passBudgetMs;
             return workAll(acts, () => now() >= deadline);
@@ -177,10 +177,9 @@ export function createArchiveCascadeStore({
         async runFor(runId) {
             await ready;
             const acts = await sql<Act[]>`
-                update task_archive set tried_at = clock_timestamp()
+                select root_job_id, revision::text as revision from task_archive
                 where org_id = ${orgId} and cascaded_at is null
                   and root_job_id = (select root_job_id from job where org_id = ${orgId} and id = ${runId})
-                returning root_job_id, revision::text as revision
             `;
             return workAll(acts);
         },
