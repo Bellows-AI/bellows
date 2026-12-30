@@ -27,8 +27,7 @@ import type { ActivityRecords } from '../../telemetry/run-activity.js';
 import { abortableSleep } from '../../abortable-sleep.js';
 import { questionsOfJobs } from './job-store-questions.js';
 import { type TaskCursor, decodeCursor, encodeCursor } from '../task-summary.js';
-import { terminalFragment, doneFragment } from './job-store-sql-fragments.js';
-import { subtaskUnfinishedFragment } from './job-store-read-only.js';
+import { terminalFragment, doneFragment, subtaskUnfinishedFragment } from './job-store-sql-fragments.js';
 import { subtreeRelation, subtreeRoots, treeBudgetOf, type SubtreeRelation } from './job-store-orchestration.js';
 import type { ExecutorScope, TaskTitleOrigin, UserRef } from '@factory-ai/core/contract';
 import type { JobStatus } from './job-store-job-types.js';
@@ -461,9 +460,7 @@ async function threadFactsOf(ctx: JobStoreContext, ids: readonly string[]): Prom
     >`
         select r.id, r.checkpoint_truncated, r.checkpoint_finalized_at,
                (exists (select 1 from job t where t.org_id = r.org_id and t.root_job_id = r.id
-                        and t.status in ('queued', 'running'))
-                -- A subtask that reads this thread's volume keeps it (204), whatever the thread itself is doing.
-                or ${subtaskUnfinishedFragment(sql, 'r')}) as live,
+                        and t.status in ('queued', 'running')) or ${subtaskUnfinishedFragment(sql, 'r')}) as live,
                claimed.id::text as claimed_id, claimed.claim_seq as claimed_seq, last.status as last_status, last.finished_at as last_finished_at,
                (select max(m.created_at) from artifact_manifest m
                 where m.org_id = r.org_id and m.job_id = last.id::text and m.claim_seq = last.claim_seq) as last_manifest_at,

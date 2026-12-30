@@ -172,3 +172,12 @@ export function gateFixRoundsFragment(
         where p.org_id = ${orgId} and p.name = ${target.executor} and p.user_id is not distinct from ${owner}
     ), ${DEFAULT_GATE_FIX_ROUNDS}::integer)`;
 }
+
+/** The unfinished runs of subtask threads that read thread `r.id`'s volume: a fragment over a `job r` thread root. */
+export const subtaskUnfinishedFragment = (sql: Sql | TransactionSql, root: string): Fragment => sql`
+    exists (
+        select 1 from job subtask
+        join job run on run.org_id = subtask.org_id and run.root_job_id = subtask.id
+        where subtask.org_id = ${sql(root)}.org_id and subtask.source_root_job_id = ${sql(root)}.id
+          and subtask.id = subtask.root_job_id and run.status in ('queued', 'running')
+    )`;

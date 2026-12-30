@@ -6,9 +6,9 @@
 import { waitAdvisoryXactLock } from '../pool.js';
 import { lockThreadRootInTx } from '../connection-bindings.js';
 import type { Sql, TransactionSql } from 'postgres';
-import { doneFragment, terminalFragment } from './job-store-sql-fragments.js';
+import { doneFragment, subtaskUnfinishedFragment, terminalFragment } from './job-store-sql-fragments.js';
 import { workspacePathFor } from './job-store-rows.js';
-import { subtaskHoldsVolume, subtaskUnfinishedFragment } from './job-store-read-only.js';
+import { subtaskHoldsVolume } from './job-store-read-only.js';
 
 /**
  * `markDone`'s second half, shared by every closure that frees a thread's tree (done, remove's

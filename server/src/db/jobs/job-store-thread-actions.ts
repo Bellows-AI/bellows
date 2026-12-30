@@ -6,12 +6,7 @@
 import { callerRootOf, onTarget, type TaskClaim } from './caller-claim.js';
 import type { JobActionStore } from './job-store-action-types.js';
 import { waitAdvisoryXactLock } from '../pool.js';
-import {
-    refuseOverBudget,
-    refuseOrchestrationOf,
-    subtaskColumns,
-    type OrchestrationLimits,
-} from './job-store-orchestration.js';
+import { refuseCreateLimits, refuseOverBudget, type OrchestrationLimits } from './job-store-orchestration.js';
 import { replayColumns } from './job-store-replay-insert.js';
 import type { Sql, TransactionSql } from 'postgres';
 import { type DeploymentMode, OBJECTIVE_MODE, USER_SCOPE, WORKFLOW_MODE } from '@factory-ai/core/contract';
@@ -127,8 +122,7 @@ export async function insertJobInTx(
     if (deploymentMode) await refuseInactiveOrg(tx, orgId, deploymentMode);
     await refuseOverTokens(tx, orgId, tokenAllowance);
     await refuseAtQueuedCap(tx, orgId, queuedCap);
-    const { askedBy: askedByRun, source, limits } = subtaskColumns(target, ctx.orchestration);
-    await refuseOrchestrationOf(tx, orgId, target.orchestratorRootJobId, limits);
+    const { askedBy: askedByRun, source } = await refuseCreateLimits(tx, orgId, target, ctx.orchestration);
     // id and root_job_id are the SAME uuid, computed once in the select so the column can
     // be not null from insert — the root's root is itself (022). The workflow triple rides
     // the same insert when a workflow was named: workflow_id names what the task walks,
@@ -164,8 +158,7 @@ export async function insertJobInTx(
                    ${jsonOrNull(sql, target.agent?.snapshot)}::jsonb,
                    ${askedBy}::uuid,
                    ${askedBy}::uuid,
-                   ${source}::uuid,
-                   ${askedByRun}::uuid,
+                   ${source}::uuid, ${askedByRun}::uuid,
                    ${replayValues.isReplay},
                    ${replayValues.of}::uuid,
                    ${sql.json(replayValues.overrides as never)}::jsonb,
@@ -369,7 +362,14 @@ export async function followUpInTx(tx: TransactionSql, input: FollowUpRowInput):
     const fallback = await defaultOfExecutorlessJob(tx, orgId, { id: parentId }, createdBy);
     const rows = await tx<{ id: string }[]>`
             with parent as (
-                select id, created_at, repo, executor, executor_scope, agent_model, session_id, root_job_id, workflow_name, mode, agent_id, agent_snapshot,
+                select id, repo, executor, executor_scope, agent_model, root_job_id,
+                       -- A session is taken over only from a run that saw the source the thread has now (204): a run created
+                       -- before the attempt the root names as the one that reported a replaced source read an older volume.
+                       case when exists (
+                           select 1 from job r join job replaced on replaced.org_id = r.org_id and replaced.id = r.source_replaced_job_id
+                           where r.org_id = ${orgId} and r.id = job.root_job_id
+                             and (job.created_at, job.id) < (replaced.created_at, replaced.id)
+                       ) then null else session_id end as session_id, workflow_name, mode, agent_id, agent_snapshot,
                        asked_by_job_id, ${requestIdFragment(tx, 'job')} as request_id
                 from job
                 where org_id = ${orgId} and id = ${parentId}
@@ -384,16 +384,6 @@ export async function followUpInTx(tx: TransactionSql, input: FollowUpRowInput):
                 select root.id as root_id, root.workflow_snapshot as snapshot
                 from parent, job root
                 where root.org_id = ${orgId} and root.id = parent.root_job_id
-            ),
-            -- A session is the memory of the files its run read (204): a run takes one over only from a run that saw the
-            -- source the thread has now. The root names the attempt that reported a replaced source; a run created
-            -- before it read an older volume, and the replacing run itself (whose session was cleared) did not.
-            sees_source as (
-                select (r.source_replaced_job_id is null
-                        or (parent.created_at, parent.id) >= (replacing.created_at, replacing.id)) as current
-                from parent
-                join job r on r.org_id = ${orgId} and r.id = parent.root_job_id
-                left join job replacing on replacing.org_id = r.org_id and replacing.id = r.source_replaced_job_id
             ),
             primary_session as (
                 select
@@ -418,12 +408,12 @@ export async function followUpInTx(tx: TransactionSql, input: FollowUpRowInput):
             select ${orgId}, ${command}, ${createdBy}, parent.repo, coalesce(parent.executor, ${fallback?.name ?? null}::text),
                    case when parent.executor is null then ${fallback?.scope ?? null}::text else parent.executor_scope end,
                    coalesce(${input.model ?? null}::text, parent.agent_model), parent.id,
-                   case when sees_source.current then coalesce(primary_session.session_id, parent.session_id) end,
+                   coalesce(primary_session.session_id, parent.session_id),
                    parent.root_job_id, parent.workflow_name, parent.mode, '[]'::jsonb, '[]'::jsonb,
                    parent.agent_id, parent.agent_snapshot, ${askedBy}::uuid,
                    case when ${input.continuation === true}::boolean then parent.request_id end,
                    coalesce(${input.callerClaim?.jobId ?? null}::uuid, case when ${input.continuation === true}::boolean then parent.asked_by_job_id end)
-            from parent, root, primary_session, sees_source
+            from parent, root, primary_session
             -- Eligibility is the THREAD's, as a retry's is: a finished parent whose thread
             -- still holds unfinished work, or carries a done on any member, refuses — so a repeat
             -- never queues a second follow-up, and a closed thread never gets queued work.
@@ -536,8 +526,7 @@ async function retryInTx(tx: TransactionSql, input: RetryRowInput): Promise<Retr
             select ${orgId}, head.command, ${createdBy}, head.repo, coalesce(head.executor, ${fallback?.name ?? null}::text),
                    case when head.executor is null then ${fallback?.scope ?? null}::text else head.executor_scope end,
                    head.agent_model, head.root_job_id, head.workflow_name, head.mode, head.skill_pin, head.skill_hidden, head.agent_id, head.agent_snapshot,
-                   ${askedBy}::uuid,
-                   ${input.callerClaim?.jobId ?? null}::uuid
+                   ${askedBy}::uuid, ${input.callerClaim?.jobId ?? null}::uuid
             from named, head
             where ${threadIdleFragment(tx, orgId, 'head.root_job_id')}
             returning id, root_job_id, (select id from head) as head_id
@@ -772,9 +761,7 @@ export async function removeLockedThreadInTx(
 
     // The thread is gone, and with it every PR wait folded for it — the webhook's
     // next redelivery folds into nothing, which is the point: no ghost thread wakes.
-    if (prs) {
-        await prs.cancelWaitsForRoot(rootJobId, 'task removed', tx);
-    }
+    if (prs) await prs.cancelWaitsForRoot(rootJobId, 'task removed', tx);
     // Any parked or already-woken block-wait round is this thread's audit data
     // too — cancelWaitsForRoot above already makes it permanently unwakeable, this is just not
     // leaving it behind forever.
@@ -798,7 +785,6 @@ export async function removeLockedThreadInTx(
         `;
     }
 
-    // A subtask that read another thread's volume frees it by going: the source's reclaim, if it was held back (204).
     if (root.source) await reclaimSourceIfFree(tx, orgId, root.source);
     return { result: 'ok', rootJobId, repo: root.repo, workspacePath };
 }

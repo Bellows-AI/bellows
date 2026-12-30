@@ -372,6 +372,21 @@ export async function treeBudgetOf(
 }
 
 /**
+ * The caps of a create under a parent task (none without one), and the subtask columns it writes (`subtaskColumns`).
+ * Refuses in the create transaction; returns the thread the new root reads and the run that asked.
+ */
+export async function refuseCreateLimits(
+    tx: TransactionSql,
+    orgId: string,
+    target: Parameters<typeof subtaskColumns>[0] & { orchestratorRootJobId?: string | undefined },
+    orchestration: OrchestrationLimits | undefined
+): Promise<{ source: string | null; askedBy: string | null }> {
+    const { source, askedBy, limits } = subtaskColumns(target, orchestration);
+    await refuseOrchestrationOf(tx, orgId, target.orchestratorRootJobId, limits);
+    return { source, askedBy };
+}
+
+/**
  * The subtask columns of a create (204): the thread whose volume it reads, the run that asked for it, and the caps it
  * answers to: a subtask counts as a child and as a descendant of its tree, and not toward the depth.
  */

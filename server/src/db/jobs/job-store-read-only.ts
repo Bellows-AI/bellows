@@ -5,6 +5,7 @@
 import { type AgentAccess, isAgentAccess, readOnlyExecutorConfig } from '@factory-ai/core/contract';
 import type { Fragment, Sql, TransactionSql } from 'postgres';
 import { logger } from '../../log.js';
+import { subtaskUnfinishedFragment } from './job-store-sql-fragments.js';
 import { type ResolvedClaimExecutor, resolveClaimExecutor, routedClaimExecutor } from './job-store-claim-executor.js';
 
 /** What a reference or key the board could not resolve reads as on a read-only claim: the ordinary sentence quotes it. */
@@ -107,15 +108,6 @@ export async function claimedExecutorOf(
     if (row.access === 'write') return routedClaimExecutor(tx, deps, row);
     return readOnlyExecutorOf(await resolveClaimExecutor(tx, deps, row));
 }
-
-/** The unfinished runs of subtask threads that read thread `r.id`'s volume: a fragment over a `job r` thread root. */
-export const subtaskUnfinishedFragment = (sql: Sql | TransactionSql, root: string): Fragment => sql`
-    exists (
-        select 1 from job subtask
-        join job run on run.org_id = subtask.org_id and run.root_job_id = subtask.id
-        where subtask.org_id = ${sql(root)}.org_id and subtask.source_root_job_id = ${sql(root)}.id
-          and subtask.id = subtask.root_job_id and run.status in ('queued', 'running')
-    )`;
 
 /**
  * Whether a queued, waiting or running subtask reads the volume of thread `rootJobId` (204): the volume is not deleted
