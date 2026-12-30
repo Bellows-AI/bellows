@@ -8,11 +8,13 @@ import { StateNote } from '../components/StateNote.js';
 const HTTP_CLIENT_ERROR = 400;
 const HTTP_SERVER_ERROR = 500;
 
+export const SUBTASKS_NOTE = 'Read-only subtasks are always allowed: a subtask is part of the task that starts it.';
+
 export const DELEGATION_NOTE =
     'A change applies to the next call: one already admitted may still finish, and tasks already running go on.';
 
 /**
- * Whether a repository-free task may start other tasks, under Settings → Organization → Variables
+ * Whether a repository-free task may start and steer other tasks (never its read-only subtasks), under Settings → Organization → Variables
  * (docs/orchestration.md). Every member reads the value; only an administrator has the switch. A failed read is an
  * error line, never "on" or "off".
  */
@@ -97,15 +99,16 @@ export function DelegationSection({ session }: { session: Session | null }) {
                                 disabled={busy}
                                 onChange={() => void change(!enabled)}
                             />
-                            Repository-free tasks may start other tasks
+                            Repository-free tasks may start and steer other tasks
                         </label>
                     ) : (
                         <p>
                             {enabled
-                                ? 'Repository-free tasks may start other tasks.'
-                                : 'Repository-free tasks may not start other tasks.'}
+                                ? 'Repository-free tasks may start and steer other tasks.'
+                                : 'Repository-free tasks may not start or steer other tasks.'}
                         </p>
                     )}
+                    <p className="muted">{SUBTASKS_NOTE}</p>
                     <p className="muted">{DELEGATION_NOTE}</p>
                 </>
             )}

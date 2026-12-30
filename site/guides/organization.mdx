@@ -19,9 +19,9 @@ How long finished tasks are kept is part of the plan too: [Data retention](/guid
 
 ## Task delegation
 
-A task without a repository can start and steer other tasks ([MCP tools](/mcp/tools)). It is on by default. An administrator turns it off or on under **Settings → Organization → Variables → Task delegation**; members see the value without the switch.
+A task without a repository can start and steer other tasks ([MCP tools](/mcp/tools)). It is on by default. A task with a repository starts only read-only [subtasks](/guides/run-tasks#subtasks). An administrator turns it off or on under **Settings → Organization → Variables → Task delegation**; members see the value without the switch.
 
-- **Off.** Every call such a task makes to Bellows is refused for good with `403` and the code `DELEGATION_DISABLED`, whose message names the setting. Children that finish still wake the task, which can report what it has.
+- **Off.** A task without a repository can no longer create tasks, nor follow up or retry a task it started: those calls are refused with `403` and the code `DELEGATION_DISABLED`, whose message names the setting. It can still read, wait, stop tasks, publish and read artifacts, and start, follow up, retry and stop read-only subtasks, because a subtask is part of the task that starts it. A task with a repository is not concerned.
 - **Already running.** The switch stops no run. Tasks that are already running go on, and a call admitted just before the change may still finish.
 - **Cannot be read.** If Bellows cannot read the setting, the call is answered `503` and can be sent again. It is never treated as on or off.
 

@@ -1,7 +1,7 @@
 import { MEMBER_ROLE } from '@factory-ai/core/contract';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { DELEGATION_NOTE } from '../src/panels/DelegationSection.js';
+import { DELEGATION_NOTE, SUBTASKS_NOTE } from '../src/panels/DelegationSection.js';
 import { organizationTabs } from '../src/settings/organization-tabs.js';
 import { type FetchCall, inSettings, inShell, OPEN_BOARD_SESSION, renderPage, stubFetch } from './dom.js';
 import { organizationRoute } from './organization-route.js';
@@ -144,7 +144,7 @@ describe('task delegation on the Organization page', () => {
     it('gives an administrator a switch that writes the other value', async () => {
         const calls = stubDelegationBoard({ enabled: true });
         open();
-        const toggle = await screen.findByRole('switch', { name: /may start other tasks/ });
+        const toggle = await screen.findByRole('switch', { name: /may start and steer other tasks/ });
         expect((toggle as HTMLInputElement).checked).toBe(true);
         fireEvent.click(toggle);
         await waitFor(() => expect((toggle as HTMLInputElement).checked).toBe(false));
@@ -152,13 +152,14 @@ describe('task delegation on the Organization page', () => {
             { enabled: false },
         ]);
         expect(screen.getByText(DELEGATION_NOTE)).toBeTruthy();
+        expect(screen.getByText(SUBTASKS_NOTE)).toBeTruthy();
     });
 
     it('shows a member the value without the control', async () => {
         stubDelegationBoard({ enabled: false }, MEMBER_ROLE);
         open();
-        expect(await screen.findByText('Repository-free tasks may not start other tasks.')).toBeTruthy();
-        expect(screen.queryByRole('switch', { name: /may start other tasks/ })).toBeNull();
+        expect(await screen.findByText('Repository-free tasks may not start or steer other tasks.')).toBeTruthy();
+        expect(screen.queryByRole('switch', { name: /may start and steer other tasks/ })).toBeNull();
     });
 
     it('says a failed read is an error, never on or off', async () => {
@@ -166,7 +167,7 @@ describe('task delegation on the Organization page', () => {
         open();
         const alert = await screen.findByText(/database down/);
         expect(alert.getAttribute('role')).toBe('alert');
-        expect(screen.queryByRole('switch', { name: /may start other tasks/ })).toBeNull();
+        expect(screen.queryByRole('switch', { name: /may start and steer other tasks/ })).toBeNull();
         expect(screen.queryByText(/Repository-free tasks may/)).toBeNull();
     });
 
@@ -174,7 +175,7 @@ describe('task delegation on the Organization page', () => {
         const state: DelegationState = { enabled: true, writeAnswer: 'lost' };
         stubDelegationBoard(state);
         open();
-        const toggle = await screen.findByRole('switch', { name: /may start other tasks/ });
+        const toggle = await screen.findByRole('switch', { name: /may start and steer other tasks/ });
         fireEvent.click(toggle);
         await waitFor(() => expect((screen.getByRole('switch') as HTMLInputElement).checked).toBe(false));
         expect(screen.getByRole('alert').textContent).toMatch(/bad gateway/);
@@ -184,7 +185,7 @@ describe('task delegation on the Organization page', () => {
         const state: DelegationState = { enabled: true, writeAnswer: 'lost' };
         stubDelegationBoard(state);
         open();
-        const toggle = await screen.findByRole('switch', { name: /may start other tasks/ });
+        const toggle = await screen.findByRole('switch', { name: /may start and steer other tasks/ });
         state.readFails = true;
         fireEvent.click(toggle);
         // The re-read after the lost answer fails: no switch, no value, a way to try again.
@@ -193,14 +194,14 @@ describe('task delegation on the Organization page', () => {
         expect(screen.queryByText(/Repository-free tasks may/)).toBeNull();
         state.readFails = false;
         fireEvent.click(retry);
-        const back = await screen.findByRole('switch', { name: /may start other tasks/ });
+        const back = await screen.findByRole('switch', { name: /may start and steer other tasks/ });
         expect((back as HTMLInputElement).checked).toBe(false);
     });
 
     it('keeps the confirmed value after a refusal the board sent', async () => {
         stubDelegationBoard({ enabled: true, writeAnswer: { status: 403, body: { error: 'Admins only' } } });
         open();
-        fireEvent.click(await screen.findByRole('switch', { name: /may start other tasks/ }));
+        fireEvent.click(await screen.findByRole('switch', { name: /may start and steer other tasks/ }));
         expect(await screen.findByText(/Admins only/)).toBeTruthy();
         expect((screen.getByRole('switch') as HTMLInputElement).checked).toBe(true);
     });
@@ -222,7 +223,7 @@ describe('task delegation on the Organization page', () => {
         fireEvent.click(retry);
         await waitFor(() => expect(reads()).toBe(before + 1));
         answer({ enabled: false });
-        const toggle = await screen.findByRole('switch', { name: /may start other tasks/ });
+        const toggle = await screen.findByRole('switch', { name: /may start and steer other tasks/ });
         expect((toggle as HTMLInputElement).checked).toBe(false);
         expect(reads()).toBe(before + 1);
     });

@@ -50,8 +50,9 @@ test('an administrator turns delegation off and on', async ({ page }) => {
     const writes: unknown[] = [];
     await serve(page, ADMIN_ROLE, { enabled: true }, writes);
     await page.goto('/settings/organization/variables');
-    const toggle = sectionOf(page).getByRole('switch', { name: /may start other tasks/ });
+    const toggle = sectionOf(page).getByRole('switch', { name: /may start and steer other tasks/ });
     await expect(toggle).toBeChecked();
+    await expect(sectionOf(page)).toContainText('Read-only subtasks are always allowed');
     await toggle.click();
     await expect(toggle).not.toBeChecked();
     await toggle.click();
@@ -66,7 +67,7 @@ test('an administrator turns delegation off and on', async ({ page }) => {
 test('a member reads the value without the control', async ({ page }) => {
     await serve(page, MEMBER_ROLE, { enabled: false });
     await page.goto('/settings/organization/variables');
-    await expect(sectionOf(page).getByText('Repository-free tasks may not start other tasks.')).toBeVisible();
+    await expect(sectionOf(page).getByText('Repository-free tasks may not start or steer other tasks.')).toBeVisible();
     await expect(sectionOf(page).getByRole('switch')).toHaveCount(0);
 });
 
