@@ -1616,6 +1616,29 @@ describe.skipIf(!enabled)('published artifact versions — database', () => {
             expect(await sql`select 1 from task_wait where org_id = ${ORG}`).toHaveLength(0);
         });
 
+        it('wait_task on a waiting coordinator goes on waiting, and answers a later follow-up although the first request still waits', async () => {
+            const r = await rig();
+            const parent = await r.run();
+            const a = await ask(r.url, parent.token);
+            expect((await wait(r.url, parent.token, { requestIds: [a] })).data.result).toBe('waiting');
+            await settle(parent.id, 'succeeded');
+
+            // The run that only registered the wait has not finished the task: a coordinator above is not told yet.
+            const waiting = await call(r.url, 'alice', 'wait_task', { taskIds: [parent.id], budgetSeconds: 5 });
+            expect(waiting.data).toMatchObject({ result: 'timeout', tasks: [{ result: 'timeout' }] });
+
+            // A person's follow-up is a request of its own: its answer is not held back by the first request's wait.
+            const followed = await call(r.url, 'alice', 'follow_up_task', { jobId: parent.id, command: 'more' });
+            expect(followed.isError, JSON.stringify(followed.data)).toBeFalsy();
+            await finish(followed.data.id as string);
+            const answered = await call(r.url, 'alice', 'wait_task', { taskIds: [parent.id], budgetSeconds: 5 });
+            expect(answered.data).toMatchObject({
+                result: 'done',
+                tasks: [{ result: 'succeeded', runId: followed.data.id }],
+            });
+            expect((await waitsOf(parent.id)).filter((w) => w.state === 'pending')).toHaveLength(1);
+        });
+
         it('a failed read is 503 and stores nothing', async () => {
             const failing: JobStore = {
                 ...jobs,

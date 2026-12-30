@@ -27,7 +27,12 @@ import type { ActivityRecords } from '../../telemetry/run-activity.js';
 import { abortableSleep } from '../../abortable-sleep.js';
 import { questionsOfJobs } from './job-store-questions.js';
 import { type TaskCursor, decodeCursor, encodeCursor } from '../task-summary.js';
-import { terminalFragment, doneFragment, subtaskUnfinishedFragment } from './job-store-sql-fragments.js';
+import {
+    terminalFragment,
+    doneFragment,
+    requestIdFragment,
+    subtaskUnfinishedFragment,
+} from './job-store-sql-fragments.js';
 import { subtreeRelation, subtreeRoots, treeBudgetOf, type SubtreeRelation } from './job-store-orchestration.js';
 import type { ExecutorScope, TaskTitleOrigin, UserRef } from '@factory-ai/core/contract';
 import type { JobStatus } from './job-store-job-types.js';
@@ -342,13 +347,19 @@ export async function settleStateOf(ctx: JobStoreContext, id: string): Promise<S
         }[]
     >`
         select r.root_job_id, head.id as head_id, head.status as head_status,
-               ${terminalFragment(sql, 'head.status')} as terminal,
+               -- A head that only registered a wait for others is not settled while its request waits (210): a coordinator
+               -- above would get the answer of a run that is going on. Not any wait of the thread: the answer to a later
+               -- follow-up would be held back for days.
+               (${terminalFragment(sql, 'head.status')} and not exists (
+                   select 1 from task_wait tw
+                   where tw.org_id = ${orgId} and tw.state = 'pending' and tw.request_job_id = ${requestIdFragment(sql, 'head')}
+               )) as terminal,
                wl.wait_reason,
                (wl.wait_reason is not null and wl.wait_terminal_reason is null) as parked,
                ql.question_id
         from (select root_job_id from job where org_id = ${orgId} and id = ${id}) r
         join lateral (
-            select h.id, h.status, h.lease_token, h.cancel_requested_at
+            select h.id, h.status, h.lease_token, h.cancel_requested_at, h.request_job_id
             from job h
             where h.org_id = ${orgId} and h.root_job_id = r.root_job_id
             order by h.created_at desc, h.id desc
@@ -460,7 +471,10 @@ async function threadFactsOf(ctx: JobStoreContext, ids: readonly string[]): Prom
     >`
         select r.id, r.checkpoint_truncated, r.checkpoint_finalized_at,
                (exists (select 1 from job t where t.org_id = r.org_id and t.root_job_id = r.id
-                        and t.status in ('queued', 'running')) or ${subtaskUnfinishedFragment(sql, 'r')}) as live,
+                        and t.status in ('queued', 'running')) or ${subtaskUnfinishedFragment(sql, 'r')}
+                -- A thread that waits for others (210) keeps its volume: the wait may last seven days.
+                or exists (select 1 from task_wait tw
+                           where tw.org_id = r.org_id and tw.parent_root_job_id = r.id and tw.state = 'pending')) as live,
                claimed.id::text as claimed_id, claimed.claim_seq as claimed_seq, last.status as last_status, last.finished_at as last_finished_at,
                (select max(m.created_at) from artifact_manifest m
                 where m.org_id = r.org_id and m.job_id = last.id::text and m.claim_seq = last.claim_seq) as last_manifest_at,
@@ -817,8 +831,14 @@ export async function listTasksOf(ctx: JobStoreContext, filters: TaskListFilters
                    -- review is never "running", whatever status the row itself carries while
                    -- parked on it (206). A wait that has gone terminal carries no extra weight
                    -- here — the status/done rule alone decides, same as a thread that never waited.
-                   (${terminalFragment(sql, 'h.status')}
-                       or (wl.wait_reason is not null and wl.wait_terminal_reason is null)) as terminal,
+                   -- A thread that waits for others (210) is not terminal either, so it is listed as running: its
+                   -- status word stays that of its last run.
+                   ((${terminalFragment(sql, 'h.status')}
+                       or (wl.wait_reason is not null and wl.wait_terminal_reason is null))
+                    and not exists (
+                       select 1 from task_wait tw
+                       where tw.org_id = ${orgId} and tw.parent_root_job_id = h.root_job_id and tw.state = 'pending'
+                   )) as terminal,
                    cu.id as creator_id, cu.github_login as creator_login,
                    cu.display_name as creator_name, cu.avatar_url as creator_avatar_url,
                    wl.wait_reason, wl.waiting_since, wl.wait_terminal_reason,
