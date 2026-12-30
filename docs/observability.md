@@ -50,3 +50,4 @@ runners' executors emit, and the metrics instruments, are in [telemetry.md](tele
 - **No span covers a task**: find one by `bellows.job.id`. A step span is its own trace root; board and driver spans join by `traceparent`.
 - **No span attribute, name or status carries a repository, branch, prompt, token or email**, and no span records an exception.
 - **A DB-derived or per-replica gauge is read with `max`**, and no query turns a missing sample into zero — `observability/dashboards/claims-admission.json`, guarded by `server/test/observability-drift.test.ts`.
+- `bellows.driver.claim.polls` counts a full driver's subtask poll with the same outcomes and no label of its own: it polls only while every slot is taken, so it is told apart by that (`driver/src/board/board.ts`, `driver/test/board-claim.test.ts`).

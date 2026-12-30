@@ -186,6 +186,8 @@ export interface Claim {
      * coordinator's). Absent: the run reads no other volume.
      */
     sourceVolume?: { rootJobId: string; identity: string | null; repo: string | null };
+    /** Present only when the run uses the slot of the run that asked for it (212): that run's id. Absent for every other run. */
+    askerSlotOf?: string;
     /**
      * The ROOT job's command — `command` itself unless this is a follow-up. The driver's publisher
      * closes the issue it names: the run that publishes is often a follow-up whose own command

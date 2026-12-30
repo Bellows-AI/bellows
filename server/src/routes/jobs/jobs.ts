@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyPluginAsync } from 'fastify';
 import { boardScan, fairBoardScan } from './job-context.js';
 import {
     handleClaimJob,
+    handleClaimSubtask,
     handleCreateJob,
     handleGates,
     handleHeartbeat,
@@ -50,6 +51,7 @@ import { registerRestoreRoutes } from './job-handlers-restore.js';
 import {
     BODY_LIMIT,
     BYTES_PER_KIB,
+    CLAIM_SUBTASK_BODY_LIMIT,
     CONCLUSION_BODY_LIMIT,
     CONTROL_BODY_LIMIT,
     QUESTION_BODY_LIMIT,
@@ -97,6 +99,22 @@ function reclaimRoutes(app: FastifyInstance, orgs: OrgRegistry): void {
     );
 }
 
+/** The two claim routes: every poll's, and a full driver's claim of the subtasks of its own runs. */
+function claimRoutes(app: FastifyInstance, deps: JobRouteDeps): void {
+    const firstJobClaim = fairBoardScan();
+    const firstSubtaskClaim = boardScan();
+    // POST, not GET: claiming mutates. The worker id is required — it is the only thing that
+    // says which container is holding a job when one has to be found and killed.
+    app.post('/api/jobs/claim', { bodyLimit: CONTROL_BODY_LIMIT }, (request, reply) =>
+        handleClaimJob({ ...deps, firstJobClaim }, request, reply)
+    );
+    // A full driver's claim of the subtasks of its own runs, which use their asker's slot (212). Static segment
+    // beside /claim, no demand reads.
+    app.post('/api/jobs/claim-subtask', { bodyLimit: CLAIM_SUBTASK_BODY_LIMIT }, (request, reply) =>
+        handleClaimSubtask({ ...deps, firstSubtaskClaim }, request, reply)
+    );
+}
+
 /**
  * The job board's HTTP surface. The validation and the per-route logic live beside it in
  * `job-limits.ts` (sizes, status codes, the shared refusals), `job-field-validation.ts` (body/query
@@ -108,15 +126,10 @@ export const jobRoutes =
     (deps: JobRouteDeps): FastifyPluginAsync =>
     async (app) => {
         const { orgs } = deps;
-        const firstJobClaim = fairBoardScan();
 
         app.post('/api/jobs', { bodyLimit: BODY_LIMIT }, (request, reply) => handleCreateJob(orgs, request, reply));
 
-        // POST, not GET: claiming mutates. The worker id is required — it is the only thing that
-        // says which container is holding a job when one has to be found and killed.
-        app.post('/api/jobs/claim', { bodyLimit: CONTROL_BODY_LIMIT }, (request, reply) =>
-            handleClaimJob({ ...deps, firstJobClaim }, request, reply)
-        );
+        claimRoutes(app, deps);
         // The orphan reaper's batched lease lookup. Static segment, registered
         // beside /claim — it wins over /api/jobs/:id the same way the claim route already does.
         app.post('/api/jobs/leases', { bodyLimit: CONTROL_BODY_LIMIT }, (request, reply) =>

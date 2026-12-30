@@ -48,6 +48,8 @@ export interface ClaimCandidateRow {
     start_revision: string | null;
     /** The thread the root reads the volume of (204), read in the same RETURNING; null for any run that is no subtask. */
     source_root_job_id: string | null;
+    /** The run that asked, when this claim uses its slot (212); null for every other run. */
+    asker_slot_of: string | null;
     /** The source volume's identity the driver reported (204); null until its first mount is recorded. */
     source_identity: string | null;
     /** The source thread's repository, null for none; meaningful only while `source_found` (a coordinator has none). */
@@ -83,7 +85,10 @@ export type ClaimWorkflowRow = Pick<
 
 export const rootRowClaimFields = (
     row: ClaimCandidateRow
-): Pick<Claim, 'finishRounds' | 'replayStartRevision' | 'startRevision' | 'access' | 'sourceVolume'> => ({
+): Pick<
+    Claim,
+    'finishRounds' | 'replayStartRevision' | 'startRevision' | 'access' | 'sourceVolume' | 'askerSlotOf'
+> => ({
     ...(row.finish_rounds !== null ? { finishRounds: row.finish_rounds } : {}),
     ...(row.replay_start_revision !== null ? { replayStartRevision: row.replay_start_revision } : {}),
     ...(row.start_revision !== null ? { startRevision: row.start_revision } : {}),
@@ -91,6 +96,8 @@ export const rootRowClaimFields = (
     ...(row.access === 'write' ? {} : { access: row.access, startRevision: row.start_revision }),
     // Present only for a subtask: its absence is how the driver knows the run reads no other volume.
     ...(row.source_root_job_id === null ? {} : { sourceVolume: sourceVolumeOf(row, row.source_root_job_id) }),
+    // Present only for a subtask that uses its asker's slot (212).
+    ...(row.asker_slot_of === null ? {} : { askerSlotOf: row.asker_slot_of }),
 });
 
 /** The claim's source: null `repo` means the source has no repository, so a row that was not found fails the claim. */

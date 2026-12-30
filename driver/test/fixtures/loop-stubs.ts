@@ -105,6 +105,8 @@ export interface BoardStub extends Board {
     }[];
     /** The run claim sequence of every phase checkpoint read the loop made, with the job's lease token. */
     phaseCheckpointReads: { id: string; leaseToken: string; runClaimSeq: number }[];
+    /** The asker ids of every subtask poll a full driver made, in call order. */
+    subtaskPolls: string[][];
     /** Every source identity the loop reported, and every source digest it stored, in call order. */
     sourceIdentities: { id: string; identity: string }[];
     sourceFingerprints: { id: string; fingerprint: string }[];
@@ -178,6 +180,10 @@ export function stubBoard(
         progressLease?: LeaseState;
         failProgress?: boolean;
         idleBeforeStop?: number;
+        /** What the subtask route hands out, one per poll; an Error entry throws (a board without the route). */
+        subtasks?: (BoardJob | Error)[];
+        /** Runs inside every subtask poll, before it answers: a slow board. */
+        onSubtaskPoll?: () => void;
         failClaims?: number;
         failSession?: boolean;
         reclaimId?: string | null;
@@ -242,6 +248,7 @@ export function stubBoard(
     let failures = options.failClaims ?? 0;
     const queue = [...jobs];
     const reclaimQueue = options.reclaims ? [...options.reclaims] : [];
+    const subtasks = options.subtasks ? [...options.subtasks] : [];
     let ackFailures = options.failAckReclaimTimes ?? 0;
 
     let artifactCalls = 0;
@@ -273,6 +280,7 @@ export function stubBoard(
         resultSubmissions: [],
         beats: 0,
         gatesReported: [],
+        subtaskPolls: [],
         reclaimGrants: [],
         reclaimAcks: [],
         reclaimAckTokens: [],
@@ -382,6 +390,13 @@ export function stubBoard(
                 ...(options.requirementWait ? { requirementWait: true } : {}),
             };
             return verdict;
+        },
+        async claimSubtask(_worker, askers) {
+            board.subtaskPolls.push([...askers]);
+            options.onSubtaskPoll?.();
+            const next = subtasks.shift();
+            if (next instanceof Error) throw next;
+            return next ?? null;
         },
         async claimReclaim(_worker) {
             const next = reclaimQueue.shift();

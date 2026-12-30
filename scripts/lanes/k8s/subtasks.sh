@@ -10,6 +10,8 @@ begin_phase subtasks
 # just wrote and a later change of it; a write to /source refused and /task writable; with a named repository the checkout
 # refuses a write, a rename and a delete while a copy in scratch can be changed; a follow-up on the same commit although the
 # origin moved on; the subtask's pod deleted, a new one going on on the same commit.
+# One slot (the end of the phase): the release is resized to one run at a time, a coordinator starts two subtasks, an ordinary
+# task queued beside it waits, the subtasks run one after the other on the coordinator's slot, then the ordinary task runs.
 # Not here: the cases that need part C (a repository task as the caller, the relay, delegation off, both pods on one node).
 echo
 echo '# subtasks in pods'
@@ -206,5 +208,72 @@ else
     st_exec "$st_pod2" touch /task/.lane-st-go-coord >/dev/null
 fi
 lane_check 'subtasks: the coordinator that named a repository settles' "$([ -n "$st_job2" ] && await_brief "$st_job2" 'succeeded|*' 240 | cut -d'|' -f1)" succeeded
+
+# --- A driver with one slot: the asker's subtasks use its slot, one at a time ----------------------
+# The release goes to one slot for these cases and back to what it was after them. The coordinator (the stub with
+# `factory-stub-subtask-two`) holds the only slot; an ordinary task queued after it waits, and its two subtasks run one after
+# the other on its slot while it runs; the ordinary task starts once the coordinator has ended.
+st_slots="$(bounded 30 helm get values "$RELEASE" -n "$NAMESPACE" -o json 2>/dev/null | node -e 'let t="";process.stdin.on("data",(d)=>t+=d).on("end",()=>{try{process.stdout.write(String(JSON.parse(t).driver?.concurrency ?? ""))}catch{}})')"
+st_resize() { # st_resize <slots> -> the release's drivers hold that many runs, rolled out; success when they do
+    bounded 300 helm upgrade "$RELEASE" charts/factory --reuse-values -n "$NAMESPACE" --set-string "driver.concurrency=$1" >/dev/null 2>&1 &&
+        bounded 210 kubectl rollout status "$DRIVER_DEPLOY" -n "$NAMESPACE" --timeout=180s >/dev/null 2>&1
+}
+if st_resize 1; then
+    ok 'subtasks: the driver holds one run at a time'
+    st_job3="$(st_queue 'start two subtasks factory-stub-subtask-coordinator factory-stub-subtask-two')"
+    st_pod3="$([ -n "$st_job3" ] && await_runner_pod "$st_job3")"
+    if [ -z "$st_pod3" ]; then
+        bad 'subtasks: a coordinator on a driver with one slot runs' "job: '$st_job3'"
+    else
+        st_ord3="$(st_queue 'an ordinary task')"
+        sleep 5
+        lane_check 'subtasks: an ordinary task queued beside it waits for the slot' "$(lane_psql "select status from job where id = '$st_ord3'")" queued
+        st_exec "$st_pod3" touch /task/.lane-st-go-start >/dev/null
+        st_await_file "$st_pod3" /task/.lane-st-sub 180 && ok 'subtasks: the coordinator started two subtasks' || bad 'subtasks: the coordinator started two subtasks' 'no ids written'
+        st_s1="$(st_exec "$st_pod3" cat /task/.lane-st-sub | sed -n 1p)"
+        st_s2="$(st_exec "$st_pod3" cat /task/.lane-st-sub | sed -n 2p)"
+        if lane_is_uuid "$st_s1" && lane_is_uuid "$st_s2"; then
+            st_first=""
+            for _ in $(seq 1 120); do
+                for st_id in "$st_s1" "$st_s2"; do
+                    [ "$(lane_psql "select status from job where id = '$st_id'")" = running ] && st_first="$st_id" && break 2
+                done
+                sleep 1
+            done
+            if [ -z "$st_first" ]; then
+                bad 'subtasks: a subtask runs on the coordinator’s slot' 'neither is running'
+            else
+                ok 'subtasks: a subtask runs on the coordinator’s slot'
+                if [ "$st_first" = "$st_s1" ]; then st_other="$st_s2"; else st_other="$st_s1"; fi
+                lane_check 'subtasks: the other subtask waits while the first runs' "$(lane_psql "select status from job where id = '$st_other'")" queued
+                st_firstpod="$(st_pod_of "$st_first")"
+                if [ -n "$st_firstpod" ] && st_await_report "$st_firstpod" 120; then
+                    st_exec "$st_firstpod" touch /task/.lane-st-go >/dev/null
+                else
+                    bad 'subtasks: the first subtask reaches its barrier' "pod: '$st_firstpod'"
+                fi
+                lane_check 'subtasks: the first subtask settles' "$(await_brief "$st_first" 'succeeded|*' 180 | cut -d'|' -f1)" succeeded
+                st_otherpod="$(st_pod_of "$st_other")"
+                if [ -n "$st_otherpod" ] && st_await_report "$st_otherpod" 120; then
+                    ok 'subtasks: the other subtask runs once the first ended'
+                    st_exec "$st_otherpod" touch /task/.lane-st-go >/dev/null
+                else
+                    bad 'subtasks: the other subtask runs once the first ended' "pod: '$st_otherpod'"
+                fi
+                lane_check 'subtasks: the other subtask settles' "$(await_brief "$st_other" 'succeeded|*' 180 | cut -d'|' -f1)" succeeded
+                lane_check 'subtasks: the coordinator still runs' "$(lane_psql "select status from job where id = '$st_job3'")" running
+                lane_check 'subtasks: the ordinary task still waits' "$(lane_psql "select status from job where id = '$st_ord3'")" queued
+            fi
+        else
+            bad 'subtasks: the coordinator started two subtasks' "ids '$st_s1' '$st_s2'"
+        fi
+        st_exec "$st_pod3" touch /task/.lane-st-go-coord >/dev/null
+        lane_check 'subtasks: the coordinator on one slot settles' "$(await_brief "$st_job3" 'succeeded|*' 240 | cut -d'|' -f1)" succeeded
+        lane_check 'subtasks: the ordinary task starts after the coordinator' "$([ -n "$st_ord3" ] && await_brief "$st_ord3" 'succeeded|*' 240 | cut -d'|' -f1)" succeeded
+    fi
+    st_resize "${st_slots:-2}" || bad 'subtasks: the driver is put back' "slots '${st_slots:-2}'"
+else
+    bad 'subtasks: the driver holds one run at a time' 'the release did not roll out'
+fi
 
 fi

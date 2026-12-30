@@ -206,6 +206,56 @@ describe('the board client on a malformed claim', () => {
         expect(sent).toEqual([{ worker: 'w', leaseSeconds: 300, readOnlyRuns: true, subtasks: true }]);
     });
 
+    it('the full driver’s request names its askers, and a claim carries the run whose slot it uses', async () => {
+        const sent: { url: string; body: unknown }[] = [];
+        const askerSlotOf = '0000000a-1111-4111-8111-111111111111';
+        const board = createBoard({
+            url: 'http://board',
+            leaseSeconds: 300,
+            fetch: (async (url: string, init: RequestInit) => {
+                sent.push({ url, body: JSON.parse(String(init.body)) });
+                return new Response(JSON.stringify({ ...WIRE, askerSlotOf }), { status: 200 });
+            }) as unknown as typeof globalThis.fetch,
+        });
+        const claimed = await board.claimSubtask('w', ['a', 'b']);
+        expect(sent).toEqual([
+            {
+                url: 'http://board/api/jobs/claim-subtask',
+                body: { worker: 'w', leaseSeconds: 300, readOnlyRuns: true, subtasks: true, askers: ['a', 'b'] },
+            },
+        ]);
+        expect(claimed?.askerSlotOf).toBe(askerSlotOf);
+    });
+
+    it('the subtask poll reports the same outcomes as the claim: idle, claimed, malformed and error', async () => {
+        const outcomes: string[] = [];
+        const answers: (() => Response | Promise<Response>)[] = [
+            () => new Response(null, { status: 204 }),
+            () => new Response(JSON.stringify(WIRE), { status: 200 }),
+            () => new Response('{}', { status: 200 }),
+            () => Promise.reject(new Error('down')),
+        ];
+        const board = createBoard({
+            url: 'http://board',
+            leaseSeconds: 300,
+            onPoll: (outcome) => outcomes.push(outcome),
+            onMalformedClaim: () => undefined,
+            fetch: (async () => answers.shift()!()) as unknown as typeof globalThis.fetch,
+        });
+        await board.claimSubtask('w', ['a']);
+        await board.claimSubtask('w', ['a']);
+        await board.claimSubtask('w', ['a']);
+        await board.claimSubtask('w', ['a']).catch(() => undefined);
+        expect(outcomes).toEqual(['idle', 'claimed', 'malformed', 'error']);
+    });
+
+    it('reads a missing or malformed askerSlotOf as no slot of an asker', () => {
+        for (const askerSlotOf of [undefined, null, '', 7, {}]) {
+            const parsed = parseClaim({ ...WIRE, askerSlotOf });
+            expect('claim' in parsed && parsed.claim.askerSlotOf).toBeUndefined();
+        }
+    });
+
     it('announces that this driver knows a read-only run', async () => {
         const sent: unknown[] = [];
         const board = createBoard({

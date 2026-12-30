@@ -242,7 +242,7 @@ Runners hold only an attempt-scoped token, never an upstream key. The gateway is
 
 | Variable | Req | Default | Meaning |
 | --- | --- | --- | --- |
-| `DRIVER_CONCURRENCY` | | `2` | Tasks this driver runs at once. `1` to `32`. |
+| `DRIVER_CONCURRENCY` | | `2` | Tasks this driver runs at once. `1` to `32`. A read-only subtask of a task this driver runs is started beside it when every slot is taken, one at a time per task, so a driver can hold up to twice this many runs: size a Docker host for that. |
 | `DRIVER_POLL_MS` | | `5000` | Poll interval. `250` to `300000`. |
 | `DRIVER_LEASE_SECONDS` | | `300` | Lease length per claim. `10` to `3600`. |
 | `DRIVER_JOB_TIMEOUT_MS` | | `28800000` (8 hours) | Wall-clock cap per run. `1000` ms to 24 hours. |

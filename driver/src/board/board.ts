@@ -573,6 +573,11 @@ export interface Board extends PhaseCheckpointBoard, StartRevisionBoard, RecordB
     ): Promise<{ bytes: Uint8Array; sha256: string } | null>;
     /** Null means the queue is empty, which is the ordinary case, not an error. */
     claim(worker: string): Promise<BoardJob | null>;
+    /**
+     * A full driver's claim (212): only a subtask of one of `askers`, which uses its asker's slot, never an ordinary run. Null
+     * is nothing to start. A board that has no such route throws (its 404 is no verdict): the caller starts nothing and goes on.
+     */
+    claimSubtask(worker: string, askers: readonly string[]): Promise<BoardJob | null>;
     /** Renews the lease. `signal` bounds the request: an aborted beat rejects, which the caller reads as inconclusive. */
     heartbeat(job: BoardJob, signal?: AbortSignal): Promise<HeartbeatVerdict>;
     /** Reports one question the agent asked (`POST /api/jobs/:id/question`); a repeat of a stored id is `held`. */
@@ -863,32 +868,40 @@ export function createBoard({
     fetch?: Fetch;
 }): Board {
     const post = createPost({ url, credential, fetch });
+    /** What a claim poll answers, counted by outcome: the ordinary claim and a full driver's subtask poll alike. */
+    const claimPoll = async (request: Promise<Response>): Promise<BoardJob | null> => {
+        let response: Response;
+        try {
+            response = await request;
+        } catch (e) {
+            onPoll('error');
+            throw e;
+        }
+        if (response.status === HTTP_NO_CONTENT) {
+            markIdlePoll();
+            onPoll('idle');
+            return null;
+        }
+        const parsed = parseClaim(await response.json().catch(() => null));
+        if ('claim' in parsed) {
+            onPoll('claimed');
+            return parsed.claim;
+        }
+        // Never a verdict on an unconfirmed read: the job is left to its lease, and the poll's trace is kept.
+        markUnconfirmedPoll();
+        onPoll('malformed');
+        onMalformedClaim(parsed.malformed);
+        return null;
+    };
 
     return {
-        async claim(worker) {
-            let response: Response;
-            try {
-                response = await post('/api/jobs/claim', { worker, leaseSeconds, readOnlyRuns: true, subtasks: true });
-            } catch (e) {
-                onPoll('error');
-                throw e;
-            }
-            if (response.status === HTTP_NO_CONTENT) {
-                markIdlePoll();
-                onPoll('idle');
-                return null;
-            }
-            const parsed = parseClaim(await response.json().catch(() => null));
-            if ('claim' in parsed) {
-                onPoll('claimed');
-                return parsed.claim;
-            }
-            // Never a verdict on an unconfirmed read: the job is left to its lease, and the poll's trace is kept.
-            markUnconfirmedPoll();
-            onPoll('malformed');
-            onMalformedClaim(parsed.malformed);
-            return null;
-        },
+        claim: (worker) =>
+            claimPoll(post('/api/jobs/claim', { worker, leaseSeconds, readOnlyRuns: true, subtasks: true })),
+
+        claimSubtask: (worker, askers) =>
+            claimPoll(
+                post('/api/jobs/claim-subtask', { worker, leaseSeconds, readOnlyRuns: true, subtasks: true, askers })
+            ),
 
         async heartbeat(job, signal) {
             const response = await post(
