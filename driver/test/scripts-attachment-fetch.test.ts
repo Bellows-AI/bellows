@@ -193,6 +193,16 @@ describe('the attachment fetch script', () => {
         expect(names()).toEqual([`${ID_A}.pdf`, 'manifest.json']);
     });
 
+    it('delivers a published JSON version as <id>.json, its display name "<name> v<version>" only in the manifest', async () => {
+        const entry = { ...fileOf(ID_A, 'plan v2', Buffer.from('{"a":1}')), mediaType: 'application/json' };
+        const url = await serve();
+
+        expect(await fetchAll(url, [entry])).toMatchObject({ ok: true });
+
+        expect(names()).toEqual([`${ID_A}.json`, 'manifest.json']);
+        expect(manifestOnDisk().files.map((f) => f.name)).toEqual(['plan v2']);
+    });
+
     it('fills an empty target directory with the full set', async () => {
         mkdirSync(target, { recursive: true });
         const url = await serve();

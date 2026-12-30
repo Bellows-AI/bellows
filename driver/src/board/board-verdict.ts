@@ -4,12 +4,57 @@
  * are the same request. Split out of `board.ts` for its line budget; `createBoard` is the only importer.
  */
 
-import type { Board, BoardJob } from './board.js';
+import type { Board, BoardJob, FailureCause, FailureKind, VerdictEvidence } from './board.js';
+import type { ModelUsage } from '../model-usage.js';
+import type { SourceChanged } from '../source-scan.js';
 import { CONCLUSION_CONFLICT_CODE } from '../http.js';
 import { fitCompleteBody } from '../verdict-budget.js';
 
 const HTTP_NOT_FOUND = 404;
 const HTTP_CONFLICT = 409;
+
+/** What a verdict reports: the body of `Board.complete` and of the staged conclusion, which carry the same fields. */
+export interface CompleteResult {
+    status: 'succeeded' | 'failed';
+    exitCode: number | null;
+    output: string;
+    contextTokens?: number | null;
+    contextCostUsd?: number | null;
+    /** Per-model usage the close-time read lifted; absent when it answered none — never an empty list. */
+    modelUsage?: ModelUsage[];
+    agentTurns?: number | null;
+    /** How long `environment.setup` ran before the agent; absent when none ran. */
+    setupMs?: number;
+    summary?: string | null;
+    /**
+     * The structured terminal reason: why a failed run failed — the timeout
+     * kill, a cache loss, a blocked agent, a failed gate, an unlanded publish, a failed
+     * helper, or the runner erroring. Absent when the run succeeded, so the board stores null and the
+     * row stays queryable as "not a failure".
+     */
+    failureKind?: FailureKind;
+    /** What lies under a `gate`, `publish` or `helper` kind; null and absent stay off the wire. */
+    failureCause?: FailureCause | null;
+    /** The revision-bound evidence record; absent when the attempt measured none. */
+    evidence?: VerdictEvidence;
+    /**
+     * What the publish landed, when a publish did: the board's only trusted record of a
+     * thread's repository — review traffic and the thread's wait key on it. Omitted when
+     * the run published nothing.
+     */
+    publication?: {
+        repo: string;
+        prNumber: number;
+        prUrl: string;
+        headBranch: string;
+        baseBranch: string;
+    } | null;
+    /**
+     * Whether the files a subtask read changed while it ran (`sourceChanged`): only a subtask says; a run that reads no
+     * source leaves it out. `unknown` only when a check failed.
+     */
+    sourceChanged?: SourceChanged;
+}
 
 /** The board's POST, as `createBoard` builds it: a 409 answered, a 404 too when `allow404`. */
 type Post = (path: string, body: unknown, allow404?: boolean) => Promise<Response>;
@@ -33,7 +78,8 @@ function completeBody({
     failureCause,
     evidence,
     publication,
-}: Parameters<Board['complete']>[1]): Record<string, unknown> {
+    sourceChanged,
+}: CompleteResult): Record<string, unknown> {
     return {
         status,
         exitCode,
@@ -54,11 +100,13 @@ function completeBody({
         // The identity of what was published, when anything was — the board keys review
         // traffic and the thread's wait on it.
         ...(publication ? { publication } : {}),
+        // Only a subtask says whether the files it read changed; any other run leaves the field out.
+        ...(sourceChanged ? { sourceChanged } : {}),
     };
 }
 
 /** The verdict POST carries the lease token beside the payload, like every worker write, fit to the route's limit. */
-const completeWireBody = (job: BoardJob, result: Parameters<Board['complete']>[1]): Record<string, unknown> =>
+const completeWireBody = (job: BoardJob, result: CompleteResult): Record<string, unknown> =>
     fitCompleteBody({ leaseToken: job.leaseToken, ...completeBody(result) });
 
 /** The `code` a 409 body names, read defensively: undefined for a body that names none. */

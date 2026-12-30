@@ -2,10 +2,11 @@ import { awaitVolumeFree } from '../../src/docker/docker-thread-fence.js';
 import { withTaskVolume } from '../fixtures/task-volume-daemon.js';
 import { attemptLabelArgs } from '../../src/labels.js';
 import { LeftoverTerminating } from '../../src/runner.js';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { Board, BoardJob, ReviewClaim } from '../../src/board/board.js';
 import { loadDriverConfig } from '../../src/config.js';
-import { TASK_ROOT_LABEL } from '../../src/task-volume.js';
+import type { SourceRecord } from '../../src/board/board-source.js';
+import { TASK_ROOT_LABEL, boardIdentity } from '../../src/task-volume.js';
 import { createDockerRunner } from '../../src/docker/docker-runner.js';
 import { untilStandDown } from '../../src/docker/docker-runner-support.js';
 import { gateName, reviewerName } from '../../src/docker/docker-group.js';
@@ -640,6 +641,35 @@ describe('the next run of a thread while another container still holds the task 
         expect(started()).toBe(true);
     });
 
+    // Regression guard: a group a driver took over, serving another holder's claim, is still a container of the thread.
+    it('an adopted live group of another job holds the volume, whoever holds its claim', async () => {
+        const daemon = labelDaemon();
+        daemon.containers.set('other', { ...labels(root, 'running'), 'factory.holder': 'another-holders-claim' });
+        const { done, started } = sync(followUp, daemon);
+        await expect(done).rejects.toBeInstanceOf(LeftoverTerminating);
+        expect(started()).toBe(false);
+    });
+
+    // Regression guard: the fence is per thread, and a subtask's thread is its own, so neither waits for the other.
+    it('a parent and its subtask never wait for each other: the fence reads the thread label of each', async () => {
+        const subtask = { ...followUp, rootJobId: null, sourceVolume: { rootJobId: root.id } } as BoardJob;
+        const daemon = labelDaemon();
+        // The parent's running container does not hold the subtask ...
+        daemon.containers.set('other', labels(root, 'running'));
+        const parentHeld = await sync(subtask, daemon).done.then(
+            () => null,
+            (e: unknown) => e
+        );
+        // Whatever else stops it (the fake daemon holds no source volume), it is not the thread fence.
+        expect(String((parentHeld as Error | null)?.message ?? '')).not.toMatch(/still holds the task volume/);
+        // ... and a running container of the subtask's own thread does not hold the parent's next run.
+        const own = labelDaemon();
+        own.containers.set('sub', labels(subtask, 'running'));
+        const { done, started } = sync(followUp, own);
+        await done;
+        expect(started()).toBe(true);
+    });
+
     it('never holds back another thread', async () => {
         const daemon = labelDaemon();
         daemon.containers.set('other', labels(root));
@@ -686,5 +716,89 @@ describe('the next run of a thread while another container still holds the task 
         await expect(done).rejects.toBeInstanceOf(LeftoverTerminating);
         expect(started()).toBe(false);
         expect([...daemon.containers.keys()]).toEqual(['other']);
+    });
+});
+
+/* A subtask's source identity on the docker executor, through the runner's own sync: checked before any volume or container of its own. */
+describe('a subtask’s source identity, checked before anything of its own is made', () => {
+    const SOURCE = '99999999-9999-4999-8999-999999999999';
+    const SOURCE_NAME = `factory-task-${SOURCE}-1`;
+    const IDENTITY = `${SOURCE}@T1#1`;
+    const commandOnly = { ...job, repo: null } as BoardJob;
+    const subtask = (recorded: string | null) =>
+        ({ ...commandOnly, sourceVolume: { rootJobId: SOURCE, recorded } }) as BoardJob;
+    const sourceLabels = {
+        [TASK_ROOT_LABEL]: SOURCE,
+        'factory.task-board': boardIdentity(loadDriverConfig({})),
+        'factory.task-generation': '1',
+    };
+
+    /** A daemon holding the source volume beside the thread's own (`withTaskVolume`); every call is recorded. */
+    function daemon() {
+        const calls: string[][] = [];
+        const own = withTaskVolume((async () => ({ stdout: '' })) as never);
+        const exec = async (args: string[], options?: unknown) => {
+            calls.push(args);
+            const [verb, sub] = args;
+            if (verb === 'volume' && sub === 'ls' && args[3]?.includes(SOURCE)) return { stdout: `${SOURCE_NAME}\n` };
+            if (verb === 'volume' && sub === 'inspect' && args.at(-1) === SOURCE_NAME) {
+                return { stdout: JSON.stringify({ Name: SOURCE_NAME, CreatedAt: 'T1', Labels: sourceLabels }) };
+            }
+            return (own as unknown as (a: string[], o?: unknown) => Promise<{ stdout: string }>)(args, options);
+        };
+        return { calls, exec: exec as never };
+    }
+    /** The runner over that daemon, which does not wrap it again, with the board's answer about the source's identity. */
+    const runnerOn = (exec: never, sources: Pick<Board, 'recordSourceVolume'> | undefined) =>
+        createDockerRunner(loadDriverConfig({}), spawnChild('', '', 0), exec, {
+            steps: syncSteps().sink,
+            sleep: async () => {},
+            sourceWaitMs: 1000,
+            ...(sources ? { sources } : {}),
+        });
+    const sync = (claimed: BoardJob, board: SourceRecord | null) => {
+        const d = daemon();
+        const recordSourceVolume = vi.fn(async () => board ?? ({ state: 'lost' } as SourceRecord));
+        const done = runnerOn(d.exec, { recordSourceVolume })
+            .syncCheckout(claimed)
+            .then(
+                (result) => ({ result, thrown: null as unknown }),
+                (thrown: unknown) => ({ result: null, thrown })
+            );
+        return { ...d, done, recordSourceVolume };
+    };
+    /** What the claim made of its own: a container, or a task volume (the re-claim fence's marker volume comes before the source). */
+    const made = (calls: string[][]) =>
+        calls.filter(
+            (args) =>
+                ['create', 'start'].includes(args[0] ?? '') ||
+                (args[0] === 'volume' && args[1] === 'create' && args.at(-1)?.startsWith('factory-task-'))
+        );
+
+    it('a replaced source is reported, and no volume or container is made', async () => {
+        const { done, calls, recordSourceVolume } = sync(subtask('another'), { state: 'replaced' });
+        const { thrown } = await done;
+        expect(thrown).toMatchObject({ startupCause: 'transient', message: expect.stringContaining('replaced') });
+        expect(recordSourceVolume).toHaveBeenCalledWith(expect.anything(), IDENTITY, expect.anything());
+        expect(made(calls)).toEqual([]);
+    });
+
+    it('no confirmed answer from the board hands the claim back and makes nothing', async () => {
+        for (const answer of [{ state: 'unconfirmed', reason: 'HTTP 500', retry: false } as SourceRecord, null]) {
+            const { done, calls } = sync(subtask(null), answer);
+            expect((await done).thrown).toMatchObject({ startupCause: 'transient' });
+            expect(made(calls)).toEqual([]);
+        }
+    });
+
+    it('the same identity goes on without asking, and the group is made although the claim has no repository', async () => {
+        const { done, calls, recordSourceVolume } = sync(subtask(IDENTITY), null);
+        expect((await done).thrown).toBeNull();
+        expect(recordSourceVolume).not.toHaveBeenCalled();
+        expect(made(calls).some((args) => args[0] === 'create')).toBe(true);
+        // Without a source the same claim makes no group at all: the shortcut is only for a run that reads none.
+        const plain = daemon();
+        await runnerOn(plain.exec, undefined).syncCheckout(commandOnly);
+        expect(made(plain.calls)).toEqual([]);
     });
 });

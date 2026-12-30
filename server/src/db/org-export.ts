@@ -21,6 +21,12 @@ import { ORG_TABLES } from './org-tables.js';
 
 export const EXPORT_PAGE_ROWS = 500;
 
+/**
+ * A table whose rows carry a document pages smaller, so one page's text stays a few MiB: 20 rows of the largest
+ * published artifact body (256 KiB, 202) is about 5 MiB, where 500 would be 128 MiB held at once.
+ */
+export const EXPORT_PAGE_ROWS_BY_TABLE: Readonly<Partial<Record<string, number>>> = { artifact_version: 20 };
+
 export const EXPORT_OMITTED_COLUMNS: Readonly<Partial<Record<string, readonly string[]>>> = {
     access_token: ['token_hash'],
     agent_token: ['token_hash'],
@@ -116,6 +122,7 @@ async function* tablePages(sql: Sql, orgId: string, table: OrgTable, signal: Abo
     const keyList = keys.map((key) => `t.${ident(key)}`).join(', ');
     const keyText = keys.map((key, i) => `t.${ident(key)}::text as k${i}`).join(', ');
     const omitted = [...(EXPORT_OMITTED_COLUMNS[table] ?? [])];
+    const pageRows = EXPORT_PAGE_ROWS_BY_TABLE[table] ?? EXPORT_PAGE_ROWS;
     let cursor: string[] | null = null;
     for (;;) {
         signal.throwIfAborted();
@@ -125,12 +132,12 @@ async function* tablePages(sql: Sql, orgId: string, table: OrgTable, signal: Abo
         const rows: PageRow[] = await sql.unsafe<PageRow[]>(
             `select (to_jsonb(t) - $2::text[])::text as line, ${keyText}
              from ${ident(table)} t where t.org_id = $1 ${after}
-             order by ${keyList} limit ${EXPORT_PAGE_ROWS}`,
+             order by ${keyList} limit ${pageRows}`,
             [orgId, omitted, ...(cursor ?? [])]
         );
         // The first page is written even when empty, so every registered table has its file.
         if (rows.length || !cursor) yield rows.map((row) => `${exportedLine(row.line)}\n`).join('');
-        if (rows.length < EXPORT_PAGE_ROWS) return;
+        if (rows.length < pageRows) return;
         const last = rows[rows.length - 1];
         cursor = keys.map((_, i): string => last?.[`k${i}`] ?? '');
     }

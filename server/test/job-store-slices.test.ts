@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { JobActionStore, StopBelowStore } from '../src/db/jobs/job-store-action-types.js';
 import type { JobAdmissionStore } from '../src/db/jobs/job-store-admission.js';
+import type { JobArtifactStore } from '../src/db/jobs/job-store-artifacts.js';
 import type { JobClaimStore } from '../src/db/jobs/job-store-claim.js';
 import type { JobConclusionStore } from '../src/db/jobs/job-store-conclusions.js';
 import type { JobMergeStore } from '../src/db/jobs/job-store-merge.js';
@@ -31,6 +32,7 @@ type Slices =
     | JobActionStore
     | StopBelowStore
     | JobAdmissionStore
+    | JobArtifactStore
     | JobClaimStore
     | JobConclusionStore
     | JobMergeStore
@@ -67,6 +69,7 @@ type Disjoint = [
     Expect<Alone<AgentInvokeStore>>,
     Expect<Alone<AgentThreadStore>>,
     Expect<Alone<JobAdmissionStore>>,
+    Expect<Alone<JobArtifactStore>>,
     Expect<Alone<JobClaimStore>>,
     Expect<Alone<JobConclusionStore>>,
     Expect<Alone<JobMergeStore>>,

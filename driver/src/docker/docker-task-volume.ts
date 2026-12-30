@@ -11,6 +11,7 @@ import {
     TASK_SOURCE_LABEL,
     generationOfName,
     sourceMark,
+    staleOf,
     taskInitScript,
     taskMountArgs,
     taskRootOf,
@@ -33,10 +34,10 @@ const labelMap = (stdout: string): Record<string, unknown> | null => {
     }
 };
 
-const readTaskVolume = (execDocker: ExecDocker, job: BoardJob, signal?: AbortSignal) =>
+const readTaskVolume = (execDocker: ExecDocker, job: BoardJob, signal?: AbortSignal, generation?: number) =>
     readDocker(
         (args) => execDocker(args, signal ? { signal } : undefined),
-        ['volume', 'inspect', '--format', '{{json .Labels}}', taskVolumeName(job)],
+        ['volume', 'inspect', '--format', '{{json .Labels}}', taskVolumeName(job, generation)],
         `the task volume of job ${job.id}`,
         { parse: labelMap, absentOn: ['volume'] }
     );
@@ -111,7 +112,33 @@ export async function listTaskVolumes(
             );
         return generation;
     });
-    return { live, highest: Math.max(0, ...live, ...taken), unschedulable: [] };
+    const highest = Math.max(0, ...live, ...taken);
+    if (job.sourceVolume?.identity === undefined) return { live, highest, unschedulable: [] };
+    const stale = await staleScratch(execDocker, job, live, signal);
+    return {
+        live: live.filter((generation) => !stale.includes(generation)),
+        highest,
+        unschedulable: [],
+        ...(stale.length > 0 ? { stale } : {}),
+    };
+}
+
+/** A subtask's scratch stamped with another source than the claim's is the old source's: counted, never mounted. */
+async function staleScratch(
+    execDocker: ExecDocker,
+    job: BoardJob,
+    live: readonly number[],
+    signal?: AbortSignal
+): Promise<number[]> {
+    const stale: number[] = [];
+    for (const generation of live) {
+        const labels = await readTaskVolume(execDocker, job, signal, generation);
+        if (labels.kind !== 'value') {
+            throw new Error(labels.kind === 'inconclusive' ? labels.reason : `the listed volume ${generation} is gone`);
+        }
+        if (staleOf(job, labels.value[TASK_SOURCE_LABEL])) stale.push(generation);
+    }
+    return stale;
 }
 
 /** Removes the thread's older generations once a restore has landed. An already-gone volume is removed. */
@@ -128,16 +155,6 @@ export async function removeTaskVolumes(
             if (!alreadyGone(e)) throw e;
         }
     }
-}
-
-/** A subtask's own volume remembers the source it began on: a source replaced since is other files, and a transient refusal. */
-function assertBeganOnSource(job: BoardJob, began: unknown): void {
-    if (job.sourceVolume?.identity === undefined || typeof began !== 'string' || began === job.sourceVolume.identity)
-        return;
-    throw new StartupRefused(
-        `the source volume of job ${job.id} is not the one its run began on (${began}); nothing was mounted`,
-        'transient'
-    );
 }
 
 /**
@@ -175,7 +192,6 @@ export async function ensureTaskVolume(
         if (read.value[TASK_ROOT_LABEL] !== taskRootOf(job)) {
             throw new Error(`the volume ${name} exists but is not labelled as the task volume of job ${job.id}`);
         }
-        assertBeganOnSource(job, read.value[TASK_SOURCE_LABEL]);
     }
     // The task group cannot write a fresh named volume's root: kubernetes hands it to GATE_GID
     // through fsGroup, the daemon has no such thing. The daemon copies the image's /task (uid 1000)

@@ -63,6 +63,8 @@ const TOOL_NAMES = [
     'list_tasks',
     'mark_task_done',
     'preflight_task',
+    'publish_artifact',
+    'read_artifact',
     'read_job_log',
     'reopen_task',
     'retry_task',
@@ -243,7 +245,7 @@ describe('the endpoint, github mode', () => {
             new ModernTransport(board.url, { requestInit: { headers: bearer() }, fetch: fetchRecording })
         );
         expect((await client.listTools()).tools.map((tool) => tool.name)).toEqual(TOOL_NAMES);
-        expect(TOOL_NAMES).toHaveLength(31);
+        expect(TOOL_NAMES).toHaveLength(33);
         expect(client.getServerVersion()?.name).toBe('factory');
         // The request headers of the modern era name the revision on every call, so none went out as 2025-11-25.
         expect(new Set(versions.filter(Boolean))).toEqual(new Set([MODERN]));

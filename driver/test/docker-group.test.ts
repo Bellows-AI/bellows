@@ -278,8 +278,8 @@ describe('the agent container', () => {
         expect(mounted.some((mount) => mount.includes(volumeOf('supervisor')))).toBe(false);
     });
 
-    // A subtask's source is the agent's alone: the supervisor, exporter, gate and reviewer never mount it.
-    it('mounts a subtask’s source read-only at /source, in the agent container and no other', () => {
+    // A subtask's source is the agent's and the supervisor's (which scans it): the exporter, gate and reviewer never mount it.
+    it('mounts a subtask’s source read-only at /source, in the agent and the supervisor and no other', () => {
         const SOURCE = 'factory-task-99999999-9999-4999-8999-999999999999-1';
         const subtask: BoardJob = {
             ...gated,
@@ -291,13 +291,21 @@ describe('the agent container', () => {
             `type=volume,src=${SOURCE},target=/source,readonly`,
         ]);
         expect(withSource(dockerArgs(config, gated, SESSION, { envFile: '/tmp/e' }))).toEqual([]);
+        const supervisor = supervisorCreateArgs(
+            config,
+            subtask,
+            { exporting: true, agentless: false, gated: true, reviewing: true },
+            null
+        );
+        expect(withSource(supervisor)).toEqual([`type=volume,src=${SOURCE},target=/source,readonly`]);
+        const agentless = supervisorCreateArgs(
+            config,
+            subtask,
+            { exporting: false, agentless: true, gated: true, reviewing: false },
+            null
+        );
+        expect(withSource(agentless)).toEqual([]);
         const others = [
-            supervisorCreateArgs(
-                config,
-                subtask,
-                { exporting: true, agentless: false, gated: true, reviewing: true },
-                null
-            ),
             exporterCreateArgs(config, subtask),
             gateCreateArgs(config, subtask, 'node:24'),
             reviewerCreateArgs(config, subtask),

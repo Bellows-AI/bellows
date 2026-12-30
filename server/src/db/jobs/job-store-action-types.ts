@@ -71,6 +71,11 @@ export interface JobActionStore {
              */
             attachmentIds?: readonly string[];
             /**
+             * Published artifact versions (202) granted to the new thread, named by this request: each must be readable
+             * by the caller or the create is refused with `ArtifactGrantRefusedError`. Absent is none.
+             */
+            artifactIds?: readonly string[];
+            /**
              * When the task runs a workflow: the resolved workflow — the id, the NAME frozen on
              * the root row as workflow_name, the ENTRY node the thread's first run walks, the
              * definition SNAPSHOT frozen onto the root row, and the validated launch parameter
@@ -130,7 +135,9 @@ export interface JobActionStore {
         /** The model this turn runs, overriding the parent's; absent or null copies the parent's. Never the agent. */
         model?: string | null,
         /** The task caller's own claim, held by the writing transaction; absent for everyone else. */
-        callerClaim?: TaskClaim
+        callerClaim?: TaskClaim,
+        /** Published artifact versions (202) granted to the thread by this follow-up; `ArtifactGrantRefusedError` when any is unreadable. */
+        artifactIds?: readonly string[]
     ): Promise<{ id: string; replayed?: boolean } | FollowUpRefusal>;
 
     /**

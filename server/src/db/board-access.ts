@@ -1,3 +1,4 @@
+import { ERROR_CODES } from '@factory-ai/core/contract';
 import type { GatewayAttempt } from './attempt-of-gateway-token.js';
 
 /** What a thread is for, fixed by its root: `coordinator` has no repository and orchestrates other tasks. */
@@ -14,7 +15,12 @@ const REFUSED: Record<ThreadRole | 'review' | 'readOnly', string> = {
     coordinator: 'This task may not call the board',
 };
 
-export type BoardAccess = { ok: true; readOnly: boolean } | { ok: false; message: string };
+/** Said when an administrator turned delegation off: the refusal names the setting a person can change. */
+const DELEGATION_OFF =
+    'Task delegation is turned off for this organization. An administrator can allow it under Settings → Organization';
+
+/** A refusal's `code`: `DELEGATION_DISABLED` for the setting, `FORBIDDEN` for the rest. */
+export type BoardAccess = { ok: true; readOnly: boolean } | { ok: false; message: string; code: string };
 
 /** An agent's thread is an agent's whether or not it has a repository. */
 function threadRoleOf(attempt: Pick<GatewayAttempt, 'agent' | 'rootRepo'>): ThreadRole {
@@ -27,11 +33,12 @@ function threadRoleOf(attempt: Pick<GatewayAttempt, 'agent' | 'rootRepo'>): Thre
  * and of the board's MCP gate. A review and a read-only run never may, on any thread; a replay reads and changes nothing.
  */
 export function boardAccessOf(
-    attempt: Pick<GatewayAttempt, 'agent' | 'isReplay' | 'readOnlyRun' | 'review' | 'rootRepo'>
+    attempt: Pick<GatewayAttempt, 'agent' | 'delegation' | 'isReplay' | 'readOnlyRun' | 'review' | 'rootRepo'>
 ): BoardAccess {
-    if (attempt.review) return { ok: false, message: REFUSED.review };
-    if (attempt.readOnlyRun) return { ok: false, message: REFUSED.readOnly };
+    if (attempt.review) return { ok: false, message: REFUSED.review, code: ERROR_CODES.FORBIDDEN };
+    if (attempt.readOnlyRun) return { ok: false, message: REFUSED.readOnly, code: ERROR_CODES.FORBIDDEN };
     const role = threadRoleOf(attempt);
-    if (!BOARD_ROLES.has(role)) return { ok: false, message: REFUSED[role] };
+    if (!BOARD_ROLES.has(role)) return { ok: false, message: REFUSED[role], code: ERROR_CODES.FORBIDDEN };
+    if (!attempt.delegation) return { ok: false, message: DELEGATION_OFF, code: ERROR_CODES.DELEGATION_DISABLED };
     return { ok: true, readOnly: attempt.isReplay };
 }

@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import type { ChildProcess, spawn } from 'node:child_process';
 import type { Readable } from 'node:stream';
-import type { BoardJob } from '../../src/board/board.js';
+import type { Board, BoardJob } from '../../src/board/board.js';
 import { loadDriverConfig } from '../../src/config.js';
 import { dockerArgs } from '../../src/docker/docker.js';
 import { boardIdentity } from '../../src/task-volume.js';
@@ -361,6 +361,7 @@ export function dockerRunner(
         endpoint,
         sleep = async () => {},
         groupWatchMs,
+        sources,
     }: {
         env?: Parameters<typeof loadDriverConfig>[0];
         spawn?: typeof spawn;
@@ -369,6 +370,8 @@ export function dockerRunner(
         endpoint?: SupervisorEndpoint;
         sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
         groupWatchMs?: number;
+        /** The board's record of a subtask's source identity. */
+        sources?: Pick<Board, 'recordSourceVolume'>;
     } = {}
 ): ReturnType<typeof createDockerRunner> {
     return createDockerRunner(loadDriverConfig(env), spawnFn, exec ? withTaskVolume(exec) : exec, {
@@ -378,5 +381,8 @@ export function dockerRunner(
         // No test waits out a real pause: a test that is about one passes its own.
         sleep,
         ...(groupWatchMs ? { groupWatchMs } : {}),
+        ...(sources ? { sources } : {}),
+        // A source that is not there is not waited for: one poll.
+        sourceWaitMs: 1000,
     });
 }

@@ -5,6 +5,7 @@ import { PageHeader } from '../components/PageHeader.js';
 import { Skeleton } from '../components/Skeleton.js';
 import { StateNote } from '../components/StateNote.js';
 import { AuditLogSection } from '../panels/AuditLogSection.js';
+import { DelegationSection } from '../panels/DelegationSection.js';
 import { EnvVarsSection } from '../panels/EnvVarsSection.js';
 import { MembersSection } from '../panels/MembersSection.js';
 import { RetentionSection } from '../panels/RetentionSection.js';
@@ -109,6 +110,7 @@ function VariablesTab() {
                     readOnly={session?.role !== ADMIN_ROLE}
                 />
             ) : null}
+            <DelegationSection session={session} />
         </Tab>
     );
 }

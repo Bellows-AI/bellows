@@ -139,6 +139,12 @@
 │   /api/org/retention (HEAD)
 │   • (onRequest) ["anonymous()"]
 │   • (onSend) ["anonymous()","headRouteOnSendHandler()"]
+├── /api/org/delegation (GET, PUT)
+│   • (onRequest) ["anonymous()"]
+│   • (onSend) ["anonymous()"]
+│   /api/org/delegation (HEAD)
+│   • (onRequest) ["anonymous()"]
+│   • (onSend) ["anonymous()","headRouteOnSendHandler()"]
 ├── /api/org/notification-subscriptions (GET, POST)
 │   • (onRequest) ["anonymous()"]
 │   • (onSend) ["anonymous()"]
@@ -418,6 +424,15 @@
 │       └── /title (PUT)
 │           • (onRequest) ["anonymous()"]
 │           • (onSend) ["anonymous()"]
+├── /api/artifact-versions (POST)
+│   • (onRequest) ["anonymous()"]
+│   • (onSend) ["anonymous()"]
+│   └── /:id (GET)
+│       • (onRequest) ["anonymous()"]
+│       • (onSend) ["anonymous()"]
+│       /:id (HEAD)
+│       • (onRequest) ["anonymous()"]
+│       • (onSend) ["anonymous()","headRouteOnSendHandler()"]
 ├── /api/attachments (POST)
 │   • (onRequest) ["anonymous()","admit()"]
 │   • (onSend) ["anonymous()"]

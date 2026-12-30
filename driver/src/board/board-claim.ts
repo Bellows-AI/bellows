@@ -130,18 +130,34 @@ export interface ClaimAccess {
  * (`sourceVolumeFault`): the run is handed back, never started without it.
  */
 export interface ClaimSource {
-    /** `volume` and `identity` are the driver's own: the name and identity the source's volume was resolved to, never read off the wire. */
-    sourceVolume?: { rootJobId: string; volume?: string; identity?: string };
+    /**
+     * `recorded` is the identity the board holds for the source, null while it holds none: the wire's own, compared with
+     * `identity` after the first resolve (`confirmSourceIdentity`). `volume` and `identity` are the driver's own: the name
+     * and identity the source's volume was resolved to, never read off the wire; so is `beside`, whether a live pod of the
+     * source's thread was confirmed (kubernetes: the subtask stands beside it).
+     */
+    sourceVolume?: {
+        rootJobId: string;
+        recorded?: string | null;
+        volume?: string;
+        identity?: string;
+        stale?: number[];
+        beside?: boolean;
+    };
     sourceVolumeFault?: true;
 }
 
 /** The claim's source, or its fault: `null` is present and malformed, like every other wrong shape. */
 function sourceVolumeOf(value: unknown): ClaimSource {
     if (value === undefined) return {};
-    const root = isRecord(value) && !Array.isArray(value) ? value.rootJobId : undefined;
+    const wire = isRecord(value) && !Array.isArray(value) ? value : {};
+    const { rootJobId: root, identity } = wire;
     // Whether it is a uuid is the first setup step's to say (`sourceVolumeStep`): this file loads none of the task volume's code.
-    return typeof root === 'string' && root !== ''
-        ? { sourceVolume: { rootJobId: root.toLowerCase() } }
+    // A missing `identity` is malformed; null says the board holds none.
+    const named = typeof root === 'string' && root !== '';
+    const recorded = identity === null || (typeof identity === 'string' && identity !== '');
+    return named && recorded
+        ? { sourceVolume: { rootJobId: root.toLowerCase(), recorded: identity } }
         : { sourceVolumeFault: true };
 }
 

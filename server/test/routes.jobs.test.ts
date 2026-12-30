@@ -606,6 +606,15 @@ function stubStore(
             // A person's read is never judged, so no route test asks.
             throw new Error('relationToTask is not stubbed');
         },
+        async artifactVersion() {
+            throw new Error('artifactVersion is not stubbed: routes.artifact-versions.test.ts covers it');
+        },
+        async artifactContent() {
+            throw new Error('artifactContent is not stubbed: routes.attachment-content.test.ts covers it');
+        },
+        async publishArtifact() {
+            throw new Error('publishArtifact is not stubbed: the database suites cover it');
+        },
         async waitForSettle(id, timeoutMs) {
             boom();
             stub.waits.push({ id, timeoutMs });

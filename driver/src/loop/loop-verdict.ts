@@ -22,6 +22,7 @@ import {
     statusOf,
 } from './loop-ledger.js';
 import { end } from './loop-conclusion.js';
+import type { SourceChanged } from '../source-scan.js';
 import type { AttemptCtx, LoopRuntime, VerdictBody } from './loop-types.js';
 import type { PublishOptions, PublishResult } from '../publish/publish.js';
 import type { DeadService, RunOutcome } from '../runner.js';
@@ -101,6 +102,8 @@ export interface FinishCtx {
     evidence: VerdictEvidence | null;
     /** Why the evidence policy refused the publish before anything was pushed; null when it did not. */
     policyRefusal: string | null;
+    /** Whether the files a subtask read changed while it ran; null for a run that reads no source. */
+    sourceChanged: SourceChanged | null;
 }
 
 /** The verdict output text, annotated with every fault on the ledger. */
@@ -196,6 +199,7 @@ function verdictOf(rt: LoopRuntime, finish: FinishCtx): VerdictBody {
         ...(failureCause ? { failureCause } : {}),
         ...(finish.evidence ? { evidence: finish.evidence } : {}),
         ...(publication ? { publication } : {}),
+        ...(finish.sourceChanged ? { sourceChanged: finish.sourceChanged } : {}),
     };
 }
 

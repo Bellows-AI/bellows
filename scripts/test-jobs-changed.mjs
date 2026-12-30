@@ -117,6 +117,7 @@ export const RULES = [
     [/^server\/src\/(integrations\/|db\/(connection-grants|connection-revocation|background-lease)\.ts$|skills\/skill-collector\.ts$|commerce\/commerce-loop\.ts$)/, FULL, 'a loop every board starts at boot, and what it reads'],
     [/^server\/src\/(provider-keys\/|net\/pinned-request\.ts$)/, FULL, 'the provider key check server/src/main.ts builds on every board'],
     [/^server\/src\/oauth\/(rate-limit|special-use-address)\.ts$/, FULL, 'the rate limiter every request passes'],
+    [/^server\/src\/db\/artifact-(version|grant)-store\.ts$/, ['driver', 'pinned-skills'], 'published artifact versions: the claim lists them and the driver fetches them as input files, the way task input is delivered; pinned by server/test-db/artifact-version-store.test.ts, server/test-db/artifact-grant.test.ts and server/test-db/job-store.attachment-manifest.test.ts'],
     [/^server\/src\/attachments\/(attachment-collector|attachment-store|attachment-rows)\.ts$/, FULL, 'the attachment sweep every board runs over the shared object store'],
     [/^server\/src\/routes\/(auth|auth-onboarding|auth-shared|health|executor-fields|executor-names|helpers|route-guards|plan-limit|env|workspace|org-executors|operation-receipts|ingest|stats|connections|onboarding-setup|provider-setup)\.ts$/, FULL, 'routes the lane fixture, the driver or a runner calls in every phase; the provider setup writes the default executor every launch resolves'],
     // Registration runs at boot: a route file whose plugin body calls something besides declaring routes (pinned by the test).
@@ -129,7 +130,7 @@ export const RULES = [
     [/^server\/src\/(oauth\/|attachments\/upload-capability-store\.ts$)/, ['mcp'], 'the MCP OAuth server and the sweep only an MCP board starts'],
     // Not called by any jobs phase.
     [/^server\/src\/(commerce\/|db\/commerce-|routes\/commerce\.ts$)/, NONE, 'commerce, off unless COMMERCE_ENABLED, which no lane sets; not called by any jobs phase'],
-    [/^server\/src\/(routes\/(org-members|org-retention|audit|tokens|operator-driver-credentials|integrations|integration-catalog|attachment-uploads|attachment-ingest)\.ts|db\/org-export\.ts|attachments\/(name|sniff)\.ts)$/, NONE, 'settings, admin and dashboard routes; not called by any jobs phase'],
+    [/^server\/src\/(routes\/(org-members|org-retention|org-delegation|audit|tokens|operator-driver-credentials|integrations|integration-catalog|attachment-uploads|attachment-ingest)\.ts|db\/org-delegation\.ts|db\/org-export\.ts|attachments\/(name|sniff)\.ts)$/, NONE, 'settings, admin and dashboard routes; not called by any jobs phase'],
     [/^server\/src\/(db\/agents\/|agents\/|routes\/agents?(-input|-connections|-tokens|-triggers|-invoke-input)?\.ts$)/, ['agent-action'], 'saved agents, their tokens and the invoke funnel: the agent-action phase creates an agent, mints its token and invokes it; delegated connections and comment triggers are not run by any phase; pinned by server/test/routes.agent-triggers.test.ts, server/test-db/agent-trigger-store.test.ts, server/test/routes.agents.test.ts, server/test/routes.agent-invoke.test.ts, server/test-db/agent-store.test.ts, server/test-db/agent-bot.test.ts and server/test-db/agent-invoke.test.ts'],
     [/^server\/src\/gateway\/routes\/(connection-route|jira|linear)\.ts$/, ['claude-gateway', 'question-round-trip'], 'the gateway tracker routes the helpers call'],
     [/^scripts\/(fake-tracker-endpoint|lane-seed-connection)\.mjs$/, ['question-round-trip'], 'the tracker stand-in and the connection seed'],
@@ -138,8 +139,8 @@ export const RULES = [
     [/^server\/src\/seed\//, NONE, 'synthetic data command line, not called by any jobs phase'],
 
     // --- docker executor, specific concerns ------------------------------------------------------
-    [/^driver\/src\/(drain|loop\/loop-adopt|loop\/loop-reclaim|loop\/loop-fence|loop\/loop-lease|loop\/loop-race|loop\/loop-start-commit|loop\/loop-source|start-pin|adopt-skeleton|task-restore|board\/reclaim-calls|kill-ledger|kill-report|loop\/loop-ledger|cause-names|operation-ledger)\.ts$/, RECOVERY, 'adoption and takeover'],
-    [/^driver\/src\/scripts\/(checkpoint\.cjs|checkpoint-restore\.cjs|binding-write\.sh|operation-ledger\.cjs)$/, [...RECOVERY, 'driver'], 'checkpoints and the ledger'],
+    [/^driver\/src\/(drain|loop\/loop-adopt|loop\/loop-reclaim|loop\/loop-fence|loop\/loop-lease|loop\/loop-race|loop\/loop-start-commit|loop\/loop-source|loop\/loop-source-watch|loop\/loop-source-scan|start-pin|adopt-skeleton|task-restore|board\/reclaim-calls|kill-ledger|kill-report|loop\/loop-ledger|cause-names|operation-ledger)\.ts$/, RECOVERY, 'adoption and takeover'],
+    [/^driver\/src\/scripts\/(checkpoint\.cjs|checkpoint-restore\.cjs|binding-write\.sh|operation-ledger\.cjs|source-scan\.cjs)$/, [...RECOVERY, 'driver'], 'checkpoints and the ledger'],
     [/^driver\/src\/(supervisor-contract|supervisor\/supervisor-plan|supervisor\/supervised-steps|step-control|control-channel|docker\/docker-mailbox|docker\/docker-group|docker\/docker-group-probe|group-watch|termination|startup-cause)\.ts$/, ['driver', ...RECOVERY], 'task supervisor protocol'],
     [/^driver\/src\/(run-deadline|docker\/docker-run-timers|timeout-note)\.ts$/, ['run-deadline'], 'run deadline'],
     [/^driver\/src\/(services\/services|loop\/loop-services|services\/service-restart)\.ts$/, ['services', 'node-disruption'], 'service containers'],
@@ -157,7 +158,7 @@ export const RULES = [
     [/^driver\/src\/(loop\/loop-gates|loop\/loop-gate-pass|loop\/loop-finish|loop\/loop-run-control|gates\/gate-manager|loop\/loop-no-change|gates\/gates|gates\/gate-cause|docker\/docker-gate|loop\/loop-agentless|loop\/loop-phase|loop\/loop-phase-checkpoints|loop\/gate-reuse|loop\/gate-settled|gates\/gate-record|gates\/gate-excerpt|gates\/gate-identity|gates\/gate-admission|gates\/gate-request|board\/board-phase-checkpoints|board\/board-gate-runs|dockerd-loss|tools|tool-control)\.ts$/, ['driver', 'finish-gate'], 'gates and phases'],
     [/^driver\/src\/gates\/gate-result\.ts$/, ['driver'], 'gates'],
     [/^driver\/src\/scripts\/gate-(loop|shell|github)\.sh$/, ['driver'], 'gates'],
-    [/^driver\/src\/(docker\/docker-task-volume|docker\/docker-source-volume|task-volume)\.ts$/, ['driver', 'capacity', 'pinned-skills', ...RECOVERY], 'task volume'],
+    [/^driver\/src\/(docker\/docker-task-volume|docker\/docker-source-volume|task-volume|source-identity|source-scan)\.ts$/, ['driver', 'capacity', 'pinned-skills', ...RECOVERY], 'task volume'],
     [/^driver\/src\/(docker\/docker-close-read|model-usage|close-read|docker\/docker-teardown|loop\/loop-conclusion|loop\/loop-post-run)\.ts$/, ['driver', ...RECOVERY], 'task conclusion'],
     [/^driver\/src\/(master-prompt|continuation|transcript\/transcript-export|loop\/loop-export|export-control|evidence-policy|supervisor\/helper-receipts|verdict-budget|loop\/loop-verdict|loop\/loop-attempt|loop\/loop-launch|loop\/loop-handover|telemetry-config)\.ts$/, ['driver', 'cooperative-stop'], 'agent run and its readout'],
     [/^driver\/src\/scripts\/(claude-export|claude-turns|opencode-cache-probe|opencode-readout)\.cjs$/, ['cooperative-stop', 'tool-isolation'], 'agent transcript readout'],

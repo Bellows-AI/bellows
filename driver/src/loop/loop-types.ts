@@ -1,3 +1,4 @@
+import type { SourceChanged } from '../source-scan.js';
 import type { PhaseChain } from './loop-phase-checkpoints.js';
 import type { Board, BoardJob, LeaseState } from '../board/board.js';
 import type { DriverConfig } from '../config.js';
@@ -33,6 +34,12 @@ export interface LoopRuntime {
     gates?: GateStack;
     /** Overrides `STOP_GRACE_MS` — a test seam, never set in production. */
     stopGraceMs?: number;
+    /** Overrides `SOURCE_MOVED_GRACE_MS` — a test seam, never set in production. */
+    sourceMovedGraceMs?: number;
+    /** Overrides the bound on one source scan (`SOURCE_SCAN_DEADLINE_MS` and the supervisor's pause) — a test seam, never set in production. */
+    sourceScanBoundMs?: number;
+    /** Overrides the bound on the write of the `source_moved` mark (`GROUP_WATCH_READ_MS`) — a test seam, never set in production. */
+    sourceMarkBoundMs?: number;
     log: (message: string) => void;
     sleep: (ms: number) => Promise<void>;
     reclaims: Map<string, Promise<void>>;
@@ -84,6 +91,13 @@ export interface AttemptCtx {
     fenced: boolean;
     /** The task tree's fingerprint the startup sync answered; null when unknown. */
     treeBefore: string | null;
+    /**
+     * A subtask's source, as the first attempt of the run saw it before its agent started: the board's digest, `failed`
+     * for a scan that failed, null when the board could not be asked (`scanSourceBefore`).
+     */
+    sourceBefore?: string | null;
+    /** Whether the source's files changed while the subtask ran (`scanSourceAfter`); unset for a run that reads no source. */
+    sourceChanged?: SourceChanged;
     /** The tree the run left, probed before the gates (`verifyRun`); the close-time gate reuse compares against it. */
     treeAfter?: string | null;
     /**

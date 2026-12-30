@@ -61,6 +61,7 @@ let batchId = '';
 let policiesBefore: string[] = [];
 let foreignKeysBefore: string[] = [];
 let foreignKeysAfter: string[] = [];
+let policiesAfter: string[] = [];
 
 const policies = async (): Promise<string[]> =>
     (
@@ -226,8 +227,9 @@ beforeAll(async () => {
     policiesBefore = await policies();
     foreignKeysBefore = await foreignKeys();
     await pool.unsafe(readFileSync(new URL(VERSION, DIR), 'utf8'));
-    // Taken before the later migrations run: one of them (201) changes a foreign key of its own.
+    // Taken before the later migrations run: one of them (201) changes a foreign key of its own, another (202) adds tables.
     foreignKeysAfter = await foreignKeys();
+    policiesAfter = await policies();
     // The claim test below runs today's stores, which read the columns later migrations added.
     for (const name of versioned((n) => n > VERSION)) await pool.unsafe(readFileSync(new URL(name, DIR), 'utf8'));
     await pool`insert into executor_profile (org_id, user_id, name, type, config, position, provider_connection_id)
@@ -289,7 +291,7 @@ describe.runIf(enabled)('197: batches are dropped', () => {
         expect(
             await names(pool`select viewname as n from pg_views where schemaname = ${schema} and definition ~* 'batch'`)
         ).toEqual([]);
-        expect(await policies()).toEqual(policiesBefore);
+        expect(policiesAfter).toEqual(policiesBefore);
     });
 
     it('keeps the policies and foreign keys of every remaining table', async () => {

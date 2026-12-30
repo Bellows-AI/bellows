@@ -1235,7 +1235,7 @@ describe('a subtask’s source volume', () => {
             ...job,
             ...SUPERVISED,
             masterPrompt: 'Factory execution contract',
-            sourceVolume: { rootJobId: SOURCE_ROOT, volume: `factory-task-${SOURCE_ROOT}-3` },
+            sourceVolume: { rootJobId: SOURCE_ROOT, volume: `factory-task-${SOURCE_ROOT}-3`, beside: true },
         }) as BoardJob;
     type Mount = { name: string; mountPath?: string; readOnly?: boolean; subPath?: string };
     type SentJob = {
@@ -1263,9 +1263,10 @@ describe('a subtask’s source volume', () => {
     const SHAPE = 'a driver-specced pod may hold one writable task volume and at most one read-only source volume';
     const WHICH =
         'a driver-specced pod may mount as its source only the task volume of the thread its factory.source-thread label names, never its own';
-    const HOW = 'a driver-specced pod mounts its source volume read-only, whole, in the agent container only';
+    const HOW =
+        'a driver-specced pod mounts its source volume read-only, whole, in the agent and supervisor containers only';
 
-    it('is built as a read-only claim, a read-only mount in the agent alone, and a required placement beside the source', () => {
+    it('is built as a read-only claim, a read-only mount in the agent and the supervisor alone, and a required placement beside the source', () => {
         const { template } = build().spec;
         expect(template.spec.volumes).toContainEqual({
             name: 'source',
@@ -1274,7 +1275,10 @@ describe('a subtask’s source volume', () => {
         const holders = [...template.spec.containers, ...(template.spec.initContainers ?? [])].filter((c) =>
             c.volumeMounts?.some((m) => m.name === 'source')
         );
-        expect(holders.map((c) => c.name)).toEqual([AGENT_CONTAINER]);
+        // The supervisor scans it (`source-scan.cjs`), where the agent cannot forge the answer.
+        expect(holders.map((c) => c.name).sort()).toEqual([AGENT_CONTAINER, 'supervisor']);
+        const supervisor = template.spec.containers.find((c) => c.name === 'supervisor')!;
+        expect(supervisor.volumeMounts).toContainEqual({ name: 'source', mountPath: '/source', readOnly: true });
         expect(agentOf(template).volumeMounts).toContainEqual({ name: 'source', mountPath: '/source', readOnly: true });
         expect(template.metadata.labels['factory.source-thread']).toBe(SOURCE_ROOT);
         // Its own thread label stays its own: neither thread's fence waits for the other.
@@ -1302,6 +1306,16 @@ describe('a subtask’s source volume', () => {
         expect(
             spec.spec.template.spec.affinity?.podAffinity?.requiredDuringSchedulingIgnoredDuringExecution
         ).toHaveLength(2);
+    });
+
+    it('requires no affinity when no live pod of the source’s thread was confirmed: it has nothing to stand beside', () => {
+        const alone = { ...subtask(), sourceVolume: { ...subtask().sourceVolume!, beside: false } } as BoardJob;
+        const spec = JSON.parse(
+            JSON.stringify(runnerJobSpec(config, alone, { id: SESSION, resume: false }))
+        ) as SentJob;
+        expect(spec.spec.template.spec.affinity).toBeUndefined();
+        // The mount is the same: only the placement depends on a pod.
+        expect(spec.spec.template.spec.volumes.some((v) => v.name === 'source')).toBe(true);
     });
 
     it('is the shape of a run with no source, but for the source: nothing else changes', () => {
@@ -1338,10 +1352,21 @@ describe('a subtask’s source volume', () => {
         for (const edit of [
             (t: SentJob['spec']['template']) =>
                 t.spec.containers
-                    .find((c) => c.name !== AGENT_CONTAINER)!
+                    .find((c) => c.name !== AGENT_CONTAINER && c.name !== 'supervisor')!
                     .volumeMounts.push({ name: 'source', mountPath: '/source', readOnly: true }),
             (t: SentJob['spec']['template']) => {
                 agentOf(t).volumeMounts.find((m) => m.name === 'source')!.readOnly = false;
+            },
+            // The supervisor's mount is held to the same shape: read-only and whole.
+            (t: SentJob['spec']['template']) => {
+                t.spec.containers
+                    .find((c) => c.name === 'supervisor')!
+                    .volumeMounts.find((m) => m.name === 'source')!.readOnly = false;
+            },
+            (t: SentJob['spec']['template']) => {
+                t.spec.containers
+                    .find((c) => c.name === 'supervisor')!
+                    .volumeMounts.find((m) => m.name === 'source')!.subPath = 'x';
             },
             (t: SentJob['spec']['template']) => {
                 agentOf(t).volumeMounts.find((m) => m.name === 'source')!.subPath = 'x';
