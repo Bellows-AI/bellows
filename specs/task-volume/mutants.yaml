@@ -1,0 +1,189 @@
+# Does the check of TaskVolume.tla notice a broken protocol? Run by scripts/spec-mutants.mjs.
+#
+# An expectation comes from the contract, never from the model: `from` names its rule or scenario in requirements.yaml,
+# and its formula may use the model's variables and constants but none of its definitions. A mutant edits the model
+# alone. So when a mutant survives, the expectations are too weak; do not fit them to a mutant.
+#
+# A guarantee holds `always` (in every state), at every `step`, or `eventually` (when rounds keep running and steps
+# succeed at last). `exercised_by` names the scenario without which it would hold with nothing to protect.
+# A scenario must be possible: a state to `reach`, or a step to `take`.
+# A mutant names in `breaks` what must notice it. One that nothing can notice is `equivalent`: it edits one definition
+# without primes, and the runner checks that the edited one equals the old one, for each argument in `over`, in every
+# state of the unchanged model. Then no step changes.
+module: TaskVolume.tla
+contract: requirements.yaml
+constants: { MaxClaims: 4, MaxVer: 3, MaxGen: 3, LateDelete: false, StaleRestore: false, TtlIgnoresWhole: false, AnyCheckpoint: false }
+
+scenarios:
+  - id: adopted_before_delete
+    from: R1.S1
+    meaning: A claim owns the listed volume when the reaper has finished its last read.
+    reach: >-
+      reap.pc = "confirmed" /\ run.st /= "none" /\ reap.snap[run.g].st /= "none" /\ vol[run.g].uid = reap.snap[run.g].uid
+  - id: whole_thread_condemned_at_ttl
+    from: R7.S1
+    meaning: The last read lets the reaper delete the volume of a whole thread past the ttl but not the bound.
+    take: >-
+      reap.pc = "scanned" /\ reap'.pc = "confirmed" /\ head = "terminal" /\ age = 1 /\ ck.s > 0 /\ ck.s = seq
+  - id: finished_thread_cleaned
+    from: R7.S2
+    meaning: The thread ran, ended, and has no volume left.
+    reach: >-
+      head = "terminal" /\ session /\ \A g \in 1..MaxGen : vol[g].st = "none"
+  - id: restored_after_delete
+    from: R9.S1
+    meaning: No volume was left, so the claim continues the session on one it created, filled from the newest attempt's checkpoint.
+    take: >-
+      run.st = "up" /\ run'.st = "ready" /\ vol'[run.g].v = ck.v /\ session /\ vol[run.g].uid = seq /\ vol[run.g].v = 0 /\ ck.v > 0 /\ ck.s = seq - 1
+      /\ \A g \in 1..MaxGen \ {run.g} : vol[g].st = "none"
+  - id: follow_up_after_listing
+    from: R3
+    meaning: The thread has a live job again before the reaper's last read.
+    reach: >-
+      reap.pc = "scanned" /\ head /= "terminal"
+  - id: fresh_after_listing
+    from: R4
+    meaning: The thread ran and ended again before the reaper's last read.
+    reach: >-
+      reap.pc = "scanned" /\ head = "terminal" /\ age = 0
+  - id: not_whole_after_listing
+    from: R5
+    meaning: The newest attempt left no checkpoint, and the ttl has passed but not the bound.
+    reach: >-
+      reap.pc = "scanned" /\ head = "terminal" /\ age = 1 /\ ck.s /= seq
+
+guarantees:
+  - id: adopted_volume_stays
+    from: R1
+    exercised_by: adopted_before_delete
+    always: >-
+      run.st /= "none" => vol[run.g].st = "live"
+  - id: stamped_volume_stays
+    from: R1
+    exercised_by: adopted_before_delete
+    step: >-
+      reap.pc = "confirmed" /\ reap'.pc = "idle" => \A g \in 1..MaxGen : vol'[g] = vol[g] \/ vol[g].touch = reap.snap[g].touch
+  - id: session_not_on_empty
+    from: R11
+    exercised_by: restored_after_delete
+    step: >-
+      session /\ run.st = "up" /\ run'.st = "ready" => vol[run.g].by > 0 \/ (ck.s > 0 /\ vol'[run.g].v = ck.v)
+  - id: no_delete_while_live
+    from: R3
+    exercised_by: follow_up_after_listing
+    step: >-
+      reap.pc = "scanned" /\ reap'.pc = "confirmed" => head = "terminal"
+  - id: no_delete_without_last_read
+    from: R3
+    exercised_by: follow_up_after_listing
+    step: >-
+      reap.pc = "scanned" /\ reap'.pc /= "scanned" => vol' = vol
+  - id: no_delete_before_ttl
+    from: R4
+    exercised_by: fresh_after_listing
+    step: >-
+      reap.pc = "scanned" /\ reap'.pc = "confirmed" => age >= 1
+  - id: not_whole_kept_to_bound
+    from: R5
+    exercised_by: not_whole_after_listing
+    step: >-
+      reap.pc = "scanned" /\ reap'.pc = "confirmed" /\ head = "terminal" /\ age = 1 => ck.s > 0 /\ ck.s = seq
+  - id: unused_volume_goes
+    from: R7
+    exercised_by: finished_thread_cleaned
+    eventually: >-
+      (<>[](head = "terminal")) => <>[](\A g \in 1..MaxGen : vol[g].st = "none")
+
+# Every other rule and scenario of the contract, and why no expectation here covers it.
+left_out:
+  - from: [R2, R2.S1]
+    because: The model has no board read that confirms nothing; a failed read is a round that ends early.
+  - from: [R6, R6.S1]
+    because: The model has no transcript export.
+  - from: R8
+    because: The model lists and stamps a volume in one step, so no stamp is refused.
+  - from: R9
+    because: In the model a deleted volume is gone before the next claim, so no claim meets one.
+  - from: [R10, R10.S1]
+    because: The model's checkpoint can always be read.
+  - from: [R12, R12.S1]
+    because: The model lists and stamps a volume in one step, so no delete lands between the two.
+
+mutants:
+  - id: no_ownership_check
+    meaning: The delete names the uid alone, as it did when the race was found.
+    edits:
+      - find: '/\ LateDelete \/ vol[g].touch = reap.snap[g].touch'
+        replace: ''
+    breaks: adopted_volume_stays
+  - id: adoption_leaves_no_stamp
+    meaning: A claim adopts a volume without changing its resource version.
+    edits:
+      - find: "/\\ vol' = [vol EXCEPT ![g].touch = seq + 1]"
+        replace: "/\\ vol' = vol"
+    breaks: adopted_volume_stays
+  - id: released_volume_unprotected
+    meaning: The delete notices an adoption only while the attempt that adopted runs.
+    edits:
+      - find: '/\ LateDelete \/ vol[g].touch = reap.snap[g].touch'
+        replace: '/\ LateDelete \/ vol[g].touch = reap.snap[g].touch \/ run = NoRun'
+    breaks: stamped_volume_stays
+  - id: no_adoption
+    meaning: A claim never takes a volume that exists.
+    edits:
+      - find: 'IF In("live") /= {} THEN'
+        replace: 'IF FALSE THEN'
+      - find: 'ELSE IF In("unschedulable") /= {} THEN'
+        replace: 'ELSE IF FALSE THEN'
+    breaks: adopted_before_delete
+  - id: no_deletion
+    meaning: The API server refuses every delete.
+    edits:
+      - find: '/\ reap.snap[g].st /= "none"'
+        replace: '/\ FALSE'
+    breaks: [finished_thread_cleaned, unused_volume_goes]
+  - id: no_last_read
+    meaning: The reaper deletes on what it read when it listed, without asking again.
+    edits:
+      - find: "reap' = IF Condemned"
+        replace: "reap' = IF TRUE"
+    breaks: [no_delete_while_live, no_delete_before_ttl, not_whole_kept_to_bound]
+  - id: delete_skips_last_read
+    meaning: The reaper may send the delete before its last read.
+    edits:
+      - find: '/\ reap.pc = "confirmed"'
+        replace: '/\ reap.pc /= "idle"'
+    breaks: no_delete_without_last_read
+  - id: ttl_ignored
+    meaning: A whole thread goes as soon as it ends.
+    edits:
+      - find: '(age = 1 /\'
+        replace: '(age < 2 /\'
+    breaks: no_delete_before_ttl
+  - id: no_cleanup_at_ttl
+    meaning: A whole thread waits for the bound like any other.
+    edits:
+      - find: '(age = 1 /\'
+        replace: '(FALSE /\'
+    breaks: whole_thread_condemned_at_ttl
+  - id: empty_volume_for_a_session
+    meaning: A claim that continues a session and finds no volume and no checkpoint starts on an empty volume.
+    edits:
+      - find: 'ELSE IF ~session \/'
+        replace: 'ELSE IF ver = 0 \/'
+    breaks: session_not_on_empty
+  - id: newest_checkpoint_refused
+    meaning: A claim restores only from a checkpoint older than the newest attempt's.
+    edits:
+      - find: '(ck.s > 0 /\ (StaleRestore'
+        replace: '(ck.s > 0 /\ ck.s < seq /\ (StaleRestore'
+    breaks: restored_after_delete
+  - id: no_uid_check
+    meaning: The delete compares the resource version but not the uid.
+    edits:
+      - find: '/\ vol[g].uid = reap.snap[g].uid'
+        replace: ''
+    equivalent:
+      because: Every claim leaves its own number in touch, so the same touch already means the same volume.
+      definition: Deletable
+      over: Gens
