@@ -72,6 +72,7 @@ const FILES: [string, 'node' | 'sh'][] = [
     ['pr-summary.cjs', 'node'],
     ['opencode-readout.cjs', 'node'],
     ['claude-turns.cjs', 'node'],
+    ['source-scan.cjs', 'node'],
     ['claude-export.cjs', 'node'],
     ['supervisor.cjs', 'node'],
     ['node-eval-bootstrap.cjs', 'node'],

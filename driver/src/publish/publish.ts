@@ -473,6 +473,13 @@ export interface PublishStep {
      * after a lost answer — is answered from the supervisor's ledger and never runs twice.
      */
     op?: string;
+    /** The step's own limit, which the supervisor enforces itself; absent, the publish steps' shared one. */
+    timeoutMs?: number;
+    /**
+     * A step whose caller gave up waiting is cancelled on the supervisor, not only no longer waited for: it would
+     * otherwise keep the supervisor's queue until its limit, and the next step would wait behind it.
+     */
+    cancelOnAbort?: true;
 }
 
 /**

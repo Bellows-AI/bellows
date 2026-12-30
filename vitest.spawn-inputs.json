@@ -563,6 +563,11 @@
         "driver/src/scripts/skill-install.cjs",
         "driver/test/fixtures/skill-tar.ts"
     ],
+    "driver/test/scripts-source-scan.test.ts": [
+        "driver/src/scripts/",
+        "driver/test/fixtures/git-worktree-support.ts",
+        "driver/test/fixtures/scripts-support.ts"
+    ],
     "driver/test/scripts-task-checkout-atomic.test.ts": [
         "driver/src/scripts/git-probe.cjs",
         "driver/src/scripts/git-review-snapshot.cjs",

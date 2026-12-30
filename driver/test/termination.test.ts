@@ -8,6 +8,7 @@ import {
     reportVerdictOf,
     type EndEvidence,
     settleEnd,
+    sourceMovedDecides,
     type TerminationEvidence,
 } from '../src/termination.js';
 import { finalReportOf, SUPERVISOR_REPORT_PREFIX } from '../src/supervisor-contract.js';
@@ -66,6 +67,8 @@ describe('the recorded kill reasons', () => {
         expect(killEndsGroup('timeout')).toBe(true);
         expect(killEndsGroup('cache_lost')).toBe(true);
         expect(killEndsGroup('artifact_spool_full')).toBe(false);
+        // A yielded source rode a supervised stop too: a hard kill's reason would read as "no loss".
+        expect(killEndsGroup('source_moved')).toBe(false);
     });
 
     it('turns every recorded reason into its outcome field, so the ledger ranks them as it ranks a live run', () => {
@@ -135,6 +138,49 @@ describe('settleEnd', () => {
         vanished: null,
         unfinalized: null,
     };
+
+    describe('a subtask that yielded its source (the source_moved mark)', () => {
+        const MOVED = [{ reason: 'source_moved' as const, detail: 'the source volume moved from under the subtask' }];
+
+        it('a driver lost after the mark: the adopting one interrupts, although the run exited 0 and reported', () => {
+            const settled = settleEnd({ ...END, kills: MOVED, report: REPORT });
+            expect(settled.infraLoss).toEqual(expect.stringContaining('source'));
+            expect(settled.infraNodeLoss).toBe(true);
+            expect(settled.timedOut).toBe(false);
+            expect(settled.fields).toEqual({});
+        });
+
+        it('is a loss whatever the exit code and the report say, or when there is no report', () => {
+            const failed = { ...REPORT, outcome: 'failed', cause: 'agent_exit', agentExit: 1 };
+            expect(settleEnd({ ...END, kills: MOVED, report: failed }).infraLoss).not.toBeNull();
+            expect(settleEnd({ ...END, kills: MOVED }).infraNodeLoss).toBe(true);
+        });
+
+        it('one order for both places: a stop, then the run budget, then the yield', () => {
+            expect(sourceMovedDecides({ stopped: false, timedOut: false })).toBe(true);
+            expect(sourceMovedDecides({ stopped: false, timedOut: true })).toBe(false);
+            expect(sourceMovedDecides({ stopped: true, timedOut: false })).toBe(false);
+            expect(sourceMovedDecides({ stopped: true, timedOut: true })).toBe(false);
+        });
+
+        it('an adopted run the budget ended (its exit 124 or report) is a timeout, whatever the mark says', () => {
+            expect(settleEnd({ ...END, kills: MOVED, budgetEnded: true })).toMatchObject({
+                timedOut: true,
+                infraLoss: null,
+            });
+            const timedOut = { ...REPORT, outcome: 'timed_out', agentExit: 124 };
+            expect(settleEnd({ ...END, kills: MOVED, report: timedOut })).toMatchObject({
+                timedOut: true,
+                infraLoss: null,
+            });
+        });
+
+        it('a run budget that ran out still wins', () => {
+            const settled = settleEnd({ ...END, kills: [...MOVED, { reason: 'timeout', detail: '' }] });
+            expect(settled.timedOut).toBe(true);
+            expect(settled.infraLoss).toBeNull();
+        });
+    });
 
     it('is no loss for a run that ended clean, and carries no verdict fields', () => {
         expect(settleEnd(END)).toEqual({ timedOut: false, infraLoss: null, fields: {} });

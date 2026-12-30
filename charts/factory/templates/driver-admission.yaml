@@ -180,7 +180,8 @@ spec:
                 (!has(m.subPathExpr) && (!has(m.subPath) || m.subPath in ['', '.factory/reviewer']))))
           message: 'a driver-specced pod may mount a task volume only whole or at the reviewer home'
         # A subtask's source (a second task volume claim): at most one, of the thread the pod's label names and not of
-        # its own, never a second writable claim, and mounted only read-only, whole, by the agent container.
+        # its own, never a second writable claim, and mounted only read-only, whole, by the agent and the supervisor (whose scan of
+        # the source the agent cannot forge).
         - expression: >-
               size(variables.taskVolumes.filter(n, !(n in variables.sourceVolumes))) <= 1 && size(variables.sourceVolumes) <= 1
           message: 'a driver-specced pod may hold one writable task volume and at most one read-only source volume'
@@ -195,8 +196,8 @@ spec:
         - expression: >-
               variables.containers.all(c, !has(c.volumeMounts) || c.volumeMounts.all(m,
                 !(m.name in variables.sourceVolumes) ||
-                (c.name == 'agent' && has(m.readOnly) && m.readOnly == true && !has(m.subPath) && !has(m.subPathExpr))))
-          message: 'a driver-specced pod mounts its source volume read-only, whole, in the agent container only'
+                (c.name in ['agent', 'supervisor'] && has(m.readOnly) && m.readOnly == true && !has(m.subPath) && !has(m.subPathExpr))))
+          message: 'a driver-specced pod mounts its source volume read-only, whole, in the agent and supervisor containers only'
         - expression: >-
               !has(variables.spec.imagePullSecrets) ||
               variables.spec.imagePullSecrets.all(p, has(p.name) && p.name in variables.pullSecrets)

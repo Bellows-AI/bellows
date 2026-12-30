@@ -1,3 +1,4 @@
+import { sourceMovedDecides } from '../termination.js';
 import type { BoardJob, VerdictEvidence } from '../board/board.js';
 import { repoCacheProblem } from '../claim.js';
 import { pickSession } from '../runner-plan/runner-plan.js';
@@ -5,6 +6,8 @@ import { evidencePolicyActive, type GatesOutcome } from '../evidence-policy.js';
 import type { DeadService, RunOutcome, RunSession } from '../runner.js';
 import { adoptStep, recordAdopted, runnerClassStep } from './loop-adopt.js';
 import { sourceVolumeStep } from './loop-source.js';
+import { scanSourceAfter, scanSourceBefore } from './loop-source-scan.js';
+import { watchSource } from './loop-source-watch.js';
 import { preHelperStep } from './loop-helpers.js';
 import { probeTreeNow, type GateFailure, type GateSession } from './loop-gates.js';
 import { beginGates, mintGateCredentials, probeDeadServices } from './loop-gates.js';
@@ -362,6 +365,11 @@ async function launchRun(
         transition(state, 'launched');
         return ctx.adopted.outcome;
     }
+    // A subtask's source, digested before its agent starts: the run's first value, and the one the verdict compares with.
+    if (job.sourceVolume !== undefined) {
+        await scanSourceBefore(ctx);
+        if (await endIfDown(ctx, 'setup')) return null;
+    }
     // Reported here, not at attempt start: a setup that concludes the job starts no session, and a
     // session id reported for one would name a conversation that never existed. A taken-over run's
     // session was reported by the claim that started it.
@@ -374,8 +382,11 @@ async function launchRun(
     ctx.fenced = false;
 
     state.running = true;
+    // A subtask is watched from here until its run ends, whether this claim launched the run or took it over.
+    const unwatch = watchSource(ctx);
     const run = rt.runner.run(job, session, onOutput).finally(() => {
         state.running = false;
+        unwatch();
     });
     const outcome = await abandonOnHandover(state, run, () => rt.runner.abandon(job));
     if (outcome === null) await endIfDown(ctx, 'its run');
@@ -400,6 +411,9 @@ async function runAttempt(ctx: AttemptCtx, inputs: RunInputs): Promise<RunPhaseD
     if (state.requirement !== null && !state.draining) recordEnding(state, 'requirement');
     // Its organization was suspended: the attempt stood down to be handed back, resumed on the reactivation.
     if (state.orgSuspended && !state.draining) recordEnding(state, 'org-suspended');
+    // Its source moved: the subtask stood down to run again beside the new one, and a Stop that came meanwhile wins.
+    if (state.sourceMoved && sourceMovedDecides({ stopped: state.draining, timedOut: outcome.timedOut === true }))
+        recordEnding(state, 'source-moved');
     stopIfDraining(state);
     const lastWords = () => pump.flush(outcome.output).then(() => reportRunTail(ctx, executorType, outcome));
     if (await endIfDown(ctx, 'its run', lastWords)) return { done: true };
@@ -410,6 +424,8 @@ async function runAttempt(ctx: AttemptCtx, inputs: RunInputs): Promise<RunPhaseD
      * run out and retire it dead, blaming the command for infrastructure.
      */
     if (await concludeRunEnd(ctx, outcome)) return { done: true };
+    // Whether the files a subtask read changed while it ran: measured now, while the supervisor is still up.
+    await scanSourceAfter(ctx);
 
     // The artifacts upload HERE, before the gates, so a gate suite that runs minutes cannot push
     // the upload past the run's end. The board authorizes it by claim sequence, so even a reclaim
@@ -701,6 +717,7 @@ export async function runJob(rt: LoopRuntime, job: BoardJob, claimSentAt: number
             gatesSkipped: outcome.gatesSkipped,
             evidence: outcome.evidence,
             policyRefusal,
+            sourceChanged: ctx.sourceChanged ?? null,
         });
     } catch (e) {
         // The run threw — docker is missing, the daemon or apiserver refused, or this driver lost

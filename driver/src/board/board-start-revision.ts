@@ -9,6 +9,7 @@ import type { BoardJob } from './board.js';
 import { BAD_BODY_CODE } from '../http.js';
 import { describeError } from '../log.js';
 import { leasedWriter, type Post } from './board-lease-write.js';
+import { sourceCalls, type SourceBoard } from './board-source.js';
 
 const HTTP_BAD_REQUEST = 400;
 const HTTP_NOT_FOUND = 404;
@@ -26,7 +27,8 @@ export type StartConfirmation =
 
 type Revisions = { head: string; base: string };
 
-export interface StartRevisionBoard {
+/** The start-commit calls, and with them the two a subtask makes about its source's start state (`board-source.ts`). */
+export interface StartRevisionBoard extends SourceBoard {
     /**
      * Records the start commit and base of the root's first starting claim under the lease. Never throws:
      * `lost` when the lease is not this attempt's, `rejected` for anything else the board did not take.
@@ -51,10 +53,12 @@ async function confirmationOf(response: Response): Promise<StartConfirmation> {
 }
 
 export function startRevisionCalls(post: Post): StartRevisionBoard {
+    const source = sourceCalls(post);
     // This write has no conflict code of its own: any 409 is a lost lease.
     const leased = leasedWriter(post, '');
     const path = (job: BoardJob) => `/api/jobs/${job.id}/start-revision`;
     return {
+        ...source,
         async startRevision(job, revisions, signal) {
             return leased(path(job), job, revisions, signal);
         },

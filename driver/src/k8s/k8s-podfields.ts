@@ -399,9 +399,11 @@ export function runnerVolumesField(
  */
 export function withSourceAffinity(
     affinity: Record<string, unknown> | undefined,
-    source: { rootJobId: string } | undefined
+    source: { rootJobId: string; beside?: boolean } | undefined
 ): Record<string, unknown> | undefined {
-    if (source === undefined) return affinity;
+    // Required only beside a pod a confirmed list showed: with none (a person following up a subtask whose parent ended)
+    // there is nothing to stand beside, and the requirement would leave the pod Pending for ever.
+    if (source?.beside !== true) return affinity;
     const podAffinity = (affinity?.podAffinity ?? {}) as Record<string, unknown>;
     const kept = podAffinity.requiredDuringSchedulingIgnoredDuringExecution;
     const term = {
