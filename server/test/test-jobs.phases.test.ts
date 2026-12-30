@@ -1,7 +1,8 @@
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { createServer } from 'node:http';
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -195,6 +196,34 @@ describe('the subtask lane phases', () => {
         expect(Date.now() - started).toBeLessThan(5_000);
     });
 
+    const readerReport = (dir: string) => {
+        const scratch = mkdtempSync(join(tmpdir(), 'lane-st-'));
+        spawnSync('node', [join(ROOT, 'scripts/lane-subtask-probe.cjs'), 'reader', dir], {
+            env: { ...process.env, LANE_ST_SCRATCH: scratch, LANE_ST_HOLD_S: '1' },
+            encoding: 'utf8',
+        });
+        return JSON.parse(readFileSync(join(scratch, '.lane-st-report'), 'utf8')) as Record<string, unknown>;
+    };
+
+    it('the reader of a directory with no file to read says so, and none of its tries can pass for a refusal', () => {
+        const dir = mkdtempSync(join(tmpdir(), 'lane-st-empty-'));
+        mkdirSync(join(dir, '.git'));
+        const report = readerReport(dir);
+        expect(report.error).toContain('no file to read');
+        for (const key of ['read1', 'append', 'rename', 'delete', 'copy'])
+            expect([key, report[key]]).toEqual([key, report.error]);
+        expect(report.still).toBe(false);
+    });
+
+    it('the reader of a directory with a file reads it', () => {
+        const dir = mkdtempSync(join(tmpdir(), 'lane-st-full-'));
+        writeFileSync(join(dir, 'note.txt'), 'tracked\n');
+        const report = readerReport(dir);
+        // The directory is writable here, so its own file is renamed away by the probe's tries: only the read is the point.
+        expect(report).toMatchObject({ read1: 'tracked', scratch: 'ok' });
+        expect(report.error).toBeUndefined();
+    });
+
     it('the docker lane hands the probe each argument whole, a command with spaces included', () => {
         const lane = read('scripts/lanes/jobs/subtasks.sh');
         const text = /^st_probe\(\) \{.*?^\}/ms.exec(lane)?.[0] ?? '';
@@ -222,6 +251,35 @@ describe('the subtask lane phases', () => {
             expect(lane).not.toMatch(/\*\) ok "\$1" ;;/);
             expect(lane).toContain('st_is_sha');
             expect(lane).toContain('LANE_ST_HOLD_S');
+        }
+    );
+
+    it('the docker phase boots a board with MCP on a loopback URL and a gateway that names it, and puts the ordinary ones back', () => {
+        const lane = read('scripts/lanes/jobs/subtasks.sh');
+        expect(lane).toContain('MCP_ENABLED=true');
+        expect(lane).toContain('HOST=127.0.0.1');
+        expect(lane).toContain('GATEWAY_BOARD_URL=$BASE');
+        expect(lane).toMatch(/BASE="\$st_saved_base"\n\s+LANE_BOARD_ENV=\(\)\n\s+GATEWAY_EXTRA_ENV=\(\)/);
+        // The board is up before the first coordinator is created.
+        expect(lane.indexOf('start_gateway')).toBeLessThan(lane.indexOf("st_coordinator 'start a subtask'"));
+    });
+
+    it('the kind install turns MCP on, and the stub gives the relay, not the probe, the control socket', () => {
+        expect(read('scripts/test-k8s.sh')).toMatch(
+            /helm install "\$RELEASE" charts\/factory[\s\S]*?--set mcp\.enabled=true/
+        );
+        const stub = read('scripts/k8s-stub.sh');
+        expect(stub).toMatch(
+            /FACTORY_CONTROL_SOCKET="\$FACTORY_CTL_OUT\/control\.sock" node \/usr\/local\/bin\/model-relay\.cjs &\n\s+subtask_relay/
+        );
+    });
+
+    it.each(['scripts/lanes/jobs/subtasks.sh', 'scripts/lanes/k8s/subtasks.sh'])(
+        '%s puts a tracked file on the origin before the checkout cases and reads it',
+        (script) => {
+            const lane = read(script);
+            expect(lane).toContain('a tracked file for the subtask lane');
+            expect(lane).toContain('it reads the tracked file of the checkout');
         }
     );
 

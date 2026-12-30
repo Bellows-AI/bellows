@@ -10,6 +10,10 @@ begin_phase subtasks
 # (the read, the scratch write, the copy). Cases: the subtask reads a file the coordinator just wrote and a later change of
 # it; a write to /source is refused and /task is writable; with a named repository the checkout refuses a write, a rename
 # and a delete while a copy in scratch can be changed; a follow-up of it stays on the same commit though the origin moved on.
+# The coordinators reach the board's MCP tools through the gateway's bellows route, so this phase runs its own board and
+# gateway: the board with MCP_ENABLED on a loopback PUBLIC_URL (the config refuses any other http origin, and a loopback bind
+# is what lets it), the gateway with GATEWAY_BOARD_URL naming it. Only host processes reach the board (the lane, the driver,
+# the gateway), so its base is the loopback address for the phase. The phase puts the ordinary board and gateway back.
 # Not here: the cases that need part C (a repository task as the caller, the relay, delegation off).
 # LANE_CLAUDE_IMAGE names the image; the default is the one `make runners` builds.
 
@@ -71,6 +75,16 @@ st_advance() { # st_advance <subject> -> the sha of a new commit on the origin's
         git -C /tmp/st push -q origin HEAD:main
         git -C /tmp/st rev-parse HEAD' "/origins/$ST_ORIGIN" "$1" 2>/dev/null
 }
+st_seed() { # st_seed -> a tracked file on the origin's main (the fixtures start with an empty commit), so a checkout has a file to read
+    lane_origin lane_run '
+        set -e
+        rm -rf /tmp/st && git clone -q "$1" /tmp/st
+        printf "tracked\n" >/tmp/st/note.txt
+        git -C /tmp/st add note.txt
+        git -C /tmp/st -c user.name=lane -c user.email=lane@localhost commit -q -m "a tracked file for the subtask lane"
+        git -C /tmp/st push -q origin HEAD:main
+        git -C /tmp/st rev-parse HEAD' "/origins/$ST_ORIGIN" 2>/dev/null
+}
 st_probe_b64="$(base64 <scripts/lane-subtask-probe.cjs | tr -d '\n')"
 st_probe() { # st_probe <args...> -> the Bash text that puts the probe in the container and runs it with those arguments, each whole
     # The hold outlasts every wait of this phase (the Bash tool ends a call at 590 s, so no more is possible): a run that ends before the lane is done takes its subtask with it.
@@ -99,6 +113,15 @@ st_refused() { # st_refused <name> <report> <key> -> ok only when the file syste
 if ! docker image inspect "$ST_IMAGE" >/dev/null 2>&1; then
     bad 'subtasks: the run starts' "the $ST_IMAGE image is missing — run make runners, or name one in LANE_CLAUDE_IMAGE"
 else
+    # The board and the gateway of this phase (see the head of the file); the ordinary ones are back at its end.
+    st_saved_base="$BASE"
+    [ -n "$server_pid" ] && kill "$server_pid" 2>/dev/null && wait "$server_pid" 2>/dev/null
+    [ -n "$gateway_pid" ] && kill "$gateway_pid" 2>/dev/null && wait "$gateway_pid" 2>/dev/null
+    BASE="http://127.0.0.1:$PORT"
+    LANE_BOARD_ENV=(HOST=127.0.0.1 MCP_ENABLED=true "PUBLIC_URL=$BASE")
+    GATEWAY_EXTRA_ENV=("GATEWAY_BOARD_URL=$BASE")
+    start_open_board
+    start_gateway
     env RUNNER_SKIP_PERMISSIONS=1 JOB_BOARD_URL="$BASE" CLAUDE_EXECUTOR_IMAGE="$ST_IMAGE" OPENCODE_EXECUTOR_IMAGE="$ST_IMAGE" \
         RUNNER_SERVICES=0 REPO_CLONE_BASE="$CLONE_BASE" RUNNER_NETWORK="$NETWORK" DRIVER_POLL_MS=500 DRIVER_CONCURRENCY=4 \
         DRIVER_LEASE_SECONDS=60 GATE_LISTEN_HOST="$LANE_HOST" GATEWAY_URL="http://host.docker.internal:$GATEWAY_PORT" \
@@ -141,7 +164,8 @@ else
 
             # The coordinator changes the file while the subtask is still reading: the next read shows it.
             lane_use "$st_job1"
-            lane_run 'echo v2 >/task/note.txt' && ok 'subtasks: the coordinator changes the file (control)' ||
+            # Written beside and renamed over, as an editor saves: the file is the tool uid's, the lane is another user.
+            lane_run 'echo v2 >/task/note.v2 && mv -f /task/note.v2 /task/note.txt' && ok 'subtasks: the coordinator changes the file (control)' ||
                 bad 'subtasks: the coordinator changes the file (control)' 'the write into its volume failed'
             lane_use "$st_sub1"
             lane_touch /task/.lane-st-go
@@ -163,6 +187,10 @@ else
     lane_endpoint_stop "$st_coord1_pid"
 
     # --- A coordinator that names a repository: a read-only checkout ---------------------------------
+    # The fixtures start with an empty commit: a tracked file goes in first, or the checkout has nothing to read.
+    st_seeded="$(st_seed)"
+    st_is_sha "$st_seeded" && ok 'subtasks: a tracked file is on the origin (control)' ||
+        bad 'subtasks: a tracked file is on the origin (control)' "push answered '$st_seeded'"
     st_model reader2 "$(st_steps_resumed "$(st_probe reader "$ST_REPO_DIR")")"
     st_reader2_pid="$st_fake_pid"
     st_executor "st-reader2-$ST_TAG" "$st_fake_port" >/dev/null
@@ -189,6 +217,7 @@ else
             lane_check 'subtasks: its reader looked at the checkout, not at /source' "$(st_json "$st_report" dir | cut -c1-18)" /factory/checkout/
             st_is_sha "$st_head" && ok 'subtasks: its working directory is a checkout at a commit' ||
                 bad 'subtasks: its working directory is a checkout at a commit' "head '$st_head'"
+            lane_check 'subtasks: it reads the tracked file of the checkout' "$(st_json "$st_report" read1)" tracked
             lane_check 'subtasks: a write in its scratch succeeds (control)' "$(st_json "$st_report" scratch)" ok
             lane_check 'subtasks: a copy of a checkout file in its scratch can be changed (control)' "$(st_json "$st_report" copy)" ok
             st_refused 'subtasks: a new file in the checkout is refused' "$st_report" write
@@ -247,6 +276,17 @@ else
     lane_endpoint_stop "$st_reader2_pid"
     lane_endpoint_stop "$st_coord2_pid"
     stop_driver
+
+    # The ordinary board and gateway, as the phases after this one expect them.
+    kill "$server_pid" 2>/dev/null
+    wait "$server_pid" 2>/dev/null
+    kill "$gateway_pid" 2>/dev/null
+    wait "$gateway_pid" 2>/dev/null
+    BASE="$st_saved_base"
+    LANE_BOARD_ENV=()
+    GATEWAY_EXTRA_ENV=()
+    start_open_board
+    start_gateway
 fi
 
 fi

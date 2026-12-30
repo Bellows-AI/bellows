@@ -204,7 +204,7 @@ if [ -n "$MEMBER_ROOT" ] || [ -n "$SKILLS_VIEW_USED" ] || [ -n "$REPO_INSTRUCTIO
         if (root) allow(root);
         // A subtask reads the files of the task that asked for it at /source, works on scratch at /task and may read a
         // protected checkout: the mounts are the control (read-only, whole), this only stops the CLI from refusing the
-        // read. Only where /source is mounted, so no other run's rules change.
+        // read. Only where /source is mounted, so the rules of every other run stay as they were.
         if (require("node:fs").existsSync("/source")) {
             for (const dir of ["/source", "/task", "/factory/checkout"]) {
                 if (require("node:fs").existsSync(dir)) allow(dir);

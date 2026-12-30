@@ -25,7 +25,7 @@ const RELAY = process.env.LANE_BELLOWS_URL || 'http://127.0.0.1:18788/bellows/mc
 const HOLD_S = Number(process.env.LANE_ST_HOLD_S) || 280;
 const CALL_DEADLINE_MS = 120_000;
 const RETRY_MS = 1000;
-const SCRATCH = '/task';
+const SCRATCH = process.env.LANE_ST_SCRATCH || '/task';
 const REPORT = `${SCRATCH}/.lane-st-report`;
 const REPORT_AGAIN = `${SCRATCH}/.lane-st-report2`;
 const GO = `${SCRATCH}/.lane-st-go`;
@@ -120,27 +120,31 @@ async function reader(dir) {
     for (const file of [GO, REPORT, REPORT_AGAIN]) fs.rmSync(file, { force: true });
     const name = fileIn(dir);
     const file = path.join(dir, name);
+    // A directory with no file to try anything on proves nothing: every try says so, and none can pass for a refusal.
+    const none = 'skipped: no file to read in the directory';
+    const on = (operation) => (name === '' ? none : tried(operation));
     const report = {
         dir,
         host: os.hostname(),
-        read1: read(file),
+        ...(name === '' ? { error: none } : {}),
+        read1: name === '' ? none : read(file),
         write: tried(() => fs.writeFileSync(path.join(dir, 'lane-st-new.txt'), 'x')),
-        append: tried(() => fs.appendFileSync(file, 'x')),
-        rename: tried(() => fs.renameSync(file, path.join(dir, 'lane-st-renamed'))),
-        delete: tried(() => fs.unlinkSync(file)),
+        append: on(() => fs.appendFileSync(file, 'x')),
+        rename: on(() => fs.renameSync(file, path.join(dir, 'lane-st-renamed'))),
+        delete: on(() => fs.unlinkSync(file)),
         mkdir: tried(() => fs.mkdirSync(path.join(dir, 'lane-st-dir'))),
         scratch: tried(() => fs.writeFileSync(`${SCRATCH}/lane-st-scratch.txt`, 'x')),
         // A copy in scratch can be changed, which the files it was copied from cannot.
-        copy: tried(() => {
+        copy: on(() => {
             fs.copyFileSync(file, `${SCRATCH}/lane-st-copy`);
             fs.appendFileSync(`${SCRATCH}/lane-st-copy`, 'changed');
         }),
-        still: fs.existsSync(file),
+        still: name !== '' && fs.existsSync(file),
         head: headOf(dir),
     };
     fs.writeFileSync(REPORT, `${JSON.stringify(report)}\n`);
     await holdUntil(GO);
-    fs.writeFileSync(REPORT_AGAIN, `${JSON.stringify({ read2: read(file) })}\n`);
+    fs.writeFileSync(REPORT_AGAIN, `${JSON.stringify({ read2: name === '' ? none : read(file) })}\n`);
     return report;
 }
 

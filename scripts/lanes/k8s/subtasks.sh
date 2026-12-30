@@ -124,6 +124,15 @@ fi
 lane_check 'subtasks: the coordinator settles' "$([ -n "$st_job1" ] && await_brief "$st_job1" 'succeeded|*' 180 | cut -d'|' -f1)" succeeded
 
 # --- A coordinator that names a repository: a read-only checkout ------------------------------------
+# The origin's fixture starts with an empty commit: a tracked file goes in first, or the checkout has nothing to read.
+st_seeded="$(st_origin 'set -e
+    rm -rf /tmp/st && git clone -q "$1" /tmp/st
+    printf "tracked\n" >/tmp/st/note.txt
+    git -C /tmp/st add note.txt
+    git -C /tmp/st -c user.name=lane -c user.email=lane@localhost commit -q -m "a tracked file for the subtask lane"
+    git -C /tmp/st push -q origin HEAD:main
+    git -C /tmp/st rev-parse HEAD' "/origins/$SMOKE_REPO.git")"
+st_is_sha "$st_seeded" && ok 'subtasks: a tracked file is on the origin (control)' || bad 'subtasks: a tracked file is on the origin (control)' "push answered '$st_seeded'"
 st_job2="$(st_queue "start a subtask on a repository factory-stub-subtask-coordinator factory-stub-subtask-repo=$SMOKE_REPO")"
 st_pod2="$([ -n "$st_job2" ] && await_runner_pod "$st_job2")"
 st_sub2="$([ -n "$st_pod2" ] && st_started "$st_pod2")"
@@ -138,6 +147,7 @@ else
         lane_check 'subtasks: its reader looked at the checkout, not at /source' "$(st_json "$st_report" dir | cut -c1-18)" /factory/checkout/
         st_is_sha "$st_head" && ok 'subtasks: its working directory is a checkout at a commit' ||
             bad 'subtasks: its working directory is a checkout at a commit' "head '$st_head'"
+        lane_check 'subtasks: it reads the tracked file of the checkout' "$(st_json "$st_report" read1)" tracked
         lane_check 'subtasks: a write in its scratch succeeds (control)' "$(st_json "$st_report" scratch)" ok
         lane_check 'subtasks: a copy of a checkout file in its scratch can be changed (control)' "$(st_json "$st_report" copy)" ok
         st_refused 'subtasks: a new file in the checkout is refused' "$st_report" write

@@ -2565,6 +2565,7 @@ helm install "$RELEASE" charts/factory "${LOCAL_SETS[@]}" "${AUTH_SETS[@]}" ${RE
     --set "dashboard.repoCloneBase=http://$RELEASE-origin:8080" \
     --set "gateway.gitBaseUrl=http://$RELEASE-origin:8080" --set "gateway.githubApiUrl=http://$RELEASE-origin:8080" \
     --set github.appId=4242 --set-string "github.appPrivateKey=$lane_app_key" \
+    --set mcp.enabled=true \
     --set-string driver.leaseSeconds="$LANE_LEASE_S" --set driver.terminationGracePeriodSeconds=70 \
     --set-string driver.handoverMs=10000 \
     --set-string driver.orphanMinMs="$((LANE_ORPHAN_S * 1000))" --set-string driver.stepWaitMs="$LANE_STEP_WAIT_MS" \
