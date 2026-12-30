@@ -57,7 +57,7 @@ const LIMIT_NOTE =
 
 export const createTask = defineTool({
     name: 'create_task',
-    description: `Queue a new task (a run of an agent) on the board, as you. ${KEY_NOTE} Check the selection first with preflight_task; the board rechecks at create and at claim. A missing or lapsed integration is surfaced on the task as an integration requirement (see get_task_result), never completed here. Returns the task id.${LIMIT_NOTE}`,
+    description: `Queue a new task (a run of an agent) on the board, as you. ${KEY_NOTE} Check the selection first with preflight_task; the board rechecks at create and at claim. A missing or lapsed integration is surfaced on the task as an integration requirement (see get_task_result), never completed here. Returns the task id. A task that has a repository cannot create tasks: it starts subtasks (start_subtask). While the organization has delegation turned off, a task without a repository is refused with DELEGATION_DISABLED.${LIMIT_NOTE}`,
     scope: 'factory:write',
     routes: [['POST', '/api/jobs']],
     annotations: WRITES,
@@ -111,7 +111,7 @@ export const createTask = defineTool({
 
 export const startSubtask = defineTool({
     name: 'start_subtask',
-    description: `Start a read-only subtask on the board: a separate run, in its own container, that reads this task's files as they are at each moment, in /source, and can build and run tests in scratch space of its own. It cannot change your files, push or open a pull request, and it starts nothing. Write its prompt yourself: say what to check and what to answer. A subtask ends when the run that started it ends, so wait for it within this run (wait_task) to get its result. The result of get_task_result says whether your files changed while it ran (\`sourceChanged\`: yes, no or unknown). Files you save while it runs can read cut off for about a second: tell it to read a file again when it looks cut off, and to copy files to its own space when it needs a stable view. Executor and model default to yours; if you name another executor and no model, it runs that executor's own default model, because yours may not exist there. ${KEY_NOTE} Returns the subtask's id.`,
+    description: `Start a read-only subtask on the board: a separate run, in its own container, that reads this task's files as they are at each moment, in /source, and can build and run tests in scratch space of its own. It cannot change your files, push or open a pull request, and it starts nothing. Write its prompt yourself: say what to check and what to answer. A subtask ends when the run that started it ends, and nothing wakes you later: wait for it within this run (wait_task, and again after a \`timeout\`) to get its result. The result of get_task_result says whether your files changed while it ran (\`sourceChanged\`: yes, no or unknown). Files you save while it runs can read cut off for about a second: tell it to read a file again when it looks cut off, and to copy files to its own space when it needs a stable view. Executor and model default to yours; if you name another executor and no model, it runs that executor's own default model, because yours may not exist there. ${KEY_NOTE} If its result starts with \`no_room:\`, or the board answers that a subtask cannot be served here because of the volume's access mode, do not start another: nothing will change, so do the check yourself. A subtask is not turned off by the organization's delegation setting. Returns the subtask's id.`,
     scope: 'factory:write',
     routes: [['POST', '/api/jobs/subtasks']],
     annotations: WRITES,
@@ -152,7 +152,7 @@ export const startSubtask = defineTool({
 
 export const followUpTask = defineTool({
     name: 'follow_up_task',
-    description: `Queue a follow-up run on a finished task's thread, in its session and checkout. ${KEY_NOTE} Returns the new run id.${LIMIT_NOTE}`,
+    description: `Queue a follow-up run on a finished task's thread, in its session and checkout. ${KEY_NOTE} Returns the new run id. While the organization has delegation turned off, a task without a repository may follow up a subtask of its own but not another task: that is refused with DELEGATION_DISABLED.${LIMIT_NOTE}`,
     scope: 'factory:write',
     routes: [['POST', '/api/jobs/:id/follow-up']],
     annotations: WRITES,
@@ -184,7 +184,7 @@ export const followUpTask = defineTool({
 
 export const retryTask = defineTool({
     name: 'retry_task',
-    description: `Queue a retry of a failed run; its already-authorized bindings carry over. ${KEY_NOTE} Returns the new run id.`,
+    description: `Queue a retry of a failed run; its already-authorized bindings carry over. ${KEY_NOTE} Returns the new run id. While the organization has delegation turned off, a task without a repository may retry a subtask of its own but not another task: that is refused with DELEGATION_DISABLED.`,
     scope: 'factory:write',
     routes: [['POST', '/api/jobs/:id/retry']],
     annotations: WRITES,

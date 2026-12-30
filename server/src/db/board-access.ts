@@ -1,23 +1,22 @@
 import { ERROR_CODES } from '@factory-ai/core/contract';
 import type { GatewayAttempt } from './attempt-of-gateway-token.js';
-import { TASK_ROLE_OPEN } from './board-roles.js';
 
 /**
  * What a thread is for, fixed by its root: `coordinator` has no repository and orchestrates other tasks, `task` has one
- * and may start subtasks, `subtask` reads another thread's volume and starts nothing.
+ * and may start subtasks only, `subtask` reads another thread's volume and starts nothing.
  */
 export type ThreadRole = 'coordinator' | 'task' | 'subtask' | 'agent';
 
 /** The roles that may call the board. Allowed by name, so a role added later is refused until it is put here. */
-const BOARD_ROLES: ReadonlySet<ThreadRole> = new Set(TASK_ROLE_OPEN ? ['coordinator', 'task'] : ['coordinator']);
+const BOARD_ROLES: ReadonlySet<ThreadRole> = new Set(['coordinator', 'task']);
 
-const REFUSED: Record<ThreadRole | 'review' | 'readOnly', string> = {
+const NOT_ADMITTED = 'This task may not call the board';
+
+const REFUSED: Record<'review' | 'readOnly' | 'agent' | 'subtask', string> = {
     review: 'A review may not call the board',
     readOnly: 'A read-only run may not call the board',
     agent: "A saved agent's task may not call the board",
     subtask: 'A subtask may not call the board',
-    task: 'Only a repository-free task may call the board',
-    coordinator: 'This task may not call the board',
 };
 
 /**
@@ -49,8 +48,9 @@ export function boardAccessOf(
     if (attempt.review) return { ok: false, message: REFUSED.review, code: ERROR_CODES.FORBIDDEN };
     if (attempt.readOnlyRun) return { ok: false, message: REFUSED.readOnly, code: ERROR_CODES.FORBIDDEN };
     const role = threadRoleOf(attempt);
-    if (role === 'subtask' || role === 'agent' || !BOARD_ROLES.has(role)) {
+    if (role === 'subtask' || role === 'agent') {
         return { ok: false, message: REFUSED[role], code: ERROR_CODES.FORBIDDEN };
     }
+    if (!BOARD_ROLES.has(role)) return { ok: false, message: NOT_ADMITTED, code: ERROR_CODES.FORBIDDEN };
     return { ok: true, readOnly: attempt.isReplay, role };
 }

@@ -301,7 +301,7 @@ describe('which run may use the board, through the gateway and the board', () =>
         ['agent_with_repo', HTTP_FORBIDDEN],
         ['read_only', HTTP_FORBIDDEN],
         ['delegation_off', HTTP_OK],
-        ['task', HTTP_FORBIDDEN],
+        ['task', HTTP_OK],
         ['subtask', HTTP_FORBIDDEN],
         ['subtask_without_repo', HTTP_FORBIDDEN],
         ['ended', HTTP_UNAUTHORIZED],
@@ -373,7 +373,7 @@ describe('which run may use the board, through the gateway and the board', () =>
 });
 
 describe('createTaskCallerOf', () => {
-    it('maps an attempt to a task caller, refusing repository-bound and unknown attempts', async () => {
+    it('maps an attempt to a task caller, refusing saved agents, reviews and unknown attempts', async () => {
         const store = memoryAuthStore();
         const member = store.seedMember(ORG, 'octocat', 'member');
         const resolve = createTaskCallerOf({
@@ -396,7 +396,7 @@ describe('createTaskCallerOf', () => {
                 task: { jobId: JOB, rootJobId: 'root-1', claimSeq: 1, kind: 'coordinator', delegation: true },
             },
         });
-        expect(await resolve('bound')).toMatchObject({ ok: false, reason: 'forbidden' });
+        expect(await resolve('bound')).toMatchObject({ ok: true, caller: { task: { kind: 'task' } } });
         expect(await resolve('agent')).toMatchObject({ ok: false, reason: 'forbidden' });
         expect(await resolve('review')).toMatchObject({ ok: false, reason: 'forbidden' });
         expect(await resolve('replay')).toMatchObject({ ok: true, caller: { scopes: ['factory:read'] } });
@@ -422,25 +422,15 @@ describe('a task that has a repository, and a subtask (204)', () => {
         expect(sealed).toMatchObject({ message: 'A subtask may not call the board' });
     });
 
-    it('stays refused while the switch is off', () => {
-        expect(boardAccessOf(task as GatewayAttempt)).toMatchObject({ ok: false, code: 'FORBIDDEN' });
-    });
-
-    it('with the switch on, admits a task as one that starts subtasks', async () => {
-        vi.resetModules();
-        vi.doMock('../src/db/board-roles.js', () => ({ TASK_ROLE_OPEN: true }));
-        try {
-            const open = await import('../src/db/board-access.js');
-            expect(open.boardAccessOf(task as GatewayAttempt)).toEqual({ ok: true, readOnly: false, role: 'task' });
-            // A subtask, an agent and a review stay refused with the switch on.
-            expect(open.boardAccessOf(attempt({ subtask: true }) as GatewayAttempt)).toMatchObject({ ok: false });
-            expect(open.boardAccessOf(attempt({ agent: true, rootRepo: 'acme/web' }) as GatewayAttempt)).toMatchObject({
-                ok: false,
-            });
-        } finally {
-            vi.doUnmock('../src/db/board-roles.js');
-            vi.resetModules();
-        }
+    it('admits a task that has a repository as one that starts subtasks only, a subtask, an agent and a review stay refused', () => {
+        expect(boardAccessOf(task as GatewayAttempt)).toEqual({ ok: true, readOnly: false, role: 'task' });
+        expect(boardAccessOf(attempt({ subtask: true }) as GatewayAttempt)).toMatchObject({ ok: false });
+        expect(boardAccessOf(attempt({ agent: true, rootRepo: 'acme/web' }) as GatewayAttempt)).toMatchObject({
+            ok: false,
+        });
+        expect(boardAccessOf(attempt({ review: true, rootRepo: 'acme/web' }) as GatewayAttempt)).toMatchObject({
+            ok: false,
+        });
     });
 
     it('offers a task start_subtask and not create_task, a coordinator both, and a person no start_subtask', () => {

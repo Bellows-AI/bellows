@@ -19,7 +19,7 @@ const TASK_SCOPES = ['factory:read', 'factory:write'] as const;
 const REPLAY_SCOPES = ['factory:read'] as const;
 
 /**
- * A repository-free attempt's gwt_ as its execution user in its organization. The attempt lookup already requires the
+ * A coordinator's or a repository task's gwt_ as its execution user in its organization. The attempt lookup already requires the
  * current claim, a running job, no stop request, a live lease and a member execution user; `boardAccessOf` then refuses
  * a saved agent's thread, a subtask and a review. The delegation setting rides on the principal: the calls it covers judge it.
  */

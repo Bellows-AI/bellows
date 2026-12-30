@@ -1481,7 +1481,7 @@ describe.skipIf(!enabled)('a task that has a repository starts subtasks (204)', 
     const TOKEN = 'gwt_TASK';
     const DRIVER = { readOnlyRuns: true, subtasks: true } as const;
 
-    async function repositoryTask() {
+    async function repositoryTask(delegation = true) {
         const callers = new Map<string, Caller>();
         let alice!: Caller;
         const { url, userOf } = await boot((people) => {
@@ -1490,7 +1490,7 @@ describe.skipIf(!enabled)('a task that has a repository starts subtasks (204)', 
         });
         const { id } = await jobs.create('change it', userOf('alice'), { repo: REPO, executor: null });
         const run = await claimed(id);
-        const task = { jobId: id, rootJobId: id, claimSeq: run.claimSeq, kind: 'task' as const, delegation: true };
+        const task = { jobId: id, rootJobId: id, claimSeq: run.claimSeq, kind: 'task' as const, delegation };
         callers.set(TOKEN, { ...alice, scopes: ['factory:read', 'factory:write'], task });
         return { url, id, run };
     }
@@ -1531,6 +1531,38 @@ describe.skipIf(!enabled)('a task that has a repository starts subtasks (204)', 
         expect(again.data.id).toBe(first.data.id);
         expect(await subtasksOf(id)).toHaveLength(1);
     });
+
+    it.each([true, false])(
+        'a repository task starts a subtask, waits for it, reads the result, follows it up and stops it, with delegation %s',
+        async (delegation) => {
+            const { url, id } = await repositoryTask(delegation);
+            const started = await call(url, TOKEN, 'start_subtask', { command: 'review my change' });
+            expect(started.isError, JSON.stringify(started.data)).toBeFalsy();
+            const subtask = started.data.id as string;
+
+            const claim = await jobs.claim(`w-${randomUUID()}`, LEASE_SECONDS, DRIVER);
+            expect(claim?.id).toBe(subtask);
+            await jobs.complete(subtask, claim!.leaseToken, {
+                status: 'succeeded',
+                exitCode: 0,
+                output: 'looks right',
+                sourceChanged: 'no',
+            });
+
+            const waited = await call(url, TOKEN, 'wait_task', { taskId: subtask, budgetSeconds: 5 });
+            expect(waited.data).toMatchObject({ result: 'succeeded' });
+            const result = await call(url, TOKEN, 'get_task_result', { taskId: subtask });
+            expect(result.data).toMatchObject({ sourceChanged: 'no' });
+
+            const followed = await call(url, TOKEN, 'follow_up_task', { jobId: subtask, command: 'and the tests?' });
+            expect(followed.isError, JSON.stringify(followed.data)).toBeFalsy();
+            const stopped = await call(url, TOKEN, 'stop_task', { jobId: followed.data.id, confirm: true });
+            expect(stopped.isError, JSON.stringify(stopped.data)).toBeFalsy();
+            expect(await subtasksOf(id)).toHaveLength(1);
+            // A repository task is offered no create_task, with delegation on or off (the route refuses one too: routes.jobs).
+            await expect(call(url, TOKEN, 'create_task', { command: 'x' })).rejects.toThrow(/create_task/);
+        }
+    );
 
     it('stores a no_room verdict as config, and get_task_result shows its text', async () => {
         const { url, id } = await repositoryTask();
