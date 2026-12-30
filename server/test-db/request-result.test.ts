@@ -2,6 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
 import { createRequestResultStore } from '../src/orchestration/result-pass.js';
+import { resultMethods } from '../src/db/jobs/job-store-results.js';
+import { CallerClaimError } from '../src/db/jobs/caller-claim.js';
+import { ResultRefusedError } from '../src/db/request-result-store.js';
 import { runControlMethods } from '../src/db/jobs/job-store-run-control.js';
 import { workerMethods } from '../src/db/jobs/job-store-worker.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
@@ -9,7 +12,7 @@ import { craftJob, startRow } from './fixtures-jobs.js';
 import { useTestDb } from './harness.js';
 import { jobSlices } from './job-slices.js';
 
-const jobStoreOf = (deps: CreateJobStoreDeps) => jobSlices(deps, runControlMethods, workerMethods);
+const jobStoreOf = (deps: CreateJobStoreDeps) => jobSlices(deps, resultMethods, runControlMethods, workerMethods);
 
 const ORG = testOrg();
 const USER = testUser('request-result');
@@ -299,6 +302,125 @@ describe.skipIf(!process.env.DATABASE_URL)('the final result of a request — da
 
             expect(await pass().finalizeLeftovers(1)).toEqual({ written: 1, failed: 0 });
             expect(await resultsOf(ready)).toHaveLength(1);
+        });
+    });
+
+    describe('submitting', () => {
+        const GOOD = { verdict: 'approved', summary: 'looks right' };
+        /** A running run with a live lease, a held lease token and the claim it runs under. */
+        const running = async () => {
+            const id = await request({ expected: 'result/v1' });
+            const [row] = await db.sql<{ lease_token: string; claim_seq: string }[]>`
+                update job set lease_token = gen_random_uuid(), claim_seq = 1 where org_id = ${ORG} and id = ${id}
+                returning lease_token, claim_seq::text`;
+            return { id, lease: row!.lease_token, claim: { jobId: id, claimSeq: Number(row!.claim_seq) } };
+        };
+        const stored = (id: string) =>
+            db.sql<{ claim_seq: string; payload: unknown }[]>`
+                select claim_seq::text, payload from result_submission where org_id = ${ORG} and job_id = ${id}
+                order by claim_seq`;
+        const version = async (root: string) => {
+            const [row] = await db.sql<{ id: string }[]>`
+                insert into artifact_version (org_id, name, version, media_type, size_bytes, sha256, body,
+                                              producer_job_id, producer_root_job_id)
+                values (${ORG}, 'plan', 1, 'text/markdown', 1, 'x', '#', ${root}, ${root}) returning id`;
+            return row!.id;
+        };
+
+        it('the last submission of a claim wins', async () => {
+            const { id, claim } = await running();
+            await store().submitResult({ claim, schema: 'result/v1', payload: { summary: 'first' } });
+            await store().submitResult({ claim, schema: 'result/v1', payload: GOOD });
+            expect(await stored(id)).toEqual([{ claim_seq: '1', payload: GOOD }]);
+
+            await settle(id, 'succeeded');
+            expect(await resultsOf(id)).toMatchObject([{ state: 'submitted', payload: GOOD }]);
+        });
+
+        it('after a takeover the old claim is refused, and the new claim’s submission answers', async () => {
+            const { id, claim } = await running();
+            await store().submitResult({ claim, schema: 'result/v1', payload: { summary: 'old' } });
+            await db.sql`update job set claim_seq = 2 where org_id = ${ORG} and id = ${id}`;
+
+            await expect(
+                store().submitResult({ claim, schema: 'result/v1', payload: GOOD })
+            ).rejects.toBeInstanceOf(CallerClaimError);
+            expect((await stored(id)).map((row) => row.claim_seq)).toEqual(['1']);
+
+            await store().submitResult({ claim: { jobId: id, claimSeq: 2 }, schema: 'result/v1', payload: GOOD });
+            await settle(id, 'succeeded');
+            expect(await resultsOf(id)).toMatchObject([{ claim_seq: '2', payload: GOOD }]);
+        });
+
+        it('an unreadable artifact is refused, and a readable one is kept as the lowercase id', async () => {
+            const { id, claim } = await running();
+            const stranger = await request();
+            const foreign = await version(stranger);
+            const own = await version(id);
+
+            const refused = store().submitResult({
+                claim,
+                schema: 'result/v1',
+                payload: { summary: 'x', artifacts: [foreign] },
+            });
+            await expect(refused).rejects.toMatchObject({ reason: 'artifact-unreadable' });
+            await expect(refused).rejects.toBeInstanceOf(ResultRefusedError);
+            expect(await stored(id)).toEqual([]);
+
+            await store().submitResult({
+                claim,
+                schema: 'result/v1',
+                payload: { summary: 'x', artifacts: [own.toUpperCase()] },
+            });
+            expect(await stored(id)).toMatchObject([{ payload: { artifacts: [own] } }]);
+        });
+
+        it.each([
+            ['a payload that is not an object', [], 'not-object'],
+            ['a field the schema does not have', { summary: 'x', extra: 1 }, 'unknown-field'],
+            ['a verdict it does not allow', { summary: 'x', verdict: 'maybe' }, 'bad-verdict'],
+            ['no summary', { verdict: 'approved' }, 'bad-summary'],
+            ['an artifact that is no id', { summary: 'x', artifacts: ['nope'] }, 'bad-artifacts'],
+            ['data that is no object', { summary: 'x', data: 3 }, 'bad-data'],
+            ['more than 64 KiB', { summary: 'x', data: { text: 'y'.repeat(70_000) } }, 'too-large'],
+        ])('refuses %s at once, with the reason, and stores nothing', async (_, payload, reason) => {
+            const { id, claim } = await running();
+            await expect(store().submitResult({ claim, schema: 'result/v1', payload })).rejects.toMatchObject({
+                reason,
+            });
+            expect(await stored(id)).toEqual([]);
+        });
+
+        it('refuses a schema it does not know', async () => {
+            const { claim } = await running();
+            await expect(store().submitResult({ claim, schema: 'other/v9', payload: GOOD })).rejects.toMatchObject({
+                reason: 'unknown-schema',
+            });
+        });
+
+        it.each([
+            ['stopped', (id: string) => db.sql`update job set cancel_requested_at = now() where org_id = ${ORG} and id = ${id}`],
+            ['settled', (id: string) => settle(id, 'succeeded')],
+        ])('refuses a run that is %s', async (_, end) => {
+            const { id, claim } = await running();
+            await end(id);
+            await expect(store().submitResult({ claim, schema: 'result/v1', payload: GOOD })).rejects.toBeInstanceOf(
+                CallerClaimError
+            );
+            expect(await stored(id)).toEqual([]);
+        });
+
+        it('the runner’s door answers by its lease: stored, lost, stopping or missing', async () => {
+            const { id, lease } = await running();
+            const input = { schema: 'result/v1', payload: GOOD };
+            expect(await store().submitResultLeased(id, lease, input)).toMatchObject({
+                result: 'ok',
+                submitted: { claimSeq: 1 },
+            });
+            expect(await store().submitResultLeased(id, randomUUID(), input)).toEqual({ result: 'lost' });
+            expect(await store().submitResultLeased(randomUUID(), lease, input)).toEqual({ result: 'missing' });
+            await db.sql`update job set cancel_requested_at = now() where org_id = ${ORG} and id = ${id}`;
+            expect(await store().submitResultLeased(id, lease, input)).toEqual({ result: 'stopping' });
         });
     });
 });

@@ -2572,6 +2572,8 @@ const RELAYS = {
             { method: 'POST', match: (p) => p === '/connection', cap: KIB },
             // A document for the board (`ARTIFACT_BODY_LIMIT` of driver/src/artifact-control.ts): 256 KiB, JSON-escaped.
             { method: 'POST', match: (p) => p === '/artifact', cap: MIB },
+            // The typed result of the request the run answers (`/result`, a JSON payload of at most 64 KiB, escaped).
+            { method: 'POST', match: (p) => p === '/result', cap: MIB },
             // The run's tool manifest, a few hundred bytes.
             { method: 'GET', match: (p) => p === '/tools', cap: JSON_KIB * KIB },
             // `{tool, input}`; the answer carries the tool's output and is streamed back whole, never cut to a size.

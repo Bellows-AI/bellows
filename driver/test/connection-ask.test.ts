@@ -153,6 +153,10 @@ const artifact = createRequire(import.meta.url)(ARTIFACT_MODULE) as {
         args: { file: string; name: string; predecessor?: string; newVersion?: boolean },
         options: { socket: string; deadlineMs: number; key?: string }
     ) => Promise<Published>;
+    submitResult: (
+        args: { file: string; schema?: string },
+        options: { socket: string; deadlineMs: number }
+    ) => Promise<Published>;
 };
 const VERSION = { id: '22222222-2222-4222-8222-222222222222', name: 'plan', version: 1 };
 
@@ -347,5 +351,82 @@ describe('the artifact helper', () => {
                 { socket: join(dir, 'none.sock'), deadlineMs: 500 }
             )
         ).toEqual({ kind: 'absent' });
+    });
+});
+
+describe('the artifact helper’s second verb, `submit-result`', () => {
+    const PAYLOAD = { verdict: 'changes_requested', summary: 'two files need work', artifacts: [VERSION.id] };
+    const kept = json(200, JSON.stringify({ submitted: true }));
+
+    it('posts the file’s JSON object with the schema to /result and says it was kept', async () => {
+        const { socket, seen } = await relay(kept);
+        const file = fileOf('result.json', JSON.stringify(PAYLOAD));
+        expect(await artifact.submitResult({ file }, { socket, deadlineMs: 2000 })).toEqual({ kind: 'submitted' });
+        expect(seen[0]!.line).toBe('POST /result');
+        expect(JSON.parse(seen[0]!.body)).toEqual({ schema: 'result/v1', payload: PAYLOAD });
+        // The command itself, asynchronously: this process serves the socket it dials.
+        const { stderr } = await promisify(execFile)(process.execPath, [ARTIFACT_MODULE, 'submit-result', file, '--schema', 'result/v1'], {
+            env: { ...process.env, FACTORY_CONTROL_SOCKET: socket },
+        });
+        expect(stderr).toMatch(/result submitted/);
+        expect(JSON.parse(seen[1]!.body)).toEqual({ schema: 'result/v1', payload: PAYLOAD });
+    });
+
+    it('a lost answer is asked again with the same text until one comes: the board keeps the last submission', async () => {
+        let calls = 0;
+        const { socket, seen } = await relay((request, response) => {
+            calls += 1;
+            if (calls < 3) return request.socket.destroy();
+            kept(request, response);
+        });
+        const result = await artifact.submitResult({ file: fileOf('r.json', '{"summary":"x"}') }, { socket, deadlineMs: 5000 });
+        expect(result).toEqual({ kind: 'submitted' });
+        expect(new Set(seen.map((s) => s.body)).size).toBe(1);
+        expect(seen).toHaveLength(3);
+    });
+
+    it.each([
+        ['a file that is not JSON', 'r.json', 'not json'],
+        ['JSON that is not an object', 'r.json', '[1]'],
+        ['bytes that are not UTF-8', 'r.json', Buffer.from([0xff, 0xfe, 0x7b, 0x7d])],
+    ])('refuses %s before it is sent', async (_why, name, content) => {
+        const { socket, seen } = await relay(kept);
+        const result = await artifact.submitResult({ file: fileOf(name, content) }, { socket, deadlineMs: 500 });
+        expect(result.kind).toBe('unusable');
+        expect(seen).toEqual([]);
+    });
+
+    it('refuses a payload over 64 KiB and a schema that is no name before it is sent', async () => {
+        const { socket, seen } = await relay(kept);
+        const big = fileOf('r.json', JSON.stringify({ summary: 'x'.repeat(64 * 1024) }));
+        expect(await artifact.submitResult({ file: big }, { socket, deadlineMs: 500 })).toMatchObject({ kind: 'unusable' });
+        expect(
+            await artifact.submitResult({ file: fileOf('r.json', '{}'), schema: 'a b' }, { socket, deadlineMs: 500 })
+        ).toMatchObject({ kind: 'unusable' });
+        expect(seen).toEqual([]);
+    });
+
+    it.each([
+        [422, 'refused'],
+        [423, 'stopping'],
+        [409, 'gone'],
+        [501, 'unsupported'],
+    ])('reads a %i as %s, carrying the board’s reason, and does not retry it', async (status, kind) => {
+        const { socket, seen } = await relay(json(status, JSON.stringify({ error: 'summary is text' })));
+        const result = await artifact.submitResult({ file: fileOf('r.json', '{}') }, { socket, deadlineMs: 2000 });
+        expect(result.kind).toBe(kind);
+        if (kind === 'refused') expect(result.message).toBe('summary is text');
+        expect(seen).toHaveLength(1);
+    });
+
+    it('is absent where there is no proxy socket, and inconclusive when no answer comes by the deadline', async () => {
+        const dir = mkdtempSync(join(tmpdir(), 'result-none-'));
+        dirs.push(dir);
+        const file = fileOf('r.json', '{}');
+        expect(await artifact.submitResult({ file }, { socket: join(dir, 'none.sock'), deadlineMs: 500 })).toEqual({
+            kind: 'absent',
+        });
+        const { socket } = await relay(json(502, '{}'));
+        expect(await artifact.submitResult({ file }, { socket, deadlineMs: 600 })).toEqual({ kind: 'inconclusive' });
     });
 });

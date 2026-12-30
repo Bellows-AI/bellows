@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { RequirementVerdict } from '../../src/board/board.js';
-import { serveArtifact } from '../../src/artifact-control.js';
-import type { ArtifactVerdict } from '../../src/board/board-artifact.js';
+import { serveArtifact, serveResult } from '../../src/artifact-control.js';
+import type { ArtifactVerdict, ResultVerdict } from '../../src/board/board-artifact.js';
 import { serveConnection } from '../../src/connection-control.js';
 import type { ControlEntry } from '../../src/question-control.js';
 import type { HelperPlan } from '../../src/supervisor/helpers.js';
@@ -403,6 +403,91 @@ describe('a runtime connection requirement', () => {
                 }
                 expect((await serveArtifact(control.artifacting, 'not json')).status).toBe(400);
                 expect((await serveArtifact({ relay: null }, JSON.stringify(fields))).status).toBe(503);
+                return ok();
+            });
+        });
+    });
+
+    describe('the result submission beside it', () => {
+        const PAYLOAD = { verdict: 'approved', summary: 'done' };
+        const submit = (control: ControlEntry, body: unknown = { schema: 'result/v1', payload: PAYLOAD }) =>
+            serveResult(control.artifacting, JSON.stringify(body));
+
+        it('relays the submission to the board under the attempt and answers that it was kept', async () => {
+            let answer: Awaited<ReturnType<typeof submit>> | undefined;
+            const { board } = await driveRun(async ({ control }) => {
+                answer = await submit(control);
+                return ok();
+            });
+            expect(answer).toEqual({ status: 200, body: { submitted: true } });
+            expect(board.resultSubmissions).toEqual([
+                { id: expect.any(String), schema: 'result/v1', payload: PAYLOAD },
+            ]);
+        });
+
+        it.each([
+            [{ kind: 'refused', message: 'summary is text' }, 422],
+            [{ kind: 'unsupported' }, 501],
+            [{ kind: 'stopping' }, 423],
+        ] as [ResultVerdict, number][])('answers the board’s %j as a %i', async (resultVerdict, status) => {
+            let answer: Awaited<ReturnType<typeof submit>> | undefined;
+            const { stack } = await driveRun(
+                async ({ control }) => {
+                    answer = await submit(control);
+                    return ok();
+                },
+                { board: { resultVerdict } }
+            );
+            expect(answer?.status).toBe(status);
+            expect(stack.stopsRaised).toEqual([]);
+        });
+
+        it.each(['lost', 'removed'] as const)('a %s answer is the end of the attempt, not a wait', async (kind) => {
+            let answer: Awaited<ReturnType<typeof submit>> | undefined;
+            const { board, stack } = await driveRun(
+                async ({ control }) => {
+                    answer = await submit(control);
+                    return ok();
+                },
+                { board: { resultVerdict: { kind } } }
+            );
+            expect(answer?.status).toBe(409);
+            expect(stack.stopsRaised).toEqual([]);
+            expect(board.interrupted).toEqual([]);
+        });
+
+        it('a board that cannot be reached is a 502, asked again inside the budget, never a verdict', async () => {
+            let answer: Awaited<ReturnType<typeof submit>> | undefined;
+            const { board } = await driveRun(
+                async ({ control }) => {
+                    answer = await submit(control);
+                    return ok();
+                },
+                {
+                    board: {
+                        resultVerdict: async () => {
+                            throw new Error('board unreachable');
+                        },
+                    },
+                }
+            );
+            expect(answer?.status).toBe(502);
+            expect(board.resultSubmissions.length).toBeGreaterThan(1);
+        });
+
+        it('rejects a body with no schema or an unusable payload, and a route with no relay attached', async () => {
+            await driveRun(async ({ control }) => {
+                for (const bad of [
+                    { payload: PAYLOAD },
+                    { schema: '', payload: PAYLOAD },
+                    { schema: 'result/v1' },
+                    { schema: 'result/v1', payload: [] },
+                    { schema: 'result/v1', payload: 'x' },
+                ]) {
+                    expect((await submit(control, bad)).status).toBe(400);
+                }
+                expect((await serveResult(control.artifacting, 'not json')).status).toBe(400);
+                expect((await serveResult({ relay: null }, JSON.stringify({ schema: 'a', payload: {} }))).status).toBe(503);
                 return ok();
             });
         });

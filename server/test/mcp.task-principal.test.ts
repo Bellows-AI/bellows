@@ -143,7 +143,7 @@ describe('the task principal on the MCP endpoint', () => {
             new StreamableHTTPClientTransport(board.url, { requestInit: { headers: bearer('gwt_TASK') } })
         );
         const expected = TOOLS.filter((tool) => ORCHESTRATION_TOOL_NAMES.includes(tool.name)).map((tool) => tool.name);
-        expect(expected).toHaveLength(12);
+        expect(expected).toHaveLength(13);
         expect((await client.listTools()).tools.map((tool) => tool.name)).toEqual(expected);
         await client.close();
     });
@@ -223,7 +223,7 @@ const READS = [
     'read_artifact',
     'wait_task',
 ];
-const WRITES = ['create_task', 'follow_up_task', 'publish_artifact', 'retry_task', 'stop_task'];
+const WRITES = ['create_task', 'follow_up_task', 'publish_artifact', 'retry_task', 'stop_task', 'submit_result'];
 
 describe('which run may use the board, through the gateway and the board', () => {
     const closers: (() => Promise<void>)[] = [];

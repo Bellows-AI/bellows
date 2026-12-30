@@ -1,5 +1,12 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { ARTIFACT_BODY_LIMIT, ARTIFACT_PATH, type ArtifactRelay, serveArtifact } from './artifact-control.js';
+import {
+    ARTIFACT_BODY_LIMIT,
+    ARTIFACT_PATH,
+    type ArtifactRelay,
+    RESULT_PATH,
+    serveArtifact,
+    serveResult,
+} from './artifact-control.js';
 import { CONNECTION_BODY_LIMIT, CONNECTION_PATH, type ConnectionRelay, serveConnection } from './connection-control.js';
 import { CONTENT_TYPE_HEADER, OCTET_STREAM_CONTENT_TYPE, readBody, respondJson } from './http.js';
 import { PUBLISH_BODY_LIMIT, type PublishRelay, servePublish } from './publish/publish-control.js';
@@ -188,6 +195,7 @@ type Route =
     | 'publish'
     | 'question'
     | 'report'
+    | 'result'
     | 'review'
     | 'step'
     | 'tools';
@@ -212,6 +220,7 @@ const POST_ROUTES = new Map<string, Route>([
     [PUBLISH_PATH, 'publish'],
     [CONNECTION_PATH, 'connection'],
     [ARTIFACT_PATH, 'artifact'],
+    [RESULT_PATH, 'result'],
     [FINISH_PATH, 'finish'],
 ]);
 
@@ -238,7 +247,7 @@ const isRelayRoute = (route: Route): route is RelayRoute => RELAY_ROUTES.include
 /** The routes each token opens: the supervisor's, the exporter's one and the agent's four. */
 const SUPERVISOR_ROUTES: readonly Route[] = ['checkpoint', 'control', 'input', 'question', 'report', 'step'];
 const EXPORTER_ROUTES: readonly Route[] = ['export'];
-const AGENT_ROUTES: readonly Route[] = ['artifact', 'connection', 'finish', 'publish', 'review', 'tools'];
+const AGENT_ROUTES: readonly Route[] = ['artifact', 'connection', 'finish', 'publish', 'result', 'review', 'tools'];
 
 /** `GET /step`, `POST /step/:id` and `POST /report`: the supervised steps' routes, under the supervisor token. */
 function serveSupervisorStep(
@@ -320,6 +329,10 @@ const serveConnectionAsk = (control: ControlEntry, request: IncomingMessage, sta
 /** `POST /artifact`: a document the agent's helper wrote, relayed to the board as an immutable version. */
 const serveArtifactPublish = (control: ControlEntry, request: IncomingMessage, stale: Stale) =>
     afterBody(request, ARTIFACT_BODY_LIMIT, stale, (raw) => serveArtifact(control.artifacting, raw));
+
+/** `POST /result`: the typed result of the request the run answers, relayed to the board. */
+const serveResultSubmit = (control: ControlEntry, request: IncomingMessage, stale: Stale) =>
+    afterBody(request, ARTIFACT_BODY_LIMIT, stale, (raw) => serveResult(control.artifacting, raw));
 
 /** An attempt's gate door and tool manifest; the entry is dropped with the attempt, and both with it. */
 const gateDoors = new WeakMap<ControlEntry, GateRunDoor>();
@@ -588,6 +601,7 @@ export function createControlChannel(steps: StepBroker = createStepBroker()): Co
                 publish: serveDraftPublish,
                 connection: serveConnectionAsk,
                 artifact: serveArtifactPublish,
+                result: serveResultSubmit,
                 review: serveReview,
                 question: serveQuestion,
                 step: serveStep,

@@ -19,6 +19,7 @@ let base: string;
 let asked: string[];
 let askedTargets: (string | undefined)[];
 let published: string[];
+let submitted: string[];
 
 const relay: ConnectionRelay = {
     require: async (provider, target) => {
@@ -33,12 +34,17 @@ const artifactRelay: ArtifactRelay = {
         published.push(input.name);
         return { kind: 'published', version: { id: 'v-1', name: input.name, version: 1 } };
     },
+    submitResult: async (input) => {
+        submitted.push(input.schema);
+        return { kind: 'submitted' };
+    },
 };
 
 beforeEach(async () => {
     asked = [];
     askedTargets = [];
     published = [];
+    submitted = [];
     channel = createControlChannel();
     channel.open(TOKEN);
     channel.grantAgent(TOKEN, AGENT);
@@ -172,3 +178,38 @@ describe('POST /artifact', () => {
         expect((await post(AGENT, { ...fields, body: 'x'.repeat(1024 * 1024) })).status).toBe(413);
     });
 });
+
+describe('POST /result', () => {
+    const fields = { schema: 'result/v1', payload: { summary: 'done' } };
+    const post = (token: string, body: unknown) => call('POST', token, JSON.stringify(body), '/result');
+
+    it("relays the agent token's result to the board and answers that it was kept", async () => {
+        const answer = await post(AGENT, fields);
+        expect(answer.status).toBe(200);
+        expect(JSON.parse(answer.body)).toEqual({ submitted: true });
+        expect(submitted).toEqual(['result/v1']);
+    });
+
+    it.each([
+        ['the supervisor', TOKEN],
+        ['the exporter', EXPORTER],
+    ])("is not a door of %s's token", async (_who, token) => {
+        expect((await post(token, fields)).status).toBe(403);
+        expect(submitted).toEqual([]);
+    });
+
+    it('answers 401 for a token of no attempt, 400 for a malformed body, and does not serve a GET', async () => {
+        expect((await post('unknown', fields)).status).toBe(401);
+        expect((await post(AGENT, { schema: 'result/v1' })).status).toBe(400);
+        expect((await call('GET', AGENT, undefined, '/result')).status).toBe(404);
+        expect(submitted).toEqual([]);
+    });
+
+    it('answers 503 until the loop attaches a relay', async () => {
+        channel.close(TOKEN);
+        channel.open(TOKEN);
+        channel.grantAgent(TOKEN, AGENT);
+        expect((await post(AGENT, fields)).status).toBe(503);
+    });
+});
+

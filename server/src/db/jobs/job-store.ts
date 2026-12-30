@@ -45,6 +45,7 @@ import { replayReadMethods, replayVerdictMethods } from './job-store-replay-read
 import { titleMethods } from './job-store-title.js';
 import { activityMethods } from './job-store-activity-records.js';
 import { artifactMethods } from './job-store-artifacts.js';
+import { resultMethods } from './job-store-results.js';
 import { readMethods } from './job-store-reads.js';
 import { runControlMethods } from './job-store-run-control.js';
 import { threadActionMethods } from './job-store-thread-actions.js';
@@ -100,6 +101,7 @@ export function createJobStore(deps: CreateJobStoreDeps): JobStore {
         ...agentThreadMethods(ctx),
         ...activityMethods(ctx),
         ...artifactMethods(ctx),
+        ...resultMethods(ctx),
         ...readMethods(ctx),
         ...runControlMethods(ctx),
         ...threadActionMethods(ctx),

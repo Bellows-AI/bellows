@@ -23,6 +23,17 @@
  *   { kind: 'unusable', message }   the file or name is wrong: refused before anything is sent
  *   { kind: 'inconclusive' }        no usable answer by the deadline; the publish may or may not have happened
  *
+ *
+ * `factory-artifact submit-result <file.json> [--schema <name>]`: the second verb. It hands the TYPED RESULT of the request this run
+ * answers to the board (`result/v1` unless another schema is named): a JSON object of at most 64 KiB, e.g.
+ * { "verdict": "approved", "summary": "...", "artifacts": ["<version-id>"], "data": {} }. One `POST /result {schema, payload}` to
+ * the same socket. A submission replaces the run's earlier one until the run ends, so a repeat of a lost answer is always safe:
+ * the board keeps the last. A payload the board refuses (shape, size, an artifact this task may not read) comes back as
+ * `refused` with the reason, so it can be fixed and submitted again.
+ *
+ * `submitResult(args, { socket, deadlineMs })` resolves, never rejects, with the same kinds as publishArtifact, `submitted`
+ * in place of `published`.
+ *
  * One file, built into both executor images (driver/test/executor-images.test.ts).
  */
 const crypto = require('node:crypto');
@@ -43,6 +54,10 @@ const ATTEMPT_MS = 15_000;
 const RETRY_MS = 250;
 const DEADLINE_MS = 60_000;
 const ANSWER_LIMIT_BYTES = 64 * 1024;
+/** `MAX_RESULT_BYTES` of core/src/task-results.ts: the board refuses a longer payload. */
+const MAX_RESULT_BYTES = 64 * 1024;
+const RESULT_SCHEMA = 'result/v1';
+const SCHEMA_NAME = /^[A-Za-z0-9._\/-]{1,64}$/;
 const EXIT_REFUSED = 1;
 const EXIT_USAGE = 2;
 /** EX_TEMPFAIL: no usable answer, ask again (the same file and name publish once). */
@@ -52,7 +67,7 @@ const INCONCLUSIVE = { kind: 'inconclusive' };
 const unusable = (message) => ({ kind: 'unusable', message });
 
 /** One POST of `text`, settled once: { status, json } for a whole answer, { absent } or { cut } otherwise. */
-function post(socketPath, text, timeoutMs) {
+function post(socketPath, text, timeoutMs, path = '/artifact') {
     return new Promise((resolve) => {
         let done = false;
         let request;
@@ -65,7 +80,7 @@ function post(socketPath, text, timeoutMs) {
         try {
             request = http.request({
                 socketPath,
-                path: '/artifact',
+                path,
                 method: 'POST',
                 headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(text) },
                 signal: AbortSignal.timeout(timeoutMs),
@@ -99,9 +114,10 @@ function post(socketPath, text, timeoutMs) {
 }
 
 /** What one whole answer means; INCONCLUSIVE for anything that is no verdict of the board's. */
-function verdictOf({ status, json }) {
+function verdictOf({ status, json }, route = 'artifact') {
     const message = typeof json?.error === 'string' ? json.error : `the board answered ${status}`;
-    if (status === 200 && typeof json?.version?.id === 'string') return { kind: 'published', version: json.version };
+    if (route === 'result' && status === 200 && json?.submitted === true) return { kind: 'submitted' };
+    if (route === 'artifact' && status === 200 && typeof json?.version?.id === 'string') return { kind: 'published', version: json.version };
     if ([400, 413, 422].includes(status)) return { kind: 'refused', message };
     if (status === 423) return { kind: 'stopping' };
     if ([401, 403, 409].includes(status)) return { kind: 'gone' };
@@ -150,28 +166,70 @@ function requestOf({ file, name, predecessor, newVersion }, keyOverride) {
     return { text };
 }
 
-async function publishArtifact(args, options = {}) {
+/** Asks the control socket once per attempt until a verdict comes or the deadline passes; the same text every time. */
+async function ask(route, request, options) {
     const socketPath = options.socket ?? process.env.FACTORY_CONTROL_SOCKET ?? SOCKET;
     const deadline = Date.now() + Math.max(1, options.deadlineMs ?? DEADLINE_MS);
-    // One key for the whole publish, derived from its content: every retry, and every rerun of the command, asks for the same version.
-    const request = requestOf(args, options.key);
-    if (request.kind) return request;
     for (;;) {
         const remaining = deadline - Date.now();
         if (remaining <= 0) return INCONCLUSIVE;
-        const answered = await post(socketPath, request.text, Math.min(remaining, ATTEMPT_MS));
+        const answered = await post(socketPath, request.text, Math.min(remaining, ATTEMPT_MS), `/${route}`);
         if (answered.absent) return { kind: 'absent' };
-        const verdict = answered.cut ? INCONCLUSIVE : verdictOf(answered);
+        const verdict = answered.cut ? INCONCLUSIVE : verdictOf(answered, route);
         if (verdict.kind !== 'inconclusive') return verdict;
         await new Promise((resolve) => setTimeout(resolve, Math.min(RETRY_MS, Math.max(1, deadline - Date.now()))));
     }
 }
 
-const USAGE = 'usage: factory-artifact publish <file.md|file.json> <name> [--predecessor <version-id>] [--new-version]';
+async function publishArtifact(args, options = {}) {
+    // One key for the whole publish, derived from its content: every retry, and every rerun of the command, asks for the same version.
+    const request = requestOf(args, options.key);
+    if (request.kind) return request;
+    return ask('artifact', request, options);
+}
+
+/** The request for one result file, or the `unusable` result that says what is wrong. Nothing leaves the machine before this passes. */
+function resultRequestOf({ file, schema = RESULT_SCHEMA }) {
+    if (!SCHEMA_NAME.test(schema)) return unusable('a schema is letters, digits, ., _, / and -, up to 64');
+    let bytes;
+    try {
+        if (!fs.statSync(file).isFile()) return unusable(`${file} is not a file`);
+        if (fs.statSync(file).size > MAX_RESULT_BYTES) return unusable(`${file} is over ${MAX_RESULT_BYTES} bytes`);
+        bytes = fs.readFileSync(file);
+    } catch (error) {
+        return unusable(`cannot read ${file}: ${error.code ?? error.message}`);
+    }
+    let payload;
+    try {
+        payload = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+    } catch {
+        return unusable(`${file} is not a JSON document`);
+    }
+    if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) return unusable(`${file} is not a JSON object`);
+    const text = JSON.stringify({ schema, payload });
+    if (Buffer.byteLength(text) > MAX_REQUEST_BYTES) return unusable(`${file} is too large once it is escaped for transport`);
+    return { text };
+}
+
+async function submitResult(args, options = {}) {
+    const request = resultRequestOf(args);
+    if (request.kind) return request;
+    return ask('result', request, options);
+}
+
+const USAGE =
+    'usage: factory-artifact publish <file.md|file.json> <name> [--predecessor <version-id>] [--new-version]\n' +
+    '       factory-artifact submit-result <file.json> [--schema <name>]';
 
 /** `publish <file> <name> [--predecessor <id>] [--new-version]` as { file, name, predecessor?, newVersion? }, or null for any other shape. */
 function parseArgs(argv) {
     const [verb, file, name, ...rest] = argv;
+    if (verb === 'submit-result') {
+        const [first, ...others] = argv.slice(1);
+        if (!first) return null;
+        if (others.length === 0) return { verb, file: first };
+        return others.length === 2 && others[0] === '--schema' ? { verb, file: first, schema: others[1] } : null;
+    }
     if (verb !== 'publish' || !file || !name) return null;
     const args = { file, name };
     for (let i = 0; i < rest.length; i += 1) {
@@ -189,9 +247,32 @@ function exitWith(code, message) {
     process.exit(code);
 }
 
+/** The exit of `submit-result`, one line to say what the board did. */
+function reportResult(result) {
+    switch (result.kind) {
+        case 'submitted':
+            return process.stderr.write('factory-artifact: result submitted; the last submission before your run ends stands\n');
+        case 'stopping':
+            return exitWith(EXIT_REFUSED, 'this run is being stopped; nothing was submitted');
+        case 'unusable':
+            return exitWith(EXIT_USAGE, result.message);
+        case 'refused':
+            return exitWith(EXIT_REFUSED, `the board refused it: ${result.message}`);
+        case 'unsupported':
+            return exitWith(EXIT_REFUSED, `${result.message}; nothing was submitted`);
+        case 'gone':
+            return exitWith(EXIT_REFUSED, 'this attempt is no longer the board\'s to answer; nothing was submitted');
+        case 'absent':
+            return exitWith(EXIT_REFUSED, 'this environment has no run control; nothing was submitted');
+        default:
+            return exitWith(EXIT_RETRYABLE, 'no answer from the board; run the same command again');
+    }
+}
+
 async function main() {
     const args = parseArgs(process.argv.slice(2));
     if (!args) return exitWith(EXIT_USAGE, USAGE);
+    if (args.verb === 'submit-result') return reportResult(await submitResult(args));
     const result = await publishArtifact(args);
     switch (result.kind) {
         case 'published':
@@ -218,4 +299,4 @@ if (require.main === module) {
     main().catch((error) => exitWith(EXIT_RETRYABLE, error.message));
 }
 
-module.exports = { publishArtifact, SOCKET };
+module.exports = { publishArtifact, submitResult, SOCKET };
