@@ -19,7 +19,7 @@ import type {
 } from '../src/db/jobs/job-store-job-types.js';
 import { TelemetryError } from '../src/db/telemetry-errors.js';
 import type { ActivityRecords } from '../src/telemetry/run-activity.js';
-import type { TreeBudget } from '../src/db/jobs/job-store-orchestration.js';
+import { SubtaskSourceGoneError, type TreeBudget } from '../src/db/jobs/job-store-orchestration.js';
 import { activityWorld, minute } from './helpers-activity.js';
 import { trackApps } from './helpers-http.js';
 import type {
@@ -55,7 +55,6 @@ import type { WorkflowDefinition } from '../src/db/workflows/workflow-schema.js'
 import { buildJobsApp } from './harness-area.js';
 import type { UserExecutorStore } from '../src/db/user-executor-store.js';
 import { memoryAuthStore } from './helpers-auth-store-credentials.js';
-import { SubtaskSourceGoneError } from '../src/db/jobs/job-store-source.js';
 import { bridgedRequestClass } from '../src/bridge-binding.js';
 import type { Caller } from '../src/auth/store.js';
 import { SUBTASK_CALLER_MESSAGE, TASK_CREATE_MESSAGE } from '../src/routes/jobs/job-handlers-subtask.js';

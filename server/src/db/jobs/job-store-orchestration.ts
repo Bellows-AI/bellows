@@ -83,6 +83,18 @@ export class ParentExpiringError extends Error {
 }
 
 /**
+ * A follow-up or a retry of a subtask named a source whose files are gone or on their way out: reclaimed, a reclaim
+ * ordered, stamped for expiry, or the thread deleted. The run could never start, because the driver would wait for a
+ * volume that does not come back; the routes answer 409 `SUBTASK_SOURCE_GONE`.
+ */
+export class SubtaskSourceGoneError extends Error {
+    constructor() {
+        super('the files this subtask read are gone, or are being removed: start a new subtask instead');
+        this.name = 'SubtaskSourceGoneError';
+    }
+}
+
+/**
  * The topmost root above `rootId` (itself when nothing starts it). Every link is confirmed: a missing row, or a chain
  * past `ORCHESTRATION_ANCESTOR_LIMIT` links, throws a retryable `CallerClaimError`; it is never "this is the top". A task caller holds
  * the roots above it `for share` (`holdCallerClaim`), so the answer cannot change under the create.

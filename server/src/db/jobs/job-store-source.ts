@@ -10,6 +10,7 @@ import { lockThreadInTx, lockThreadRootInTx } from '../connection-bindings.js';
 import { beginRetrying } from './caller-claim.js';
 import { tryLockRunningAttempt } from './job-store-rows.js';
 import type { JobStoreContext } from './job-store-context.js';
+import { SubtaskSourceGoneError } from './job-store-orchestration.js';
 
 /** `recorded`: none was stored, or the same one. `replaced`: another one was stored; the run starts fresh on the new source. */
 export type SourceVolumeResult =
@@ -119,18 +120,6 @@ export function sourceMethods(ctx: JobStoreContext): SourceStore {
             });
         },
     };
-}
-
-/**
- * A follow-up or a retry of a subtask named a source whose files are gone or on their way out: reclaimed, a reclaim
- * ordered, stamped for expiry, or the thread deleted. The run could never start, because the driver would wait for a
- * volume that does not come back; the routes answer 409 `SUBTASK_SOURCE_GONE`.
- */
-export class SubtaskSourceGoneError extends Error {
-    constructor() {
-        super('the files this subtask read are gone, or are being removed: start a new subtask instead');
-        this.name = 'SubtaskSourceGoneError';
-    }
 }
 
 /**
