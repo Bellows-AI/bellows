@@ -2,7 +2,9 @@ import type { Sql, TransactionSql } from 'postgres';
 import { lockThreadRootInTx } from '../db/connection-bindings.js';
 import { isBusy } from '../db/jobs/caller-claim.js';
 import { logger } from '../log.js';
+import { requestIdFragment } from '../db/jobs/job-store-sql-fragments.js';
 import { continueParent } from './continue-parent.js';
+import { wakeNotHeld } from './wake-hold.js';
 import { renderWakeCommand, type SettledChild } from './wake-command.js';
 
 /** The org's orchestration wakes (189): a parent's pending wakes become one follow-up once its thread is idle. */
@@ -53,11 +55,23 @@ async function deliverParent(
     const stopped = await dropStoppedWakes(tx, { orgId, parentRootId });
     const wakes = await tx<WakeRow[]>`
         select w.child_job_id as "childJobId", w.claim_seq::text as "claimSeq", w.child_root_job_id as "rootJobId",
-               w.status, r.repo, p.pr_url as "prUrl"
+               w.status, r.repo, p.pr_url as "prUrl",
+               -- A run in the middle of a request a wait named, which has no answer yet (210): not announced as its answer.
+               exists (
+                   select 1 from job cj
+                   join task_wait t on t.org_id = cj.org_id and t.parent_root_job_id = w.parent_root_job_id
+                                   and t.state = 'resolved' and ${requestIdFragment(tx, 'cj')} = any(t.awaited)
+                   where cj.org_id = w.org_id and cj.id = w.child_job_id
+                     and not exists (
+                         select 1 from request_result q
+                         where q.org_id = cj.org_id and q.request_job_id = ${requestIdFragment(tx, 'cj')}
+                     )
+               ) as "requestOpen"
         from orchestration_wake w
         join job r on r.org_id = w.org_id and r.id = w.child_root_job_id
         left join job_pr p on p.org_id = w.org_id and p.root_job_id = w.child_root_job_id
         where w.org_id = ${orgId} and w.parent_root_job_id = ${parentRootId} and w.state = 'pending'
+          and ${wakeNotHeld(tx, 'w')}
         order by w.created_at, w.child_job_id
         for update of w skip locked
     `;
@@ -125,10 +139,10 @@ export function createOrchestrationWakeStore({
         async deliver(maxParents) {
             await ready;
             const parents = await sql<{ parent_root_job_id: string }[]>`
-                select parent_root_job_id from orchestration_wake
-                where org_id = ${orgId} and state = 'pending'
-                group by parent_root_job_id
-                order by max(tried_at) nulls first, min(created_at), parent_root_job_id
+                select w.parent_root_job_id from orchestration_wake w
+                where w.org_id = ${orgId} and w.state = 'pending' and ${wakeNotHeld(sql, 'w')}
+                group by w.parent_root_job_id
+                order by max(w.tried_at) nulls first, min(w.created_at), w.parent_root_job_id
                 limit ${maxParents}
             `;
             const tally = { delivered: 0, waiting: 0, dropped: 0 };

@@ -6,6 +6,11 @@ export interface SettledChild {
     repo: string | null;
     status: 'succeeded' | 'failed' | 'dead' | 'stopped';
     prUrl: string | null;
+    /**
+     * The run ended in the middle of a request a wait named that has no answer yet (a workflow step, for one): its line
+     * says so, so that nobody takes it for the answer. Absent for every other wake.
+     */
+    requestOpen?: boolean | undefined;
 }
 
 const TAIL =
@@ -15,7 +20,9 @@ const head = (n: number) =>
     n === 1 ? 'Factory: a task you started has settled.' : `Factory: ${n} tasks you started have settled.`;
 
 const lineOf = (c: SettledChild) =>
-    `- Task ${c.rootJobId} (${c.repo ?? 'no repository'}): ${c.status}${c.prUrl === null ? '' : `, pull request ${c.prUrl}`}`;
+    c.requestOpen === true
+        ? `- Task ${c.rootJobId} (${c.repo ?? 'no repository'}): a run ended ${c.status}, and its request is still open: this is not its answer`
+        : `- Task ${c.rootJobId} (${c.repo ?? 'no repository'}): ${c.status}${c.prUrl === null ? '' : `, pull request ${c.prUrl}`}`;
 
 /**
  * The follow-up a parent is woken with: the oldest children first, as many as fit under COMMAND_LIMIT; `count` is how
