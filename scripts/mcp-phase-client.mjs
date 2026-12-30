@@ -236,8 +236,9 @@ async function main() {
         let waited = {};
         let sawTimeout = false;
         while (Date.now() < until) {
-            const result = await call('wait_task', { taskId, budgetSeconds: WAIT_BUDGET_SECONDS });
-            waited = dataOf(result);
+            const result = await call('wait_task', { taskIds: [taskId], budgetSeconds: WAIT_BUDGET_SECONDS });
+            const answered = dataOf(result);
+            waited = answered.tasks?.[0] ?? answered;
             if (result.isError) {
                 check('mcp: wait_task answers', false, JSON.stringify(result.content));
                 return;

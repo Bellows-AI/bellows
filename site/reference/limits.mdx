@@ -199,6 +199,7 @@ See [Install and sign in](/cli/install#token-types).
 | Limit | Value | When exceeded |
 | --- | --- | --- |
 | One tool call | Ends after 55 seconds | `wait_task` returns `timeout`. It is not a failure; call it again |
+| Tasks in one `wait_task` | 10 | A call names 1 to 10 different tasks; more is refused |
 | Concurrent calls per client | 8 | Refused: `At most 8 tool calls at once` |
 | `list_tasks` page | 1 to 50 | Refused |
 | `list_jobs` page | 1 to 200 | Refused |

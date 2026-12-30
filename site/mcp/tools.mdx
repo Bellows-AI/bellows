@@ -42,7 +42,7 @@ Task states used across these tools: `pending`, `running`, `succeeded`, `failed`
 
 | Tool | What it does | Key inputs |
 | --- | --- | --- |
-| `wait_task` | Waits until the head run settles, then returns its verified result: `succeeded`, `failed`, `cancelled`, `needs_attention` (parked on a workflow wait, or the running task waits on an unanswered agent question) or `timeout`. A timeout is not a failure; call it again | `taskId`, `budgetSeconds` (default 45, max 55) |
+| `wait_task` | Waits for one to ten tasks until their head runs settle (`mode` `all`, the default, or `any`), then returns `tasks`, one verified result per task in your order: `succeeded`, `failed`, `cancelled`, `needs_attention` (parked on a workflow wait, or the running task waits on an unanswered agent question) or `timeout` (not settled). The call's own `result` is `done`, `needs_attention` (a task waits for somebody; this ends the call in both modes) or `timeout`. A timeout is not a failure; call it again | `taskIds`, `mode`, `budgetSeconds` (default 45, max 55) |
 
 ## Acting
 
@@ -129,7 +129,7 @@ The assistant works through these calls:
 1. `list_repos` to confirm `acme/notes-api` exists.
 2. `preflight_task` with that repo. The verdict is `ready`.
 3. `create_task` with a command like "Fix the failing `TestListNotes` test. Don't change the public API." It returns a task id.
-4. `wait_task` with the id. It returns `timeout`, so the assistant calls it again until the result is `succeeded`.
+4. `wait_task` with `taskIds: [id]`. It returns `timeout`, so the assistant calls it again until the task's result is `succeeded`.
 5. `get_task_result` for the summary, gate `checks` and pull request link.
 
 > **Assistant:** The task succeeded. All gates passed and the PR is open: the link comes from `pullRequest.url`.

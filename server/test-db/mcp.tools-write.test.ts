@@ -674,7 +674,7 @@ describe.skipIf(!enabled)('what a task that starts tasks reads — database', ()
             ['get_task', (taskId) => ({ taskId })],
             ['get_task_result', (taskId) => ({ taskId })],
             // 5, not 4: the wait keeps 3 s back (WAIT_HEADROOM_S), and 1 s left answers `timeout` without asking the board.
-            ['wait_task', (taskId) => ({ taskId, budgetSeconds: 5 })],
+            ['wait_task', (taskId) => ({ taskIds: [taskId], budgetSeconds: 5 })],
         ];
         for (const [tool, args] of tools) {
             for (const id of [w.coordinator, w.child, w.sibling, w.grandchild, w.followUp]) {
@@ -711,7 +711,7 @@ describe.skipIf(!enabled)('what a task that starts tasks reads — database', ()
         for (const [tool, args] of [
             ['get_task', (taskId: string) => ({ taskId })],
             ['get_task_result', (taskId: string) => ({ taskId })],
-            ['wait_task', (taskId: string) => ({ taskId, budgetSeconds: 5 })],
+            ['wait_task', (taskId: string) => ({ taskIds: [taskId], budgetSeconds: 5 })],
         ] as const) {
             const own = await call(url, gwt('replay'), tool, args(replay));
             expect(own.isError, `${tool} ${JSON.stringify(own.data)}`).toBeFalsy();
@@ -736,9 +736,32 @@ describe.skipIf(!enabled)('what a task that starts tasks reads — database', ()
         const w = await world(probe.userOf('alice'), probe.userOf('bob'));
         const { url } = await boot(asTasks({ coordinator: w.coordinator }));
         const started = performance.now();
-        const refused = await call(url, gwt('coordinator'), 'wait_task', { taskId: w.stranger, budgetSeconds: 30 });
+        const refused = await call(url, gwt('coordinator'), 'wait_task', { taskIds: [w.stranger], budgetSeconds: 30 });
         expect(refused.data).toMatchObject({ code: 'FORBIDDEN', status: 403 });
         expect(performance.now() - started).toBeLessThan(10_000);
+    });
+
+    it('a task outside the caller’s tree refuses the call and tells nothing of the others', async () => {
+        const probe = await boot();
+        const w = await world(probe.userOf('alice'), probe.userOf('bob'));
+        const { url } = await boot(asTasks({ coordinator: w.coordinator }));
+        const several = await call(url, gwt('coordinator'), 'wait_task', {
+            taskIds: [w.child, w.stranger, w.sibling],
+            mode: 'any',
+            budgetSeconds: 5,
+        });
+        expect(several.data).toMatchObject({ outcome: 'refused', code: 'FORBIDDEN', status: 403 });
+        expect(several.data.tasks).toBeUndefined();
+        const text = JSON.stringify(several.data);
+        for (const id of [w.child, w.sibling]) expect(text).not.toContain(id);
+        // A task of the tree that settled is answered when the others are inside the tree too.
+        const inside = await call(url, gwt('coordinator'), 'wait_task', {
+            taskIds: [w.child, w.sibling],
+            mode: 'any',
+            budgetSeconds: 5,
+        });
+        expect(inside.isError, JSON.stringify(inside.data)).toBeFalsy();
+        expect(inside.data.tasks.map((t: { taskId: string }) => t.taskId)).toEqual([w.child, w.sibling]);
     });
 
     it('lists only the thread and the subtree, with totals and pages that never count a stranger', async () => {
@@ -797,7 +820,7 @@ describe.skipIf(!enabled)('what a task that starts tasks reads — database', ()
         for (const [tool, args] of [
             ['get_task', { taskId: w.child }],
             ['get_task_result', { taskId: w.child }],
-            ['wait_task', { taskId: w.child, budgetSeconds: 5 }],
+            ['wait_task', { taskIds: [w.child], budgetSeconds: 5 }],
         ] as const) {
             const failed = await call(url, gwt('coordinator'), tool, args);
             expect(failed.data, tool).toMatchObject({ outcome: 'inconclusive', reason: expect.stringMatching(/503/) });

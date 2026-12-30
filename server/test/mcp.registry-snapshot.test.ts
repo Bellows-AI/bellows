@@ -76,7 +76,7 @@ const EXPECTED: string[] = [
     'stop_task | factory:write | FTFF | 8d0cb9539b48 | fe46880c0bac',
     'submit_result | factory:write | FFFF | 81809796011f | e2d97a5fc2f2',
     'unarchive_task | factory:write | FFFF | 8d0cb9539b48 | f7b3d9825b3e',
-    'wait_task | factory:read | TFTF | bafb22317ae6 | ab52512def78',
+    'wait_task | factory:read | TFTF | 792f36ca076a | 3799c2382ba2',
     'whoami | factory:read | TFTF | 71fc596a20f2 | ca0dcfcb18f0',
 ];
 

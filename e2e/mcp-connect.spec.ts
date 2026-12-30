@@ -164,10 +164,11 @@ test.describe('the connect journey', () => {
             // id and status are only present once the tool has read the board, so they show the wait did not just time out.
             const waited = await mcp.callTool({
                 name: 'wait_task',
-                arguments: { taskId, budgetSeconds: WAIT_SECONDS },
+                arguments: { taskIds: [taskId], budgetSeconds: WAIT_SECONDS },
             });
             expect(waited.isError, JSON.stringify(waited.content)).toBeFalsy();
-            const waitedData = dataOf(waited);
+            expect(dataOf(waited).result).toBe('timeout');
+            const waitedData = (dataOf(waited).tasks as Record<string, unknown>[])[0] ?? {};
             expect(waitedData.result).toBe('timeout');
             expect(waitedData.taskId).toBe(taskId);
             expect(waitedData.status).toBe('queued');
