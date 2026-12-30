@@ -128,7 +128,7 @@ export interface AppConfig {
      * (ADMISSION_MAX_RUNNING_PER_REPO). An unset one is unlimited. See `db/jobs/job-store-admission.ts`.
      */
     readonly admission: { readonly global?: number; readonly org?: number; readonly repo?: number };
-    /** The orchestration caps (ORCHESTRATION_MAX_DEPTH, ORCHESTRATION_MAX_CHILDREN); see db/jobs/job-store-orchestration.ts. */
+    /** The orchestration caps (ORCHESTRATION_MAX_DEPTH, ORCHESTRATION_MAX_CHILDREN, ORCHESTRATION_MAX_DESCENDANTS); see db/jobs/job-store-orchestration.ts. */
     readonly orchestration: OrchestrationLimits;
     /**
      * The most replays one organization may have queued or running at once (REPLAY_MAX_ACTIVE_PER_ORG, default 2).
@@ -305,6 +305,7 @@ function optionalInt(raw: string | undefined, label: string): number | undefined
 // ORCHESTRATION_DEFAULTS.
 const DEFAULT_ORCHESTRATION_MAX_DEPTH = 1;
 const DEFAULT_ORCHESTRATION_MAX_CHILDREN = 10;
+const DEFAULT_ORCHESTRATION_MAX_DESCENDANTS = 100;
 
 function loadOrchestration(env: NodeJS.ProcessEnv): OrchestrationLimits {
     return {
@@ -313,6 +314,11 @@ function loadOrchestration(env: NodeJS.ProcessEnv): OrchestrationLimits {
             env.ORCHESTRATION_MAX_CHILDREN,
             DEFAULT_ORCHESTRATION_MAX_CHILDREN,
             'ORCHESTRATION_MAX_CHILDREN'
+        ),
+        maxDescendants: int(
+            env.ORCHESTRATION_MAX_DESCENDANTS,
+            DEFAULT_ORCHESTRATION_MAX_DESCENDANTS,
+            'ORCHESTRATION_MAX_DESCENDANTS'
         ),
     };
 }

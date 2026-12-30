@@ -150,8 +150,8 @@ describe.skipIf(!enabled)('task base branch — database', () => {
     });
 });
 
-const storeWith = (maxDepth: number, maxChildren: number): JobSlices =>
-    jobStoreOf({ sql: db.sql, orgId: ORG, orchestration: { maxDepth, maxChildren } });
+const storeWith = (maxDepth: number, maxChildren: number, maxDescendants = 100): JobSlices =>
+    jobStoreOf({ sql: db.sql, orgId: ORG, orchestration: { maxDepth, maxChildren, maxDescendants } });
 
 async function make(store: JobSlices, parent?: string, key?: string) {
     const created = await store.create('do the work', USER.id, {
@@ -215,6 +215,44 @@ describe.skipIf(!enabled)('orchestration — database', () => {
             max: 2,
         });
         expect(await childCount(db.sql, p)).toBe(2);
+    });
+
+    it('two parents of one tree at the last place: one create wins', async () => {
+        const store = storeWith(2, 10, 3);
+        const top = (await make(store)).id;
+        const first = (await make(store, top)).id;
+        const second = (await make(store, top)).id;
+        const settled = await Promise.allSettled([make(store, first), make(store, second)]);
+        expect(settled.filter((s) => s.status === 'fulfilled')).toHaveLength(1);
+        const refused = settled.find((s) => s.status === 'rejected') as PromiseRejectedResult;
+        expect(refused.reason).toMatchObject({ name: 'OrchestrationLimitError', limit: 'descendants', max: 3 });
+        expect(await childCount(db.sql, first)).toBe(settled[0]!.status === 'fulfilled' ? 1 : 0);
+        expect(await childCount(db.sql, first)).toBe(1 - (await childCount(db.sql, second)));
+    });
+
+    it('a repeat with the same key at the cap answers the first task', async () => {
+        const store = storeWith(1, 10, 1);
+        const top = (await make(store)).id;
+        const first = await make(store, top, 'k-tree-001');
+        await expect(make(store, top)).rejects.toMatchObject({ limit: 'descendants' });
+        expect(await make(store, top, 'k-tree-001')).toMatchObject({ id: first.id, replayed: true });
+        expect(await childCount(db.sql, top)).toBe(1);
+    });
+
+    it('another tree has its own count', async () => {
+        const store = storeWith(1, 10, 1);
+        const full = (await make(store)).id;
+        await make(store, full);
+        const other = (await make(store)).id;
+        expect(await parentOf(db.sql, (await make(store, other)).id)).toBe(other);
+    });
+
+    it('a link that is not found refuses nothing and creates nothing', async () => {
+        const store = storeWith(2, 10, 5);
+        const before = await db.sql<{ n: number }[]>`select count(*)::int as n from job where org_id = ${ORG}`;
+        await expect(make(store, randomUUID())).rejects.toMatchObject({ name: 'CallerClaimError', retryable: true });
+        const after = await db.sql<{ n: number }[]>`select count(*)::int as n from job where org_id = ${ORG}`;
+        expect(after[0]!.n).toBe(before[0]!.n);
     });
 
     it('answers a replayed child without counting it again', async () => {

@@ -1,27 +1,43 @@
 import type { Fragment, Sql, TransactionSql } from 'postgres';
 import { waitAdvisoryXactLock } from '../pool.js';
+import { CallerClaimError } from './caller-claim.js';
 
-/** The orchestration caps (ORCHESTRATION_MAX_DEPTH, ORCHESTRATION_MAX_CHILDREN); config.ts reads them. */
+/**
+ * The orchestration caps (ORCHESTRATION_MAX_DEPTH, ORCHESTRATION_MAX_CHILDREN, ORCHESTRATION_MAX_DESCENDANTS); config.ts
+ * reads them. `maxDescendants` absent is `DEFAULT_MAX_DESCENDANTS`.
+ */
 export interface OrchestrationLimits {
     readonly maxDepth: number;
     readonly maxChildren: number;
+    /** Most threads below one top task, at any depth. */
+    readonly maxDescendants?: number | undefined;
 }
 
-export const ORCHESTRATION_DEFAULTS: OrchestrationLimits = { maxDepth: 1, maxChildren: 10 };
+export const DEFAULT_MAX_DESCENDANTS = 100;
+
+export const ORCHESTRATION_DEFAULTS: OrchestrationLimits = {
+    maxDepth: 1,
+    maxChildren: 10,
+    maxDescendants: DEFAULT_MAX_DESCENDANTS,
+};
 
 /** A create a task principal asked for broke a structural cap; the route answers 409 naming it. */
 export class OrchestrationLimitError extends Error {
     constructor(
-        readonly limit: 'depth' | 'children',
+        readonly limit: 'depth' | 'children' | 'descendants',
         readonly max: number
     ) {
-        super(
-            limit === 'depth'
-                ? `orchestration depth limit reached: a task started by a task may start tasks only ${max} level(s) deep`
-                : `orchestration limit reached: one task may start at most ${max} tasks`
-        );
+        super(limitMessage(limit, max));
         this.name = 'OrchestrationLimitError';
     }
+}
+
+function limitMessage(limit: 'depth' | 'children' | 'descendants', max: number): string {
+    if (limit === 'depth') {
+        return `orchestration depth limit reached: a task started by a task may start tasks only ${max} level(s) deep`;
+    }
+    if (limit === 'children') return `orchestration limit reached: one task may start at most ${max} tasks`;
+    return `orchestration limit reached: the tasks below one task may be at most ${max} in all`;
 }
 
 /**
@@ -35,10 +51,37 @@ export class ParentExpiringError extends Error {
     }
 }
 
+/** Longest chain of parent links `topRootOf` walks, as `holdRootsAbove` (caller-claim.ts) does. */
+const ANCESTOR_LIMIT = 32;
+
 /**
- * Refuses a child of `parentRootId` past either cap, in the create transaction and after the idempotent replay check.
- * The advisory lock serializes concurrent creates of one parent, so two cannot both pass the count. A parent whose
- * thread is stamped for expiry (`org-retention.ts`) refuses with `ParentExpiringError`.
+ * The topmost root above `rootId` (itself when nothing starts it). Every link is confirmed: a missing row, or a chain
+ * past `ANCESTOR_LIMIT`, throws a retryable `CallerClaimError`; it is never "this is the top". A task caller holds
+ * the roots above it `for share` (`holdCallerClaim`), so the answer cannot change under the create.
+ */
+async function topRootOf(tx: TransactionSql, orgId: string, rootId: string): Promise<string> {
+    let top = rootId;
+    for (let walked = 0; ; walked += 1) {
+        if (walked === ANCESTOR_LIMIT) throw new CallerClaimError(true);
+        const rows = await tx<{ link: string | null }[]>`
+            select orchestrator_root_job_id as link from job where org_id = ${orgId} and id = ${top}
+        `.catch((e: unknown) => {
+            throw new CallerClaimError(true, e);
+        });
+        if (rows[0] === undefined) throw new CallerClaimError(true);
+        const { link } = rows[0];
+        if (link === null) return top;
+        if (typeof link !== 'string') throw new CallerClaimError(true);
+        top = link;
+    }
+}
+
+/**
+ * Refuses a child of `parentRootId` past a cap, in the create transaction and after the idempotent replay check.
+ * Lock order: the tree's lock (its topmost root), then the parent's. The parent's serializes concurrent creates of one
+ * parent so two cannot both pass the children count; the tree's does the same for the threads below the top, which
+ * two parents of one tree share. A parent whose thread is stamped for expiry (`org-retention.ts`) refuses with
+ * `ParentExpiringError`.
  */
 export async function refuseOrchestrationLimits(
     tx: TransactionSql,
@@ -46,6 +89,8 @@ export async function refuseOrchestrationLimits(
     parentRootId: string,
     limits: OrchestrationLimits
 ): Promise<void> {
+    const top = await topRootOf(tx, orgId, parentRootId);
+    await waitAdvisoryXactLock(tx, `orchestration:tree:${orgId}:${top}`);
     await waitAdvisoryXactLock(tx, `orchestration:children:${orgId}:${parentRootId}`);
     // A parent the retention pass stamped takes no new child. The root is locked first and the stamp read by a LATER
     // statement: a lock that waited on the stamping transaction keeps the snapshot its own statement started with.
@@ -69,6 +114,9 @@ export async function refuseOrchestrationLimits(
         where org_id = ${orgId} and orchestrator_root_job_id = ${parentRootId} and id = root_job_id
     `;
     if (count!.n >= limits.maxChildren) throw new OrchestrationLimitError('children', limits.maxChildren);
+    const maxDescendants = limits.maxDescendants ?? DEFAULT_MAX_DESCENDANTS;
+    const [below] = await tx<{ n: number }[]>`select count(*)::int as n from (${subtreeRoots(tx, orgId, top)}) t`;
+    if (below!.n >= maxDescendants) throw new OrchestrationLimitError('descendants', maxDescendants);
 }
 
 /** `refuseOrchestrationLimits` for a create that may have no parent task: nothing to refuse without one; absent limits are the defaults. */

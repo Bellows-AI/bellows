@@ -142,6 +142,7 @@ describe('POST /api/jobs past an orchestration cap', () => {
     it.each([
         { limit: 'children', max: 10, code: 'ORCHESTRATION_CHILDREN' },
         { limit: 'depth', max: 1, code: 'ORCHESTRATION_DEPTH' },
+        { limit: 'descendants', max: 100, code: 'ORCHESTRATION_DESCENDANTS' },
     ] as const)('answers 409 naming the orchestration limit the store refused (%o)', async (c) => {
         const auth = memoryAuthStore();
         const member = auth.seedMember('test-org', 'octocat');
