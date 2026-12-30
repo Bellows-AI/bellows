@@ -134,6 +134,15 @@ function definitionOf(source, name) {
     return { before: source.slice(0, start), text: source.slice(start, end), after: source.slice(end) };
 }
 
+/** Every definition of the module that `root` uses, itself included, however indirectly. */
+function reachedFrom(source, root) {
+    const defined = definedIn(source);
+    const reached = new Set([root]);
+    for (const name of reached)
+        for (const used of namesIn(definitionOf(source, name).text)) if (defined.has(used)) reached.add(used);
+    return reached;
+}
+
 /**
  * The edited definition under a new name, and the claim that it always equals the old one. Where that claim holds in
  * every state of the unchanged model, both models take the same steps from the same states, so they are the same.
@@ -146,6 +155,8 @@ function proofFor(source, mutant) {
         throw new Error(`${mutant.id}: called equivalent, but it edits more than ${name}`);
     if (`${old.text}${edited.text}`.includes("'"))
         throw new Error(`${mutant.id}: ${name} speaks of the next state, so comparing its values proves nothing`);
+    if (reachedFrom(source, 'Init').has(name))
+        throw new Error(`${mutant.id}: ${name} shapes the first states, which may then be states nobody compared`);
     const takes = old.text.startsWith(`${name}(`);
     if (takes !== (over !== undefined))
         throw new Error(`${mutant.id}: over must give the values of ${name}'s argument`);

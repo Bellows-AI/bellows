@@ -125,6 +125,16 @@ describe('scripts/spec-mutants.mjs', () => {
             equivalent: { because: 'x', definition: 'In', over: '{}' },
         });
         await expect(runSuite(byValue, source)).rejects.toThrow('the model asks In("unschedulable") over undefined');
+        const first = only(['no_uid_check'], {
+            edits: [
+                {
+                    find: '    /\\ age = 0\n    /\\ reap = NoReap',
+                    replace: '    /\\ age \\in 0..1\n    /\\ reap = NoReap',
+                },
+            ],
+            equivalent: { because: 'x', definition: 'Init' },
+        });
+        await expect(runSuite(first, source)).rejects.toThrow('shapes the first states');
         const primed = only(['no_last_read'], {
             breaks: undefined,
             equivalent: { because: 'x', definition: 'Reread' },

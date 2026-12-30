@@ -32,9 +32,9 @@ scenarios:
       head = "terminal" /\ session /\ \A g \in 1..MaxGen : vol[g].st = "none"
   - id: restored_after_delete
     from: R9.S1
-    meaning: No volume was left, so the claim continues the session on one it created, from the newest attempt's checkpoint.
-    reach: >-
-      run.st = "up" /\ session /\ vol[run.g].uid = seq /\ vol[run.g].v = 0 /\ ck.v > 0 /\ ck.s = seq - 1
+    meaning: No volume was left, so the claim continues the session on one it created, filled from the newest attempt's checkpoint.
+    take: >-
+      run.st = "up" /\ run'.st = "ready" /\ vol'[run.g].v = ck.v /\ session /\ vol[run.g].uid = seq /\ vol[run.g].v = 0 /\ ck.v > 0 /\ ck.s = seq - 1
       /\ \A g \in 1..MaxGen \ {run.g} : vol[g].st = "none"
   - id: follow_up_after_listing
     from: R3
