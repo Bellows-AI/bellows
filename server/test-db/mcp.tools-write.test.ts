@@ -9,6 +9,7 @@ import { hashToken } from '../src/auth/session.js';
 import { createAuthStore, type Caller } from '../src/auth/store.js';
 import type { TaskCallerOf } from '../src/auth/task-caller.js';
 import { publishArtifactVersion } from '../src/db/artifact-version-store.js';
+import { createOrgDelegation } from '../src/db/org-delegation.js';
 import { createJobStore } from '../src/db/jobs/job-store.js';
 import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
 import type { JobStore } from '../src/db/jobs/job-store-types.js';
@@ -1031,6 +1032,15 @@ describe.skipIf(!enabled)('what a task that starts tasks may steer — database'
             expect(
                 (await call(url, TOKEN, 'stop_task', { jobId: followed.data.id, confirm: true })).isError
             ).toBeFalsy();
+        });
+
+        it('turned off while a coordinator runs, its subtask still starts', async () => {
+            const { url } = await coordinator(undefined, true);
+            const off = await createOrgDelegation({ sql, orgId: ORG }).set(randomUUID(), false);
+            expect(off).toEqual({ enabled: false, changed: true });
+            const started = await call(url, TOKEN, 'start_subtask', { command: 'look' });
+            expect(started.isError, JSON.stringify(started.data)).toBeFalsy();
+            await createOrgDelegation({ sql, orgId: ORG }).set(randomUUID(), true);
         });
 
         it('retries a failed subtask below it', async () => {

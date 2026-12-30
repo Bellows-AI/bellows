@@ -26,7 +26,7 @@ scope: >-
 sources:
   - id: S1
     path: docs/mcp.md
-    quote: "a repository-free attempt's `gwt_` resolves to its execution user with `factory:read`/`factory:write` and only the orchestration tools"
+    quote: "(never a subtask's, an agent's or a review's) resolves to its execution user with `factory:read`/`factory:write` and only the orchestration tools"
   - id: S2
     path: docs/mcp.md
     quote: Every call is scoped twice.
