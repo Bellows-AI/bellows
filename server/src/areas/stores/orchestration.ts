@@ -1,3 +1,4 @@
+import { createRequestResultStore } from '../../orchestration/result-pass.js';
 import { createOrchestrationWakeStore } from '../../orchestration/wake-store.js';
 import { createArchiveCascadeStore } from '../../orchestration/archive-cascade.js';
 import { createAskerCascadeStore } from '../../orchestration/asker-cascade.js';
@@ -15,6 +16,7 @@ export const orchestrationStores = (
     { jobs }: { jobs: ReturnType<typeof jobStores>['jobs'] }
 ) => ({
     orchestrationWakes: createOrchestrationWakeStore({ sql, orgId, ready, githubApp: tokens !== undefined }),
+    requestResults: createRequestResultStore({ sql, orgId, ready }),
     stopCascade: createStopCascadeStore({
         sql,
         orgId,

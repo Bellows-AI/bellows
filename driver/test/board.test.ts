@@ -1389,3 +1389,58 @@ describe('the calls about a subtask’s source', () => {
         });
     });
 });
+
+describe('the runner’s result submission', () => {
+    const job = boardJob();
+    const input = { schema: 'result/v1', payload: { summary: 'done' } };
+
+    it('posts the schema and payload under the lease and reads that it was kept', async () => {
+        const { calls, fetch } = recorder(() =>
+            Response.json({ schema: 'result/v1', claimSeq: 1, size: 20 }, { status: 201 })
+        );
+        expect(await boardOn(fetch).submitResult(job, input)).toEqual({ kind: 'submitted' });
+        expect(calls[0]!.url).toBe('http://board/api/jobs/job-1/result');
+        expect(calls[0]!.body).toEqual({ leaseToken: 'token-1', ...input });
+    });
+
+    it('reads 409 LEASE_LOST as lost, a coded 404 as removed and a recorded stop as stopping', async () => {
+        const lost = recorder(() => Response.json({ code: 'LEASE_LOST' }, { status: 409 }));
+        expect(await boardOn(lost.fetch).submitResult(job, input)).toEqual({ kind: 'lost' });
+        const gone = recorder(() => Response.json({ error: 'No such job', code: 'NOT_FOUND' }, { status: 404 }));
+        expect(await boardOn(gone.fetch).submitResult(job, input)).toEqual({ kind: 'removed' });
+        const stopping = recorder(() => Response.json({ code: 'RESULT_SUBMIT_STOPPING' }, { status: 423 }));
+        expect(await boardOn(stopping.fetch).submitResult(job, input)).toEqual({ kind: 'stopping' });
+        // The artifact route's stop code is no stop of this route.
+        const other = recorder(() => Response.json({ code: 'ARTIFACT_PUBLISH_STOPPING' }, { status: 423 }));
+        await expect(boardOn(other.fetch).submitResult(job, input)).rejects.toThrow();
+    });
+
+    it.each([
+        [400, 'BAD_RESULT'],
+        [413, 'RESULT_TOO_LARGE'],
+        [422, 'RESULT_NOT_SUBMITTABLE'],
+        [403, 'ARTIFACT_VERSION_NOT_AUTHORIZED'],
+    ])('reads a %i with the code %s as the board’s refusal, with its reason', async (status, code) => {
+        const refused = recorder(() => Response.json({ error: 'summary is text', code }, { status }));
+        expect(await boardOn(refused.fetch).submitResult(job, input)).toEqual({
+            kind: 'refused',
+            message: 'summary is text',
+        });
+    });
+
+    it.each([
+        ['a 403 with no code', () => Response.json({ error: 'no' }, { status: 403 })],
+        ['a 400 with the artifact code', () => Response.json({ code: 'BAD_ARTIFACT_VERSION' }, { status: 400 })],
+        ['a 409 with another code', () => Response.json({ code: 'ARTIFACT_CONFLICT' }, { status: 409 })],
+        ['a 200 that names no schema', () => Response.json({}, { status: 200 })],
+        ['a 5xx', () => new Response('later', { status: 503 })],
+    ])('throws on %s: no verdict about the payload', async (_n, answer) => {
+        const { fetch } = recorder(answer);
+        await expect(boardOn(fetch).submitResult(job, input)).rejects.toThrow();
+    });
+
+    it('an older board’s 404, which carries no code, is unsupported and not a removed job', async () => {
+        const older = recorder(() => Response.json({ error: 'Not found' }, { status: 404 }));
+        expect(await boardOn(older.fetch).submitResult(job, input)).toEqual({ kind: 'unsupported' });
+    });
+});

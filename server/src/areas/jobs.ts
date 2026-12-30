@@ -6,6 +6,7 @@ import { registerTitleRoute } from '../routes/jobs/job-handlers-title.js';
 import { preflightRoutes } from '../routes/jobs/job-preflight.js';
 import { jobRoutes } from '../routes/jobs/jobs.js';
 import { replayRoutes } from '../routes/jobs/replays.js';
+import { requestResultRoutes } from '../routes/jobs/request-results.js';
 
 /**
  * The board and the routes that hang off a job: the job routes, the title write, the preflight, the attachment
@@ -32,6 +33,7 @@ export async function registerJobsArea(
     registerTitleRoute(app, orgs);
     await app.register(replayRoutes(orgs));
     await app.register(artifactVersionRoutes({ orgs }));
+    await app.register(requestResultRoutes({ orgs }));
     await app.register(preflightRoutes(orgs));
     await app.register(
         attachmentRoutes({

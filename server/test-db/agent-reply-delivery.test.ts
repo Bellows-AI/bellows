@@ -500,6 +500,28 @@ describe.skipIf(!enabled)('orchestration wakes — database', () => {
         ]);
     });
 
+    it('one parent whose delivery always throws holds back no other parent, and is marked tried', async () => {
+        const bad = await parentAndChild();
+        await settle(bad.c, 'succeeded');
+        const good = await parentAndChild();
+        await settle(good.c, 'succeeded');
+        await sql.unsafe(`create or replace function wake_fail() returns trigger language plpgsql as $$
+            begin raise exception 'forced' using errcode = 'XX000'; end; $$`);
+        await sql.unsafe(
+            `create trigger wake_fail before insert on job for each row when (new.root_job_id = '${bad.p}'::uuid) execute function wake_fail()`
+        );
+        try {
+            // The failure is reported after every parent was tried: the other parent is delivered first.
+            await expect(wakes.deliver(25)).rejects.toThrow('forced');
+        } finally {
+            await sql`drop trigger wake_fail on job`;
+        }
+        expect((await wakeRows(good.p))[0]!.state).toBe('delivered');
+        const [failed] = await wakeRows(bad.p);
+        expect(failed).toMatchObject({ state: 'pending' });
+        expect(failed!.tried_at).not.toBeNull();
+    });
+
     it('a coordinator over the limit is still woken once and can finish', async () => {
         const { p, c } = await parentAndChild();
         await settle(c, 'succeeded');

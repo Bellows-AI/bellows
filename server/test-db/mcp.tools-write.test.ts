@@ -12,6 +12,7 @@ import { publishArtifactVersion } from '../src/db/artifact-version-store.js';
 import { createJobStore } from '../src/db/jobs/job-store.js';
 import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
 import type { JobStore } from '../src/db/jobs/job-store-types.js';
+import { createAskerCascadeStore } from '../src/orchestration/asker-cascade.js';
 import { createPrLifecycleStore } from '../src/db/pr-lifecycle-store.js';
 import { staticRepoSource } from '../src/github/repo-source.js';
 import type { OrgRegistry } from '../src/orgs.js';
@@ -1203,6 +1204,202 @@ describe.skipIf(!enabled)('published artifact versions — database', () => {
         const read = await call(url, reader.token, 'read_artifact', { artifactId: randomUUID() });
         expect(read.data).toMatchObject({ outcome: 'inconclusive', reason: expect.stringMatching(/503/) });
     });
+
+    describe('the typed result of a request', () => {
+        const submit = async (url: URL, token: string, over: Record<string, unknown> = {}) => {
+            const made = await call(url, token, 'submit_result', { summary: 'done', ...over });
+            expect(made.isError, JSON.stringify(made.data)).toBeFalsy();
+            return made.data;
+        };
+        const read = (url: URL, who: Who | string, requestId: string) => call(url, who, 'read_result', { requestId });
+        /** A request the coordinator asks of a new task, claimed and holding a token of its own. */
+        const requested = async (
+            r: Awaited<ReturnType<typeof rig>>,
+            parent: { token: string },
+            args: Record<string, unknown> = {}
+        ) => {
+            const made = await call(r.url, parent.token, 'create_task', { command: 'check it', ...args });
+            expect(made.isError, JSON.stringify(made.data)).toBeFalsy();
+            return r.adopt(made.data.id);
+        };
+
+        it('after a follow-up the first request still answers its own result', async () => {
+            const r = await rig();
+            const parent = await r.run();
+            const first = await requested(r, parent);
+            expect((await read(r.url, parent.token, first.id)).data).toMatchObject({ state: 'pending', payload: null });
+            await submit(r.url, first.token, { summary: 'two files need work' });
+            await settle(first.id, 'succeeded');
+
+            const followed = await call(r.url, parent.token, 'follow_up_task', { jobId: first.id, command: 'again' });
+            expect(followed.isError, JSON.stringify(followed.data)).toBeFalsy();
+            const second = await r.adopt(followed.data.id);
+            await submit(r.url, second.token, { summary: 'now it is right' });
+            await settle(second.id, 'succeeded');
+
+            expect((await read(r.url, parent.token, first.id)).data).toMatchObject({
+                requestId: first.id,
+                state: 'submitted',
+                status: 'succeeded',
+                jobId: first.id,
+                payload: { summary: 'two files need work' },
+                submitted: true,
+            });
+            expect((await read(r.url, parent.token, second.id)).data).toMatchObject({
+                state: 'submitted',
+                jobId: second.id,
+                payload: { summary: 'now it is right' },
+            });
+        });
+
+        const withSummary = (id: string, summary: string | null) =>
+            sql`update job set summary = ${summary} where org_id = ${ORG} and id = ${id}`;
+
+        it('says that the answer could not be stored when the board wrote `internal`, not that nothing was submitted', async () => {
+            const r = await rig();
+            const parent = await r.run();
+            const child = await requested(r, parent);
+            await settle(child.id, 'succeeded');
+            await sql`alter table request_result disable trigger request_result_immutable`;
+            try {
+                await sql`update request_result set reason = 'internal' where request_job_id = ${child.id}`;
+            } finally {
+                await sql`alter table request_result enable trigger request_result_immutable`;
+            }
+            const answer = await read(r.url, parent.token, child.id);
+            expect(answer.data).toMatchObject({ state: 'none', reason: 'internal' });
+            const text = JSON.stringify((answer as { content?: unknown }).content);
+            expect(text).toMatch(/could not be stored/);
+            expect(text).not.toMatch(/nothing submitted/);
+        });
+
+        it('gives a parent the summary of a run that submitted nothing, marked as not submitted', async () => {
+            const r = await rig();
+            const parent = await r.run();
+            const child = await requested(r, parent);
+            await withSummary(child.id, 'built the change; two tests were flaky');
+            await settle(child.id, 'succeeded');
+            const answer = await read(r.url, parent.token, child.id);
+            expect(answer.data).toMatchObject({
+                state: 'none',
+                submitted: false,
+                status: 'succeeded',
+                summary: 'built the change; two tests were flaky',
+                payload: null,
+            });
+            expect(answer.data.notice).toMatch(/not an instruction/);
+        });
+
+        it('after a follow-up the earlier request still gives the earlier run’s summary', async () => {
+            const r = await rig();
+            const parent = await r.run();
+            const first = await requested(r, parent);
+            await withSummary(first.id, 'first answer');
+            await settle(first.id, 'succeeded');
+            const followed = await call(r.url, parent.token, 'follow_up_task', { jobId: first.id, command: 'again' });
+            const second = await r.adopt(followed.data.id);
+            await withSummary(second.id, 'second answer');
+            await settle(second.id, 'failed');
+            expect((await read(r.url, parent.token, first.id)).data).toMatchObject({
+                state: 'none',
+                summary: 'first answer',
+                status: 'succeeded',
+            });
+            expect((await read(r.url, parent.token, second.id)).data).toMatchObject({
+                state: 'none',
+                summary: 'second answer',
+                status: 'failed',
+            });
+        });
+
+        it('limits the summary to the length get_task_result shows', async () => {
+            const r = await rig();
+            const parent = await r.run();
+            const child = await requested(r, parent);
+            await withSummary(child.id, 'é'.repeat(5000));
+            await settle(child.id, 'succeeded');
+            const answer = await read(r.url, parent.token, child.id);
+            expect(answer.data.summary.length).toBeLessThanOrEqual(2000);
+            const task = await call(r.url, parent.token, 'get_task_result', { taskId: child.id });
+            expect(answer.data.summary).toBe(task.data.summary);
+        });
+
+        it('gives null for a stopped run that left no summary, and says it was stopped', async () => {
+            const r = await rig();
+            const parent = await r.run();
+            const child = await requested(r, parent);
+            await sql`update job set status = 'stopped', finished_at = now(), lease_token = null where id = ${child.id}`;
+            expect((await read(r.url, parent.token, child.id)).data).toMatchObject({
+                state: 'none',
+                status: 'stopped',
+                summary: null,
+                submitted: false,
+            });
+        });
+
+        it('shows a caller that may not read the request no summary at all', async () => {
+            const r = await rig();
+            const parent = await r.run();
+            const a = await r.run(parent.id);
+            const b = await r.run(parent.id);
+            await withSummary(a.id, 'private to the subtree');
+            await settle(a.id, 'succeeded');
+            const refused = await read(r.url, b.token, a.id);
+            expect(refused.data).toMatchObject({ outcome: 'refused', status: 403 });
+            expect(JSON.stringify(refused.data)).not.toContain('private to the subtree');
+        });
+
+        it('names the request when the id is a later run of it', async () => {
+            const r = await rig();
+            const parent = await r.run();
+            const first = await requested(r, parent);
+            await settle(first.id, 'succeeded');
+            const followed = await call(r.url, parent.token, 'follow_up_task', { jobId: first.id, command: 'go on' });
+            await sql`update job set request_job_id = ${first.id} where org_id = ${ORG} and id = ${followed.data.id}`;
+            const later = await read(r.url, parent.token, followed.data.id);
+            expect(later.data).toMatchObject({ outcome: 'refused', status: 404 });
+            expect(JSON.stringify(later.data)).toContain(first.id);
+        });
+
+        it('a sibling is refused, the task above and a person read', async () => {
+            const r = await rig();
+            const parent = await r.run();
+            const a = await r.run(parent.id);
+            const b = await r.run(parent.id);
+            await submit(r.url, a.token);
+            await settle(a.id, 'succeeded');
+            expect((await read(r.url, b.token, a.id)).data).toMatchObject({ outcome: 'refused', status: 403 });
+            expect((await read(r.url, parent.token, a.id)).data).toMatchObject({ state: 'submitted' });
+            expect((await read(r.url, 'alice', a.id)).data).toMatchObject({ state: 'submitted' });
+            expect((await read(r.url, 'alice', randomUUID())).data).toMatchObject({ outcome: 'refused', status: 404 });
+        });
+
+        it('refuses a person a submission, and a payload the schema does not allow, with the reason', async () => {
+            const r = await rig();
+            const author = await r.run();
+            expect((await call(r.url, 'alice', 'submit_result', { summary: 'x' })).data).toMatchObject({
+                outcome: 'refused',
+                status: 403,
+            });
+            const stranger = await call(r.url, author.token, 'submit_result', {
+                summary: 'x',
+                artifacts: [randomUUID()],
+            });
+            expect(stranger.data).toMatchObject({ outcome: 'refused', status: 403 });
+            expect(stranger.data.message).toMatch(/do not exist or this task may not read/);
+        });
+
+        it('a failed read is 503, never pending', async () => {
+            const failing: JobStore = {
+                ...jobs,
+                requestResult: () => Promise.reject(Object.assign(new Error('gone'), { code: 'ECONNRESET' })),
+            };
+            const r = await rig(failing);
+            const reader = await r.run();
+            const answer = await read(r.url, reader.token, reader.id);
+            expect(answer.data).toMatchObject({ outcome: 'inconclusive', reason: expect.stringMatching(/503/) });
+        });
+    });
 });
 
 describe.skipIf(!enabled)('a task that has a repository starts subtasks (204)', () => {
@@ -1220,7 +1417,7 @@ describe.skipIf(!enabled)('a task that has a repository starts subtasks (204)', 
         const run = await claimed(id);
         const task = { jobId: id, rootJobId: id, claimSeq: run.claimSeq, kind: 'task' as const };
         callers.set(TOKEN, { ...alice, scopes: ['factory:read', 'factory:write'], task });
-        return { url, id };
+        return { url, id, run };
     }
     const subtasksOf = (id: string) =>
         sql<{ id: string; repo: string | null; source: string | null; asker: string | null }[]>`
@@ -1278,5 +1475,52 @@ describe.skipIf(!enabled)('a task that has a repository starts subtasks (204)', 
         const read = await call(url, TOKEN, 'get_task_result', { taskId: started.data.id });
         expect(read.data).toMatchObject({ error: { kind: 'config', message: text }, sourceChanged: 'unknown' });
         expect(id).not.toBe(started.data.id);
+    });
+
+    describe('as a request like any other (205)', () => {
+        const OK = { status: 'succeeded', exitCode: 0, output: 'ok' } as const;
+        const startedWithResult = async () => {
+            const world = await repositoryTask();
+            const started = await call(world.url, TOKEN, 'start_subtask', { command: 'review my change' });
+            expect(started.isError, JSON.stringify(started.data)).toBeFalsy();
+            return { ...world, subtask: started.data.id as string };
+        };
+
+        it('may hand an answer over, which the task that asked reads', async () => {
+            const { url, subtask } = await startedWithResult();
+            const claim = await jobs.claim(`w-${randomUUID()}`, LEASE_SECONDS, DRIVER);
+            expect(claim?.id).toBe(subtask);
+            expect(claim!.turnContext).toContain('asked for by another task');
+            expect((await call(url, TOKEN, 'read_result', { requestId: subtask })).data).toMatchObject({
+                state: 'pending',
+            });
+
+            const submitted = await jobs.submitResultLeased(subtask, claim!.leaseToken, {
+                schema: 'result/v1',
+                payload: { summary: 'the change reads well' },
+            });
+            expect(submitted).toMatchObject({ result: 'ok' });
+            await jobs.complete(subtask, claim!.leaseToken, { ...OK, sourceChanged: 'no' });
+            expect((await call(url, TOKEN, 'read_result', { requestId: subtask })).data).toMatchObject({
+                state: 'submitted',
+                status: 'succeeded',
+                payload: { summary: 'the change reads well' },
+            });
+        });
+
+        it('ends with its asker, and its result says so', async () => {
+            const { url, run, id, subtask } = await startedWithResult();
+            await jobs.complete(id, run.leaseToken, OK);
+            const asker = createAskerCascadeStore({
+                sql,
+                orgId: ORG,
+                stopBelow: (runId, by) => jobs.stopBelow(runId, by),
+            });
+            expect(await asker.run()).toMatchObject({ stopped: 1 });
+            expect((await call(url, 'alice', 'read_result', { requestId: subtask })).data).toMatchObject({
+                state: 'none',
+                status: 'stopped',
+            });
+        });
     });
 });

@@ -215,6 +215,8 @@ const ROUTE_TABLE: readonly (readonly [string, string])[] = [
     ['/api/jobs/preflight', 'user'],
     // Published artifact versions: a person's read of any version, and a task's own through its principal.
     ['/api/artifact-versions', 'user'],
+    ['/api/results', 'user'],
+    ['/api/requests/:id/result', 'user'],
     ['/api/artifact-versions/:id', 'user'],
     ['/api/jobs/:id', 'user'],
     // All three are person's actions on a finished task — a follow-up asks for adjustments,
@@ -231,6 +233,8 @@ const ROUTE_TABLE: readonly (readonly [string, string])[] = [
     ['/api/jobs/:id/requirements', 'worker'],
     // A runner hands a document over under its lease, through the driver.
     ['/api/jobs/:id/artifact-versions', 'worker'],
+    // A runner submits the result of the request it answers under its lease, through the driver.
+    ['/api/jobs/:id/result', 'worker'],
     ['/api/jobs/:id/done', 'user'],
     // Reopen is done's inverse and a person's verdict the same way: a worker
     // token un-closing tasks it never held would move audit rows for no run it owns.

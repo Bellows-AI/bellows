@@ -1,3 +1,4 @@
+import { REQUESTS_PER_PASS } from './result-pass.js';
 import { startIntervalLoop } from '../interval-loop.js';
 import { logger } from '../log.js';
 import type { ServerMetrics } from '../metrics.js';
@@ -13,7 +14,7 @@ import type { Track } from '../shutdown.js';
 export const ORCHESTRATION_WAKE_INTERVAL_MS = 5_000;
 export const PARENTS_PER_PASS = 25;
 
-/** Runs one cascade of an org's pass in a try of its own: its failure is logged and never holds back what follows. */
+/** Runs one step of an org's pass in a try of its own: its failure is logged and never holds back what follows. */
 async function guarded(orgId: string, what: string, pass: (() => Promise<unknown>) | undefined): Promise<void> {
     try {
         await pass?.();
@@ -38,7 +39,18 @@ export function createOrchestrationWaker({ orgs }: { orgs: Pick<OrgRegistry, 'li
                 );
                 // The subtasks whose asker ended, last of the cascades.
                 await guarded(org.id, 'asker cascade', runtime?.askerCascade && (() => runtime.askerCascade!.run()));
-                if (runtime?.orchestrationWakes) await runtime.orchestrationWakes.deliver(PARENTS_PER_PASS);
+                // Every step below is guarded as well: one parent whose delivery always throws ends nothing behind it.
+                await guarded(
+                    org.id,
+                    'orchestration wake',
+                    runtime?.orchestrationWakes && (() => runtime.orchestrationWakes!.deliver(PARENTS_PER_PASS))
+                );
+                // Last: the wakes delivered above may have ended what the leftovers pass would write.
+                await guarded(
+                    org.id,
+                    'request result',
+                    runtime?.requestResults && (() => runtime.requestResults!.finalizeLeftovers(REQUESTS_PER_PASS))
+                );
             } catch (e) {
                 logger('orchestration').error({ orgId: org.id, err: e }, 'orchestration wake pass failed');
             }

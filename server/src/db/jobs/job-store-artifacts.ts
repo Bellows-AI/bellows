@@ -48,6 +48,25 @@ export type LeasedPublishResult =
     | { result: 'ok'; version: ArtifactVersionMeta }
     | { result: 'lost' | 'missing' | 'stopping' };
 
+/** What a runner's lease is now: the row's claim when it runs under it, `stopping` once a stop of it or above is recorded. */
+export type LeasedRunState = { result: 'held'; claimSeq: number } | { result: 'stopping' | 'lost' | 'missing' };
+
+/** Read before a runner's write under its lease (artifact publish, result submission); the write holds the claim again itself. */
+export async function leasedRunState(
+    ctx: Pick<JobStoreContext, 'sql' | 'orgId'>,
+    id: string,
+    leaseToken: string
+): Promise<LeasedRunState> {
+    const [held] = await ctx.sql<{ claim_seq: string; stopping: boolean }[]>`
+        select c.claim_seq, (c.cancel_requested_at is not null or ${coveredRun(ctx.sql, 'c')}) as stopping
+        from job c where c.org_id = ${ctx.orgId} and c.id = ${id} and c.status = 'running'
+          and c.lease_token = ${leaseToken}
+    `;
+    if (held) return held.stopping ? { result: 'stopping' } : { result: 'held', claimSeq: Number(held.claim_seq) };
+    const [known] = await ctx.sql<{ id: string }[]>`select id from job where org_id = ${ctx.orgId} and id = ${id}`;
+    return { result: known ? 'lost' : 'missing' };
+}
+
 export function artifactMethods(ctx: JobStoreContext): JobArtifactStore {
     return {
         async artifactVersion(id, reader) {
@@ -69,24 +88,7 @@ export function artifactMethods(ctx: JobStoreContext): JobArtifactStore {
         },
 
         async publishArtifactLeased(id, leaseToken, input) {
-            /** What the lease is now: the row's claim when it runs under it, `stopping` once a stop of it or above is recorded. */
-            const stateOf = async (): Promise<
-                { result: 'held'; claimSeq: number } | { result: 'stopping' | 'lost' | 'missing' }
-            > => {
-                const [held] = await ctx.sql<{ claim_seq: string; stopping: boolean }[]>`
-                    select c.claim_seq, (c.cancel_requested_at is not null or ${coveredRun(ctx.sql, 'c')}) as stopping
-                    from job c where c.org_id = ${ctx.orgId} and c.id = ${id} and c.status = 'running'
-                      and c.lease_token = ${leaseToken}
-                `;
-                if (held)
-                    return held.stopping
-                        ? { result: 'stopping' }
-                        : { result: 'held', claimSeq: Number(held.claim_seq) };
-                const [known] = await ctx.sql<
-                    { id: string }[]
-                >`select id from job where org_id = ${ctx.orgId} and id = ${id}`;
-                return { result: known ? 'lost' : 'missing' };
-            };
+            const stateOf = () => leasedRunState(ctx, id, leaseToken);
             const first = await stateOf();
             if (first.result !== 'held') return { result: first.result };
             const claim = { jobId: id, claimSeq: first.claimSeq };

@@ -179,6 +179,7 @@ export * from '../notifications.js';
 export type * from '../types.js';
 export * from '../attachments.js';
 export * from '../artifact-version.js';
+export * from '../task-results.js';
 export type {
     GateFailedTest,
     GateResources,

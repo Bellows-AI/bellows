@@ -14,6 +14,7 @@ import type { JobReadStore } from './job-store-reads.js';
 import type { JobReclaimStore } from './job-store-reclaims.js';
 import type { JobReplayReadStore, JobReplayVerdictStore } from './job-store-replay-reads.js';
 import type { JobReplayStore } from './job-store-replays.js';
+import type { JobResultStore } from './job-store-results.js';
 import type { JobReviewStore } from './job-store-reviews.js';
 import type { AgentInvokeStore } from './job-store-agent-invoke.js';
 import type { AgentThreadStore } from './job-store-agent-thread.js';
@@ -44,6 +45,7 @@ export type JobStore = AgentInvokeStore &
     JobReplayReadStore &
     JobReplayVerdictStore &
     JobReplayStore &
+    JobResultStore &
     JobReviewStore &
     JobTitleStore &
     JobWorkerStore &

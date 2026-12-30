@@ -277,6 +277,7 @@ const WRITE_TOOL_NAMES = [
     'reopen_task',
     'retry_task',
     'stop_task',
+    'submit_result',
     'unarchive_task',
 ];
 

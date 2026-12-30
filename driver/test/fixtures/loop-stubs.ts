@@ -23,7 +23,7 @@ import type { PrOperationWrite } from '../../src/board/board-pr-operations.js';
 import type { CheckpointPhase, PhaseCheckpoint } from '../../src/board/board-phase-checkpoints.js';
 import { type DriverConfig, loadDriverConfig } from '../../src/config.js';
 import type { ArtifactRelay } from '../../src/artifact-control.js';
-import type { ArtifactInput, ArtifactVerdict } from '../../src/board/board-artifact.js';
+import type { ArtifactInput, ArtifactVerdict, ResultInput, ResultVerdict } from '../../src/board/board-artifact.js';
 import type { ConnectionRelay } from '../../src/connection-control.js';
 import type { CheckpointRelay, ExportRelay } from '../../src/export-control.js';
 import type { ReviewControl } from '../../src/supervisor/supervised-steps.js';
@@ -137,6 +137,8 @@ export interface BoardStub extends Board {
     connectionAsks: { id: string; provider: string; target?: string }[];
     /** Every artifact publish the loop relayed to the board, in order. */
     artifactPublishes: ({ id: string } & ArtifactInput)[];
+    /** Every result submission the loop relayed to the board, in order. */
+    resultSubmissions: ({ id: string } & ResultInput)[];
     beats: number;
     gatesReported: { id: string; results: Parameters<Board['gates']>[1] }[];
     reclaimGrants: Reclaim[];
@@ -200,6 +202,8 @@ export function stubBoard(
         connectionVerdict?: RequirementVerdict | (() => Promise<RequirementVerdict>);
         /** The board's answer to an artifact publish; a published version when absent. */
         artifactVerdict?: ArtifactVerdict | (() => Promise<ArtifactVerdict>);
+        /** The board's answer to a result submission; submitted when absent. */
+        resultVerdict?: ResultVerdict | (() => Promise<ResultVerdict>);
         /** Every heartbeat answers `requirementWait: true`: an adopter of an attempt that asked. */
         requirementWait?: boolean;
         /** The board's answer to a phase checkpoint read; null (unreadable) when absent. */
@@ -266,6 +270,7 @@ export function stubBoard(
         interrupted: [],
         connectionAsks: [],
         artifactPublishes: [],
+        resultSubmissions: [],
         beats: 0,
         gatesReported: [],
         reclaimGrants: [],
@@ -333,6 +338,11 @@ export function stubBoard(
                 kind: 'published',
                 version: { id: 'v-1', name: input.name, version: 1 },
             };
+            return typeof verdict === 'function' ? verdict() : verdict;
+        },
+        async submitResult(claimed, input) {
+            board.resultSubmissions.push({ id: claimed.id, ...input });
+            const verdict = options.resultVerdict ?? { kind: 'submitted' };
             return typeof verdict === 'function' ? verdict() : verdict;
         },
         async interrupt(claimed, interruption) {

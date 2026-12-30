@@ -637,6 +637,15 @@ function stubStore(
         async publishArtifactLeased() {
             throw new Error('publishArtifactLeased is not stubbed: the database suites cover it');
         },
+        async submitResult() {
+            throw new Error('submitResult is not stubbed: routes.artifact-versions.test.ts covers it');
+        },
+        async requestResult() {
+            throw new Error('requestResult is not stubbed: routes.artifact-versions.test.ts covers it');
+        },
+        async submitResultLeased() {
+            throw new Error('submitResultLeased is not stubbed: routes.artifact-versions.test.ts covers it');
+        },
         async waitForSettle(id, timeoutMs) {
             boom();
             stub.waits.push({ id, timeoutMs });

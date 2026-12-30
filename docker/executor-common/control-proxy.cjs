@@ -11,6 +11,7 @@
  *   POST /review         a named reviewer (the factory-review skill)
  *   POST /connection     a connection the task lacks (the helpers; connection-ask.cjs)
  *   POST /artifact       a document handed over as an artifact version (factory-artifact; artifact-publish.cjs)
+ *   POST /result         the typed result of the request the run answers (factory-artifact submit-result)
  *   GET  /tools          the run's tool manifest (factory-gate --list)
  *   POST /tools/call     one tool call (factory-gate, factory-exec); the answer carries the tool's output and
  *                        comes back whole, or as a 502 when the relay hung up on it
@@ -32,11 +33,12 @@ const SOCKET = '/run/factory-control/control.sock';
 const SOCKET_MODE = 0o660;
 /** The supervisor's relay in the agent's mailbox (`MAILBOX_FILES.relay` of driver/src/supervisor-contract.ts). */
 const RELAY_SOCKET = 'control.sock';
-/** `PUBLISH_PATH`, `REVIEW_PATH`, `CONNECTION_PATH`, `ARTIFACT_PATH`, `TOOLS_PATH`, `TOOLS_CALL_PATH` and `FINISH_PATH` of driver/src/control-channel.ts. */
+/** `PUBLISH_PATH`, `REVIEW_PATH`, `CONNECTION_PATH`, `ARTIFACT_PATH`, `RESULT_PATH`, `TOOLS_PATH`, `TOOLS_CALL_PATH` and `FINISH_PATH` of driver/src/control-channel.ts. */
 const PUBLISH_PATH = '/publish';
 const REVIEW_PATH = '/review';
 const CONNECTION_PATH = '/connection';
 const ARTIFACT_PATH = '/artifact';
+const RESULT_PATH = '/result';
 const TOOLS_PATH = '/tools';
 const TOOLS_CALL_PATH = '/tools/call';
 const FINISH_PATH = '/gate/finish';
@@ -51,10 +53,10 @@ const HTTP_NOT_FOUND = 404;
 const HTTP_TOO_LARGE = 413;
 const HTTP_BAD_GATEWAY = 502;
 
-/** Whether this method and path is one of the ten the skills and helpers call. */
+/** Whether this method and path is one of the eleven the skills and helpers call. */
 function allowed(method, url) {
     if (method === 'GET' && (url === ATTEMPT_PATH || url === TOOLS_PATH || url === GATEWAY_PATH)) return true;
-    if (method === 'POST' && [PUBLISH_PATH, REVIEW_PATH, CONNECTION_PATH, ARTIFACT_PATH, TOOLS_CALL_PATH, FINISH_PATH].includes(url)) return true;
+    if (method === 'POST' && [PUBLISH_PATH, REVIEW_PATH, CONNECTION_PATH, ARTIFACT_PATH, RESULT_PATH, TOOLS_CALL_PATH, FINISH_PATH].includes(url)) return true;
     if (method !== 'GET' || !url.startsWith(`${REVIEW_PATH}/`)) return false;
     return REVIEW_KEY.test(url.slice(REVIEW_PATH.length + 1));
 }
@@ -162,6 +164,7 @@ module.exports = {
     REVIEW_PATH,
     CONNECTION_PATH,
     ARTIFACT_PATH,
+    RESULT_PATH,
     TOOLS_PATH,
     TOOLS_CALL_PATH,
     FINISH_PATH,

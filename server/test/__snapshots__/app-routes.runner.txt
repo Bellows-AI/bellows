@@ -58,6 +58,15 @@
 ├── /api/reclaims/:id/renew (POST)
 │   • (onRequest) ["anonymous()"]
 │   • (onSend) ["anonymous()"]
+├── /api/requests/:id/result (GET)
+│   • (onRequest) ["anonymous()"]
+│   • (onSend) ["anonymous()"]
+│   /api/requests/:id/result (HEAD)
+│   • (onRequest) ["anonymous()"]
+│   • (onSend) ["anonymous()","headRouteOnSendHandler()"]
+├── /api/results (POST)
+│   • (onRequest) ["anonymous()"]
+│   • (onSend) ["anonymous()"]
 ├── /api/version (GET)
 │   • (onRequest) ["anonymous()"]
 │   • (onSend) ["anonymous()"]
@@ -283,6 +292,9 @@
 │       │   └── -read (POST)
 │       │       • (onRequest) ["anonymous()"]
 │       │       • (onSend) ["anonymous()"]
+│       ├── /result (POST)
+│       │   • (onRequest) ["anonymous()"]
+│       │   • (onSend) ["anonymous()"]
 │       ├── /session (POST)
 │       │   • (onRequest) ["anonymous()"]
 │       │   • (onSend) ["anonymous()"]
