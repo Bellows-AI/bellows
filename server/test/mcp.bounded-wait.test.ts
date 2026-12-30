@@ -228,15 +228,30 @@ function rig(spec: Rig) {
     const { server, handlers } = capture();
     registerTools(server, caller, runtime, [waitTask]);
     const notify = vi.fn(async () => undefined);
-    const call = (args: Record<string, unknown> = {}, opts: { token?: string; signal?: AbortSignal } = {}) =>
-        handlers.get('wait_task')!({ taskId: TASK, ...args }, {
+    const callRaw = (args: Record<string, unknown> = {}, opts: { token?: string; signal?: AbortSignal } = {}) =>
+        handlers.get('wait_task')!({ taskIds: [TASK], ...args }, {
             mcpReq: {
                 signal: opts.signal ?? new AbortController().signal,
                 _meta: opts.token === undefined ? undefined : { progressToken: opts.token },
                 notify,
             },
         } as unknown as ServerContext);
-    return { call, urls, holdsAt, notify, at: () => t - start };
+    // One task: its entry is read as the answer, with the budget and the call's own word beside it.
+    const call = async (args: Record<string, unknown> = {}, opts: { token?: string; signal?: AbortSignal } = {}) => {
+        const out = await callRaw(args, opts);
+        const only = out.structuredContent?.tasks?.[0];
+        return only === undefined
+            ? out
+            : {
+                  ...out,
+                  structuredContent: {
+                      ...only,
+                      budgetSeconds: out.structuredContent?.budgetSeconds,
+                      call: out.structuredContent?.result,
+                  },
+              };
+    };
+    return { call, callRaw, urls, holdsAt, notify, at: () => t - start };
 }
 
 const holdUrls = (urls: string[]) => urls.filter((u) => u.includes('waitFor='));
@@ -544,6 +559,262 @@ describe('wait_task', () => {
         const gone = await before.call({}, { signal: stop.signal });
         expect(gone.structuredContent).toMatchObject({ outcome: 'inconclusive' });
         expect(before.urls).toEqual([]);
+    });
+});
+
+// --- several tasks in one call ---
+
+interface Step {
+    readonly spend: number;
+    readonly outcome: BridgeOutcome;
+}
+interface MultiRig {
+    /** What each task's hold answers, in order. A task that is polled with nothing left is a failure of the test. */
+    polls: Record<string, Step[]>;
+    /** What each task's thread re-read answers; a list answers one per read, the last one repeating. */
+    threads: Record<string, BridgeOutcome | BridgeOutcome[]>;
+}
+
+const idOf = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+const runOf = (id: string, overrides: Record<string, unknown> = {}) => run({ id, rootJobId: id, ...overrides });
+const settleOf = (id: string, result: string, headStatus: string, extra: Record<string, unknown> = {}) =>
+    settle(result, headStatus, { rootJobId: id, headJobId: id, job: runOf(id, { status: headStatus }), ...extra });
+
+function multiRig(spec: MultiRig) {
+    let t = 1_700_000_000_000;
+    const polled: string[] = [];
+    const inflight = new Map<string, number>();
+    const peak = { total: 0, perTask: 0 };
+    const bridge: Bridge = {
+        call: async (_c, request) => {
+            const [, , , id] = request.url.split('?')[0]!.split('/');
+            if (!request.url.includes('waitFor=')) {
+                const thread = spec.threads[id!]!;
+                return Array.isArray(thread)
+                    ? ((thread.length > 1 ? thread.shift() : thread[0]) as BridgeOutcome)
+                    : thread;
+            }
+            polled.push(id!);
+            inflight.set(id!, (inflight.get(id!) ?? 0) + 1);
+            const total = [...inflight.values()].reduce((a, b) => a + b, 0);
+            peak.total = Math.max(peak.total, total);
+            peak.perTask = Math.max(peak.perTask, inflight.get(id!) ?? 0);
+            const step = spec.polls[id!]?.shift();
+            if (!step) throw new Error(`an unscripted hold of ${id}`);
+            await Promise.resolve();
+            t += step.spend * SECOND;
+            inflight.set(id!, (inflight.get(id!) ?? 1) - 1);
+            return step.outcome;
+        },
+    };
+    const runtime: ToolRuntime = { bridge, deadlineMs: 55 * SECOND, active: new Map(), now: () => t };
+    const { server, handlers } = capture();
+    registerTools(server, caller, runtime, [waitTask]);
+    const call = (args: Record<string, unknown>) =>
+        handlers.get('wait_task')!(args, {
+            mcpReq: { signal: new AbortController().signal, _meta: undefined, notify: async () => undefined },
+        } as unknown as ServerContext);
+    return { call, polled, peak };
+}
+
+const [A, B, C] = [idOf(1), idOf(2), idOf(3)] as [string, string, string];
+const done = (id: string, status = 'succeeded') => ({
+    spend: 0,
+    outcome: settleOf(id, 'terminal', status),
+});
+const open = (id: string, spend = 0) => ({ spend, outcome: settleOf(id, 'timeout', 'running') });
+const threadDone = (id: string, status = 'succeeded') => threadOf(runOf(id, { status, summary: `done ${id}` }));
+
+describe('wait_task with several tasks', () => {
+    it('all answers when the last one settles, in the caller order', async () => {
+        const { call, polled } = multiRig({
+            polls: { [A]: [done(A)], [B]: [open(B), done(B, 'failed')], [C]: [open(C, 2), done(C)] },
+            threads: { [A]: threadDone(A), [B]: threadDone(B, 'failed'), [C]: threadDone(C) },
+        });
+        const out = await call({ taskIds: [C, A, B] });
+        expect(out.structuredContent).toMatchObject({ result: 'done', budgetSeconds: WAIT_BUDGET_DEFAULT_S });
+        expect(
+            out.structuredContent?.tasks.map((x: { taskId: string; result: string }) => [x.taskId, x.result])
+        ).toEqual([
+            [C, 'succeeded'],
+            [A, 'succeeded'],
+            [B, 'failed'],
+        ]);
+        // A settled task is not polled again.
+        expect(polled.filter((id) => id === A)).toHaveLength(1);
+    });
+
+    it('any answers with the first and names the others as open', async () => {
+        const { call } = multiRig({
+            polls: { [A]: [open(A)], [B]: [done(B)] },
+            threads: { [A]: threadOf(runOf(A)), [B]: threadDone(B) },
+        });
+        const out = await call({ taskIds: [A, B], mode: 'any' });
+        expect(out.structuredContent).toMatchObject({
+            result: 'done',
+            tasks: [
+                { taskId: A, result: 'timeout', status: 'running' },
+                { taskId: B, result: 'succeeded' },
+            ],
+        });
+    });
+
+    it('a question of one ends a wait for all', async () => {
+        const { call } = multiRig({
+            polls: { [A]: [open(A)], [B]: [{ spend: 0, outcome: settleOf(B, 'question', 'running') }] },
+            threads: { [A]: threadOf(runOf(A)), [B]: threadOf(runOf(B, { status: 'running', questions: [QUESTION] })) },
+        });
+        const out = await call({ taskIds: [A, B] });
+        expect(out.structuredContent).toMatchObject({
+            result: 'needs_attention',
+            tasks: [
+                { taskId: A, result: 'timeout' },
+                { taskId: B, result: 'needs_attention' },
+            ],
+        });
+    });
+
+    it('one unreadable task makes the call inconclusive and names the task', async () => {
+        const { call } = multiRig({
+            polls: { [A]: [done(A)], [B]: [{ spend: 0, outcome: { kind: 'inconclusive', reason: 'transport' } }] },
+            threads: { [A]: threadDone(A), [B]: threadOf(runOf(B)) },
+        });
+        const out = await call({ taskIds: [A, B] });
+        expect(out.isError).toBe(true);
+        expect(out.structuredContent).toMatchObject({ outcome: 'inconclusive' });
+        expect(JSON.stringify(out.structuredContent)).toContain(B);
+        expect(JSON.stringify(out.structuredContent)).not.toContain(A);
+    });
+
+    it('a task that was retried between two reads is open again', async () => {
+        const { call } = multiRig({
+            polls: { [A]: [done(A, 'failed'), open(A, 5)], [B]: [open(B, 1), done(B)] },
+            // The first read of A says failed; the confirmation, after B settled, finds a retry queued.
+            threads: {
+                [A]: [
+                    threadDone(A, 'failed'),
+                    threadOf(runOf(A, { status: 'failed' }), runOf('retry-run', { rootJobId: A, status: 'queued' })),
+                ],
+                [B]: threadDone(B),
+            },
+        });
+        const out = await call({ taskIds: [A, B], budgetSeconds: 8 });
+        expect(out.structuredContent).toMatchObject({
+            result: 'timeout',
+            tasks: [
+                { taskId: A, result: 'timeout' },
+                { taskId: B, result: 'succeeded' },
+            ],
+        });
+    });
+
+    it('a task whose newest run only registered a wait is open again at the confirmation', async () => {
+        const waiting = threadOf(
+            runOf(A, {
+                status: 'succeeded',
+                requestId: A,
+                waitingFor: [
+                    {
+                        waitId: 'w',
+                        requestId: A,
+                        answered: 0,
+                        expected: 2,
+                        mode: 'all',
+                        deadlineAt: '2026-01-02T00:00:00.000Z',
+                    },
+                ],
+            })
+        );
+        const { call } = multiRig({
+            polls: { [A]: [done(A), open(A, 5)], [B]: [open(B, 1), done(B)] },
+            threads: { [A]: [threadDone(A), waiting], [B]: threadDone(B) },
+        });
+        const out = await call({ taskIds: [A, B], budgetSeconds: 8 });
+        expect(out.structuredContent).toMatchObject({
+            result: 'timeout',
+            tasks: [
+                { taskId: A, result: 'timeout' },
+                { taskId: B, result: 'succeeded' },
+            ],
+        });
+    });
+
+    it('a timeout reads a task that settled early again: a retry makes it open', async () => {
+        const retried = threadOf(
+            runOf(A, { status: 'failed' }),
+            runOf('retry-run', { rootJobId: A, status: 'queued' })
+        );
+        const { call } = multiRig({
+            polls: { [A]: [done(A, 'failed')], [B]: [open(B, 42)] },
+            threads: { [A]: [threadDone(A, 'failed'), retried], [B]: threadOf(runOf(B)) },
+        });
+        const out = await call({ taskIds: [A, B] });
+        expect(out.structuredContent).toMatchObject({
+            result: 'timeout',
+            tasks: [
+                { taskId: A, result: 'timeout', runId: 'retry-run', status: 'queued' },
+                { taskId: B, result: 'timeout' },
+            ],
+        });
+    });
+
+    it('a timeout that cannot read a task that settled early is inconclusive and names it', async () => {
+        const { call } = multiRig({
+            polls: { [A]: [done(A)], [B]: [open(B, 42)] },
+            threads: { [A]: [threadDone(A), json({ error: 'boom' }, 500)], [B]: threadOf(runOf(B)) },
+        });
+        const out = await call({ taskIds: [A, B] });
+        expect(out.isError).toBe(true);
+        expect(out.structuredContent).toMatchObject({ outcome: 'inconclusive' });
+        expect(JSON.stringify(out.structuredContent)).toContain(A);
+    });
+
+    it('a wait of another request of the thread does not hold the newest run', async () => {
+        const other = threadOf(
+            runOf(A, {
+                status: 'succeeded',
+                requestId: A,
+                waitingFor: [
+                    {
+                        waitId: 'w',
+                        requestId: 'another',
+                        answered: 0,
+                        expected: 2,
+                        mode: 'all',
+                        deadlineAt: '2026-01-02T00:00:00.000Z',
+                    },
+                ],
+            })
+        );
+        const { call } = multiRig({ polls: { [A]: [done(A)] }, threads: { [A]: other } });
+        expect((await call({ taskIds: [A] })).structuredContent).toMatchObject({ result: 'done' });
+    });
+
+    it('ten tasks: never more than one poll per open task, and the budget holds', async () => {
+        const ids = Array.from({ length: 10 }, (_, i) => idOf(i + 10));
+        const polls: MultiRig['polls'] = {};
+        const threads: MultiRig['threads'] = {};
+        for (const [i, id] of ids.entries()) {
+            // Every round costs two seconds on the clock, charged to the first task only.
+            polls[id] = Array.from({ length: 30 }, () => open(id, i === 0 ? 2 : 0));
+            threads[id] = threadOf(runOf(id));
+        }
+        const { call, peak, polled } = multiRig({ polls, threads });
+        const out = await call({ taskIds: ids, budgetSeconds: 20 });
+        expect(out.structuredContent).toMatchObject({ result: 'timeout' });
+        expect(out.structuredContent?.tasks).toHaveLength(10);
+        expect(peak.perTask).toBe(1);
+        expect(peak.total).toBeLessThanOrEqual(10);
+        // 20 s less the headroom, in rounds of 2 s: the loop stops before the budget is spent.
+        expect(polled.length / 10).toBeLessThanOrEqual(9);
+    });
+
+    it('refuses the same id twice and more than ten ids', () => {
+        const schema = waitTask.input;
+        expect(schema.safeParse({ taskIds: [A, A] }).success).toBe(false);
+        expect(schema.safeParse({ taskIds: [] }).success).toBe(false);
+        expect(schema.safeParse({ taskIds: Array.from({ length: 11 }, (_, i) => idOf(i + 1)) }).success).toBe(false);
+        expect(schema.safeParse({ taskIds: [A, B], mode: 'any' }).success).toBe(true);
     });
 });
 

@@ -93,6 +93,15 @@ export interface BoardJobRecord {
     } | null;
     /** The questions this run's agent asked, oldest first; a list row or an older board has none. */
     questions?: readonly QuestionRecord[];
+    /** The thread's pending waits for the answers of several requests; none on a list row or an older board. */
+    waitingFor?: readonly {
+        waitId: string;
+        requestId: string;
+        answered: number;
+        expected: number;
+        mode: string;
+        deadlineAt: string;
+    }[];
 }
 
 /**

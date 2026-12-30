@@ -483,6 +483,63 @@ describe('a subtask’s source volume', () => {
         expect(writes(empty.calls)).toEqual([]);
     });
 
+    it('ends for good, naming the files, when the last confirmed read at the deadline finds no generation', async () => {
+        const claim = subtask();
+        const empty = sourceDaemon(undefined, []);
+        await expect(resolveSourceVolume({ ...empty.deps, sourceWaitMs: 150 }, claim)).rejects.toMatchObject({
+            name: 'StartupRefused',
+            startupCause: 'config',
+            message: expect.stringContaining('the files of the task it reads are gone'),
+        });
+        expect(writes(empty.calls)).toEqual([]);
+    });
+
+    it('goes on waiting when the source is absent for a while and then appears', async () => {
+        const claim = subtask();
+        const d = sourceDaemon();
+        let listed = 0;
+        const flaky = async (args: string[]) => {
+            if (args[1] === 'ls' && listed++ < 3) return { stdout: '' };
+            return d.deps.execDocker(args);
+        };
+        await resolveSourceVolume(
+            { config, execDocker: flaky, sourceWaitMs: 5000, sleep: async () => undefined },
+            claim
+        );
+        expect(claim.sourceVolume?.volume).toBe(SOURCE_NAME);
+    });
+
+    it('both looks together end within one limit, and a slow sync between them does not shorten it', async () => {
+        // A clock the test moves: the first look finds the source after 6 s of the 10 s it may take, the sync takes 100 s.
+        vi.useFakeTimers({ toFake: ['Date'] });
+        try {
+            vi.setSystemTime(0);
+            const claim = subtask();
+            const good = sourceDaemon();
+            const slowStart = async (args: string[]) => {
+                if (Date.now() < 5_000) throw new Error('daemon busy');
+                return good.deps.execDocker(args);
+            };
+            const deps = {
+                config,
+                execDocker: slowStart,
+                sourceWaitMs: 10_000,
+                sleep: async (ms: number) => void vi.setSystemTime(Date.now() + ms),
+            };
+            await resolveSourceVolume(deps, claim);
+            vi.setSystemTime(Date.now() + 100_000);
+            const second = Date.now();
+            const failing = { ...deps, execDocker: async () => Promise.reject(new Error('daemon gone')) };
+            await expect(resolveSourceVolume(failing, claim)).rejects.toBeInstanceOf(SourceWaitExpired);
+            // What is left of the one limit, not a second 10 s.
+            expect(Date.now() - second).toBeLessThan(6_000);
+            // The sync did not use it up: a source that answers at once is still found.
+            await resolveSourceVolume({ ...deps, execDocker: good.deps.execDocker }, claim);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
     it('the deadline holds while every read hangs: each read is cut at the one bound', async () => {
         const hanging = {
             config,

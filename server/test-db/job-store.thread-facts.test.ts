@@ -106,6 +106,21 @@ describe.skipIf(!enabled)('lease lookup thread facts — database', () => {
         });
     });
 
+    it('a pending wait keeps the volume', async () => {
+        const t = await task();
+        await t.succeed(t.id, t.first.leaseToken);
+        expect(await t.threadOf()).toMatchObject({ live: false });
+        await sql`
+            insert into task_wait (org_id, parent_root_job_id, parent_job_id, request_job_id, awaited, mode, deadline_at)
+            values (${ORG}, ${t.id}, ${t.id}, ${t.id}, array[gen_random_uuid()], 'all', now() + interval '7 days')`;
+        // The driver deletes the volume of an idle thread after a day, and a wait may last seven.
+        expect(await t.threadOf()).toMatchObject({ live: true });
+        await sql`
+            update task_wait set state = 'cancelled', cancel_reason = 'closed', settled_at = now()
+            where org_id = ${ORG} and parent_root_job_id = ${t.id}`;
+        expect(await t.threadOf()).toMatchObject({ live: false });
+    });
+
     it('answers a finalized attempt with a complete checkpoint as complete', async () => {
         const t = await task();
         const ref = t.refOf(t.id, t.first.claimSeq);

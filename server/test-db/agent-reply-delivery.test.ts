@@ -11,8 +11,13 @@ import { readMethods } from '../src/db/jobs/job-store-reads.js';
 import { runControlMethods } from '../src/db/jobs/job-store-run-control.js';
 import { followUpInTx, threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js';
 import { titleMethods } from '../src/db/jobs/job-store-title.js';
+import { waitMethods } from '../src/db/jobs/job-store-waits.js';
+import { registerWaitInTx } from '../src/db/task-wait-store.js';
 import { workerMethods } from '../src/db/jobs/job-store-worker.js';
 import { startOrchestrationWakes } from '../src/orchestration/wake-loop.js';
+import { createTaskWaitStore } from '../src/orchestration/wait-pass.js';
+import { createRequestResultStore } from '../src/orchestration/result-pass.js';
+import { readRequestResult } from '../src/db/request-result-store.js';
 import { createStopCascadeStore } from '../src/orchestration/stop-cascade.js';
 import { createOrchestrationWakeStore } from '../src/orchestration/wake-store.js';
 import { createIssueCommentClient, type IssueCommentClient } from '../src/github/issue-comment.js';
@@ -23,6 +28,7 @@ import { captureLogs } from '../test/helpers-log.js';
 import { startFakeGitHub, type FakeGitHub } from '../test/fake-github-comments.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
 import { insertAgent, insertInvocation } from './fixtures-agent-replies.js';
+import { craftJob } from './fixtures-jobs.js';
 import { archiveAct, linkBelow, stopFence, uncommittedStop } from './fixtures-stop.js';
 import { jobSlices } from './job-slices.js';
 import { useTestDb } from './harness.js';
@@ -34,7 +40,16 @@ vi.mock('../src/db/jobs/job-store-thread-actions.js', async (importOriginal) => 
 });
 
 const jobStoreOf = (deps: CreateJobStoreDeps) =>
-    jobSlices(deps, claimMethods, readMethods, runControlMethods, threadActionMethods, titleMethods, workerMethods);
+    jobSlices(
+        deps,
+        claimMethods,
+        readMethods,
+        runControlMethods,
+        threadActionMethods,
+        titleMethods,
+        waitMethods,
+        workerMethods
+    );
 
 /** Delivery of agent replies: the real store and comment client against a fake GitHub, on an injected clock. */
 const enabled = Boolean(process.env.DATABASE_URL);
@@ -923,6 +938,607 @@ describe.skipIf(!enabled)('orchestration wakes — database', () => {
         await wakes.deliver(1);
         expect((await wakeRows(other))[0]!.state).toBe('delivered');
         await stopping.commit();
+    });
+});
+
+describe.skipIf(!enabled)('durable waits — database', () => {
+    /** A request the coordinator `p` asked of a new task: the board counts only these. */
+    async function asked(p: string): Promise<string> {
+        const c = await create(p);
+        await sql`update job set request_parent_root_job_id = ${p} where org_id = ${ORG} and id = ${c}`;
+        return c;
+    }
+    /** Claims queued rows until `id` is running: a run that may register a wait under the claim it holds. */
+    async function running(id: string) {
+        for (;;) {
+            const claim = await jobs.claim(WORKER, 300);
+            if (!claim) throw new Error(`${id} was not claimable`);
+            if (claim.id === id) return claim;
+        }
+    }
+    const resultOf = async (id: string) =>
+        sql<{ job_id: string }[]>`select job_id from request_result where org_id = ${ORG} and request_job_id = ${id}`;
+    const pendingOf = (root: string) =>
+        sql<{ id: string; request_job_id: string }[]>`
+            select id, request_job_id from task_wait
+            where org_id = ${ORG} and parent_root_job_id = ${root} and state = 'pending' order by created_at`;
+    const waitRows = (root: string) =>
+        sql<
+            {
+                id: string;
+                state: string;
+                how: string | null;
+                cancel_reason: string | null;
+                continuation_job_id: string | null;
+                tried_at: Date | null;
+            }[]
+        >`
+            select id, state, how, cancel_reason, continuation_job_id, tried_at from task_wait
+            where org_id = ${ORG} and parent_root_job_id = ${root} order by created_at, id`;
+    const wakeStates = (root: string) =>
+        sql<{ child_job_id: string; state: string; follow_up_job_id: string | null }[]>`
+            select child_job_id, state, follow_up_job_id from orchestration_wake
+            where org_id = ${ORG} and parent_root_job_id = ${root} order by created_at, child_job_id`;
+    const followUps = async (root: string) => (await jobs.thread(root))!.filter((j) => j.id !== root);
+    const commandOf = async (id: string) =>
+        (await sql<{ command: string }[]>`select command from job where org_id = ${ORG} and id = ${id}`)[0]!.command;
+    const requestOf = async (id: string) =>
+        (
+            await sql<{ r: string | null }[]>`select request_job_id as r from job where org_id = ${ORG} and id = ${id}`
+        )[0]!.r;
+    const taskWaits = () => createTaskWaitStore({ sql, orgId: ORG, githubApp: false });
+    /** Ends a run, as a runner's verdict does: through running, so the transition guard and the triggers see it. */
+    const finish = async (id: string, status: 'succeeded' | 'failed' = 'succeeded') => {
+        await sql`update job set status = 'running' where org_id = ${ORG} and id = ${id} and status = 'queued'`;
+        await sql`update job set status = ${status}, finished_at = now() where org_id = ${ORG} and id = ${id}`;
+    };
+    /** A coordinator whose run is live: it may register waits under the claim it holds. */
+    async function coordinator() {
+        const p = await create();
+        // A request some task asked: the board writes the answer of those.
+        await sql`update job set request_parent_root_job_id = ${randomUUID()} where org_id = ${ORG} and id = ${p}`;
+        const claim = await running(p);
+        return {
+            p,
+            claim: { jobId: p, claimSeq: Number(claim.claimSeq) },
+            end: () => jobs.complete(p, claim.leaseToken, succeeded),
+        };
+    }
+    const register = (
+        co: { claim: { jobId: string; claimSeq: number } },
+        requestIds: string[],
+        mode: 'all' | 'any' = 'all'
+    ) => jobs.registerWait({ claim: co.claim, requestIds, mode, timeoutSeconds: 3600 });
+    /** A coordinator that registered a wait for two new requests and ended its run. */
+    async function waiting(mode: 'all' | 'any' = 'all') {
+        const co = await coordinator();
+        const [c1, c2] = [await asked(co.p), await asked(co.p)];
+        expect((await register(co, [c1, c2], mode)).result).toBe('waiting');
+        await co.end();
+        return { ...co, c1, c2 };
+    }
+
+    afterEach(async () => {
+        // Each case stands alone: what it left pending does not reach the passes of the next one.
+        await sql`
+            update task_wait set state = 'cancelled', cancel_reason = 'closed', settled_at = now()
+            where org_id = ${ORG} and state = 'pending'`;
+    });
+
+    it('a person’s follow-up that registers its own wait leaves the first request’s wait and answer intact', async () => {
+        const p = await create();
+        const first = await running(p);
+        const c1 = await asked(p);
+        const w1 = await jobs.registerWait({
+            claim: { jobId: p, claimSeq: Number(first.claimSeq) },
+            requestIds: [c1],
+            mode: 'all',
+            timeoutSeconds: 3600,
+        });
+        expect(w1.result).toBe('waiting');
+        await jobs.complete(p, first.leaseToken, succeeded);
+        // The run that only registered the wait is not the answer of its request.
+        expect(await resultOf(p)).toEqual([]);
+
+        const f = await jobs.createFollowUp(p, 'another thing', USER.id);
+        if (typeof f === 'string') throw new Error(f);
+        const second = await running(f.id);
+        const c2 = await asked(p);
+        const w2 = await jobs.registerWait({
+            claim: { jobId: f.id, claimSeq: Number(second.claimSeq) },
+            requestIds: [c2],
+            mode: 'all',
+            timeoutSeconds: 3600,
+        });
+        expect(w2.result).toBe('waiting');
+        await jobs.complete(f.id, second.leaseToken, succeeded);
+
+        expect(await pendingOf(p)).toEqual([
+            expect.objectContaining({ request_job_id: p }),
+            expect.objectContaining({ request_job_id: f.id }),
+        ]);
+        expect(await resultOf(p)).toEqual([]);
+        expect(await resultOf(f.id)).toEqual([]);
+    });
+
+    it('resolves when the last answer is written, with one follow-up and no wake beside it', async () => {
+        const { p, c1, c2 } = await waiting();
+        await finish(c1);
+        await taskWaits().resolve(25);
+        await wakes.deliver(25);
+        // One answer is not all: nothing started, and the answered request's wake is held.
+        expect(await followUps(p)).toEqual([]);
+        expect((await wakeStates(p)).map((w) => w.state)).toEqual(['pending']);
+
+        await finish(c2, 'failed');
+        await taskWaits().resolve(25);
+        await wakes.deliver(25);
+        const [follow] = await followUps(p);
+        expect(await followUps(p)).toHaveLength(1);
+        const command = await commandOf(follow!.id);
+        expect(command).toContain(`Request ${c1}`);
+        expect(command).toContain(`Request ${c2}`);
+        expect(command).toContain('failed');
+        expect(await requestOf(follow!.id)).toBe(p);
+        const [row] = await waitRows(p);
+        expect(row).toMatchObject({ state: 'resolved', how: 'complete', continuation_job_id: follow!.id });
+        expect(await wakeStates(p)).toEqual([
+            expect.objectContaining({ state: 'delivered', follow_up_job_id: follow!.id }),
+            expect.objectContaining({ state: 'delivered', follow_up_job_id: follow!.id }),
+        ]);
+    });
+
+    it('two replicas at once make one follow-up', async () => {
+        const { p, c1, c2 } = await waiting();
+        await finish(c1);
+        await finish(c2);
+        const tallies = await Promise.all([taskWaits().resolve(25), taskWaits().resolve(25), taskWaits().resolve(25)]);
+        expect(tallies.reduce((n, t) => n + t.resolved, 0)).toBe(1);
+        expect(await followUps(p)).toHaveLength(1);
+    });
+
+    it('two waits of one thread resolve one after the other', async () => {
+        const co = await coordinator();
+        const c1 = await asked(co.p);
+        await register(co, [c1]);
+        await co.end();
+        // A person's follow-up is a request of its own, and registers its own wait.
+        const f = await jobs.createFollowUp(co.p, 'another thing', USER.id);
+        if (typeof f === 'string') throw new Error(f);
+        const second = await running(f.id);
+        const c2 = await asked(co.p);
+        await register({ claim: { jobId: f.id, claimSeq: Number(second.claimSeq) } }, [c2]);
+        await jobs.complete(f.id, second.leaseToken, succeeded);
+        await finish(c1);
+        await finish(c2);
+
+        const first = await taskWaits().resolve(25);
+        expect(first.resolved).toBe(1);
+        const [one] = (await followUps(co.p)).filter((j) => j.id !== f.id);
+        expect(one).toBeDefined();
+        // The thread is busy with the first continuation: the second wait is tried again, not lost.
+        expect((await pendingOf(co.p)).length).toBe(1);
+        await finish(one!.id);
+        expect((await taskWaits().resolve(25)).resolved).toBe(1);
+        expect(await pendingOf(co.p)).toEqual([]);
+        expect((await followUps(co.p)).filter((j) => j.id !== f.id)).toHaveLength(2);
+    });
+
+    it('any resolves with the first, and the second answer wakes as usual', async () => {
+        const { p, c1, c2 } = await waiting('any');
+        await finish(c1);
+        await taskWaits().resolve(25);
+        const [follow] = await followUps(p);
+        expect(await commandOf(follow!.id)).toContain(`Request ${c2}: not answered yet`);
+        await finish(follow!.id);
+        await finish(c2);
+        await taskWaits().resolve(25);
+        await wakes.deliver(25);
+        const states = await wakeStates(p);
+        expect(states.find((w) => w.child_job_id === c1)).toMatchObject({ state: 'delivered' });
+        expect(states.find((w) => w.child_job_id === c2)).toMatchObject({ state: 'delivered' });
+        // The continuation of the wait, and the one wake the second answer made: exactly two.
+        expect(await followUps(p)).toHaveLength(2);
+    });
+
+    it('at the deadline it carries what is there, and a late answer wakes as usual', async () => {
+        const { p, c1, c2 } = await waiting();
+        await finish(c1);
+        await sql`update task_wait set deadline_at = clock_timestamp() - interval '1 second' where org_id = ${ORG} and parent_root_job_id = ${p}`;
+        await taskWaits().resolve(25);
+        const [follow] = await followUps(p);
+        const command = await commandOf(follow!.id);
+        expect(command).toContain('deadline');
+        expect(command).toContain(`Request ${c2}: not answered yet`);
+        expect((await waitRows(p))[0]).toMatchObject({ state: 'resolved', how: 'timeout' });
+        await finish(follow!.id);
+        await finish(c2);
+        await wakes.deliver(25);
+        const late = (await wakeStates(p)).find((w) => w.child_job_id === c2);
+        expect(late).toMatchObject({ state: 'delivered' });
+        expect(late!.follow_up_job_id).not.toBe(follow!.id);
+    });
+
+    it('after a timeout, a run in the middle of an open request is not announced as its answer', async () => {
+        const { p, c2 } = await waiting();
+        // The second request goes on after its first run ended: a later run of it is queued.
+        const later = await craftJob({ sql, org: ORG, author: USER.id }, { root: c2, status: 'queued' });
+        await sql`update job set request_job_id = ${c2} where org_id = ${ORG} and id = ${later}`;
+        await sql`update task_wait set deadline_at = clock_timestamp() - interval '1 second' where org_id = ${ORG} and parent_root_job_id = ${p}`;
+        await finish(c2);
+        await taskWaits().resolve(25);
+        const [follow] = await followUps(p);
+        await finish(follow!.id);
+        await wakes.deliver(25);
+        const woken = (await followUps(p)).filter((j) => j.id !== follow!.id);
+        expect(woken).toHaveLength(1);
+        const command = await commandOf(woken[0]!.id);
+        expect(command).toContain('its request is still open');
+        expect(command).toContain('not its answer');
+    });
+
+    it('a request the wait does not name wakes the parent meanwhile, and the wait stays', async () => {
+        const { p } = await waiting();
+        const other = await asked(p);
+        await finish(other);
+        await wakes.deliver(25);
+        const states = await wakeStates(p);
+        expect(states.find((w) => w.child_job_id === other)).toMatchObject({ state: 'delivered' });
+        expect(await pendingOf(p)).toHaveLength(1);
+        expect((await followUps(p)).length).toBe(1);
+    });
+
+    it('a cancelled wait gives its wakes back', async () => {
+        const { p, c1 } = await waiting();
+        await finish(c1);
+        await wakes.deliver(25);
+        expect(await followUps(p)).toEqual([]);
+        await sql`
+            update task_wait set state = 'cancelled', cancel_reason = 'replaced', settled_at = now()
+            where org_id = ${ORG} and parent_root_job_id = ${p}`;
+        await wakes.deliver(25);
+        expect((await wakeStates(p)).find((w) => w.child_job_id === c1)).toMatchObject({ state: 'delivered' });
+        expect(await followUps(p)).toHaveLength(1);
+    });
+
+    it('a nested coordinator that waits does not wake its parent yet, and wakes it once when it is finished', async () => {
+        const top = await create();
+        await finish(top);
+        // The nested coordinator, started by `top`, asks a request of its own, registers a wait and ends its run.
+        const q = await create(top);
+        await sql`update job set request_parent_root_job_id = ${top} where org_id = ${ORG} and id = ${q}`;
+        const qClaim = await running(q);
+        // Two levels deep: the board's default allows one.
+        const deep = jobStoreOf({ sql, orgId: ORG, orchestration: { maxDepth: 5, maxChildren: 50 } });
+        const made = await deep.create('do the work', USER.id, {
+            repo: null,
+            executor: null,
+            orchestratorRootJobId: q,
+        });
+        if (typeof made === 'string') throw new Error(made);
+        const g = made.id;
+        await sql`update job set request_parent_root_job_id = ${q} where org_id = ${ORG} and id = ${g}`;
+        expect((await register({ claim: { jobId: q, claimSeq: Number(qClaim.claimSeq) } }, [g])).result).toBe(
+            'waiting'
+        );
+        await jobs.complete(q, qClaim.leaseToken, succeeded);
+        // The run that only registered has not finished the task: no event for the person, no answer, no wake yet.
+        await wakes.deliver(25);
+        expect(await followUps(top)).toEqual([]);
+        expect(await resultOf(q)).toEqual([]);
+
+        await finish(g);
+        await taskWaits().resolve(25);
+        const [continued] = await followUps(q);
+        expect(continued).toBeDefined();
+        expect((await wakeStates(top)).map((w) => w.state)).toEqual(['dropped']);
+        await wakes.deliver(25);
+        expect(await followUps(top)).toEqual([]);
+
+        await finish(continued!.id);
+        await wakes.deliver(25);
+        const woken = await followUps(top);
+        expect(woken).toHaveLength(1);
+        expect((await resultOf(q))[0]).toMatchObject({ job_id: continued!.id });
+        expect((await wakeStates(top)).filter((w) => w.state === 'delivered')).toHaveLength(1);
+    });
+
+    it('stopped while waiting: its parent is woken once', async () => {
+        const top = await create();
+        await finish(top);
+        const q = await create(top);
+        await sql`update job set request_parent_root_job_id = ${top} where org_id = ${ORG} and id = ${q}`;
+        const qClaim = await running(q);
+        const deep = jobStoreOf({ sql, orgId: ORG, orchestration: { maxDepth: 5, maxChildren: 50 } });
+        const made = await deep.create('do the work', USER.id, {
+            repo: null,
+            executor: null,
+            orchestratorRootJobId: q,
+        });
+        if (typeof made === 'string') throw new Error(made);
+        await sql`update job set request_parent_root_job_id = ${q} where org_id = ${ORG} and id = ${made.id}`;
+        await register({ claim: { jobId: q, claimSeq: Number(qClaim.claimSeq) } }, [made.id]);
+        await jobs.complete(q, qClaim.leaseToken, succeeded);
+        await wakes.deliver(25);
+        expect(await followUps(top)).toEqual([]);
+
+        // No run changes its status: the held wake is ordinary again, and says what became of the task.
+        expect(await jobs.stop(q, null)).toEqual({ result: 'stopped' });
+        await wakes.deliver(25);
+        await wakes.deliver(25);
+        const woken = await followUps(top);
+        expect(woken).toHaveLength(1);
+        expect(await commandOf(woken[0]!.id)).toContain('stopped');
+        expect((await waitRows(q))[0]).toMatchObject({ state: 'cancelled', cancel_reason: 'stopped' });
+    });
+
+    /** A nested coordinator M below `top`: its first run registered a wait for A and B and ended; its wake to `top` is held. */
+    async function nested() {
+        const top = await create();
+        await finish(top);
+        const m = await create(top);
+        await sql`update job set request_parent_root_job_id = ${top} where org_id = ${ORG} and id = ${m}`;
+        const claim = await running(m);
+        const deep = jobStoreOf({ sql, orgId: ORG, orchestration: { maxDepth: 5, maxChildren: 50 } });
+        const child = async () => {
+            const made = await deep.create('do the work', USER.id, {
+                repo: null,
+                executor: null,
+                orchestratorRootJobId: m,
+            });
+            if (typeof made === 'string') throw new Error(made);
+            await sql`update job set request_parent_root_job_id = ${m} where org_id = ${ORG} and id = ${made.id}`;
+            return made.id;
+        };
+        const [a, b, c] = [await child(), await child(), await child()];
+        await register({ claim: { jobId: m, claimSeq: Number(claim.claimSeq) } }, [a, b]);
+        await jobs.complete(m, claim.leaseToken, succeeded);
+        // C is not named: it wakes M as run 2 of the same request, while the wait stays pending.
+        await finish(c);
+        await wakes.deliver(25);
+        const [second] = await followUps(m);
+        expect(second).toBeDefined();
+        const run2 = await running(second!.id);
+        return { top, m, a, b, second: second!.id, run2 };
+    }
+
+    it('a task above is told once when a nested coordinator’s second run replaces the wait', async () => {
+        const { top, m, a, b, second, run2 } = await nested();
+        await finish(a);
+        await finish(b);
+        // Run 1 only registered the wait: its wake no longer tells the task above anything.
+        expect((await register({ claim: { jobId: second, claimSeq: Number(run2.claimSeq) } }, [a, b])).result).toBe(
+            'satisfied'
+        );
+        await wakes.deliver(25);
+        expect(await followUps(top)).toEqual([]);
+        await jobs.complete(second, run2.leaseToken, succeeded);
+        await wakes.deliver(25);
+        expect(await followUps(top)).toHaveLength(1);
+        expect(m).toBeDefined();
+    });
+
+    it('a task above is told once when a nested coordinator is stopped while its second run runs', async () => {
+        const { top, second, run2 } = await nested();
+        expect(await jobs.stop(second, null)).toMatchObject({ result: 'requested' });
+        await wakes.deliver(25);
+        expect(await followUps(top)).toEqual([]);
+        await sql`update job set status = 'stopped', finished_at = now(), lease_token = null where org_id = ${ORG} and id = ${second}`;
+        await wakes.deliver(25);
+        await wakes.deliver(25);
+        expect(await followUps(top)).toHaveLength(1);
+        expect(run2).toBeDefined();
+    });
+
+    it('a stopped request reads stopped by every read, whichever run wrote its answer', async () => {
+        const co = await coordinator();
+        // c1 and c2 are requests of the coordinator that are not tasks below its thread, so nothing below holds the answer.
+        const loose = async () => {
+            const made = await jobs.create('do the work', USER.id, { repo: null, executor: null });
+            if (typeof made === 'string') throw new Error(made);
+            await sql`update job set request_parent_root_job_id = ${co.p} where org_id = ${ORG} and id = ${made.id}`;
+            return made.id;
+        };
+        const [c1, c2, c3] = [await loose(), await loose(), await asked(co.p)];
+        await register(co, [c1, c2]);
+        await co.end();
+        // Another request's answer wakes the coordinator: run Y of the same request, which ends without a new wait.
+        await finish(c3);
+        await wakes.deliver(25);
+        const [y] = await followUps(co.p);
+        await finish(y!.id);
+        expect(await resultOf(co.p)).toEqual([]);
+
+        expect(await jobs.stop(co.p, null)).toEqual({ result: 'stopped' });
+        await createRequestResultStore({ sql, orgId: ORG }).finalizeLeftovers(25);
+        expect((await resultOf(co.p))[0]).toMatchObject({ job_id: y!.id });
+        const read = await readRequestResult(sql, ORG, co.p);
+        expect(read).toMatchObject({ result: 'ok', answer: { status: 'stopped' } });
+        const thread = (await jobs.thread(co.p))!;
+        expect(thread.at(-1)).toMatchObject({ id: y!.id, status: 'stopped' });
+        expect(await jobs.get(y!.id)).toMatchObject({ status: 'stopped' });
+    });
+
+    it('more than twenty-five waits that are not due do not hold back one that is', async () => {
+        const co = await coordinator();
+        const open = await asked(co.p);
+        for (let i = 0; i < 26; i++) {
+            await sql`
+                insert into task_wait (org_id, parent_root_job_id, parent_job_id, request_job_id, awaited, mode, deadline_at)
+                values (${ORG}, ${co.p}, ${co.p}, ${randomUUID()}, array[${open}::uuid], 'all', now() + interval '1 day')`;
+        }
+        const due = await waiting();
+        await finish(due.c1);
+        await finish(due.c2);
+        expect((await taskWaits().resolve(25)).resolved).toBe(1);
+        expect(await followUps(due.p)).toHaveLength(1);
+        // The ones that are not due were not even tried: nothing locked, nothing marked.
+        expect(
+            await sql`select 1 from task_wait where org_id = ${ORG} and parent_root_job_id = ${co.p} and tried_at is not null`
+        ).toHaveLength(0);
+    });
+
+    it('the progress counts a removed child as answered, as the wait does', async () => {
+        const { p, c1 } = await waiting();
+        await finish(c1);
+        const progress = async () => (await jobs.thread(p))![0]!.waitingFor.map((w) => [w.answered, w.expected]);
+        expect(await progress()).toEqual([[1, 2]]);
+        // Retention removes the answered child, and its result row with it: the request still counts as answered.
+        await sql`delete from job where org_id = ${ORG} and id = ${c1}`;
+        expect(await progress()).toEqual([[1, 2]]);
+    });
+
+    it('a failed read leaves it pending', async () => {
+        const { p, c1, c2 } = await waiting();
+        await finish(c1);
+        await finish(c2);
+        const failing = new Proxy(sql, {
+            get: (target, key, receiver) =>
+                key === 'begin'
+                    ? (work: (tx: never) => Promise<unknown>) =>
+                          target.begin((tx) =>
+                              work(
+                                  new Proxy(tx, {
+                                      apply: (fn, self, args: unknown[]) => {
+                                          const text = (args[0] as readonly string[] | undefined)?.join?.('?') ?? '';
+                                          return text.includes('join request_result q')
+                                              ? Promise.reject(new Error('the read failed'))
+                                              : Reflect.apply(fn, self, args);
+                                      },
+                                  }) as never
+                              )
+                          )
+                    : Reflect.get(target, key, receiver),
+        }) as typeof sql;
+        await expect(createTaskWaitStore({ sql: failing, orgId: ORG, githubApp: false }).resolve(25)).rejects.toThrow(
+            'the read failed'
+        );
+        expect(await followUps(p)).toEqual([]);
+        expect(await pendingOf(p)).toHaveLength(1);
+        await taskWaits().resolve(25);
+        expect(await followUps(p)).toHaveLength(1);
+    });
+
+    it('a parent that still runs, or is asked to stop, is tried again', async () => {
+        const { p, c1, c2 } = await waiting();
+        const f = await jobs.createFollowUp(p, 'meanwhile', USER.id);
+        if (typeof f === 'string') throw new Error(f);
+        const mine = await running(f.id);
+        await finish(c1);
+        await finish(c2);
+        await taskWaits().resolve(25);
+        expect(await pendingOf(p)).toHaveLength(1);
+        expect((await followUps(p)).filter((j) => j.id !== f.id)).toEqual([]);
+
+        // Asked to stop and not ended yet: it waits for the run to end, and is not covered by anything.
+        await sql`update job set cancel_requested_at = now() where org_id = ${ORG} and id = ${f.id}`;
+        await taskWaits().resolve(25);
+        expect(await pendingOf(p)).toHaveLength(1);
+        await jobs.complete(f.id, mine.leaseToken, succeeded);
+        await taskWaits().resolve(25);
+        expect(await pendingOf(p)).toEqual([]);
+        expect((await followUps(p)).filter((j) => j.id !== f.id)).toHaveLength(1);
+        expect((await waitRows(p))[0]!.tried_at).not.toBeNull();
+    });
+
+    it('a person’s follow-up while the thread waits: the continuation still answers the request that registered the wait', async () => {
+        const { p, c1, c2 } = await waiting();
+        const f = await jobs.createFollowUp(p, 'meanwhile', USER.id);
+        if (typeof f === 'string') throw new Error(f);
+        await finish(f.id);
+        // The person's request is its own; nobody asked for an answer to it. The waiting request has none yet.
+        expect(await resultOf(f.id)).toEqual([]);
+        expect(await resultOf(p)).toEqual([]);
+
+        await finish(c1);
+        await finish(c2);
+        await taskWaits().resolve(25);
+        const [continued] = (await followUps(p)).filter((j) => j.id !== f.id);
+        expect(await requestOf(continued!.id)).toBe(p);
+        await finish(continued!.id);
+        expect((await resultOf(p))[0]).toMatchObject({ job_id: continued!.id });
+    });
+
+    it('a crash before the commit leaves the wait pending and one follow-up in the end', async () => {
+        const { p, c1, c2 } = await waiting();
+        await finish(c1);
+        await finish(c2);
+        await sql.unsafe(`create or replace function wait_crash() returns trigger language plpgsql as $$
+            begin raise exception 'crash' using errcode = 'XX000'; end; $$`);
+        await sql.unsafe(
+            `create trigger wait_crash before update on task_wait for each row when (new.state = 'resolved' and new.parent_root_job_id = '${p}'::uuid) execute function wait_crash()`
+        );
+        try {
+            await expect(taskWaits().resolve(25)).rejects.toThrow('crash');
+        } finally {
+            await sql`drop trigger wait_crash on task_wait`;
+        }
+        // The follow-up was rolled back with the wait.
+        expect(await followUps(p)).toEqual([]);
+        expect(await pendingOf(p)).toHaveLength(1);
+        await taskWaits().resolve(25);
+        expect(await followUps(p)).toHaveLength(1);
+    });
+
+    it('an answer that commits while the wait is being registered resolves it', async () => {
+        const co = await coordinator();
+        const [c1, c2] = [await asked(co.p), await asked(co.p)];
+        await finish(c1);
+        // The registration has read its answers (c2 is open) and not committed when c2 is answered and commits.
+        const registered = await sql.begin(async (tx) => {
+            const result = await registerWaitInTx(tx, {
+                orgId: ORG,
+                claim: co.claim,
+                requestIds: [c1, c2],
+                mode: 'all',
+                timeoutSeconds: 3600,
+            });
+            await finish(c2);
+            return result;
+        });
+        expect(registered.result).toBe('waiting');
+        await co.end();
+        expect(await followUps(co.p)).toEqual([]);
+        // The next pass reads the recorded results, whenever they were written, and resolves it once.
+        await taskWaits().resolve(25);
+        expect(await followUps(co.p)).toHaveLength(1);
+        expect((await waitRows(co.p))[0]).toMatchObject({ state: 'resolved', how: 'complete' });
+    });
+
+    it('a finished thread’s wait is cancelled although nothing was answered', async () => {
+        const { p } = await waiting();
+        await sql`update job set done_at = now() where org_id = ${ORG} and root_job_id = ${p}`;
+        await taskWaits().resolve(25);
+        expect((await waitRows(p))[0]).toMatchObject({ state: 'cancelled', cancel_reason: 'closed' });
+        expect(await followUps(p)).toEqual([]);
+    });
+
+    it('thirty waits that always throw do not hold back the next one', async () => {
+        const bad: string[] = [];
+        for (let i = 0; i < 30; i++) {
+            const w = await waiting();
+            await finish(w.c1);
+            await finish(w.c2);
+            bad.push(w.p);
+        }
+        // The newest wait: behind the thirty in every order but the least recently tried.
+        const good = await waiting();
+        await finish(good.c1);
+        await finish(good.c2);
+        await sql.unsafe(`create or replace function wait_poison() returns trigger language plpgsql as $$
+            begin raise exception 'poison' using errcode = 'XX000'; end; $$`);
+        await sql.unsafe(
+            `create trigger wait_poison before insert on job for each row when (new.command like 'Factory: your wait%' and new.root_job_id <> '${good.p}'::uuid) execute function wait_poison()`
+        );
+        try {
+            // The first pass spends its places on the waits that throw, and marks each one tried first.
+            await expect(taskWaits().resolve(25)).rejects.toThrow('poison');
+            await expect(taskWaits().resolve(25)).rejects.toThrow('poison');
+            expect(await followUps(good.p)).toHaveLength(1);
+        } finally {
+            await sql`drop trigger wait_poison on job`;
+        }
+        expect(bad).toHaveLength(30);
     });
 });
 

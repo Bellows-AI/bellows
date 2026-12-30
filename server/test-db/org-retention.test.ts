@@ -195,6 +195,22 @@ describe.skipIf(!enabled)('what never expires', () => {
         }
     });
 
+    it('a waiting thread does not expire', async () => {
+        await settle(org, 7);
+        const waiting = await thread(org, 30 * DAY);
+        await db.sql`
+            insert into task_wait (org_id, parent_root_job_id, parent_job_id, request_job_id, awaited, mode, deadline_at)
+            values (${org}, ${waiting}, ${waiting}, ${waiting}, array[gen_random_uuid()], 'all', now() + interval '7 days')`;
+        await pass();
+        expect(await present(waiting)).toBe(true);
+
+        await db.sql`
+            update task_wait set state = 'cancelled', cancel_reason = 'closed', settled_at = now()
+            where org_id = ${org} and parent_root_job_id = ${waiting}`;
+        await pass();
+        expect(await present(waiting)).toBe(false);
+    });
+
     it('keeps an archived thread past the window, and deletes it once unarchived', async () => {
         await settle(org, 7);
         const archived = await thread(org, 30 * DAY);

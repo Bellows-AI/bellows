@@ -247,6 +247,9 @@
 │   /api/workflow-blocks (HEAD)
 │   • (onRequest) ["anonymous()"]
 │   • (onSend) ["anonymous()","headRouteOnSendHandler()"]
+├── /api/waits (POST)
+│   • (onRequest) ["anonymous()"]
+│   • (onSend) ["anonymous()"]
 ├── /api/jobs (POST, GET)
 │   • (onRequest) ["anonymous()"]
 │   • (onSend) ["anonymous()"]

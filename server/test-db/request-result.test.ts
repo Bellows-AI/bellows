@@ -4,7 +4,7 @@ import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
 import { createRequestResultStore } from '../src/orchestration/result-pass.js';
 import { resultMethods } from '../src/db/jobs/job-store-results.js';
 import { CallerClaimError } from '../src/db/jobs/caller-claim.js';
-import { ResultRefusedError } from '../src/db/request-result-store.js';
+import { readRequestResult, ResultRefusedError } from '../src/db/request-result-store.js';
 import { runControlMethods } from '../src/db/jobs/job-store-run-control.js';
 import { workerMethods } from '../src/db/jobs/job-store-worker.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
@@ -234,6 +234,78 @@ describe.skipIf(!process.env.DATABASE_URL)('the final result of a request — da
         await db.sql`delete from job where org_id = ${ORG} and id = ${id}`;
         expect(await resultsOf(id)).toEqual([]);
         expect(await db.sql`select 1 from result_submission where org_id = ${ORG} and job_id = ${id}`).toHaveLength(0);
+    });
+
+    describe('a request that waits for others (210)', () => {
+        const pass = () => createRequestResultStore({ sql: db.sql, orgId: ORG });
+        /** A pending wait of `id`'s request, registered by its run, for requests that do not exist yet. */
+        const waitOf = async (id: string) => {
+            const [row] = await db.sql<{ id: string }[]>`
+                insert into task_wait (org_id, parent_root_job_id, parent_job_id, request_job_id, awaited, mode, deadline_at)
+                select org_id, root_job_id, id, coalesce(request_job_id, id), array[gen_random_uuid()], 'all',
+                       now() + interval '1 hour'
+                from job where org_id = ${ORG} and id = ${id}
+                returning id`;
+            return row!.id;
+        };
+        const end = (wait: string, state: 'resolved' | 'cancelled') =>
+            state === 'resolved'
+                ? db.sql`
+                    update task_wait set state = 'resolved', how = 'complete', settled_at = now()
+                    where org_id = ${ORG} and id = ${wait}`
+                : db.sql`
+                    update task_wait set state = 'cancelled', cancel_reason = 'stopped', settled_at = now()
+                    where org_id = ${ORG} and id = ${wait}`;
+
+        it('a request that waits is not over, and is answered by the run after the wait', async () => {
+            const first = await request();
+            const wait = await waitOf(first);
+            await settle(first, 'succeeded');
+            expect(await resultsOf(first)).toEqual([]);
+
+            const next = await continuing(first, { status: 'queued' });
+            await end(wait, 'resolved');
+            await settle(next, 'succeeded');
+            expect(await resultsOf(first)).toMatchObject([{ job_id: next, status: 'succeeded' }]);
+        });
+
+        it('a cancelled wait lets the pass finish the request', async () => {
+            const first = await request();
+            const wait = await waitOf(first);
+            await settle(first, 'succeeded');
+            expect(await pass().finalizeLeftovers(10)).toEqual({ written: 0, failed: 0 });
+            expect(await resultsOf(first)).toEqual([]);
+
+            await end(wait, 'cancelled');
+            expect(await pass().finalizeLeftovers(10)).toEqual({ written: 1, failed: 0 });
+            expect(await resultsOf(first)).toMatchObject([{ job_id: first, state: 'none' }]);
+        });
+
+        it('a request stopped while it waited reads as stopped', async () => {
+            const first = await request();
+            const wait = await waitOf(first);
+            await settle(first, 'succeeded');
+            await end(wait, 'cancelled');
+            expect(await pass().finalizeLeftovers(10)).toEqual({ written: 1, failed: 0 });
+
+            // No run changed its status: the row says what the last run did, the read says what became of the request.
+            expect(await resultsOf(first)).toMatchObject([{ status: 'succeeded' }]);
+            const read = await readRequestResult(db.sql, ORG, first);
+            expect(read).toMatchObject({ result: 'ok', answer: { state: 'none', status: 'stopped' } });
+        });
+
+        it('another request of the thread is answered meanwhile, when nothing below the thread is unfinished', async () => {
+            const first = await request();
+            await waitOf(first);
+            await settle(first, 'succeeded');
+            const second = await craft({ status: 'running', lease: 'live', root: first });
+            await db.sql`
+                update job set request_parent_root_job_id = ${randomUUID()}
+                where org_id = ${ORG} and id = ${second}`;
+            await settle(second, 'succeeded');
+            expect(await resultsOf(second)).toMatchObject([{ job_id: second }]);
+            expect(await resultsOf(first)).toEqual([]);
+        });
     });
 
     describe('nothing requires an answer', () => {

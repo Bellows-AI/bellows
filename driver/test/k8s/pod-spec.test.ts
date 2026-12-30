@@ -157,7 +157,7 @@ describe('the runner job spec', () => {
             '--add-dir',
             '.',
             '--mcp-config',
-            '{"mcpServers":{"bellows":{"type":"http","url":"http://127.0.0.1:18788/bellows/mcp"}}}',
+            '{"mcpServers":{"bellows":{"type":"http","url":"http://127.0.0.1:18788/bellows/mcp","headers":{"x-bellows-relay-key":"${BELLOWS_RELAY_KEY}"}}}}',
             '--permission-mode',
             'auto',
             '--append-system-prompt',

@@ -216,6 +216,9 @@ const ROUTE_TABLE: readonly (readonly [string, string])[] = [
     // Published artifact versions: a person's read of any version, and a task's own through its principal.
     ['/api/artifact-versions', 'user'],
     ['/api/results', 'user'],
+    // A coordinator registers a wait for several requests under its own claim; a person has no run to wait from, and the
+    // route refuses one. No worker route: the runner never waits on the board, its task does, through its principal.
+    ['/api/waits', 'user'],
     ['/api/requests/:id/result', 'user'],
     ['/api/artifact-versions/:id', 'user'],
     ['/api/jobs/:id', 'user'],

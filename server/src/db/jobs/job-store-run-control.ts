@@ -18,6 +18,8 @@ import type { JobStore } from './job-store-types.js';
 import type { JobStoreContext } from './job-store-context.js';
 import { recordLaunchOutcome } from './job-store-provenance.js';
 import { createTally, type InterruptionCause } from './job-store-outcome-tally.js';
+import { cancelWaitsInTx, hasPendingWait } from '../task-wait-store.js';
+import { terminalFragment } from './job-store-sql-fragments.js';
 
 /**
  * The stop fence of a thread root (`task_stop`, 200): a later stop of the same root moves it forward and reopens its
@@ -57,6 +59,52 @@ export function stopBelowJob(ctx: JobStoreContext, id: string, stoppedBy: string
     return stopRun(ctx, id, stoppedBy, { callerClaim: undefined, below: true });
 }
 
+type StoppedRow = { id: string; status: JobStatus; cancel_requested_at: Date | null; root_job_id: string };
+
+/**
+ * What a stop does to the durable waits (210), in the transaction that stops. A run the stop changed ends the waits of its
+ * thread, whether it settled now or was only asked to stop (a live lease parks later, and nothing may start after it
+ * parks), and a stop that is not below another writes the fence. A stop that changed no row may still reach a coordinator
+ * that only waits (`stopWaitingThread`), whose pseudo-row it answers.
+ */
+async function endWaitsOfStop(
+    tx: TransactionSql,
+    input: { orgId: string; id: string; stoppedBy: string | null; below: boolean; stopped: StoppedRow | undefined }
+): Promise<StoppedRow | null> {
+    const { orgId, id, stoppedBy, below, stopped } = input;
+    if (stopped) {
+        await cancelWaitsInTx(tx, { orgId, rootId: stopped.root_job_id, reason: 'stopped' });
+        // The fence is written under the locks above, in the transaction that stops the run, and only when it did.
+        if (!below) await recordStopFence(tx, { orgId, rootJobId: stopped.root_job_id, stoppedBy });
+        return null;
+    }
+    return below ? null : stopWaitingThread(tx, { orgId, id, stoppedBy });
+}
+
+/**
+ * A coordinator whose runs have all ended and that has a pending wait is waiting, not finished: a Stop on it cancels the
+ * waits, writes the stop fence as for a running one (the cascade then reaches the tasks below) and answers `stopped`.
+ * Without it nobody could stop the tree, since a stop of a finished task is a conflict. Only when no run of the thread is
+ * unfinished, and read after `commitStagedForStop`, which may just have ended a run that registered a wait.
+ */
+async function stopWaitingThread(
+    tx: TransactionSql,
+    { orgId, id, stoppedBy }: { orgId: string; id: string; stoppedBy: string | null }
+): Promise<{ id: string; status: JobStatus; cancel_requested_at: Date | null; root_job_id: string } | null> {
+    const [named] = await tx<{ root_job_id: string; status: JobStatus; unfinished: boolean }[]>`
+        select j.root_job_id, j.status, exists (
+            select 1 from job m
+            where m.org_id = j.org_id and m.root_job_id = j.root_job_id and not ${terminalFragment(tx, 'm.status')}
+        ) as unfinished
+        from job j where j.org_id = ${orgId} and j.id = ${id}
+    `;
+    if (!named || typeof named.unfinished !== 'boolean' || named.unfinished) return null;
+    if (!(await hasPendingWait(tx, orgId, named.root_job_id))) return null;
+    await cancelWaitsInTx(tx, { orgId, rootId: named.root_job_id, reason: 'stopped' });
+    await recordStopFence(tx, { orgId, rootJobId: named.root_job_id, stoppedBy });
+    return { id, status: named.status, cancel_requested_at: null, root_job_id: named.root_job_id };
+}
+
 async function stopRun(
     ctx: JobStoreContext,
     id: string,
@@ -94,8 +142,8 @@ async function stopRun(
         // transaction that stops, with the thread's root held: a follow-up that lands after the commit opens a wait
         // of its own, which a cancel made after the commit would take with it.
         if (stopped[0] && settledNow && prs) await prs.cancelWaitsForRoot(stopped[0].root_job_id, 'task stopped', tx);
-        // The fence is written under the locks above, in the transaction that stops the run, and only when it did.
-        if (stopped[0] && !below) await recordStopFence(tx, { orgId, rootJobId: stopped[0].root_job_id, stoppedBy });
+        const waiting = await endWaitsOfStop(tx, { orgId, id, stoppedBy, below, stopped: stopped[0] });
+        if (waiting) return { rows: [waiting], tally };
         return { rows: stopped, tally };
     });
     tally.report(ctx.metrics);

@@ -3,7 +3,7 @@
 /**
  * The model relay (docs/gateway-model.md): the loopback endpoint an OpenCode config names for every provider whose key the
  * platform holds (`http://127.0.0.1:18788/openai/<provider id>`). It forwards each call to the credential gateway
- * with the attempt's gateway token and holds no key. A takeover gives the attempt a new token, so the pair is asked
+ * with the attempt's gateway token and holds no key. Every call must carry the run's key (`x-bellows-relay-key`, the entrypoint's `BELLOWS_RELAY_KEY`), which is never forwarded: a process that shares this loopback without it is refused. A takeover gives the attempt a new token, so the pair is asked
  * of the supervisor on every request (`gateway-client.cjs`) and never kept. Only `/openai/...` and `/bellows/...` (the
  * board's MCP for a repository-free task) are served; the gateway chooses the credential from the path, and the
  * client's own credential headers never cross.
@@ -12,12 +12,17 @@
  */
 const http = require('node:http');
 const https = require('node:https');
+const { timingSafeEqual } = require('node:crypto');
 const { currentGateway } = require('./gateway-client.cjs');
 const { TOKEN_HEADER, climbs, forwardedHeaders } = require('./forward-rules.cjs');
 
 /** `MODEL_RELAY_PORT` of core/src/gateway-model-route.ts; driver/test/model-relay.test.ts pins the two together. */
 const PORT = 18788;
 const HOST = '127.0.0.1';
+/** The per-container key every call must carry (docs/gateway-security.md); `driver/src/master-prompt.ts` names the same two, a test pins them. */
+const KEY_HEADER = 'x-bellows-relay-key';
+const KEY_ENV = 'BELLOWS_RELAY_KEY';
+const HTTP_FORBIDDEN = 403;
 const PREFIXES = ['/openai/', '/bellows/'];
 const HTTP_NOT_FOUND = 404;
 const HTTP_BAD_GATEWAY = 502;
@@ -48,8 +53,16 @@ function filtered(headers, dropped) {
     return out;
 }
 
-/** The request handler over a pair source (`currentGateway` in the image, a stub in the tests). */
-function relayHandler(getGateway, headersTimeoutMs) {
+/** Whether the request carries the key: constant time, and never true when no key is configured. */
+function keyMatches(configured, presented) {
+    if (typeof configured !== 'string' || configured === '' || typeof presented !== 'string') return false;
+    const want = Buffer.from(configured);
+    const got = Buffer.from(presented);
+    return want.length === got.length && timingSafeEqual(want, got);
+}
+
+/** The request handler over a pair source (`currentGateway` in the image, a stub in the tests) and the run's key. */
+function relayHandler(getGateway, headersTimeoutMs, key) {
     return async (req, res) => {
         if (!PREFIXES.some((prefix) => (req.url ?? '').startsWith(prefix))) {
             fail(res, HTTP_NOT_FOUND, 'not_found', 'This model route does not exist.');
@@ -57,6 +70,12 @@ function relayHandler(getGateway, headersTimeoutMs) {
         }
         if (climbs(req.url)) {
             fail(res, HTTP_BAD_REQUEST, 'invalid_request', 'This model route is not valid.');
+            return;
+        }
+        // Before the gateway is asked and before any upstream is opened: another process on this loopback, a declared
+        // reviewer above all, holds no key and speaks for nobody.
+        if (!keyMatches(key, req.headers[KEY_HEADER])) {
+            fail(res, HTTP_FORBIDDEN, 'forbidden', 'This relay call carries no valid key.');
             return;
         }
         // Registered before the first await: a client that leaves while the pair is being read must stop the call.
@@ -87,7 +106,8 @@ function relayHandler(getGateway, headersTimeoutMs) {
             unavailable(res);
             return;
         }
-        const headers = { ...forwardedHeaders(req.headers), [TOKEN_HEADER]: pair.token };
+        const { [KEY_HEADER]: _key, ...clientHeaders } = forwardedHeaders(req.headers);
+        const headers = { ...clientHeaders, [TOKEN_HEADER]: pair.token };
         const client = target.protocol === 'https:' ? https : http;
         upstream = client.request(target, { method: req.method, headers }, (answer) => {
             clearTimeout(timer);
@@ -103,8 +123,8 @@ function relayHandler(getGateway, headersTimeoutMs) {
     };
 }
 
-const createRelay = (getGateway = currentGateway, headersTimeoutMs = HEADERS_TIMEOUT_MS) =>
-    http.createServer(relayHandler(getGateway, headersTimeoutMs));
+const createRelay = (getGateway = currentGateway, headersTimeoutMs = HEADERS_TIMEOUT_MS, key = process.env[KEY_ENV]) =>
+    http.createServer(relayHandler(getGateway, headersTimeoutMs, key));
 
 if (require.main === module) {
     const server = createRelay();
@@ -116,4 +136,4 @@ if (require.main === module) {
     server.listen(PORT, HOST);
 }
 
-module.exports = { createRelay, PORT };
+module.exports = { createRelay, PORT, KEY_HEADER, KEY_ENV };

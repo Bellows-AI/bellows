@@ -147,6 +147,28 @@ describe.skipIf(!enabled)('listTasks', () => {
         expect(review.page.items[0]!.waitingSince).not.toBeNull();
     });
 
+    it('a waiting task is listed as running', async () => {
+        const root = await craft({ status: 'succeeded', command: 'waits for others', finishedMinutesAgo: 10 });
+        const waitFor = () =>
+            sql`
+                insert into task_wait (org_id, parent_root_job_id, parent_job_id, request_job_id, awaited, mode, deadline_at)
+                values (${ORG}, ${root}, ${root}, ${root}, array[${randomUUID()}::uuid], 'all', now() + interval '1 hour')`;
+        const counts = async () =>
+            (await store.listTasks({ state: 'attention', sort: 'newest', limit: 30 })).navigation.counts;
+        expect(await counts()).toEqual({ running: 0, review: 1, past: 0, archived: 0 });
+
+        await waitFor();
+        // The head is finished, but the task has not finished: it is running, whatever its last run says.
+        expect(await counts()).toEqual({ running: 1, review: 0, past: 0, archived: 0 });
+        const running = await store.listTasks({ state: 'running', sort: 'newest', limit: 30 });
+        expect(running.page.items[0]).toMatchObject({ id: root, status: 'succeeded' });
+
+        await sql`
+            update task_wait set state = 'cancelled', cancel_reason = 'stopped', settled_at = now()
+            where org_id = ${ORG} and parent_root_job_id = ${root}`;
+        expect(await counts()).toEqual({ running: 0, review: 1, past: 0, archived: 0 });
+    });
+
     it('buckets an open wait as past once the task is done, never running', async () => {
         const root = await craft({ status: 'queued', createdMinutesAgo: 30, doneMinutesAgo: 5 });
         await enterWait(root, { activeMinutesAgo: 10 });

@@ -10,8 +10,10 @@ import { REPO_ROOT as ROOT } from './fixtures/repo-files.js';
 type Pair = { url: string; token: string } | null;
 type GetGateway = () => Promise<Pair>;
 const relayModule = createRequire(import.meta.url)(join(ROOT, 'docker/executor-common/model-relay.cjs')) as {
-    createRelay: (getGateway: GetGateway, headersTimeoutMs?: number) => Server;
+    createRelay: (getGateway: GetGateway, headersTimeoutMs?: number, key?: string) => Server;
     PORT: number;
+    KEY_HEADER: string;
+    KEY_ENV: string;
 };
 
 type Seen = { method: string | undefined; url: string | undefined; headers: IncomingHttpHeaders; body: string };
@@ -63,15 +65,18 @@ const okHandler = (_req: unknown, res: import('node:http').ServerResponse): void
     res.end('{}');
 };
 
-async function startRelay(getGateway: GetGateway, headersTimeoutMs?: number): Promise<string> {
-    return listen(relayModule.createRelay(getGateway, headersTimeoutMs));
+const RELAY_KEY = 'k-0123456789abcdef';
+const keyed = { [relayModule.KEY_HEADER]: RELAY_KEY };
+
+async function startRelay(getGateway: GetGateway, headersTimeoutMs?: number, key: string = RELAY_KEY): Promise<string> {
+    return listen(relayModule.createRelay(getGateway, headersTimeoutMs, key));
 }
 
 /** A request whose path reaches the relay unnormalised, which `request(url)` would not allow. */
 function sendRaw(origin: string, path: string): Promise<Reply> {
     const { port } = new URL(origin);
     return new Promise((resolve, reject) => {
-        const req = request({ host: '127.0.0.1', port, path, method: 'GET' }, (res) => {
+        const req = request({ host: '127.0.0.1', port, path, method: 'GET', headers: keyed }, (res) => {
             const chunks: Buffer[] = [];
             res.on('data', (chunk: Buffer) => chunks.push(chunk));
             res.on('end', () =>
@@ -92,7 +97,7 @@ function send(
     return new Promise((resolve, reject) => {
         const req = request(
             `${origin}${path}`,
-            { method: options.method ?? 'GET', headers: options.headers },
+            { method: options.method ?? 'GET', headers: { ...keyed, ...options.headers } },
             (res) => {
                 const chunks: Buffer[] = [];
                 res.on('data', (chunk: Buffer) => chunks.push(chunk));
@@ -110,6 +115,7 @@ function send(
     });
 }
 
+const FORBIDDEN = '{"error":{"message":"This relay call carries no valid key.","type":"forbidden"}}';
 const UNAVAILABLE = '{"error":{"message":"The gateway cannot be reached now.","type":"gateway_unavailable"}}';
 
 describe('model relay', () => {
@@ -146,6 +152,37 @@ describe('model relay', () => {
         expect(call?.url).toBe('/bellows/mcp');
         expect(call?.headers['x-factory-gateway-token']).toBe('gwt_A');
         expect(call?.headers.authorization).toBeUndefined();
+    });
+
+    it('refuses /bellows/ and /openai/ without the key, with a wrong one and with none configured; the gateway is not called', async () => {
+        const stub = await startStub(okHandler);
+        const pair = async () => ({ url: stub.origin, token: 'gwt_A' });
+        const relay = await startRelay(pair);
+        const unconfigured = await startRelay(pair, undefined, '');
+        for (const path of ['/bellows/mcp', '/openai/anthropic/messages']) {
+            const absent = await send(relay, path, { headers: { [relayModule.KEY_HEADER]: '' } });
+            const wrong = await send(relay, path, { headers: { [relayModule.KEY_HEADER]: `${RELAY_KEY}x` } });
+            const short = await send(relay, path, { headers: { [relayModule.KEY_HEADER]: 'k' } });
+            const noneSet = await send(unconfigured, path, { headers: { [relayModule.KEY_HEADER]: '' } });
+            for (const reply of [absent, wrong, short, noneSet]) {
+                expect(reply.status).toBe(403);
+                expect(reply.body).toBe(FORBIDDEN);
+            }
+        }
+        expect(stub.seen).toEqual([]);
+    });
+
+    it('does not forward the key', async () => {
+        const stub = await startStub(okHandler);
+        const relay = await startRelay(async () => ({ url: stub.origin, token: 'gwt_A' }));
+        for (const path of ['/bellows/mcp', '/openai/x/a']) await send(relay, path);
+        expect(stub.seen).toHaveLength(2);
+        for (const call of stub.seen) expect(call.headers[relayModule.KEY_HEADER]).toBeUndefined();
+    });
+
+    it('names the header and the variable the driver configures', () => {
+        expect(relayModule.KEY_HEADER).toBe('x-bellows-relay-key');
+        expect(relayModule.KEY_ENV).toBe('BELLOWS_RELAY_KEY');
     });
 
     it('reads the pair again for each request, so a takeover token is used at once', async () => {
@@ -185,7 +222,7 @@ describe('model relay', () => {
         });
         const relay = await startRelay(async () => ({ url: stub.origin, token: 'gwt_A' }));
         const firstChunkBeforeEnd = await new Promise<boolean>((resolve, reject) => {
-            const req = request(`${relay}/openai/x/stream`, (res) => {
+            const req = request(`${relay}/openai/x/stream`, { headers: keyed }, (res) => {
                 let ended = false;
                 res.on('end', () => {
                     ended = true;
@@ -205,7 +242,7 @@ describe('model relay', () => {
         });
         const relay = await startRelay(async () => ({ url: stub.origin, token: 'gwt_A' }));
         await new Promise<void>((resolve, reject) => {
-            const req = request(`${relay}/openai/x/stream`, (res) => {
+            const req = request(`${relay}/openai/x/stream`, { headers: keyed }, (res) => {
                 res.once('data', () => {
                     req.destroy();
                     resolve();
@@ -282,7 +319,7 @@ describe('model relay', () => {
         });
         const relay = await startRelay(() => held);
         await new Promise<void>((resolve) => {
-            const req = request(`${relay}/openai/x/a`);
+            const req = request(`${relay}/openai/x/a`, { headers: keyed });
             req.on('error', () => undefined);
             req.end();
             setTimeout(() => {

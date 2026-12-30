@@ -19,7 +19,7 @@ import * as grants from '../artifact-grant-store.js';
 import { exists, hasRunningMember, workspacePathFor } from './job-store-rows.js';
 import { stopJob } from './job-store-run-control.js';
 import * as archive from './job-store-archive.js';
-import { holdSubtaskSource } from './job-store-source.js';
+import { holdSubtaskSource, retryForPerson } from './job-store-source.js';
 import { queueReclaimIfThreadDone, reclaimSourceIfFree } from './job-store-reclaim-queue.js';
 import { recordCreateDecisionInTx, recordFollowUpDecisionInTx } from './job-store-skill-pin.js';
 import { threadRefusalOf } from './job-store-thread-refusal.js';
@@ -227,6 +227,12 @@ export interface FollowUpRowInput {
     orchestration?: OrchestrationLimits | undefined;
     /** The board continues the parent's request (an orchestration wake) instead of starting a new one. */
     continuation?: boolean | undefined;
+    /**
+     * With `continuation`: the run whose request and asker the new run continues, when that is not the parent (the
+     * newest run). A person's follow-up made meanwhile is another request, and the one that waits must go on.
+     * The session still comes from the parent.
+     */
+    continuesRunId?: string | undefined;
 }
 
 /**
@@ -240,7 +246,7 @@ export type FollowUpRowResult = CreatedRef | 'missing' | 'task_done' | 'task_arc
 
 export async function createFollowUpRow(sql: Sql, input: FollowUpRowInput): Promise<FollowUpRowResult> {
     const { orgId, parentId, callerClaim: claim } = input;
-    return onTarget(sql, { orgId, id: parentId, claim }, (tx) => followUpInTx(tx, input));
+    return retryForPerson(claim, () => onTarget(sql, { orgId, id: parentId, claim }, (tx) => followUpInTx(tx, input)));
 }
 
 /**
@@ -360,7 +366,7 @@ export async function followUpInTx(tx: TransactionSql, input: FollowUpRowInput):
     const admitted = await admitThreadInsert(tx, { orgId, parentId, createdBy, admin, idem });
     if ('answer' in admitted) return admitted.answer;
     const { rootJobId } = admitted;
-    await holdSubtaskSource(tx, orgId, rootJobId, { wait: input.callerClaim === undefined });
+    await holdSubtaskSource(tx, orgId, rootJobId);
     await refuseOverBudget(tx, orgId, askedBy, input.orchestration);
     const fallback = await defaultOfExecutorlessJob(tx, orgId, { id: parentId }, createdBy);
     const rows = await tx<{ id: string }[]>`
@@ -373,7 +379,12 @@ export async function followUpInTx(tx: TransactionSql, input: FollowUpRowInput):
                            where r.org_id = ${orgId} and r.id = job.root_job_id
                              and (job.created_at, job.id) < (replaced.created_at, replaced.id)
                        ) then null else session_id end as session_id, workflow_name, mode, agent_id, agent_snapshot,
-                       asked_by_job_id, ${requestIdFragment(tx, 'job')} as request_id
+                       case when ${input.continuesRunId ?? null}::uuid is null then asked_by_job_id
+                            else (select c.asked_by_job_id from job c
+                                  where c.org_id = ${orgId} and c.id = ${input.continuesRunId ?? null}::uuid) end as asked_by_job_id,
+                       case when ${input.continuesRunId ?? null}::uuid is null then ${requestIdFragment(tx, 'job')}
+                            else (select ${requestIdFragment(tx, 'c')} from job c
+                                  where c.org_id = ${orgId} and c.id = ${input.continuesRunId ?? null}::uuid) end as request_id
                 from job
                 where org_id = ${orgId} and id = ${parentId}
                   and ${terminalFragment(tx)}
@@ -480,7 +491,7 @@ async function replayedFor(
  */
 export async function createRetryRow(sql: Sql, input: RetryRowInput): Promise<RetryRowResult> {
     const { orgId, id, callerClaim: claim } = input;
-    return onTarget(sql, { orgId, id, claim }, (tx) => retryInTx(tx, input));
+    return retryForPerson(claim, () => onTarget(sql, { orgId, id, claim }, (tx) => retryInTx(tx, input)));
 }
 
 /** A retry takes of a follow-up's input what they share (same meaning), the task it re-runs and the admin verdict. */
@@ -500,7 +511,7 @@ async function retryInTx(tx: TransactionSql, input: RetryRowInput): Promise<Retr
     const admin = adminActs(createdBy, input.admin);
     const admitted = await admitThreadInsert(tx, { orgId, parentId: id, createdBy, admin, idem });
     if ('answer' in admitted) return admitted.answer;
-    await holdSubtaskSource(tx, orgId, admitted.rootJobId, { wait: input.callerClaim === undefined });
+    await holdSubtaskSource(tx, orgId, admitted.rootJobId);
     await refuseOverBudget(tx, orgId, askedBy, input.orchestration);
     const fallback = await defaultOfExecutorlessJob(tx, orgId, { rootJobId: admitted.rootJobId }, createdBy);
     const rows = await tx<{ id: string; head_id: string; root_job_id: string }[]>`

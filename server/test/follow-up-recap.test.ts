@@ -1,6 +1,7 @@
-import { COMMAND_LIMIT } from '@factory-ai/core/contract';
+import { COMMAND_LIMIT, TASK_WAIT_MAX_REQUESTS, type TaskWaitAnswer } from '@factory-ai/core/contract';
 import { describe, expect, it } from 'vitest';
 import { type RecapTurn, renderFollowUpRecap } from '../src/db/follow-up-recap.js';
+import { renderWaitCommand } from '../src/orchestration/wait-command.js';
 import { renderWakeCommand, type SettledChild } from '../src/orchestration/wake-command.js';
 
 const turn = (over: Partial<RecapTurn> = {}): RecapTurn => ({
@@ -102,5 +103,29 @@ describe('renderWakeCommand', () => {
         expect(command.length).toBeLessThanOrEqual(COMMAND_LIMIT);
         expect(count).toBeLessThan(20);
         expect(command.split('\n').filter((line) => line.startsWith('- Task '))).toHaveLength(count);
+    });
+});
+
+describe('renderWaitCommand', () => {
+    const answer = (n: number, answered: boolean): TaskWaitAnswer => ({
+        requestId: `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`,
+        taskId: `11111111-1111-4111-8111-${String(n).padStart(12, '0')}`,
+        answered,
+        status: answered ? 'succeeded' : null,
+        state: answered ? 'submitted' : null,
+    });
+
+    it('names each request in order from row values, and says what is not answered yet', () => {
+        const text = renderWaitCommand('timeout', 'all', [answer(1, true), answer(2, false)]);
+        expect(text).toContain('reached its deadline: 1 of 2 requests are answered');
+        expect(text.indexOf(answer(1, true).requestId)).toBeLessThan(text.indexOf(answer(2, false).requestId));
+        expect(text).toContain(`(task ${answer(1, true).taskId}): succeeded, an answer was submitted`);
+        expect(text).toContain(`Request ${answer(2, false).requestId}: not answered yet`);
+        expect(text).toContain('read_result');
+    });
+
+    it('fits the most requests a wait names under the command limit', () => {
+        const all = Array.from({ length: TASK_WAIT_MAX_REQUESTS }, (_, i) => answer(i + 1, i % 2 === 0));
+        expect(renderWaitCommand('complete', 'any', all).length).toBeLessThanOrEqual(COMMAND_LIMIT);
     });
 });

@@ -8,6 +8,7 @@ import { workerMethods } from '../src/db/jobs/job-store-worker.js';
 import { createPrLifecycleStore } from '../src/db/pr-lifecycle-store.js';
 import { createAskerCascadeStore } from '../src/orchestration/asker-cascade.js';
 import { createStopCascadeStore } from '../src/orchestration/stop-cascade.js';
+import { createTaskWaitStore } from '../src/orchestration/wait-pass.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
 import { craftJob, expireLease } from './fixtures-jobs.js';
 import { useTestDb } from './harness.js';
@@ -418,6 +419,107 @@ describe.skipIf(!process.env.DATABASE_URL)('the stop cascade — database', () =
         });
     });
 
+    describe('a stop cancels the durable waits of the thread (210)', () => {
+        /** A pending wait of `root`'s coordinator, registered by `by` (its run), for the requests `awaited`. */
+        const waitOf = async (root: string, awaited: string[], by = root) =>
+            (
+                await db.sql<{ id: string }[]>`
+                    insert into task_wait (org_id, parent_root_job_id, parent_job_id, request_job_id, awaited, mode, deadline_at)
+                    values (${ORG}, ${root}, ${by}, ${root}, ${awaited}::uuid[], 'all', now() + interval '1 hour')
+                    returning id`
+            )[0]!.id;
+        /** A request the coordinator asked, already answered: the wait would resolve if nothing cancelled it. */
+        const answered = async (coordinator: string) => {
+            const id = await childOf(coordinator, { status: 'running', lease: 'live' });
+            await db.sql`update job set request_parent_root_job_id = ${coordinator} where org_id = ${ORG} and id = ${id}`;
+            await db.sql`update job set status = 'succeeded', finished_at = now() where org_id = ${ORG} and id = ${id}`;
+            return id;
+        };
+        const stateOf = async (id: string) =>
+            (
+                await db.sql<{ state: string; cancel_reason: string | null }[]>`
+                    select state, cancel_reason from task_wait where org_id = ${ORG} and id = ${id}`
+            )[0]!;
+        const waits = () => createTaskWaitStore({ sql: db.sql, orgId: ORG, githubApp: false });
+        const runsOf = async (root: string) =>
+            (await db.sql<{ id: string }[]>`select id from job where org_id = ${ORG} and root_job_id = ${root}`).length;
+        const leased = async (id: string) =>
+            (
+                await db.sql<{ lease_token: string }[]>`
+                    update job set lease_token = gen_random_uuid() where org_id = ${ORG} and id = ${id}
+                    returning lease_token`
+            )[0]!.lease_token;
+
+        it('a stop of a coordinator that still runs cancels its waits, and nothing starts after it parks', async () => {
+            const top = await runningTop();
+            const lease = await leased(top);
+            const wait = await waitOf(top, [await answered(top)]);
+
+            expect(await store().stop(top, USER.id)).toMatchObject({ result: 'requested' });
+            expect(await stateOf(wait)).toEqual({ state: 'cancelled', cancel_reason: 'stopped' });
+
+            expect(await store().suspend(top, lease)).toMatchObject({ result: 'ok' });
+            expect(await waits().resolve(25)).toMatchObject({ resolved: 0 });
+            expect(await runsOf(top)).toBe(1);
+            expect(await stateOf(wait)).toEqual({ state: 'cancelled', cancel_reason: 'stopped' });
+        });
+
+        it('the same with the wait left pending, as an older replica leaves it', async () => {
+            const top = await runningTop();
+            const lease = await leased(top);
+            const wait = await waitOf(top, [await answered(top)]);
+            expect(await store().stop(top, USER.id)).toMatchObject({ result: 'requested' });
+            // An older replica knows no wait: it stops the run and leaves the wait as it was.
+            await db.sql`
+                update task_wait set state = 'pending', cancel_reason = null, settled_at = null
+                where org_id = ${ORG} and id = ${wait}`;
+            await store().suspend(top, lease);
+
+            expect(await waits().resolve(25)).toMatchObject({ resolved: 0, cancelled: 1 });
+            expect(await stateOf(wait)).toEqual({ state: 'cancelled', cancel_reason: 'stopped' });
+            expect(await runsOf(top)).toBe(1);
+        });
+
+        it('a stop of a waiting coordinator cancels its waits and reaches the tasks below', async () => {
+            const top = await craft({ status: 'succeeded', finishedMinutesAgo: 1 });
+            const below = await childOf(top, { status: 'running', lease: 'live' });
+            const wait = await waitOf(top, [below]);
+
+            expect(await store().stop(top, USER.id)).toEqual({ result: 'stopped' });
+
+            expect(await stateOf(wait)).toEqual({ state: 'cancelled', cancel_reason: 'stopped' });
+            expect(await fenceOf(top)).toMatchObject({ cascaded_at: null });
+            await cascadeOf().run();
+            expect((await statusOf(below)).cancel_requested_at).not.toBeNull();
+        });
+
+        it('an earlier run of a thread that has a running one: the stop answers as before', async () => {
+            const root = await craft({ status: 'succeeded', finishedMinutesAgo: 1 });
+            await craft({ root, parent: root, status: 'running', lease: 'live' });
+            const wait = await waitOf(root, [randomUUID()]);
+
+            expect(await store().stop(root, USER.id)).toEqual({ result: 'conflict', status: 'succeeded' });
+            expect(await stateOf(wait)).toEqual({ state: 'pending', cancel_reason: null });
+        });
+
+        it('a stop that commits first: the pass resolves nothing', async () => {
+            const top = await craft({ status: 'succeeded', finishedMinutesAgo: 1 });
+            const wait = await waitOf(top, [await answered(top)]);
+            expect(await store().stop(top, USER.id)).toEqual({ result: 'stopped' });
+            expect(await waits().resolve(25)).toMatchObject({ resolved: 0 });
+            expect(await runsOf(top)).toBe(1);
+            expect(await stateOf(wait)).toEqual({ state: 'cancelled', cancel_reason: 'stopped' });
+        });
+
+        it('a stop of a finished task without a wait is still a conflict (guard)', async () => {
+            const done = await craft({ status: 'succeeded', finishedMinutesAgo: 1 });
+            expect(await store().stop(done, USER.id)).toEqual({ result: 'conflict', status: 'succeeded' });
+            expect((await db.sql`select 1 from task_stop where org_id = ${ORG} and root_job_id = ${done}`).length).toBe(
+                0
+            );
+        });
+    });
+
     it('is not removed with its fence open and a child running, and the cascade still finishes', async () => {
         const top = await craft({ status: 'running', lease: 'expired' });
         const child = await childOf(top, { status: 'running', lease: 'live' });
@@ -545,6 +647,66 @@ describe.skipIf(!process.env.DATABASE_URL)('the stop cascade — database', () =
             clock.t = 0;
             await cascade.run();
             for (const id of subs) expect((await statusOf(id)).status).toBe('stopped');
+        });
+
+        it('queues the reclaim of a freed source even when the stops used up the budget', async () => {
+            const source = await craft({ status: 'succeeded', finishedMinutesAgo: 1 });
+            await db.sql`update job set done_at = now() where org_id = ${ORG} and id = ${source}`;
+            const ended = await craft({ status: 'failed', finishedMinutesAgo: 1, root: source, parent: source });
+            // A subtask that stopped without a verdict that queued the reclaim: it is over, and nothing asks for the files.
+            await insertRun({ source, asker: ended, status: 'stopped' });
+            const asked = await subtaskOf(source, ended);
+            const jobs = store();
+            const clock = { t: 0 };
+            const cascade = askerCascade({
+                passBudgetMs: 100,
+                now: () => clock.t,
+                stopBelow: async (id, by) => {
+                    clock.t += 150;
+                    return jobs.stopBelow(id, by);
+                },
+            });
+            await cascade.run();
+            expect((await statusOf(asked)).status).toBe('stopped');
+            const queued = await db.sql`select 1 from task_reclaim where org_id = ${ORG} and root_job_id = ${source}`;
+            expect(queued).toHaveLength(1);
+        });
+
+        it('a freed source that fails each time does not keep the next one from its turn', async () => {
+            const freed = async (minutesAgo: number) => {
+                const source = await craft({ status: 'succeeded', finishedMinutesAgo: minutesAgo });
+                await db.sql`
+                    update job set done_at = now(), created_at = now() - make_interval(mins => ${minutesAgo})
+                    where org_id = ${ORG} and id = ${source}`;
+                const ended = await craft({ status: 'failed', finishedMinutesAgo: 1, root: source, parent: source });
+                await insertRun({ source, asker: ended, status: 'stopped' });
+                return source;
+            };
+            const stuck = await freed(20);
+            const next = await freed(10);
+            await db.sql.unsafe(`
+                create function test_refuse_reclaim() returns trigger language plpgsql as
+                $$ begin if new.root_job_id = '${stuck}' then raise exception 'stuck'; end if; return new; end $$;
+                create trigger test_refuse_reclaim before insert on task_reclaim
+                    for each row execute function test_refuse_reclaim()`);
+            try {
+                // Every look at the clock finds the budget spent, so a pass tries one source.
+                const clock = { t: 0 };
+                const cascade = askerCascade({ passBudgetMs: 1, now: () => (clock.t += 1000) });
+                const queued = async () =>
+                    (
+                        await db.sql<{ root_job_id: string }[]>`
+                            select root_job_id from task_reclaim where org_id = ${ORG} and root_job_id = any(${[stuck, next]}::uuid[])`
+                    ).map((row) => row.root_job_id);
+                await cascade.run();
+                expect(await queued()).toEqual([]);
+                await cascade.run();
+                expect(await queued()).toEqual([next]);
+            } finally {
+                await db.sql.unsafe(
+                    'drop trigger test_refuse_reclaim on task_reclaim; drop function test_refuse_reclaim()'
+                );
+            }
         });
 
         it('a slow run that fails each time does not starve the one after it', async () => {

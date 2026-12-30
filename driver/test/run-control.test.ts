@@ -407,6 +407,20 @@ describe('the images ship the cooperative Stop', () => {
         for (const line of terms) expect(line).toContain('$PROXY_PID $RELAY_PID');
     });
 
+    it.each(['claude-executor', 'opencode-executor'])(
+        'the %s entrypoint makes a random relay key and exports it before the relay starts',
+        (image) => {
+            const entrypoint = read(`docker/${image}/entrypoint.sh`);
+            const make = entrypoint.indexOf('BELLOWS_RELAY_KEY="$(node -e');
+            const exported = entrypoint.indexOf('export BELLOWS_RELAY_KEY');
+            const relay = entrypoint.indexOf('node /usr/local/bin/model-relay.cjs');
+            expect(make).toBeGreaterThan(-1);
+            expect(entrypoint).toContain('randomBytes(32)');
+            expect(exported).toBeGreaterThan(make);
+            expect(relay).toBeGreaterThan(exported);
+        }
+    );
+
     // #829: a helper TERMed between its fork and exec swallows the signal, so no helper is reaped by
     // a bare `wait` — the behaviour is pinned on the lane stub in lane-stubs.test.ts.
     it.each([
