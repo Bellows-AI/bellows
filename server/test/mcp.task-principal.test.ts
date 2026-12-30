@@ -143,7 +143,7 @@ describe('the task principal on the MCP endpoint', () => {
             new StreamableHTTPClientTransport(board.url, { requestInit: { headers: bearer('gwt_TASK') } })
         );
         const expected = TOOLS.filter((tool) => ORCHESTRATION_TOOL_NAMES.includes(tool.name)).map((tool) => tool.name);
-        expect(expected).toHaveLength(10);
+        expect(expected).toHaveLength(12);
         expect((await client.listTools()).tools.map((tool) => tool.name)).toEqual(expected);
         await client.close();
     });
@@ -214,8 +214,16 @@ const lookup: AttemptOfGatewayToken = async (token) => {
     if (!kind) throw new Error('the database is down');
     return RUNS[kind]!;
 };
-const READS = ['get_task', 'get_task_result', 'list_repos', 'list_tasks', 'preflight_task', 'wait_task'];
-const WRITES = ['create_task', 'follow_up_task', 'retry_task', 'stop_task'];
+const READS = [
+    'get_task',
+    'get_task_result',
+    'list_repos',
+    'list_tasks',
+    'preflight_task',
+    'read_artifact',
+    'wait_task',
+];
+const WRITES = ['create_task', 'follow_up_task', 'publish_artifact', 'retry_task', 'stop_task'];
 
 describe('which run may use the board, through the gateway and the board', () => {
     const closers: (() => Promise<void>)[] = [];

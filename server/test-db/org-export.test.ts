@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { MAX_ARTIFACT_BYTES } from '@factory-ai/core/contract';
 import { mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises';
 import { get } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -16,7 +17,7 @@ import type { ObjectStore } from '../src/artifacts/object-store.js';
 import { attachmentKey } from '../src/attachments/attachment-store.js';
 import { hashToken } from '../src/auth/session.js';
 import { type AuthStore, createAuthStore } from '../src/auth/store.js';
-import { EXPORT_OMITTED_COLUMNS, EXPORT_PAGE_ROWS } from '../src/db/org-export.js';
+import { EXPORT_OMITTED_COLUMNS, EXPORT_PAGE_ROWS, EXPORT_PAGE_ROWS_BY_TABLE } from '../src/db/org-export.js';
 import { ORG_TABLES } from '../src/db/org-tables.js';
 import { skillObjectKey } from '../src/db/skill-store.js';
 import { ORG_OWNER } from '../src/notifications/subscription-store.js';
@@ -239,6 +240,26 @@ describe.skipIf(!enabled)('GET /api/org/export', () => {
         expect(archive.includes(outsider.userId)).toBe(false);
         const out = await extract(archive);
         expect((await rowsIn(out, 'job')).map((row) => row.command)).toEqual(['mine']);
+    });
+
+    it('holds every published artifact version, a largest body whole, in pages of the table’s own size', async () => {
+        const root = await craftJob({ sql, org, author: admin.userId });
+        const page = EXPORT_PAGE_ROWS_BY_TABLE.artifact_version!;
+        const count = page + 2;
+        const body = 'é'.repeat(MAX_ARTIFACT_BYTES / 2);
+        await sql`
+            insert into artifact_version (org_id, name, version, media_type, size_bytes, sha256, body,
+                                          producer_job_id, producer_root_job_id)
+            select ${org}, 'doc', n, 'text/markdown', ${MAX_ARTIFACT_BYTES}, 'x', ${body}, ${root}, ${root}
+            from generate_series(1, ${count}::int) as n
+        `;
+
+        const out = await extract((await exportAs(admin)).rawPayload);
+
+        expect(await readdir(join(out, 'tables', 'artifact_version'))).toHaveLength(2);
+        const rows = await rowsIn(out, 'artifact_version');
+        expect(rows).toHaveLength(count);
+        expect(rows.every((row) => row.body === body)).toBe(true);
     });
 
     it('holds the org’s finish passes and none of another org’s', async () => {

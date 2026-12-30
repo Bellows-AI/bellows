@@ -15,6 +15,7 @@ import { ConfiguredDefaultUnusableError, resolveConfiguredDefault } from '../exe
 import { cancelWaitsWithEvent, insertAdminActionEvent } from './job-store-admin-event.js';
 import { addFollowUpBindings, bindOnCreate } from './job-store-connections.js';
 import { bindAttachmentsInTx, revokeThreadAttachmentsInTx } from './job-store-attachments.js';
+import * as grants from '../artifact-grant-store.js';
 import { exists, hasRunningMember, stopReviewsOf, stopRows, workspacePathFor } from './job-store-rows.js';
 import { stopJob } from './job-store-run-control.js';
 import { queueReclaimIfThreadDone } from './job-store-reclaim-queue.js';
@@ -173,6 +174,8 @@ export async function insertJobInTx(
     // Pin and hide the row's skills after its bindings, in this transaction.
     await recordCreateDecisionInTx(tx, { orgId, jobId, createdBy: executionUser, target, githubApp: ctx.githubApp });
     await bindAttachmentsInTx(tx, { orgId, jobId, rootJobId: jobId, createdBy, ids: target.attachmentIds ?? [] });
+    // The versions it names; a replay holds a copy of its source root's, so it outlives the source's thread (202).
+    await grants.grantNewRootInTx(tx, { orgId, jobId, askedBy, ids: target.artifactIds, replayOf: replayInsert?.of });
     await stampKey(tx, orgId, rows[0]!.id, idem);
     return { id: rows[0]!.id };
 }
@@ -204,6 +207,8 @@ export async function insertJobInTx(
 export interface FollowUpRowInput {
     connectionIds?: readonly string[] | undefined;
     attachmentIds?: readonly string[] | undefined;
+    /** Artifact versions (202) granted to the thread, named by this request. */
+    artifactIds?: readonly string[] | undefined;
     orgId: string;
     parentId: string;
     command: string;
@@ -344,7 +349,7 @@ async function defaultOfExecutorlessJob(
 
 /** createFollowUpRow's body, for a caller that already holds a transaction. */
 export async function followUpInTx(tx: TransactionSql, input: FollowUpRowInput): Promise<FollowUpRowResult> {
-    const { orgId, parentId, command, createdBy, connectionIds = [], attachmentIds = [] } = input;
+    const { orgId, parentId, command, createdBy, connectionIds = [], attachmentIds = [], artifactIds = [] } = input;
     const askedBy = await callerRootOf(tx, orgId, input.callerClaim);
     const idem = keyOfCaller(input.idempotency, askedBy);
     const admin = adminActs(createdBy, input.admin);
@@ -409,6 +414,7 @@ export async function followUpInTx(tx: TransactionSql, input: FollowUpRowInput):
         await recordFollowUpDecisionInTx(tx, input, rows[0].id, rootJobId);
         const ref = { orgId, jobId: rows[0].id, rootJobId: rootJobId, createdBy };
         await bindAttachmentsInTx(tx, { ...ref, ids: attachmentIds });
+        await grants.bindArtifactsInTx(tx, { orgId, jobId: ref.jobId, rootJobId, askedBy, ids: artifactIds });
         await stampKey(tx, orgId, rows[0].id, idem);
         await insertAdminActionEvent(tx, { orgId, jobId: rows[0].id, action: 'follow-up', actorId: createdBy });
         return { id: rows[0].id };
@@ -484,7 +490,7 @@ async function retryInTx(tx: TransactionSql, input: RetryRowInput): Promise<Retr
     const admitted = await admitThreadInsert(tx, { orgId, parentId: id, createdBy, admin, idem });
     if ('answer' in admitted) return admitted.answer;
     const fallback = await defaultOfExecutorlessJob(tx, orgId, { rootJobId: admitted.rootJobId }, createdBy);
-    const rows = await tx<{ id: string }[]>`
+    const rows = await tx<{ id: string; head_id: string; root_job_id: string }[]>`
             with named as (
                 select id, root_job_id
                 from job
@@ -499,7 +505,7 @@ async function retryInTx(tx: TransactionSql, input: RetryRowInput): Promise<Retr
                 for update
             ),
             head as (
-                select command, repo, executor, executor_scope, agent_model, root_job_id, workflow_name, mode, agent_id, agent_snapshot,
+                select id, command, repo, executor, executor_scope, agent_model, root_job_id, workflow_name, mode, agent_id, agent_snapshot,
                        skill_pin, skill_hidden
                 from job
                 where org_id = ${orgId} and root_job_id = (select root_job_id from named)
@@ -514,9 +520,10 @@ async function retryInTx(tx: TransactionSql, input: RetryRowInput): Promise<Retr
                    ${askedBy}::uuid
             from named, head
             where ${threadIdleFragment(tx, orgId, 'head.root_job_id')}
-            returning id
+            returning id, root_job_id, (select id from head) as head_id
         `;
     if (rows[0]) {
+        await grants.copyRetryGrantsInTx(tx, orgId, rows[0]); // a retry holds a copy of the head's grants (202)
         await stampKey(tx, orgId, rows[0].id, idem);
         await insertAdminActionEvent(tx, { orgId, jobId: rows[0].id, action: 'retry', actorId: createdBy });
         return { id: rows[0].id };
@@ -680,13 +687,16 @@ export async function removeJobThread(
     return sql.begin(async (tx) => {
         const rootJobId = await lockThreadOf(tx, orgId, id);
         if (!rootJobId) return 'missing';
-        return removeLockedThreadInTx(tx, ctx, rootJobId, removedBy);
+        return grants.removingVersionsInTx(tx, orgId, [rootJobId], () =>
+            removeLockedThreadInTx(tx, ctx, rootJobId, removedBy)
+        );
     });
 }
 
 /**
  * The Remove path's body, for a caller holding the thread's root row and lock: `removeJobThread`, and the retention
- * pass (`org-retention.ts`), which locks a root its expiry stamp hides from `lockThreadRootInTx`.
+ * pass (`org-retention.ts`), which locks a root its expiry stamp hides from `lockThreadRootInTx`. Both wrap it in
+ * `removingVersionsInTx` (202), which retires the published versions the threads leave behind.
  */
 export async function removeLockedThreadInTx(
     tx: TransactionSql,
@@ -981,6 +991,7 @@ export function threadActionMethods(
                 attachmentIds,
                 model,
                 callerClaim,
+                artifactIds,
             ]: Parameters<JobActionStore['createFollowUp']>
         ) {
             return createFollowUpRow(ctx.sql, {
@@ -994,6 +1005,7 @@ export function threadActionMethods(
                 attachmentIds,
                 model,
                 callerClaim,
+                artifactIds,
                 githubApp: ctx.githubApp,
             });
         },

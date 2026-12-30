@@ -71,7 +71,12 @@ async function boot(options: { objects?: (base: ObjectStore) => Partial<ObjectSt
     };
     const sets = new Map<string, { lease: string; files: ClaimAttachment[] }>();
     const failing = { read: false };
+    /** Published artifact versions by id: a version's body is served from its row, not from the object store. */
+    const versions = new Map<string, { body: string; sha256: string }>();
     const jobs = {
+        async artifactContent(id: string) {
+            return versions.get(id) ?? null;
+        },
         async attachmentSet(id: string, lease: string): Promise<AttachmentSetResult> {
             if (failing.read) throw storeOutage('the set could not be read');
             const held = sets.get(id);
@@ -91,7 +96,7 @@ async function boot(options: { objects?: (base: ObjectStore) => Partial<ObjectSt
     };
     const app = await buildJobFamilyApp({ config, orgs, ...(auth ? { auth } : {}) });
     track(app);
-    return { app, auth, bound, sets, failing, rows };
+    return { app, auth, bound, sets, failing, rows, versions };
 }
 
 const read = (app: FastifyInstance, attachmentId: string, over: { job?: string; lease?: string } = {}) =>
@@ -112,6 +117,68 @@ describe('POST /api/jobs/:id/attachments/:attachmentId/content', () => {
         expect(response.statusCode).toBe(HTTP_OK);
         expect(response.rawPayload.toString()).toBe('hello');
         expect(response.headers['x-content-sha256']).toBe(file.sha256);
+    });
+
+    it('serves a published version the claim lists from its row, with its own sha256', async () => {
+        const { app, sets, versions } = await boot();
+        const version = '55555555-5555-4555-8555-555555555555';
+        versions.set(version, { body: '{"ok":true}', sha256: 'a'.repeat(64) });
+        sets.set(JOB, {
+            lease: LEASE,
+            files: [
+                {
+                    id: version,
+                    name: 'plan v1',
+                    mediaType: 'application/json',
+                    size: 11,
+                    sha256: 'a'.repeat(64),
+                    originJobId: JOB,
+                },
+            ],
+        });
+
+        const response = await read(app, version);
+
+        expect(response.statusCode).toBe(HTTP_OK);
+        expect(response.rawPayload.toString()).toBe('{"ok":true}');
+        expect(response.headers['x-content-sha256']).toBe('a'.repeat(64));
+    });
+
+    it('compares an id as the claim lists it: an uppercase id reads the same file or version', async () => {
+        const { app, bound, sets, versions } = await boot();
+        const file = await bound('a.txt', 'hello');
+        const version = '55555555-5555-4555-8555-55555555555a';
+        versions.set(version, { body: 'doc', sha256: 'c'.repeat(64) });
+        sets.set(JOB, {
+            lease: LEASE,
+            files: [
+                file,
+                {
+                    id: version,
+                    name: 'plan v1',
+                    mediaType: 'text/markdown',
+                    size: 3,
+                    sha256: 'c'.repeat(64),
+                    originJobId: JOB,
+                },
+            ],
+        });
+
+        expect((await read(app, file.id.toUpperCase())).rawPayload.toString()).toBe('hello');
+        expect((await read(app, version.toUpperCase())).rawPayload.toString()).toBe('doc');
+    });
+
+    it('refuses a published version the claim did not list', async () => {
+        const { app, bound, sets, versions } = await boot();
+        const mine = await bound('mine.txt', 'a');
+        const version = '55555555-5555-4555-8555-555555555555';
+        versions.set(version, { body: 'secret', sha256: 'b'.repeat(64) });
+        sets.set(JOB, { lease: LEASE, files: [mine] });
+
+        const response = await read(app, version);
+
+        expect(response.statusCode).toBe(HTTP_NOT_FOUND);
+        expect(response.rawPayload.toString()).not.toContain('secret');
     });
 
     it.each([

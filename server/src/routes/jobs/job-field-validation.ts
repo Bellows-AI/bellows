@@ -189,8 +189,9 @@ export function validateAttachmentsField(raw: unknown): { ok: true; value: strin
     if (raw.length > MAX_FILES_PER_REQUEST) {
         return { ok: false, message: `attachments takes at most ${MAX_FILES_PER_REQUEST} ids` };
     }
-    if (new Set(raw).size !== raw.length) return { ok: false, message: 'attachments must not repeat an id' };
-    return { ok: true, value: raw as string[] };
+    const ids = (raw as string[]).map((id) => id.toLowerCase());
+    if (new Set(ids).size !== ids.length) return { ok: false, message: 'attachments must not repeat an id' };
+    return { ok: true, value: ids };
 }
 
 export interface ResolvedWorkflow {

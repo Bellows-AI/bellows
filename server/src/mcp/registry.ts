@@ -8,6 +8,7 @@ import { mapResult, refusal, inconclusive, type Tagged, type ToolOutcome } from 
 import { secondsSince } from '../timing.js';
 import type { Tool, ToolContext } from './tool.js';
 import { getAgentInvocation, invokeAgent, listAgents } from './tools/agents.js';
+import { publishArtifact, readArtifact } from './tools/artifacts.js';
 import { createAttachmentUpload } from './tools/attachments.js';
 import { listAvailableIntegrations, listConnections } from './tools/connections.js';
 import { listExecutors, listRepos } from './tools/discovery.js';
@@ -42,6 +43,8 @@ export const TOOLS: readonly Tool[] = [
     listQuestions,
     ...TASK_WRITE_TOOLS,
     createAttachmentUpload,
+    publishArtifact,
+    readArtifact,
     listAgents,
     invokeAgent,
     getAgentInvocation,
@@ -117,7 +120,7 @@ const openOutput = <S extends z.ZodType>(schema: S): S => {
     } as unknown as S;
 };
 
-/** The tools a task principal sees: discover repos, start, read, wait on, follow up, retry and stop tasks (docs/mcp.md). */
+/** The tools a task principal sees: discover repos, start, read, wait on, follow up, retry and stop tasks, and publish and read artifact versions (docs/mcp.md). */
 export const ORCHESTRATION_TOOL_NAMES: readonly string[] = [
     'list_repos',
     'preflight_task',
@@ -129,6 +132,8 @@ export const ORCHESTRATION_TOOL_NAMES: readonly string[] = [
     'follow_up_task',
     'retry_task',
     'stop_task',
+    'publish_artifact',
+    'read_artifact',
 ];
 
 /** The tools one caller is offered: a task principal only the orchestration tools its scopes allow, so a replay reads. */

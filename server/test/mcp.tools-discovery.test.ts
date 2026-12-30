@@ -273,6 +273,7 @@ const WRITE_TOOL_NAMES = [
     'follow_up_task',
     'invoke_agent',
     'mark_task_done',
+    'publish_artifact',
     'reopen_task',
     'retry_task',
     'stop_task',

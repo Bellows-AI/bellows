@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createArtifactStore } from '../src/db/artifact-store.js';
+import { publishArtifactVersion } from '../src/db/artifact-version-store.js';
 import { createFilesystemStore } from '../src/artifacts/fs-store.js';
 import type { ObjectStore } from '../src/artifacts/object-store.js';
 import { type OrgRetentionDeps, orgRetentionView, runRetentionPass } from '../src/db/org-retention.js';
@@ -526,6 +527,50 @@ describe.skipIf(!enabled)('what is deleted and what is kept', () => {
         expect(await db.sql`select 1 from audit_event where org_id = ${org} and action = 'org.activate'`).toHaveLength(
             1
         );
+    });
+
+    it('a version outlives its producer while a grant exists, and goes with the last one', async () => {
+        await settle(org, 7);
+        const producer = await thread(org, 7 * DAY + HOUR);
+        const grantee = await thread(org, HOUR);
+        const version = await publishArtifactVersion(db.sql, {
+            orgId: org,
+            producerJobId: producer,
+            name: 'plan',
+            mediaType: 'text/markdown',
+            body: '# plan',
+        });
+        await db.sql`
+            insert into artifact_grant (org_id, version_id, root_job_id, job_id)
+            values (${org}, ${version.id}, ${grantee}, ${grantee})
+        `;
+        const versions = () => db.sql`select id from artifact_version where org_id = ${org} and id = ${version.id}`;
+
+        await pass();
+        expect(await present(producer)).toBe(false);
+        expect(await present(grantee)).toBe(true);
+        expect(await versions()).toHaveLength(1);
+
+        await db.sql`
+            update job set created_at = now() - interval '9 days', finished_at = now() - interval '8 days' where id = ${grantee}
+        `;
+        await pass();
+        expect(await present(grantee)).toBe(false);
+        expect(await versions()).toHaveLength(0);
+    });
+
+    it('a version goes with its producer when no thread holds a grant', async () => {
+        await settle(org, 7);
+        const producer = await thread(org, 7 * DAY + HOUR);
+        const version = await publishArtifactVersion(db.sql, {
+            orgId: org,
+            producerJobId: producer,
+            name: 'plan',
+            mediaType: 'text/markdown',
+            body: '# plan',
+        });
+        await pass();
+        expect(await db.sql`select id from artifact_version where id = ${version.id}`).toHaveLength(0);
     });
 
     it('retries a failed object delete, and never reads an unconfirmed list as empty', async () => {
