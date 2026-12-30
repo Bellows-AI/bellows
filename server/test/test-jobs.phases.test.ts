@@ -331,6 +331,13 @@ describe('the subtask lane phases', () => {
         expect(kind).toMatch(/st_nodes="\$\(kubectl get nodes/);
     });
 
+    it('the kind lane installs MCP under an https origin, which the chart demands', () => {
+        const lane = read('scripts/test-k8s.sh');
+        const install = lane.slice(lane.indexOf('\nPORT=18080'));
+        expect(install).toContain('--set mcp.enabled=true');
+        expect([...install.matchAll(/^auth_sets "([^"]*)"/gm)].map((m) => m[1])).toEqual(['https://127.0.0.1:$PORT']);
+    });
+
     it('the kind lane counts the nodes that take pods', () => {
         const awk = /st_nodes="\$\(kubectl get nodes[\s\S]*?\n\s*(awk .*)\)"/.exec(
             read('scripts/lanes/k8s/subtasks.sh')
