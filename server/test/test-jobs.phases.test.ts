@@ -49,6 +49,7 @@ const JOBS_PHASES = [
     'agent-action',
     'claude-gateway',
     'replay',
+    'subtasks',
 ];
 // What `scripts/test-k8s.sh --help` lists after `smoke`; smoke is the lane's own prerequisites, not a file.
 const K8S_PHASES = [
@@ -65,6 +66,7 @@ const K8S_PHASES = [
     'replicas',
     'bench',
     'opencode-gateway',
+    'subtasks',
 ];
 const GUARD = /^if (selected_phase |\[ "\$PHASE" = )/m;
 

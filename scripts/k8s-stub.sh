@@ -25,6 +25,36 @@ case "$*" in
     FACTORY_CONTROL_SOCKET="$FACTORY_CTL_OUT/control.sock" node /usr/local/bin/lane-read-only-probe.cjs || exit 1
     ;;
 esac
+# `factory-stub-subtask-coordinator`: a task with no repository starts a read-only subtask through the board's MCP tool, on the
+# run's own token (the relay adds it), and holds until the lane releases it (scripts/lane-subtask-probe.cjs). The subtask's
+# executor and repository ride the prompt as `factory-stub-subtask-executor=<name>` and `factory-stub-subtask-repo=<owner/name>`;
+# its prompt carries `factory-stub-subtask-reader` (and `factory-stub-subtask-checkout` when it works in a checkout), which
+# makes it the reader below.
+stub_word() { printf "%s" "$2" | sed -n "s/.*$1=\([^ ]*\).*/\1/p"; }
+case "$*" in
+*factory-stub-subtask-coordinator*)
+    subtask_executor="$(stub_word factory-stub-subtask-executor "$*")"
+    subtask_repo="$(stub_word factory-stub-subtask-repo "$*")"
+    cd /task || exit 1
+    echo v1 >/task/note.txt
+    node /usr/local/bin/model-relay.cjs &
+    subtask_relay=$!
+    FACTORY_CONTROL_SOCKET="$FACTORY_CTL_OUT/control.sock" node /usr/local/bin/lane-subtask-probe.cjs coordinator \
+        "${subtask_executor:--}" "${subtask_repo:--}" 'look at the files factory-stub-subtask-reader factory-stub-patient'
+    kill "$subtask_relay" 2>/dev/null
+    wait "$subtask_relay" 2>/dev/null || true
+    ;;
+esac
+# `factory-stub-subtask-reader`: the subtask. Reads the files it was given at /source (or its working directory, a read-only
+# checkout, with `factory-stub-subtask-checkout`), tries to write, rename and delete there, writes in its scratch, and holds
+# until /task/.lane-st-go exists; its reports are files in /task.
+case "$*" in
+*factory-stub-subtask-reader*)
+    subtask_dir=/source
+    case "$*" in *factory-stub-subtask-checkout*) subtask_dir="$WORKDIR" ;; esac
+    node /usr/local/bin/lane-subtask-probe.cjs reader "$subtask_dir"
+    ;;
+esac
 # `factory-stub-opencode-gateway`: an OpenCode agent's model call, through the real relay. The relay is the runner module the
 # OpenCode image starts (a process of its own, on 127.0.0.1:18788); the client posts to the provider block's baseURL the claim
 # wrote, retrying what a lost gateway looks like. A failed call fails the run; the relay is stopped on both paths.

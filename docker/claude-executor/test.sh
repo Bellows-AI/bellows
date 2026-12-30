@@ -500,6 +500,8 @@ check_read_only_run 'a read-only run with no model names a default one' claude-c
 
 # The files of the task that asked, read through the CLI's own tools (docker/subtask-source-checks.sh). Managed settings
 # name /source among the additional directories; a run without the mount reads nothing there.
+# The run gets the driver-rendered managed settings, not the baked file: the one a real run has.
+subtask_docker_run() { run_rendered http://127.0.0.1:4999 "$@"; }
 # shellcheck source=../subtask-source-checks.sh
 . "$HERE/../subtask-source-checks.sh"
 check_subtask_source claude claude-code
