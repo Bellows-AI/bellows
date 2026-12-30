@@ -59,6 +59,7 @@ import { githubAuth, testConfig, TEST_DRIVER_CREDENTIAL, testDriverCredentials }
 import { memoryEnvVarStore } from './helpers-env-var-store.js';
 import { signedIn } from './helpers-identity.js';
 import { jobStoreSlice, staticRegistry } from './helpers-registry.js';
+import { STOP_CASCADE_BUDGET_MS } from '../src/routes/jobs/job-handlers-actions.js';
 import { stubTelemetryClient } from './helpers-telemetry.js';
 import { memoryUserExecutorStore } from './helpers-user-executor-store.js';
 import { storeOutage } from './helpers-outage.js';
@@ -436,6 +437,10 @@ function stubStore(
         async stop(id, stoppedBy) {
             boom();
             stub.stopped.push({ id, stoppedBy: stoppedBy ?? null });
+            return options.stop ?? { result: 'stopped' };
+        },
+        async stopBelow() {
+            boom();
             return options.stop ?? { result: 'stopped' };
         },
         async archiveThread(id, archivedBy) {
@@ -2747,6 +2752,47 @@ describe('POST /api/jobs/:id/stop', () => {
             status: 'running',
             cancelRequestedAt: '2026-08-21T12:05:00.000Z',
         });
+    });
+
+    // The cascade of this fence runs once the stop is committed, and the answer waits for it only so long.
+    it('answers once the stop is committed, whatever the cascade does', async () => {
+        const runFor = vi.fn(async () => {
+            throw new Error('the cascade failed');
+        });
+        const config = testConfig();
+        const instance = await buildJobsApp({
+            config,
+            orgs: staticRegistry({
+                config,
+                jobs: stubStore({ stop: { result: 'stopped' } }),
+                stopCascade: { run: vi.fn(), runFor },
+            }),
+        });
+        track(instance);
+
+        const response = await post(instance, `/api/jobs/${ID}/stop`, {});
+
+        expect(response.statusCode).toBe(200);
+        expect(runFor).toHaveBeenCalledWith(ID);
+    });
+
+    it('does not wait for a slow cascade past its budget', async () => {
+        const config = testConfig();
+        const instance = await buildJobsApp({
+            config,
+            orgs: staticRegistry({
+                config,
+                jobs: stubStore({ stop: { result: 'stopped' } }),
+                stopCascade: { run: vi.fn(), runFor: () => new Promise(() => undefined) },
+            }),
+        });
+        track(instance);
+
+        const started = Date.now();
+        const response = await post(instance, `/api/jobs/${ID}/stop`, {});
+
+        expect(response.statusCode).toBe(200);
+        expect(Date.now() - started).toBeLessThan(STOP_CASCADE_BUDGET_MS * 3);
     });
 
     it('refuses a finished task, naming its status', async () => {

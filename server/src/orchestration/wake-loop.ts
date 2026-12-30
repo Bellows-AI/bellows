@@ -19,6 +19,13 @@ export function createOrchestrationWaker({ orgs }: { orgs: Pick<OrgRegistry, 'li
         for (const org of await orgs.list()) {
             try {
                 const runtime = await orgs.for(org.id);
+                // The stop cascade first, in a try of its own: a cancellation unfinished by a restart is finished here,
+                // and a failure of it never holds back the wakes.
+                try {
+                    if (runtime?.stopCascade) await runtime.stopCascade.run();
+                } catch (e) {
+                    logger('orchestration').error({ orgId: org.id, err: e }, 'stop cascade pass failed');
+                }
                 if (runtime?.orchestrationWakes) await runtime.orchestrationWakes.deliver(PARENTS_PER_PASS);
             } catch (e) {
                 logger('orchestration').error({ orgId: org.id, err: e }, 'orchestration wake pass failed');

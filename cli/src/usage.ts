@@ -15,7 +15,7 @@ export const USAGE = `usage: bellows job create (<command...> | --file <path> | 
        bellows job edit <id> (<command...> | --file <path> | --stdin) [--json]
        bellows job questions <id> [--json]
        bellows job answer <id> <question-id> --answer <text>... [--json]
-       bellows job stop <id> [--json]
+       bellows job stop <id> [--json]       stops the tasks and reviews below it too
        bellows job done <id> [--json]
        bellows job reopen <id> [--json]
        bellows job archive <id> [--json]    stops a running task first; list it with task list --state archived

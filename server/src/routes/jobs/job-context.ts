@@ -18,6 +18,12 @@ export async function storeFor<K extends keyof JobStore = keyof JobStore>(
     return rt?.jobs ?? null;
 }
 
+/** The stop cascade (200) of the caller's org, absent when the org has no runtime. */
+export async function stopCascadeFor(orgs: OrgRegistry, request: FastifyRequest) {
+    const rt = await orgs.for(orgOf(request));
+    return rt?.stopCascade ?? null;
+}
+
 /** The caller's org's tracked repository list, absent when the org has no runtime. */
 export async function reposFor(orgs: OrgRegistry, request: FastifyRequest) {
     const rt = await orgs.for(orgOf(request));

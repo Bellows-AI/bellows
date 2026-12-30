@@ -8,6 +8,8 @@ import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
 import type { ReviewerSpec } from '../src/db/jobs/job-store-reviews.js';
 import { GATEWAY_TOKEN_PATTERN, hashGatewayToken } from '../src/db/gateway-token.js';
 import { REVIEW_BLOCKERS_MARKER, REVIEW_VERDICT_MARKER } from '../src/db/workflows/workflow-templates.js';
+import { CallerClaimError } from '../src/db/jobs/caller-claim.js';
+import { linkBelow, stopFence, uncommittedStop } from './fixtures-stop.js';
 import { useTestDb } from './harness.js';
 import { randomGithubId, testOrg } from './fixtures-accounts.js';
 import { spendInterruptionBudget, withoutTransitionGuard } from './fixtures-jobs.js';
@@ -642,5 +644,60 @@ describe.runIf(enabled)('named reviewer invocation on the job store', () => {
             `;
             expect(reclaims.map((row) => row.root_job_id).sort()).toEqual([caller.rootJobId, asked.review.id].sort());
         });
+    });
+});
+
+describe.runIf(enabled)('a review below a stopped task', () => {
+    /** A running caller whose thread a task started, and the task above it. */
+    async function below() {
+        const store = storeWith({ reviewers: [SECURITY] });
+        const top = (await claimed(store)).id;
+        const caller = await claimed(store);
+        await linkBelow(sql, ORG, caller.id, top);
+        return { caller, top };
+    }
+    const reviewsOf = async (id: string) => (await reviewRows(id)).length;
+
+    it('is refused while the stop above is not committed, and after it commits', async () => {
+        const { caller, top } = await below();
+        const stopping = await uncommittedStop(sql, ORG, top);
+
+        const busy = await ask(caller).then(
+            () => null,
+            (e: unknown) => e
+        );
+        expect(busy).toBeInstanceOf(CallerClaimError);
+        expect((busy as CallerClaimError).retryable).toBe(true);
+        expect(await reviewsOf(caller.id)).toBe(0);
+
+        await stopping.commit();
+        expect(await ask(caller)).toEqual({ result: 'lost' });
+        expect(await reviewsOf(caller.id)).toBe(0);
+    });
+
+    it('is refused once the stop is committed, before the cascade has reached the caller', async () => {
+        const { caller, top } = await below();
+        await stopFence(sql, ORG, top);
+
+        expect(await ask(caller)).toEqual({ result: 'lost' });
+        expect(await reviewsOf(caller.id)).toBe(0);
+    });
+
+    it('is refused for a caller that has only been asked to stop', async () => {
+        const { caller } = await below();
+        await sql`update job set cancel_requested_at = now() where org_id = ${ORG} and id = ${caller.id}`;
+
+        expect(await ask(caller)).toEqual({ result: 'lost' });
+        expect(await reviewsOf(caller.id)).toBe(0);
+    });
+
+    it('goes on for a run started after the stop', async () => {
+        const store = storeWith({ reviewers: [SECURITY] });
+        const top = (await claimed(store)).id;
+        await stopFence(sql, ORG, top);
+        const caller = await claimed(store);
+        await linkBelow(sql, ORG, caller.id, top);
+
+        expect(await ask(caller)).toMatchObject({ result: 'created' });
     });
 });

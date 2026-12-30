@@ -38,7 +38,7 @@ import type { JobStore } from './job-store-types.js';
 import type { ReviewerSpec } from './job-store-reviews.js';
 import { type ClaimCandidateRow, rootRowClaimFields, withClaimAttachments } from './job-store-claim-row.js';
 import type { ClaimWorkflowRow } from './job-store-claim-row.js';
-import { settleCancelledContinuation } from './job-store-claim-fence.js';
+import { settleFencedRun } from './job-store-claim-fence.js';
 import { lockCandidate } from './job-store-claim-lock.js';
 import { claimCommandAndReports } from '../follow-up-recap.js';
 import { claimPromptInput, resolveMasterPrompt, resolveTurnContext } from '../master-prompt.js';
@@ -474,7 +474,7 @@ async function acquireCandidate(
             return NEXT_CANDIDATE;
         }
         probe.aged(locked.status === 'queued' ? 'new' : 'takeover', row.queue_age, row.takeover_refunded);
-        if (await settleCancelledContinuation(ctx, tx, row, rootJobId)) return NEXT_CANDIDATE;
+        if (await settleFencedRun(ctx, tx, row, rootJobId)) return NEXT_CANDIDATE;
         await recordExecution(tx, orgId, row.id);
         const connections = await claimConnectionsInTx(tx, { orgId, rootJobId }, row, locked.status === 'running');
         return withClaimAttachments(tx, orgId, await assembleClaim(ctx, tx, row, { rootJobId, gates, connections }));

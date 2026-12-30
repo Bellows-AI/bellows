@@ -1,0 +1,367 @@
+import { describe, expect, it } from 'vitest';
+import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
+import { readMethods } from '../src/db/jobs/job-store-reads.js';
+import { runControlMethods } from '../src/db/jobs/job-store-run-control.js';
+import { threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js';
+import { workerMethods } from '../src/db/jobs/job-store-worker.js';
+import { createPrLifecycleStore } from '../src/db/pr-lifecycle-store.js';
+import { createStopCascadeStore } from '../src/orchestration/stop-cascade.js';
+import { testOrg, testUser } from './fixtures-accounts.js';
+import { craftJob, expireLease } from './fixtures-jobs.js';
+import { useTestDb } from './harness.js';
+import { jobSlices } from './job-slices.js';
+
+const jobStoreOf = (deps: CreateJobStoreDeps) =>
+    jobSlices(deps, readMethods, runControlMethods, threadActionMethods, workerMethods);
+
+const ORG = testOrg();
+const USER = testUser('stop-cascade');
+const OK = { status: 'succeeded', exitCode: 0, output: 'ok' } as const;
+const FAILED = { status: 'failed', exitCode: 1, output: 'no' } as const;
+
+describe.skipIf(!process.env.DATABASE_URL)('the stop cascade — database', () => {
+    const db = useTestDb({ max: 8, orgs: [ORG], users: [USER] });
+    const store = () => jobStoreOf({ sql: db.sql, orgId: ORG });
+    const craft = (shape: Parameters<typeof craftJob>[1] = {}) =>
+        craftJob({ sql: db.sql, org: ORG, author: USER.id }, shape);
+    /** A task below `parent`: a root of its own whose orchestrator is the parent's thread. */
+    const childOf = async (parent: string, shape: Parameters<typeof craftJob>[1] = {}) => {
+        const id = await craft(shape);
+        await db.sql`update job set orchestrator_root_job_id = ${parent} where org_id = ${ORG} and id = ${id}`;
+        return id;
+    };
+    const cascadeOf = (
+        options: { sql?: typeof db.sql; stopBelow?: (id: string, by: string | null) => Promise<unknown> } = {}
+    ) => {
+        const jobs = store();
+        return createStopCascadeStore({
+            sql: options.sql ?? db.sql,
+            orgId: ORG,
+            stopBelow: options.stopBelow ?? ((id, by) => jobs.stopBelow(id, by)),
+        });
+    };
+    const statusOf = async (id: string) =>
+        (
+            await db.sql<{ status: string; cancel_requested_at: Date | null; stopped_by: string | null }[]>`
+                select status, cancel_requested_at, stopped_by from job where org_id = ${ORG} and id = ${id}`
+        )[0]!;
+    const fenceOf = async (root: string) =>
+        (
+            await db.sql<{ cascaded_at: Date | null; revision: string }[]>`
+                select cascaded_at, revision::text from task_stop where org_id = ${ORG} and root_job_id = ${root}`
+        )[0]!;
+    /** A queued review of `of`: a root of its own that carries the review columns. */
+    const reviewOf = async (of: string) => {
+        const id = await craft();
+        await db.sql`
+            update job set review_of = ${of}, review_key = 'k', review_profile = 'p', review_spec = '{}'::jsonb,
+                           review_revision = 'r', review_ref = 'ref'
+            where org_id = ${ORG} and id = ${id}`;
+        return id;
+    };
+    const runningTop = () => craft({ status: 'running', lease: 'live' });
+
+    it('stops queued, running and waiting runs three levels down', async () => {
+        const top = await runningTop();
+        const one = await childOf(top);
+        const two = await childOf(one, { status: 'running', lease: 'live' });
+        const three = await childOf(two);
+        const waiting = await childOf(two, { status: 'succeeded', finishedMinutesAgo: 1 });
+        await db.sql`
+            insert into workflow_wait (org_id, root_job_id, reason, repo, pr_number)
+            values (${ORG}, ${waiting}, 'review', 'acme/widgets', 1)`;
+        await store().stop(top, USER.id);
+
+        const tally = await cascadeOf().run();
+
+        expect(tally).toMatchObject({ stopped: 3, closed: 1, open: 0 });
+        expect(await statusOf(one)).toMatchObject({ status: 'stopped', stopped_by: USER.id });
+        const running = await statusOf(two);
+        expect(running.status).toBe('running');
+        expect(running.cancel_requested_at).not.toBeNull();
+        expect(await statusOf(three)).toMatchObject({ status: 'stopped', stopped_by: USER.id });
+        const [wait] = await db.sql<{ cancelled_at: Date | null; terminal_reason: string | null }[]>`
+            select cancelled_at, terminal_reason from workflow_wait where org_id = ${ORG} and root_job_id = ${waiting}`;
+        expect(wait!.cancelled_at).not.toBeNull();
+        expect(wait!.terminal_reason).toBe('task stopped');
+        expect((await fenceOf(top)).cascaded_at).not.toBeNull();
+    });
+
+    describe('a coordinator that ends on its own stops nothing below', () => {
+        const ENDINGS: [string, (id: string, lease: string) => Promise<unknown>][] = [
+            ['finishes', (id, lease) => store().complete(id, lease, OK)],
+            ['fails', (id, lease) => store().complete(id, lease, FAILED)],
+            ['loses its lease', (id) => expireLease(db.sql, id)],
+        ];
+        it.each(ENDINGS)('when it %s', async (_, end) => {
+            const top = await runningTop();
+            const [issued] = await db.sql<{ lease_token: string }[]>`
+                update job set lease_token = gen_random_uuid() where org_id = ${ORG} and id = ${top}
+                returning lease_token`;
+            const lease = issued!.lease_token;
+            const child = await childOf(top);
+            const grandchild = await childOf(child, { status: 'running', lease: 'live' });
+            await end(top, lease);
+
+            expect(await cascadeOf().run()).toEqual({ stopped: 0, closed: 0, open: 0 });
+            expect((await statusOf(child)).status).toBe('queued');
+            expect(await statusOf(grandchild)).toMatchObject({ status: 'running', cancel_requested_at: null });
+            expect((await db.sql`select 1 from task_stop where org_id = ${ORG}`).length).toBe(0);
+        });
+    });
+
+    it('lets a run started after the stop go on', async () => {
+        const top = await runningTop();
+        const before = await childOf(top);
+        await store().stop(top, USER.id);
+        const after = await childOf(top);
+
+        await cascadeOf().run();
+
+        expect((await statusOf(before)).status).toBe('stopped');
+        expect((await statusOf(after)).status).toBe('queued');
+    });
+
+    it('stops nothing on a failed read, and leaves the fence open', async () => {
+        const top = await runningTop();
+        const child = await childOf(top);
+        await store().stop(top, USER.id);
+        let failing = true;
+        const flaky = new Proxy(db.sql, {
+            apply(target, self, args: unknown[]) {
+                if (failing) throw new Error('the read failed');
+                return Reflect.apply(target, self, args);
+            },
+        });
+
+        await expect(cascadeOf({ sql: flaky }).run()).rejects.toThrow('the read failed');
+        expect((await statusOf(child)).status).toBe('queued');
+        expect((await fenceOf(top)).cascaded_at).toBeNull();
+
+        failing = false;
+        expect(await cascadeOf({ sql: flaky }).run()).toMatchObject({ stopped: 1, closed: 1 });
+        expect((await statusOf(child)).status).toBe('stopped');
+    });
+
+    it('finishes on a second pass after a crash between two children', async () => {
+        const top = await runningTop();
+        const children = [await childOf(top), await childOf(top)];
+        await store().stop(top, USER.id);
+        const jobs = store();
+        let calls = 0;
+        const crashing = cascadeOf({
+            stopBelow: async (id, by) => {
+                calls += 1;
+                if (calls === 2) throw new Error('crash');
+                return jobs.stopBelow(id, by);
+            },
+        });
+
+        expect(await crashing.run()).toMatchObject({ stopped: 1, closed: 0, open: 1 });
+        expect((await fenceOf(top)).cascaded_at).toBeNull();
+
+        expect(await cascadeOf().run()).toMatchObject({ stopped: 1, closed: 1, open: 0 });
+        for (const id of children) expect((await statusOf(id)).status).toBe('stopped');
+    });
+
+    it('stops each run once when two replicas run at once', async () => {
+        const top = await runningTop();
+        const children = await Promise.all(Array.from({ length: 6 }, () => childOf(top)));
+        await store().stop(top, USER.id);
+        const jobs = store();
+        let stopped = 0;
+        const counting = () =>
+            cascadeOf({
+                stopBelow: async (id, by) => {
+                    const answer = await jobs.stopBelow(id, by);
+                    if (typeof answer === 'object' && answer.result === 'stopped') stopped += 1;
+                    return answer;
+                },
+            });
+
+        await Promise.all([counting().run(), counting().run()]);
+
+        expect(stopped).toBe(children.length);
+        for (const id of children) expect((await statusOf(id)).status).toBe('stopped');
+        expect((await fenceOf(top)).cascaded_at).not.toBeNull();
+    });
+
+    it('does not mark a newer stop done', async () => {
+        const top = await runningTop();
+        await childOf(top);
+        await store().stop(top, USER.id);
+        const jobs = store();
+        const cascade = cascadeOf({
+            stopBelow: async (id, by) => {
+                // A second stop of the same task lands while the pass is working.
+                await jobs.stop(top, USER.id);
+                return jobs.stopBelow(id, by);
+            },
+        });
+
+        expect(await cascade.run()).toMatchObject({ closed: 0, open: 1 });
+        expect(await fenceOf(top)).toMatchObject({ cascaded_at: null, revision: '2' });
+
+        expect(await cascadeOf().run()).toMatchObject({ closed: 1 });
+        expect((await fenceOf(top)).cascaded_at).not.toBeNull();
+    });
+
+    it('a crash between the stop and its reviews: the next pass stops the reviews', async () => {
+        const top = await craft({ status: 'running', lease: 'live' });
+        const ownReview = await reviewOf(top);
+        const child = await childOf(top, { status: 'stopped', finishedMinutesAgo: 1 });
+        const childReview = await reviewOf(child);
+        await store().stop(top, USER.id);
+
+        await cascadeOf().run();
+
+        expect((await statusOf(childReview)).status).toBe('stopped');
+        expect((await statusOf(ownReview)).status).toBe('stopped');
+        expect((await fenceOf(top)).cascaded_at).not.toBeNull();
+    });
+
+    it('keeps the new wait of a thread a person followed up while the old stop was working', async () => {
+        const top = await runningTop();
+        const thread = await childOf(top, { status: 'succeeded', finishedMinutesAgo: 1 });
+        await db.sql`
+            insert into workflow_wait (org_id, root_job_id, reason, repo, pr_number)
+            values (${ORG}, ${thread}, 'review', 'acme/widgets', 1)`;
+        await store().stop(top, USER.id);
+        // A transaction holds the thread's root, as a follow-up in flight does; the cascade has to wait for it.
+        let release!: () => void;
+        const held = new Promise<void>((resolve) => {
+            release = resolve;
+        });
+        let begun!: () => void;
+        const started = new Promise<void>((resolve) => {
+            begun = resolve;
+        });
+        const person = db.sql.begin(async (tx) => {
+            await tx`select id from job where org_id = ${ORG} and id = ${thread} for no key update`;
+            begun();
+            await held;
+            // The person's follow-up: a run created after the stop, now the newest of the thread.
+            await craftJob({ sql: tx, org: ORG, author: USER.id }, { parent: thread, status: 'queued' });
+        });
+        await started;
+
+        const pass = cascadeOf().run();
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        release();
+        await person;
+        await pass;
+
+        const [wait] = await db.sql<{ cancelled_at: Date | null }[]>`
+            select cancelled_at from workflow_wait where org_id = ${ORG} and root_job_id = ${thread}`;
+        expect(wait!.cancelled_at).toBeNull();
+    });
+
+    it('tries a newer fence though older ones keep failing', async () => {
+        const failing: string[] = [];
+        for (let i = 0; i < 3; i += 1) {
+            const top = await runningTop();
+            failing.push(await childOf(top));
+            await store().stop(top, USER.id);
+        }
+        const newer = await runningTop();
+        const child = await childOf(newer);
+        await store().stop(newer, USER.id);
+        const jobs = store();
+        const cascade = createStopCascadeStore({
+            sql: db.sql,
+            orgId: ORG,
+            fencesPerPass: 2,
+            stopBelow: async (id, by) => {
+                if (failing.includes(id)) throw new Error('this one keeps failing');
+                return jobs.stopBelow(id, by);
+            },
+        });
+
+        await cascade.run();
+        await cascade.run();
+
+        expect((await statusOf(child)).status).toBe('stopped');
+        expect((await fenceOf(newer)).cascaded_at).not.toBeNull();
+        for (const id of failing) expect((await statusOf(id)).status).toBe('queued');
+    });
+
+    it('runFor works the fence of the run alone', async () => {
+        const mine = await runningTop();
+        const mineChild = await childOf(mine);
+        const other = await runningTop();
+        const otherChild = await childOf(other);
+        await store().stop(mine, USER.id);
+        await store().stop(other, USER.id);
+
+        expect(await cascadeOf().runFor(mine)).toMatchObject({ stopped: 1, closed: 1 });
+
+        expect((await statusOf(mineChild)).status).toBe('stopped');
+        expect((await statusOf(otherChild)).status).toBe('queued');
+    });
+
+    describe('the stop of a run cancels the waits of its thread inside the transaction that stops it', () => {
+        /** A store whose PR store reports every cancel made outside a transaction: a gap a follow-up can slip into. */
+        const watched = () => {
+            const outside: string[] = [];
+            const real = createPrLifecycleStore({ sql: db.sql, orgId: ORG });
+            const prs = {
+                ...real,
+                cancelWaitsForRoot: (...args: Parameters<typeof real.cancelWaitsForRoot>) => {
+                    if (args[2] === undefined) outside.push(args[0]);
+                    return real.cancelWaitsForRoot(...args);
+                },
+            };
+            return { outside, jobs: jobStoreOf({ sql: db.sql, orgId: ORG, prs }) };
+        };
+        const openWait = (root: string) =>
+            db.sql`
+                insert into workflow_wait (org_id, root_job_id, reason, repo, pr_number)
+                values (${ORG}, ${root}, 'review', 'acme/widgets', 1)`;
+        const waitCancelled = async (root: string) =>
+            (
+                await db.sql<{ cancelled_at: Date | null }[]>`
+                    select cancelled_at from workflow_wait where org_id = ${ORG} and root_job_id = ${root}`
+            )[0]!.cancelled_at !== null;
+
+        it('through stopBelow', async () => {
+            const top = await runningTop();
+            const thread = await childOf(top, { status: 'running', lease: 'expired' });
+            await openWait(thread);
+            await store().stop(top, USER.id);
+            const { outside, jobs } = watched();
+
+            await jobs.stopBelow(thread, USER.id);
+
+            expect(outside).toEqual([]);
+            expect(await waitCancelled(thread)).toBe(true);
+        });
+
+        it('through a person’s stop', async () => {
+            const thread = await craft({ status: 'running', lease: 'expired' });
+            await openWait(thread);
+            const { outside, jobs } = watched();
+
+            await jobs.stop(thread, USER.id);
+
+            expect(outside).toEqual([]);
+            expect(await waitCancelled(thread)).toBe(true);
+        });
+    });
+
+    it('is not removed with its fence open and a child running, and the cascade still finishes', async () => {
+        const top = await craft({ status: 'running', lease: 'expired' });
+        const child = await childOf(top, { status: 'running', lease: 'live' });
+        expect(await store().stop(top, USER.id)).toEqual({ result: 'stopped' });
+        expect((await fenceOf(top)).cascaded_at).toBeNull();
+
+        // A task keeps everything below it: the coordinator stays, and with it the fence and the link.
+        expect(await store().removeThread(top, USER.id)).toBe('conflict');
+        const [kept] = await db.sql`select 1 from job where org_id = ${ORG} and id = ${top}`;
+        expect(kept).toBeDefined();
+        expect((await fenceOf(top)).cascaded_at).toBeNull();
+
+        expect(await cascadeOf().run()).toMatchObject({ closed: 1, open: 0 });
+        expect((await statusOf(child)).cancel_requested_at).not.toBeNull();
+        expect((await fenceOf(top)).cascaded_at).not.toBeNull();
+    });
+});

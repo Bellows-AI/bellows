@@ -1,9 +1,10 @@
 import { ADMIN_ROLE, ERROR_CODES } from '@factory-ai/core/contract';
 import { emptyBlock } from '@factory-ai/core/usage';
 import type { FastifyReply, FastifyRequest } from 'fastify';
+import { setTimeout as delay } from 'node:timers/promises';
 import { callerOf } from '../../auth/plugin.js';
 import type { OrgRegistry } from '../../orgs.js';
-import { type BoardScanner, storeFor, telemetryFor } from './job-context.js';
+import { type BoardScanner, stopCascadeFor, storeFor, telemetryFor } from './job-context.js';
 import { TelemetryError } from '../../db/telemetry-errors.js';
 import { buildRunActivity, gateActivityOf, prActivityOf } from '../../telemetry/run-activity.js';
 import { retryRefusal, waitControlRefusal } from './job-refusals.js';
@@ -181,6 +182,26 @@ export async function handleDone(orgs: OrgRegistry, request: FastifyRequest, rep
     return reply.code(HTTP_OK).send({ id, status: result.value.status, doneAt: result.value.doneAt });
 }
 
+/** How long a stop request waits for the cascade of its own fence before it answers. */
+export const STOP_CASCADE_BUDGET_MS = 1_000;
+
+/** Runs the cascade of the stopped run's fence alone and waits for it at most `STOP_CASCADE_BUDGET_MS`; it never throws. */
+async function cascadeWithinBudget(orgs: OrgRegistry, request: FastifyRequest, runId: string): Promise<void> {
+    const timer = new AbortController();
+    try {
+        const cascade = await stopCascadeFor(orgs, request);
+        if (!cascade) return;
+        const work = cascade.runFor(runId).catch((e: unknown) => {
+            request.log.error({ err: e }, 'stop cascade failed');
+        });
+        await Promise.race([work, delay(STOP_CASCADE_BUDGET_MS, undefined, { signal: timer.signal })]);
+    } catch (e) {
+        request.log.error({ err: e }, 'stop cascade failed');
+    } finally {
+        timer.abort();
+    }
+}
+
 // The user's stop. Two fates in one answer: a queued (never started) or a
 // running row whose lease has already expired is settled `stopped` directly — the turn is
 // over — while a running row under a live lease is left running and stamped, and the WORKER
@@ -209,6 +230,9 @@ export async function handleStop(orgs: OrgRegistry, request: FastifyRequest, rep
             status: result.value.status,
         });
     }
+    // Everything below the stopped task stops with it. The stop and its fence are committed: the answer does not wait
+    // for the cascade past a small budget, and a failure of it never changes the answer. The loop finishes the rest.
+    await cascadeWithinBudget(orgs, request, id);
     if (result.value.result === 'requested') {
         return reply
             .code(HTTP_ACCEPTED)
