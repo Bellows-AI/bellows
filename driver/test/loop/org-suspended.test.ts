@@ -118,7 +118,7 @@ describe.each(EXECUTORS)('an organization suspended mid-run on the %s executor',
  * endpoint, the agent finishes and the attempt is handed back as an infrastructure interruption, never a verdict.
  */
 const SOURCE = '99999999-9999-4999-8999-999999999999';
-const subtask = (n: number) => ({ ...job(n), sourceVolume: { rootJobId: SOURCE, recorded: 'id-1', identity: 'id-1' } });
+const subtask = (n: number) => ({ ...job(n), sourceVolume: { rootJobId: SOURCE, repo: null, recorded: 'id-1', identity: 'id-1' } });
 
 describe.each(EXECUTORS)('a subtask whose source moved mid-run on the %s executor', (_executor, env) => {
     interface Drive {

@@ -284,7 +284,7 @@ describe('the agent container', () => {
         const subtask: BoardJob = {
             ...gated,
             reviewerProfiles: ['reviewer'],
-            sourceVolume: { rootJobId: '99999999-9999-4999-8999-999999999999', volume: SOURCE },
+            sourceVolume: { rootJobId: '99999999-9999-4999-8999-999999999999', repo: null, volume: SOURCE },
         };
         const withSource = (argv: string[]) => mounts(argv).filter((mount) => mount.includes(SOURCE));
         expect(withSource(dockerArgs(config, subtask, SESSION, { envFile: '/tmp/e' }))).toEqual([

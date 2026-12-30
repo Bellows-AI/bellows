@@ -33,14 +33,14 @@ describe('parseClaim: the source volume', () => {
     });
 
     it('keeps a source named by a uuid', () => {
-        const claim = claimOf({ ...WIRE, sourceVolume: { rootJobId: SOURCE, identity: null } });
-        expect(claim.sourceVolume).toEqual({ rootJobId: SOURCE, recorded: null });
+        const claim = claimOf({ ...WIRE, sourceVolume: { rootJobId: SOURCE, identity: null, repo: null } });
+        expect(claim.sourceVolume).toEqual({ rootJobId: SOURCE, repo: null, recorded: null });
         expect('sourceVolumeFault' in claim).toBe(false);
     });
 
     it('reads the identity the board holds into a field of its own, never into the resolved one', () => {
-        const claim = claimOf({ ...WIRE, sourceVolume: { rootJobId: SOURCE, identity: 'uid-1' } });
-        expect(claim.sourceVolume).toEqual({ rootJobId: SOURCE, recorded: 'uid-1' });
+        const claim = claimOf({ ...WIRE, sourceVolume: { rootJobId: SOURCE, identity: 'uid-1', repo: 'acme/app' } });
+        expect(claim.sourceVolume).toEqual({ rootJobId: SOURCE, repo: 'acme/app', recorded: 'uid-1' });
         expect(claim.sourceVolume?.identity).toBeUndefined();
     });
 
@@ -51,9 +51,12 @@ describe('parseClaim: the source volume', () => {
         ['no root', {}],
         ['a root that is no string', { rootJobId: 7 }],
         ['an empty root', { rootJobId: '' }],
-        ['no identity', { rootJobId: SOURCE }],
-        ['an identity that is no string', { rootJobId: SOURCE, identity: 7 }],
-        ['an empty identity', { rootJobId: SOURCE, identity: '' }],
+        ['no identity', { rootJobId: SOURCE, repo: null }],
+        ['an identity that is no string', { rootJobId: SOURCE, identity: 7, repo: null }],
+        ['an empty identity', { rootJobId: SOURCE, identity: '', repo: null }],
+        ['no repo', { rootJobId: SOURCE, identity: null }],
+        ['a repo that is no string', { rootJobId: SOURCE, identity: null, repo: 7 }],
+        ['an empty repo', { rootJobId: SOURCE, identity: null, repo: '' }],
     ])('a source with %s is kept as a fault, never as a source', (_, sourceVolume) => {
         const claim = claimOf({ ...WIRE, sourceVolume });
         expect('sourceVolume' in claim).toBe(false);

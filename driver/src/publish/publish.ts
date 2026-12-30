@@ -356,7 +356,7 @@ export const GATE_IMAGE = /^[A-Za-z0-9_][A-Za-z0-9_./:-]*$/;
  * '.' and '..' are the traversal itself, and any other dot-name is the task volume's own (`.factory`,
  * the `.<name>.sync` the checkout is built in).
  */
-const repoSegmentOf = (job: Pick<BoardJob, 'repo'>): string | null => {
+export const repoSegmentOf = (job: Pick<BoardJob, 'repo'>): string | null => {
     const segment = job.repo?.split('/')[1];
     return segment && /^[A-Za-z0-9_-][A-Za-z0-9._-]*$/.test(segment) ? segment : null;
 };

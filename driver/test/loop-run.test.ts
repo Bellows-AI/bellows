@@ -227,7 +227,7 @@ describe('a taken-over subtask whose source moved', () => {
         await runJob(stubRuntime(board, runner, { gates }), {
             ...job(1),
             claimSeq: 5,
-            sourceVolume: { rootJobId: '99999999-9999-4999-8999-999999999999', recorded: 'id-1', identity: 'id-1' },
+            sourceVolume: { rootJobId: '99999999-9999-4999-8999-999999999999', repo: null, recorded: 'id-1', identity: 'id-1' },
             supervisorEnv: { [SUPERVISOR_ENV.controlUrl]: 'http://driver:1/', [SUPERVISOR_ENV.controlToken]: 'tok' },
         });
         // A taken-over run has no "before" to measure: the board is asked for the first digest, and a `failed` is stored

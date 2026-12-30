@@ -464,6 +464,10 @@ async function acquireCandidate(
                       (select r.access from job r where r.org_id = job.org_id and r.id = job.root_job_id) as access,
                       (select r.source_root_job_id from job r where r.org_id = job.org_id and r.id = job.root_job_id) as source_root_job_id,
                       (select r.source_identity from job r where r.org_id = job.org_id and r.id = job.root_job_id) as source_identity,
+                      (select s.repo from job s where s.org_id = job.org_id and s.id =
+                          (select r.source_root_job_id from job r where r.org_id = job.org_id and r.id = job.root_job_id)) as source_repo,
+                      exists (select 1 from job s where s.org_id = job.org_id and s.id =
+                          (select r.source_root_job_id from job r where r.org_id = job.org_id and r.id = job.root_job_id)) as source_found,
                       (interruptions -> -1 ->> 'refunded')::boolean as takeover_refunded, ${locked.status === 'running'} as takeover
         `;
         const row = rows[0];
