@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { Fragment, Sql, TransactionSql } from 'postgres';
 import { LIST_LIMIT, type ObjectStore } from '../artifacts/object-store.js';
 import { startIntervalLoop } from '../interval-loop.js';
+import { removingVersionsInTx } from './artifact-grant-store.js';
 import { recordAudit } from './audit-log.js';
 import { lockThreadInTx } from './connection-bindings.js';
 import { terminalFragment } from './jobs/job-store-sql-fragments.js';
@@ -507,10 +508,13 @@ async function expireRows(pass: OrgPass, unit: Unit): Promise<RetentionError | n
             cleared = freed.count;
         }
         const jobIds = await unitJobIds(ftx, orgId, unit.roots);
-        for (const root of roots) {
-            const removed = await removeLockedThreadInTx(ftx, { orgId, prs: undefined }, root, null);
-            if (typeof removed === 'string' && removed !== 'missing') throw new ThreadRefusedError();
-        }
+        // The versions of every thread of the unit are locked once, after the removals (artifact-grant-store.ts).
+        await removingVersionsInTx(ftx, orgId, roots, async () => {
+            for (const root of roots) {
+                const removed = await removeLockedThreadInTx(ftx, { orgId, prs: undefined }, root, null);
+                if (typeof removed === 'string' && removed !== 'missing') throw new ThreadRefusedError();
+            }
+        });
         const stamped = ftx`${unit.roots}::uuid[]`;
         await ftx`delete from artifact_chunk where org_id = ${orgId} and job_id = any(${jobIds})`;
         await ftx`delete from artifact_manifest where org_id = ${orgId} and job_id = any(${jobIds})`;

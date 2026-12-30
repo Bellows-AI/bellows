@@ -28,7 +28,8 @@ const notFound = (reply: FastifyReply) =>
 async function handleAttachmentContent(orgs: OrgRegistry, request: FastifyRequest, reply: FastifyReply) {
     const route = await resolveJobRoute<keyof JobReadStore | keyof JobArtifactStore>(orgs, request, reply);
     if (!route) return reply;
-    const { attachmentId } = request.params as { attachmentId: string };
+    // Compared with the manifest as PostgreSQL writes an id: lowercase.
+    const attachmentId = (request.params as { attachmentId: string }).attachmentId.toLowerCase();
     const { leaseToken } = body(request.body);
     if (typeof leaseToken !== 'string' || !UUID.test(leaseToken)) {
         return bad(reply, ERROR_CODES.BAD_TOKEN, 'leaseToken must be a uuid');

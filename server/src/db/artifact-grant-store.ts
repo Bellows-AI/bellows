@@ -6,6 +6,12 @@ import type { ClaimAttachment } from './jobs/job-store-attachments.js';
 /**
  * The grants of published versions (202): which request holds which version, written in the transaction that creates the
  * request, read by the claim, and ended with the thread's removal.
+ *
+ * Lock order (extends `connection-bindings.ts:lockRootRowsInTx`): thread root rows, advisory locks, attempts, THEN version
+ * rows, in ascending id, and only through the two statements below. A writer that grants (bind, copy) takes `for key
+ * share` on every version it will grant in one ordered statement before the insert (the foreign key would take it anyway,
+ * one row at a time); a removal takes `for update` on the versions of ALL the threads of its transaction in one ordered
+ * statement. Two transactions therefore never wait on each other's versions in opposite orders.
  */
 
 export type ArtifactGrantRefusal = 'not-authorized' | 'duplicate' | 'too-many' | 'too-large';
@@ -46,6 +52,7 @@ export async function bindArtifactsInTx(
         where org_id = ${orgId} and id = any(${tx.array([...ids])}::uuid[])
     `;
     if (total!.bytes > MAX_ARTIFACT_REQUEST_BYTES) throw new ArtifactGrantRefusedError('too-large');
+    await lockVersionsInTx(tx, orgId, ids, 'grant');
     await tx`
         insert into artifact_grant (org_id, version_id, root_job_id, job_id)
         select ${orgId}, id, ${rootJobId}, ${jobId} from unnest(${tx.array([...ids])}::uuid[]) as t(id)
@@ -118,7 +125,9 @@ export async function grantNewRootInTx(
 /**
  * A new request starts from the grants of the run it repeats or replays: a retry copies those of the head it repeats, a
  * replay those of the source root's own request. Written in the transaction that inserts the run, so a failed copy
- * leaves no run behind. A request that names versions itself (create, follow-up) binds them with `bindArtifactsInTx`;
+ * leaves no run behind. A retry is not asked to pass the readability check again, whoever asks: it stays in the same thread,
+ * which already holds that grant, so nobody gains access to a version (a coordinator that retries a child a person gave a
+ * version still cannot read it). A request that names versions itself (create, follow-up) binds them with `bindArtifactsInTx`;
  * a review, wake and workflow step belong to the request they continue and need none.
  */
 export async function copyRequestGrantsInTx(
@@ -126,6 +135,17 @@ export async function copyRequestGrantsInTx(
     args: { orgId: string; sourceJobId: string; rootJobId: string; jobId: string }
 ): Promise<void> {
     const { orgId, sourceJobId, rootJobId, jobId } = args;
+    const held = await tx<{ version_id: string }[]>`
+        select g.version_id from job s
+        join artifact_grant g on g.org_id = s.org_id and g.job_id = coalesce(s.request_job_id, s.id)
+        where s.org_id = ${orgId} and s.id = ${sourceJobId}
+    `;
+    await lockVersionsInTx(
+        tx,
+        orgId,
+        held.map((row) => row.version_id),
+        'grant'
+    );
     await tx`
         insert into artifact_grant (org_id, version_id, root_job_id, job_id)
         select g.org_id, g.version_id, ${rootJobId}, ${jobId}
@@ -136,44 +156,51 @@ export async function copyRequestGrantsInTx(
     `;
 }
 
-/**
- * The versions a thread's removal touches: the ones it produced and the ones granted to it. Read BEFORE its rows go, for
- * the grants leave with the root row.
- */
-export async function versionsTouchedByThreadInTx(
+/** The version locks, in ascending id, in one statement: the only place a version row is locked (see the lock order above). */
+async function lockVersionsInTx(
     tx: TransactionSql,
     orgId: string,
-    rootJobId: string
-): Promise<string[]> {
-    const rows = await tx<{ id: string }[]>`
-        select id from artifact_version where org_id = ${orgId} and producer_root_job_id = ${rootJobId}
-        union
-        select version_id from artifact_grant where org_id = ${orgId} and root_job_id = ${rootJobId}
-    `;
-    return rows.map((row) => row.id);
+    ids: readonly string[],
+    why: 'grant' | 'removal'
+): Promise<void> {
+    if (ids.length === 0) return;
+    const wanted = tx.array([...new Set(ids)].sort());
+    await (why === 'grant'
+        ? tx`select id from artifact_version where org_id = ${orgId} and id = any(${wanted}::uuid[]) order by id for key share`
+        : tx`select id from artifact_version where org_id = ${orgId} and id = any(${wanted}::uuid[]) order by id for update`);
 }
 
 /**
- * The retention step of a removed thread, at the end of its removal in the same transaction: deletes those of `touched`
- * whose producer thread is gone AND that no grant holds. Two removals at the same moment (the producer's and the last
- * grantee's) each still see the other's rows, so they decide one after the other: the touched rows are locked in id
- * order, `for update` (which also holds back a concurrent grant of them), and the decision is a statement of its own
- * after the lock, which sees what the other removal committed. No foreign key points at a version but its grants.
+ * Runs the removal of `roots` (one or several threads, in the caller's transaction) and then the retention of the versions
+ * they touched: those produced by, or granted to, any of the threads, read BEFORE the rows go (the grants leave with the
+ * root rows). The versions of all the threads are locked once, `for update` in id order, after the removal has taken its
+ * other locks; the deletion of those whose producer thread is gone and that no grant holds is a statement of its own
+ * after the lock, which sees what a concurrent removal committed. So two removals at the same moment (the producer's and
+ * the last grantee's) decide in turn, and a removal of several threads never locks a version a second time.
  */
-export async function deleteUnreferencedVersionsInTx(
+export async function removingVersionsInTx<T>(
     tx: TransactionSql,
     orgId: string,
-    touched: readonly string[]
-): Promise<void> {
-    if (touched.length === 0) return;
-    const ids = tx.array([...touched].sort());
-    await tx`select id from artifact_version where org_id = ${orgId} and id = any(${ids}::uuid[]) order by id for update`;
+    roots: readonly string[],
+    remove: () => Promise<T>
+): Promise<T> {
+    const rootIds = tx.array([...roots]);
+    const touched = await tx<{ id: string }[]>`
+        select id from artifact_version where org_id = ${orgId} and producer_root_job_id = any(${rootIds}::uuid[])
+        union
+        select version_id from artifact_grant where org_id = ${orgId} and root_job_id = any(${rootIds}::uuid[])
+    `;
+    const removed = await remove();
+    const ids = touched.map((row) => row.id);
+    if (ids.length === 0) return removed;
+    await lockVersionsInTx(tx, orgId, ids, 'removal');
     await tx`
         delete from artifact_version v
-        where v.org_id = ${orgId} and v.id = any(${ids}::uuid[])
+        where v.org_id = ${orgId} and v.id = any(${tx.array([...new Set(ids)])}::uuid[])
           and not exists (select 1 from job p where p.org_id = v.org_id and p.id = v.producer_root_job_id)
           and not exists (select 1 from artifact_grant g where g.org_id = v.org_id and g.version_id = v.id)
     `;
+    return removed;
 }
 
 /** A retry is a request of its own that repeats the head of its thread: it holds a copy of the head's grants. */

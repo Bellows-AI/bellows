@@ -44,7 +44,7 @@ const notFound = (reply: FastifyReply) =>
 
 const idOf = (request: FastifyRequest): string | null => {
     const { id } = request.params as { id?: string };
-    return typeof id === 'string' && UUID.test(id) ? id : null;
+    return typeof id === 'string' && UUID.test(id) ? id.toLowerCase() : null;
 };
 
 async function handleUpload(orgs: OrgRegistry, request: FastifyRequest, reply: FastifyReply) {

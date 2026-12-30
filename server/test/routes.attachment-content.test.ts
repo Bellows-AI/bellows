@@ -144,6 +144,30 @@ describe('POST /api/jobs/:id/attachments/:attachmentId/content', () => {
         expect(response.headers['x-content-sha256']).toBe('a'.repeat(64));
     });
 
+    it('compares an id as the claim lists it: an uppercase id reads the same file or version', async () => {
+        const { app, bound, sets, versions } = await boot();
+        const file = await bound('a.txt', 'hello');
+        const version = '55555555-5555-4555-8555-55555555555a';
+        versions.set(version, { body: 'doc', sha256: 'c'.repeat(64) });
+        sets.set(JOB, {
+            lease: LEASE,
+            files: [
+                file,
+                {
+                    id: version,
+                    name: 'plan v1',
+                    mediaType: 'text/markdown',
+                    size: 3,
+                    sha256: 'c'.repeat(64),
+                    originJobId: JOB,
+                },
+            ],
+        });
+
+        expect((await read(app, file.id.toUpperCase())).rawPayload.toString()).toBe('hello');
+        expect((await read(app, version.toUpperCase())).rawPayload.toString()).toBe('doc');
+    });
+
     it('refuses a published version the claim did not list', async () => {
         const { app, bound, sets, versions } = await boot();
         const mine = await bound('mine.txt', 'a');

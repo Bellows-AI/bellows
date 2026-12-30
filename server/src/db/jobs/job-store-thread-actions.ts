@@ -687,13 +687,16 @@ export async function removeJobThread(
     return sql.begin(async (tx) => {
         const rootJobId = await lockThreadOf(tx, orgId, id);
         if (!rootJobId) return 'missing';
-        return removeLockedThreadInTx(tx, ctx, rootJobId, removedBy);
+        return grants.removingVersionsInTx(tx, orgId, [rootJobId], () =>
+            removeLockedThreadInTx(tx, ctx, rootJobId, removedBy)
+        );
     });
 }
 
 /**
  * The Remove path's body, for a caller holding the thread's root row and lock: `removeJobThread`, and the retention
- * pass (`org-retention.ts`), which locks a root its expiry stamp hides from `lockThreadRootInTx`.
+ * pass (`org-retention.ts`), which locks a root its expiry stamp hides from `lockThreadRootInTx`. Both wrap it in
+ * `removingVersionsInTx` (202), which retires the published versions the threads leave behind.
  */
 export async function removeLockedThreadInTx(
     tx: TransactionSql,
@@ -709,7 +712,6 @@ export async function removeLockedThreadInTx(
         where org_id = ${orgId} and id = ${rootJobId}
     `;
     if (!root) return 'missing';
-    const touchedVersions = await grants.versionsTouchedByThreadInTx(tx, orgId, rootJobId);
 
     // Every member of the thread carries the same root_job_id (022), so the thread is
     // one indexed read. Branching included, should two adjustments ever land on one
@@ -775,9 +777,6 @@ export async function removeLockedThreadInTx(
             values (${orgId}, ${tree}, ${root.repo}, ${workspacePath}, ${removedBy})
         `;
     }
-
-    // Versions go with their producer's thread unless a grant holds them; the last grant's thread removes the rest (202).
-    await grants.deleteUnreferencedVersionsInTx(tx, orgId, touchedVersions);
 
     return { result: 'ok', rootJobId, repo: root.repo, workspacePath };
 }

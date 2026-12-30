@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { publishArtifactVersion, readArtifactVersion } from '../src/db/artifact-version-store.js';
-import { ArtifactGrantRefusedError, effectiveArtifacts } from '../src/db/artifact-grant-store.js';
+import { ArtifactGrantRefusedError, effectiveArtifacts, removingVersionsInTx } from '../src/db/artifact-grant-store.js';
 import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
 import { IdempotencyKeyReusedError } from '../src/db/jobs/job-store-idempotency.js';
 import { removeLockedThreadInTx, threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js';
@@ -316,7 +316,9 @@ describe.skipIf(!enabled)('artifact grants on create and follow-up', () => {
             });
             const result = db.sql.begin(async (tx) => {
                 await lockThreadRootInTx(tx, ORG, root);
-                const removed = await removeLockedThreadInTx(tx, { orgId: ORG, prs: undefined }, root, null);
+                const removed = await removingVersionsInTx(tx, ORG, [root], () =>
+                    removeLockedThreadInTx(tx, { orgId: ORG, prs: undefined }, root, null)
+                );
                 worked();
                 await gate;
                 return removed;
@@ -349,5 +351,67 @@ describe.skipIf(!enabled)('artifact grants on create and follow-up', () => {
 
             expect(await left(version.id)).toBe(0);
         });
+    });
+
+    it('a coordinator that retries a child a person gave a version gives the child its file again, and gains no access', async () => {
+        const { version } = await publisher();
+        const coordinator = await publisher();
+        const child = await make({ artifactIds: [version.id] });
+        await db.sql`update job set orchestrator_root_job_id = ${coordinator.id} where org_id = ${ORG} and id = ${child}`;
+        await settle(child, 'failed');
+        const [row] = await db.sql<{ claim_seq: number }[]>`
+            select claim_seq from job where org_id = ${ORG} and id = ${coordinator.id}
+        `;
+        expect((await readArtifactVersion(db.sql, ORG, version.id, { rootJobId: coordinator.id })).result).toBe(
+            'forbidden'
+        );
+
+        const retry = await store.createRetry(child, USER.id, undefined, false, {
+            jobId: coordinator.id,
+            claimSeq: row!.claim_seq,
+        });
+        if (typeof retry === 'string') throw new Error(retry);
+
+        expect(await idsOf(retry.id)).toEqual([version.id]);
+        expect((await readArtifactVersion(db.sql, ORG, version.id, { rootJobId: coordinator.id })).result).toBe(
+            'forbidden'
+        );
+    });
+
+    it('a removal of two threads against a create that grants their two versions in the opposite order: both finish', async () => {
+        const [one, two] = [await make(), await make()];
+        await settle(one, 'succeeded');
+        await settle(two, 'succeeded');
+        const [a, b] = [await publish(one), await publish(two, '# two')];
+        const [first, second] = a.id < b.id ? [a, b] : [b, a];
+
+        let release!: () => void;
+        const gate = new Promise<void>((resolve) => {
+            release = resolve;
+        });
+        let midway!: () => void;
+        const reached = new Promise<void>((resolve) => {
+            midway = resolve;
+        });
+        const removal = db.sql.begin(async (tx) => {
+            for (const root of [one, two]) await lockThreadRootInTx(tx, ORG, root);
+            await removingVersionsInTx(tx, ORG, [one, two], async () => {
+                await removeLockedThreadInTx(tx, { orgId: ORG, prs: undefined }, one, null);
+                midway();
+                await gate;
+                await removeLockedThreadInTx(tx, { orgId: ORG, prs: undefined }, two, null);
+            });
+        });
+        await reached;
+        // Granted highest id first: the opposite of the order the removal locks them in.
+        const creating = make({ artifactIds: [second.id, first.id] });
+        await Promise.race([creating, new Promise((resolve) => setTimeout(resolve, 300))]);
+        release();
+        const [, granted] = await Promise.all([removal, creating]);
+
+        expect(await idsOf(granted)).toEqual(expect.arrayContaining([first.id, second.id]));
+        expect(
+            await db.sql`select id from artifact_version where org_id = ${ORG} and id in ${db.sql([a.id, b.id])}`
+        ).toHaveLength(2);
     });
 });
