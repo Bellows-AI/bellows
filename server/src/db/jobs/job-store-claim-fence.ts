@@ -2,7 +2,7 @@ import type { TransactionSql } from 'postgres';
 import { isCancelledContinuation } from '../workflows/workflow-blocks/runtime.js';
 import type { JobStoreContext } from './job-store-context.js';
 import { settleIfMergeClosed } from './job-store-merge.js';
-import { isCovered } from './task-stop-fence.js';
+import { isBarred } from './task-archive-fence.js';
 
 /**
  * The cancellation fence: a block-wait continuation the wake sweep just made
@@ -37,7 +37,8 @@ export async function settleCancelledContinuation(
 }
 
 /**
- * The stop fence at the claim (`task_stop`, 200): a row a stop above covers is settled `stopped` here and never handed
+ * The stop fence at the claim (`task_stop`, 200): a row a stop above covers, or whose thread an archive above asks to
+ * archive (`archiveAsked`), is settled `stopped` here and never handed
  * out, a queued one and an expired one a takeover would adopt alike. Asked under the row's lock and before the
  * execution is recorded, so a follow-up whose transaction began before the stop and committed after the cascade had
  * looked is caught too. The attempt is handed back: a settle here is not a failed try. A read that fails throws, and
@@ -56,7 +57,7 @@ async function settleCoveredRun(
     rootJobId: string
 ): Promise<boolean> {
     const { orgId } = ctx;
-    if (!(await isCovered(tx, orgId, row.id))) return false;
+    if (!(await isBarred(tx, orgId, row.id))) return false;
     await tx`
         update job set status = 'stopped', finished_at = now(), cancel_requested_at = null,
                        lease_token = null, lease_expires_at = now(),

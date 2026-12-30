@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import type { JobAgent } from '../src/api/useJobs.js';
-import { archiveDialogBody, archiveDialogTitle } from '../src/components/TaskArchiveDialog.js';
+import { archiveDialogBody, archiveDialogTitle, archivePreviewSentence } from '../src/components/TaskArchiveDialog.js';
 import { taskTitleText } from '../src/task-title.js';
 import { job, question, renderHeader } from './tasks-fixtures.js';
 import { expectNoPlaceholder } from './fixtures.js';
@@ -589,6 +589,26 @@ describe('TaskArchiveDialog', () => {
         expect(body).toContain('stay readable under Archived');
         expect(body).toContain('Unarchive brings it back');
         expect(body).not.toMatch(/delet|cannot be undone|stopped first/);
+    });
+
+    it('says what comes back with it, and that no run starts again', () => {
+        const body = archiveDialogBody(false);
+        expect(body).toContain('with the tasks archived with it');
+        expect(body).toContain('no run starts again');
+    });
+
+    it('says how many tasks go with it: a number, none, and not known', () => {
+        expect(archivePreviewSentence({ below: 7, running: 2 })).toBe(
+            '7 tasks it started are archived too, 2 of them are running and will be stopped.'
+        );
+        expect(archivePreviewSentence({ below: 1, running: 0 })).toBe('1 task it started is archived too.');
+        expect(archivePreviewSentence({ below: 0, running: 0 })).toBe('No task it started is archived with it.');
+        // While it loads, and when the read failed, the tasks below still go and the number is said to be unknown.
+        for (const unread of ['loading', 'unknown'] as const) {
+            expect(archivePreviewSentence(unread)).toBe(
+                'The tasks it started are archived too, and their number is not known.'
+            );
+        }
     });
 
     it('warns that a running task is stopped first, and only then', () => {

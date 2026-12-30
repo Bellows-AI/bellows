@@ -1,4 +1,10 @@
-import { CLOUD, DEPLOYMENT_MODES, type DeploymentMode, SELF_HOSTED } from '@factory-ai/core/contract';
+import {
+    CLOUD,
+    DEPLOYMENT_MODES,
+    type DeploymentMode,
+    ORCHESTRATION_ANCESTOR_LIMIT,
+    SELF_HOSTED,
+} from '@factory-ai/core/contract';
 import { loadArtifactsConfig, refuseSecondRetentionKnob, type ArtifactsConfig } from './config-artifacts.js';
 import { loadCommerceConfig, type CommerceConfig } from './config-commerce.js';
 import { loadPostHogConfig, type PostHogConfig } from './config-posthog.js';
@@ -308,8 +314,14 @@ const DEFAULT_ORCHESTRATION_MAX_CHILDREN = 10;
 const DEFAULT_ORCHESTRATION_MAX_DESCENDANTS = 100;
 
 function loadOrchestration(env: NodeJS.ProcessEnv): OrchestrationLimits {
+    const maxDepth = int(env.ORCHESTRATION_MAX_DEPTH, DEFAULT_ORCHESTRATION_MAX_DEPTH, 'ORCHESTRATION_MAX_DEPTH');
+    if (maxDepth > ORCHESTRATION_ANCESTOR_LIMIT) {
+        throw new Error(
+            `ORCHESTRATION_MAX_DEPTH must be at most ${ORCHESTRATION_ANCESTOR_LIMIT}, the longest chain of tasks the board walks above a task`
+        );
+    }
     return {
-        maxDepth: int(env.ORCHESTRATION_MAX_DEPTH, DEFAULT_ORCHESTRATION_MAX_DEPTH, 'ORCHESTRATION_MAX_DEPTH'),
+        maxDepth,
         maxChildren: int(
             env.ORCHESTRATION_MAX_CHILDREN,
             DEFAULT_ORCHESTRATION_MAX_CHILDREN,

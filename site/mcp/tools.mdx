@@ -58,8 +58,8 @@ All of these act as you. Tools that create runs accept an `idempotencyKey` (8-12
 | `stop_task` | Stops a queued or running task and every unfinished task and review below it. Runs started later are not touched. Destructive | `jobId`, `confirm` |
 | `mark_task_done` | Marks a finished task done. Refused while it runs | `jobId` |
 | `reopen_task` | Clears the done mark so the task takes a follow-up again | `jobId` |
-| `archive_task` | Archives a task: it leaves the active list and stays readable. A queued or running task is stopped first. Destructive | `jobId`, `confirm` |
-| `unarchive_task` | Brings an archived task back to the active list. Refused if it is not archived | `jobId` |
+| `archive_task` | Archives a task: it leaves the active list and stays readable. A queued or running task is stopped first, and every task below it is archived and stopped with it, at any depth. Destructive | `jobId`, `confirm` |
+| `unarchive_task` | Brings an archived task back to the active list, with the tasks that were archived with it, and starts no run again. Refused if it is not archived | `jobId` |
 | `publish_artifact` | Publishes an immutable Markdown or JSON document from a running task, as the next version of its name in the task's thread. Returns the version's id. Only a task can publish | `name`, `mediaType`, `body` (required); `schema`, `sourceRevisions`, `predecessorId` |
 | `create_attachment_upload` | Returns a single-use upload link for one file; call again with `uploadId` to check its state | none, or `uploadId`, `maxBytes`, `mediaTypes` |
 

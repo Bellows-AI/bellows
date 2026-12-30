@@ -19,6 +19,8 @@ export interface StopCascadeStore {
 export const FENCES_PER_PASS = 25;
 export const RUNS_PER_PAGE = 50;
 export const PAGES_PER_FENCE = 20;
+/** The time one pass of the loop spends on stop fences; what is left stays open for the next pass. */
+export const STOP_PASS_BUDGET_MS = 10_000;
 const CANCELLED_REASON = 'task stopped';
 
 interface Fence {
@@ -34,6 +36,8 @@ export function createStopCascadeStore({
     ready,
     stopBelow,
     fencesPerPass = FENCES_PER_PASS,
+    passBudgetMs = STOP_PASS_BUDGET_MS,
+    now = Date.now,
 }: {
     sql: Sql;
     orgId: string;
@@ -42,6 +46,10 @@ export function createStopCascadeStore({
     stopBelow: (id: string, stoppedBy: string | null) => Promise<unknown>;
     /** Fences worked per pass; the default is `FENCES_PER_PASS`. */
     fencesPerPass?: number;
+    /** The time one `run()` works before it leaves the rest for the next pass; the default is `STOP_PASS_BUDGET_MS`. */
+    passBudgetMs?: number;
+    /** The clock the budget reads. */
+    now?: () => number;
 }): StopCascadeStore {
     const log = logger('orchestration');
 
@@ -83,22 +91,38 @@ export function createStopCascadeStore({
         limit ${limit}
     `;
 
+    /** Stops one run; false, logged, when it was not stopped. */
+    async function stopOne(fence: Fence, id: string): Promise<boolean> {
+        try {
+            await stopBelow(id, fence.stopped_by);
+            return true;
+        } catch (e) {
+            log.error({ orgId, runId: id, err: e }, 'stop cascade: a run below a stopped task was not stopped');
+            return false;
+        }
+    }
+
+    /** Stops the runs of one page until the budget is spent; the ids stopped and the ids whose stop failed. */
+    async function stopPage(fence: Fence, runs: readonly { id: string }[], expired: () => boolean) {
+        const done = { stopped: 0, failed: [] as string[] };
+        for (const { id } of runs) {
+            if (expired()) break;
+            if (await stopOne(fence, id)) done.stopped += 1;
+            else done.failed.push(id);
+        }
+        return done;
+    }
+
     /** Stops the runs the fence covers, a page at a time; the ids whose stop failed. */
-    async function stopRuns(fence: Fence): Promise<{ stopped: number; failed: string[] }> {
+    async function stopRuns(fence: Fence, expired: () => boolean): Promise<{ stopped: number; failed: string[] }> {
         let stopped = 0;
         const failed: string[] = [];
-        for (let page = 0; page < PAGES_PER_FENCE; page += 1) {
+        for (let page = 0; page < PAGES_PER_FENCE && !expired(); page += 1) {
             const runs = await left(fence, failed, RUNS_PER_PAGE);
             if (runs.length === 0) break;
-            for (const { id } of runs) {
-                try {
-                    await stopBelow(id, fence.stopped_by);
-                    stopped += 1;
-                } catch (e) {
-                    failed.push(id);
-                    log.error({ orgId, runId: id, err: e }, 'stop cascade: a run below a stopped task was not stopped');
-                }
-            }
+            const done = await stopPage(fence, runs, expired);
+            stopped += done.stopped;
+            failed.push(...done.failed);
         }
         return { stopped, failed };
     }
@@ -144,18 +168,29 @@ export function createStopCascadeStore({
         return closed.length > 0;
     }
 
-    async function work(fence: Fence): Promise<{ stopped: number; closed: boolean }> {
-        const { stopped, failed } = await stopRuns(fence);
+    async function work(fence: Fence, expired: () => boolean): Promise<{ stopped: number; closed: boolean }> {
+        const { stopped, failed } = await stopRuns(fence, expired);
         const cancelled = await cancelOpenWaits(fence);
         return { stopped, closed: failed.length === 0 && cancelled && (await close(fence)) };
     }
 
     /** Works each fence of the list, one failing never holding back the others. */
-    async function workAll(fences: readonly Fence[]) {
+    async function workAll(fences: readonly Fence[], expired: () => boolean = () => false) {
         const tally = { stopped: 0, closed: 0, open: 0 };
         for (const fence of fences) {
+            if (expired()) {
+                // The budget is spent: the fence stays open and is NOT marked tried, so it keeps its place at the
+                // front of the next pass while what was really tried goes behind it.
+                tally.open += 1;
+                continue;
+            }
             try {
-                const done = await work(fence);
+                // Marked when it is really tried, a failed try included: a fence that keeps failing goes last.
+                await sql`
+                    update task_stop set tried_at = clock_timestamp()
+                    where org_id = ${orgId} and root_job_id = ${fence.root_job_id}
+                `;
+                const done = await work(fence, expired);
                 tally.stopped += done.stopped;
                 if (done.closed) tally.closed += 1;
                 else tally.open += 1;
@@ -171,29 +206,23 @@ export function createStopCascadeStore({
     return {
         async run() {
             await ready;
-            // The least recently tried first, stamped as they are taken, so a fence that keeps failing is tried again
-            // after the others and never holds every place.
+            // The least recently tried first, in the order of the selection; `workAll` marks each as it is tried.
             const fences = await sql<Fence[]>`
-                update task_stop set tried_at = clock_timestamp()
-                where (org_id, root_job_id) in (
-                    select org_id, root_job_id from task_stop
-                    where org_id = ${orgId} and cascaded_at is null
-                    order by tried_at nulls first, stopped_at, root_job_id
-                    limit ${fencesPerPass}
-                    for update skip locked
-                )
-                returning root_job_id, stopped_at, stopped_by, revision::text as revision
+                select root_job_id, stopped_at, stopped_by, revision::text as revision from task_stop
+                where org_id = ${orgId} and cascaded_at is null
+                order by tried_at nulls first, stopped_at, root_job_id
+                limit ${fencesPerPass}
             `;
-            return workAll(fences);
+            const deadline = now() + passBudgetMs;
+            return workAll(fences, () => now() >= deadline);
         },
 
         async runFor(runId) {
             await ready;
             const fences = await sql<Fence[]>`
-                update task_stop set tried_at = clock_timestamp()
+                select root_job_id, stopped_at, stopped_by, revision::text as revision from task_stop
                 where org_id = ${orgId} and cascaded_at is null
                   and root_job_id = (select root_job_id from job where org_id = ${orgId} and id = ${runId})
-                returning root_job_id, stopped_at, stopped_by, revision::text as revision
             `;
             return workAll(fences);
         },

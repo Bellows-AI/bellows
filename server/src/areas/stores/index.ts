@@ -41,6 +41,7 @@ export function buildOrgStores(
     | 'agentReplyComments'
     | 'orchestrationWakes'
     | 'stopCascade'
+    | 'archiveCascade'
     | 'prs'
     | 'jobs'
     | 'modelRequired'

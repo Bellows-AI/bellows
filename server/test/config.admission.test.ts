@@ -56,6 +56,13 @@ describe('replay cap (REPLAY_MAX_ACTIVE_PER_ORG)', () => {
 });
 
 describe('orchestration caps', () => {
+    it('accepts the longest ancestor chain and refuses a depth above it, naming the limit', () => {
+        expect(loadConfig({ ...BASE, ORCHESTRATION_MAX_DEPTH: '32' }, NONE).orchestration.maxDepth).toBe(32);
+        expect(() => loadConfig({ ...BASE, ORCHESTRATION_MAX_DEPTH: '33' }, NONE)).toThrow(
+            /ORCHESTRATION_MAX_DEPTH must be at most 32/
+        );
+    });
+
     it('defaults to depth 1, 10 children and 100 descendants, and reads the variables', () => {
         expect(loadConfig(BASE, NONE).orchestration).toEqual({ maxDepth: 1, maxChildren: 10, maxDescendants: 100 });
         expect(loadConfig(BASE, NONE).orchestration).toEqual(ORCHESTRATION_DEFAULTS);
