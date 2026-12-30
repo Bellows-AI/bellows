@@ -1,8 +1,8 @@
 import { containerScript } from './container-scripts.js';
 import type { BoardJob } from './board/board.js';
 import { parseLastJsonLine } from './json-parse.js';
-import { checkoutDir, type RunPublishStep } from './publish/publish.js';
-import { SOURCE_MOUNT, TASK_MOUNT } from './task-volume.js';
+import { repoSegmentOf, type RunPublishStep } from './publish/publish.js';
+import { SOURCE_MOUNT } from './task-volume.js';
 
 /** The scan's own deadline: a tree it cannot walk in this long is not known to have changed or not. */
 export const SOURCE_SCAN_DEADLINE_MS = 120_000;
@@ -18,11 +18,13 @@ const sourceScanScript = containerScript('source-scan.cjs');
 
 /**
  * The tree the subtask reads, as one supervised step in the group's supervisor (which mounts `/source` read-only): the
- * source's checkout when the run names a repository and it is there, else the source's whole volume. Answers the digest,
+ * checkout of the SOURCE's repository (the claim's `sourceVolume.repo`, never the run's own, which a coordinator's
+ * subtask may name for a checkout that is not there), else the source's whole volume. Answers the digest,
  * or null for a scan that failed, passed its deadline or answered nothing readable: unknown, never a guess.
  */
 export async function scanSourceTree(job: BoardJob, runStep: RunPublishStep): Promise<string | null> {
-    const segment = checkoutDir(job)?.slice(TASK_MOUNT.length + 1);
+    const repo = job.sourceVolume?.repo;
+    const segment = typeof repo === 'string' ? repoSegmentOf({ repo }) : null;
     const answer = await runStep({
         label: 'source scan',
         entrypoint: 'node',

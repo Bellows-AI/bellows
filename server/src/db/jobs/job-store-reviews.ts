@@ -390,6 +390,8 @@ async function reviewClaim(ctx: JobStoreContext, tx: TransactionSql, reviewId: s
             asked_by_task: false,
             source_root_job_id: null,
             source_identity: null,
+            source_repo: null,
+            source_found: false,
             last_attempt: false,
             own_session: row!.session_id !== null,
         },

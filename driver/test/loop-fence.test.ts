@@ -622,12 +622,12 @@ describe('a claim with a malformed source volume', () => {
     });
 
     it('hands back a source whose root is no uuid, before it can name a volume', async () => {
-        const halt = await sourceVolumeStep({ job: { ...JOB, sourceVolume: { rootJobId: '../etc' } } });
+        const halt = await sourceVolumeStep({ job: { ...JOB, sourceVolume: { rootJobId: '../etc', repo: null } } });
         expect(halt).toMatchObject({ halt: 'interrupt', refused: true });
     });
 
     it('lets a claim with a well-formed source, or none, go on', async () => {
-        const source = { rootJobId: '11111111-1111-4111-8111-111111111111' };
+        const source = { rootJobId: '11111111-1111-4111-8111-111111111111', repo: null };
         expect(await sourceVolumeStep({ job: { ...JOB, sourceVolume: source } })).toBeNull();
         expect(await sourceVolumeStep({ job: JOB })).toBeNull();
     });

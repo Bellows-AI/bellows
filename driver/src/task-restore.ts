@@ -4,7 +4,7 @@ import { opencodeDbPath, runWorkingDir, transcriptDir } from './claim.js';
 import { checkpointRestoreScript } from './container-scripts.js';
 import { CLAUDE_CODE, OPENCODE } from './executors.js';
 import { parseLastJsonLine } from './json-parse.js';
-import { baseBranchOf, checkoutDir, remoteUrl, type SyncResult, worktreeBranch } from './publish/publish.js';
+import { baseBranchOf, remoteUrl, savedCheckout, type SyncResult, worktreeBranch } from './publish/publish.js';
 import { claimStepEnv, detailOf, type StepHost, stepRequest, submitStep } from './supervisor/supervised-steps.js';
 import { contradictsRecord, continuesTree, mayStartAtPin } from './start-pin.js';
 import type { StepResult } from './supervisor-contract.js';
@@ -114,7 +114,7 @@ async function owedRestore(
     unschedulable: number[]
 ): Promise<void> {
     const [, ...older] = live;
-    if (!checkoutDir(job)) return owedSessions(source, job, older, unschedulable);
+    if (!savedCheckout(job)) return owedSessions(source, job, older, unschedulable);
     if (!source) return;
     const read = await source.checkpoint(job);
     if (read.state === 'found' && !read.checkpoint.truncated) {
@@ -138,7 +138,7 @@ async function owedRestore(
  * a complete one there is nothing to rebuild it from.
  */
 const repoFreeSessions = (job: BoardJob, read: CheckpointRead): boolean =>
-    !checkoutDir(job) && job.executorType === CLAUDE_CODE && read.state === 'none';
+    !savedCheckout(job) && job.executorType === CLAUDE_CODE && read.state === 'none';
 
 /**
  * The newest volume no pod could be scheduled onto, when it still holds the thread's newest tree: no complete
@@ -211,7 +211,7 @@ export async function planTaskVolume(
         checkpoint: read.checkpoint,
         older: [...listing.unschedulable],
         restored: false,
-        ...(checkoutDir(job) ? {} : { sessionsOnly: true }),
+        ...(savedCheckout(job) ? {} : { sessionsOnly: true }),
     };
     return { create: true };
 }
@@ -280,7 +280,7 @@ export async function restoreTaskTree(
     }
 ): Promise<SyncResult | null> {
     const pending = job.taskRestore;
-    const checkout = checkoutDir(job);
+    const checkout = savedCheckout(job);
     const remote = remoteUrl(host.config, job);
     const base = baseBranchOf(job);
     if (!pending || pending.restored) return null;

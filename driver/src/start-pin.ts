@@ -30,6 +30,9 @@ export const needsTree = (job: Pinned & BoardJob): boolean =>
 export const mayStartAtPin = (job: Pinned & BoardJob): boolean =>
     isReadOnly(job) && job.resumeSessionId === null && startPin(job) !== undefined;
 
-/** A read-only claim that names a session but no commit: the board's record contradicts itself. */
-export const contradictsRecord = (job: Pinned): boolean =>
-    isReadOnly(job) && job.resumeSessionId !== null && startPin(job) === undefined;
+/**
+ * A read-only claim that names a repository and a session but no commit: the board's record contradicts itself. A claim
+ * with no repository (a coordinator's subtask) never records a commit, so it continues its session without one.
+ */
+export const contradictsRecord = (job: Pinned & Pick<BoardJob, 'repo'>): boolean =>
+    isReadOnly(job) && Boolean(job.repo) && job.resumeSessionId !== null && startPin(job) === undefined;

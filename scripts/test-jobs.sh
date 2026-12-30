@@ -22,7 +22,7 @@ PARALLEL_SLOTS=2
 WATCH_STALLS="${LANE_WATCH_STALLS:-0}"
 valid_phase() {
     case "$1" in
-    board|driver|services|orphan-reaper|node-disruption|driver-kill|run-deadline|capacity|review|acceptance|compose-driver|auth|cooperative-stop|tool-isolation|credential-canary|image-checks|ask-user-question|question-round-trip|finish-gate|pinned-skills|repo-skills|replay|mcp|agent-action|claude-gateway) return 0 ;;
+    board|driver|services|orphan-reaper|node-disruption|driver-kill|run-deadline|capacity|review|acceptance|compose-driver|auth|cooperative-stop|tool-isolation|credential-canary|image-checks|ask-user-question|question-round-trip|finish-gate|pinned-skills|repo-skills|replay|subtasks|mcp|agent-action|claude-gateway) return 0 ;;
     esac
     return 1
 }
@@ -62,7 +62,7 @@ while [ "$#" -gt 0 ]; do
         echo 'Usage: scripts/test-jobs.sh [--phase PHASE[,PHASE...] | --changed BASE] [--cli-workers 1|2] [--watch-stalls] [--parallel [--slots 2|3|4]]'
         echo 'Phases: all (default), board, driver, services, orphan-reaper,'
         echo '        node-disruption, run-deadline, review, acceptance, compose-driver, auth, cooperative-stop,'
-        echo '        tool-isolation, credential-canary, image-checks, ask-user-question, question-round-trip, finish-gate, pinned-skills, repo-skills, driver-kill, capacity, replay, mcp, agent-action, claude-gateway'
+        echo '        tool-isolation, credential-canary, image-checks, ask-user-question, question-round-trip, finish-gate, pinned-skills, repo-skills, driver-kill, capacity, replay, subtasks, mcp, agent-action, claude-gateway'
         echo 'A comma list (--phase driver,services) runs those phases, in lane order, on one board fixture.'
         echo '--changed BASE runs the phases scripts/test-jobs-changed.mjs maps from `git diff --name-only` since the merge base with BASE'
         echo '        (uncommitted and untracked files included), prints why, and falls back to the full lane for'
@@ -1290,6 +1290,8 @@ fi
 . "$REPO/scripts/lanes/jobs/pinned-skills.sh"
 
 . "$REPO/scripts/lanes/jobs/replay.sh"
+
+. "$REPO/scripts/lanes/jobs/subtasks.sh"
 
 . "$REPO/scripts/lanes/jobs/mcp.sh"
 . "$REPO/scripts/lanes/jobs/agent-action.sh"

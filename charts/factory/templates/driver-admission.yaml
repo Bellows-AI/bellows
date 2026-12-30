@@ -198,6 +198,17 @@ spec:
                 !(m.name in variables.sourceVolumes) ||
                 (c.name in ['agent', 'supervisor'] && has(m.readOnly) && m.readOnly == true && !has(m.subPath) && !has(m.subPathExpr))))
           message: 'a driver-specced pod mounts its source volume read-only, whole, in the agent and supervisor containers only'
+        # A protected checkout (the read-only checkout of a repository that a coordinator's subtask names): an emptyDir,
+        # written by the supervisor that makes the tree and mounted read-only, whole, by the agent. Nobody else mounts it.
+        - expression: >-
+              !has(variables.spec.volumes) || variables.spec.volumes.all(v, v.name != 'ctl-checkout' || has(v.emptyDir))
+          message: 'a driver-specced pod holds its protected checkout only as an emptyDir'
+        - expression: >-
+              variables.containers.all(c, !has(c.volumeMounts) || c.volumeMounts.all(m,
+                m.name != 'ctl-checkout' ||
+                (!has(m.subPath) && !has(m.subPathExpr) &&
+                  (c.name == 'supervisor' || (c.name == 'agent' && has(m.readOnly) && m.readOnly == true)))))
+          message: 'a driver-specced pod mounts its protected checkout writable in the supervisor and read-only in the agent, and nowhere else'
         - expression: >-
               !has(variables.spec.imagePullSecrets) ||
               variables.spec.imagePullSecrets.all(p, has(p.name) && p.name in variables.pullSecrets)

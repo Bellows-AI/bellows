@@ -1124,7 +1124,7 @@ describe.skipIf(!enabled)('a subtask', () => {
     it('keeps its source through a follow-up and a retry, and a claim carries it', async () => {
         const { caller, sub } = await scene();
         const first = await claimSubtask();
-        expect(first.sourceVolume).toEqual({ rootJobId: caller.id, identity: null });
+        expect(first.sourceVolume).toEqual({ rootJobId: caller.id, identity: null, repo: REPO });
         await finish(first, { status: 'failed', exitCode: 1 });
         const followUp = refOf(await store.createFollowUp(sub, 'and this', ALICE.id));
         const claimed = await claimSubtask();
@@ -1133,6 +1133,31 @@ describe.skipIf(!enabled)('a subtask', () => {
         const retry = refOf(await store.createRetry(sub, ALICE.id));
         const again = await claimSubtask();
         expect([again.id, again.access, again.sourceVolume?.rootJobId]).toEqual([retry, 'read', caller.id]);
+    });
+
+    it("the claim names the source's repository, or null for a coordinator", async () => {
+        await scene();
+        const claimed = await claimSubtask();
+        expect(claimed.sourceVolume?.repo).toBe(REPO);
+        // Its rules say where the files are: the source has a repository, and so has the subtask.
+        expect(claimed.masterPrompt).toContain('This is a subtask');
+        expect(claimed.masterPrompt).toContain('/source/<name>');
+        // A coordinator has no repository: a source row written directly, as a null repo.
+        const coordinator = randomUUID();
+        await sql`insert into job ${sql({ org_id: ORG, id: coordinator, root_job_id: coordinator, command: 'plan', repo: null, status: 'succeeded', finished_at: new Date() })}`;
+        const child = randomUUID();
+        await sql`insert into job ${sql({ org_id: ORG, id: child, root_job_id: child, command: 'look', repo: null, source_root_job_id: coordinator })}`;
+        const claim = await claimSubtask();
+        expect([claim.id, claim.sourceVolume]).toEqual([child, { rootJobId: coordinator, identity: null, repo: null }]);
+        expect(claim.masterPrompt).toContain('The files of the task that started you are in /source,');
+    });
+
+    it('a source row that is not found fails the claim', async () => {
+        const lost = randomUUID();
+        const child = randomUUID();
+        await sql`insert into job ${sql({ org_id: ORG, id: child, root_job_id: child, command: 'look', repo: null, source_root_job_id: lost })}`;
+        await expect(store.claim('w-new', LEASE_SECONDS, SUBTASK_DRIVER)).rejects.toThrow('source');
+        expect(await row(child)).toMatchObject({ status: 'queued', attempts: 0 });
     });
 
     it('is offered only to a driver that can mount a source', async () => {

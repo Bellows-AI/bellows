@@ -960,13 +960,31 @@ describe('the source scan over the supervisor', () => {
         };
         return { host: { config, sink: impl }, submitted, cancels };
     }
-    const subtask = { ...job, sourceVolume: { rootJobId: '99999999-9999-4999-8999-999999999999' } } as BoardJob;
+    const subtask = {
+        ...job,
+        sourceVolume: { rootJobId: '99999999-9999-4999-8999-999999999999', repo: job.repo },
+    } as BoardJob;
 
     it('carries its own 120 s limit, so the supervisor ends the scan itself and not after the inherited 600 s', async () => {
         const s = sink(() => ok('{"ok":true,"digest":"abc"}'));
         const digest = await scanSourceTree(subtask, supervisedStepRunner(s.host, subtask, { kind: 'probe' }));
         expect(digest).toBe('abc');
         expect(s.submitted[0]?.timeoutMs).toBe(SOURCE_SCAN_DEADLINE_MS);
+    });
+
+    it("scans the source's checkout, and the whole volume for a coordinator's subtask on a repository", async () => {
+        const envOf = async (source: BoardJob) => {
+            const s = sink(() => ok('{"ok":true,"digest":"abc"}'));
+            await scanSourceTree(source, supervisedStepRunner(s.host, source, { kind: 'probe' }));
+            return s.submitted[0]?.env;
+        };
+        expect(job.repo).toBeTruthy();
+        const own = await envOf(subtask);
+        expect(own?.SOURCE_CHECKOUT).toBe(`/source/${job.repo?.split('/')[1]}`);
+        // The run names a repository, its source has none: the checkout it would look for is not there.
+        const coordinators = await envOf({ ...subtask, sourceVolume: { ...subtask.sourceVolume!, repo: null } });
+        expect(coordinators?.SOURCE_ROOT).toBe('/source');
+        expect(coordinators && 'SOURCE_CHECKOUT' in coordinators).toBe(false);
     });
 
     it('cancels a scan nobody waits for any more, not only stops waiting, and the next step starts at once', async () => {

@@ -227,7 +227,12 @@ describe('a taken-over subtask whose source moved', () => {
         await runJob(stubRuntime(board, runner, { gates }), {
             ...job(1),
             claimSeq: 5,
-            sourceVolume: { rootJobId: '99999999-9999-4999-8999-999999999999', recorded: 'id-1', identity: 'id-1' },
+            sourceVolume: {
+                rootJobId: '99999999-9999-4999-8999-999999999999',
+                repo: null,
+                recorded: 'id-1',
+                identity: 'id-1',
+            },
             supervisorEnv: { [SUPERVISOR_ENV.controlUrl]: 'http://driver:1/', [SUPERVISOR_ENV.controlToken]: 'tok' },
         });
         // A taken-over run has no "before" to measure: the board is asked for the first digest, and a `failed` is stored
@@ -356,6 +361,54 @@ describe('the checkout sync answer', () => {
         const r = await attempt(claimed, { sync: { ok: false, reason: 'boom' } });
 
         expect(r.runner.synced).toHaveLength(1);
+    });
+});
+
+describe('a subtask with a protected checkout', () => {
+    const protectedClaim = () =>
+        ({
+            ...job(1),
+            repo: 'org/repo',
+            access: 'read',
+            publish: false,
+            startRevision: 'a'.repeat(40),
+            sourceVolume: { rootJobId: '99999999-9999-4999-8999-999999999999', repo: null },
+        }) as BoardJob;
+
+    it.each([
+        ['fails', 'the checkout script said no'],
+        ['times out', 'the worktree sync failed: timed out after 600000 ms'],
+    ])('starts no agent when its sync %s', async (_how, reason) => {
+        const r = await attempt(protectedClaim(), { sync: { ok: false, reason } });
+
+        expect(r.runner.synced).toHaveLength(1);
+        expect(r.board.sessions).toEqual([]);
+        // A read-only run that cannot sync is handed back, never completed as having done its work.
+        expect(r.board.completed).toEqual([]);
+        expect(r.board.interrupted[0]?.reason).toContain(reason);
+    });
+
+    it('is not synced again when its group is adopted: the checkout is as the group left it', async () => {
+        const prior = { ...protectedClaim(), leaseToken: 'lease-prior' };
+        const live = {
+            live: true as const,
+            prior,
+            claimSeq: 4,
+            session: 'ses_live',
+            startedAt: 'then',
+            forget: () => {},
+        };
+        const board = stubBoard([]).board;
+        const runner = stubRunner(async () => ok({ output: 'the live run' }), { adopt: async () => live });
+        const { gates } = stubGateStack({}, { control: true, polled: true });
+        await runJob(stubRuntime(board, runner, { gates }), {
+            ...protectedClaim(),
+            claimSeq: 5,
+            supervisorEnv: { [SUPERVISOR_ENV.controlUrl]: 'http://driver:1/', [SUPERVISOR_ENV.controlToken]: 'tok' },
+        });
+
+        expect(runner.synced).toEqual([]);
+        expect(board.completed).toHaveLength(1);
     });
 });
 
@@ -923,7 +976,7 @@ describe('the start commit of a read-only run', () => {
         runner.releaseFence = async () => {
             events.push('released');
         };
-        const claimed = { ...job(1), access: 'read', publish: false, ...over } as BoardJob;
+        const claimed = { ...job(1), repo: 'acme/widgets', access: 'read', publish: false, ...over } as BoardJob;
         const logs: string[] = [];
         // Half of this lease bounds the whole wait.
         await runJob(
@@ -982,6 +1035,13 @@ describe('the start commit of a read-only run', () => {
         expect(run.board.startRevisionsWritten).toEqual([]);
     });
 
+    it('of a run with no repository is none: it starts, and records nothing', async () => {
+        const run = await attempt({}, { over: { repo: null }, sync: { ok: true, reason: null } });
+        expect(run.events).toContain('launched');
+        expect(run.board.interrupted).toEqual([]);
+        expect(run.board.startRevisionsWritten).toEqual([]);
+    });
+
     it('a stop during the wait parks the run at once and launches nothing', async () => {
         const options: Options = {
             startConfirmation: (_call, signal) => {
@@ -1013,7 +1073,7 @@ describe('the start commit of a read-only run', () => {
 });
 
 describe('a group the platform refused to start for a read-only run', () => {
-    const read = { ...job(1), access: 'read', publish: false } as BoardJob;
+    const read = { ...job(1), repo: 'acme/widgets', access: 'read', publish: false } as BoardJob;
     const refusedFor = async (syncError: Error) => {
         const { board } = stubBoard([], {});
         await runJob(
@@ -1042,7 +1102,7 @@ describe('a group the platform refused to start for a read-only run', () => {
 });
 
 describe('the bound on the wait for the start commit', () => {
-    const read = { ...job(1), access: 'read', publish: false } as BoardJob;
+    const read = { ...job(1), repo: 'acme/widgets', access: 'read', publish: false } as BoardJob;
 
     it('hands the run back once one deadline over every request and pause has passed', async () => {
         const { board } = stubBoard([], {});

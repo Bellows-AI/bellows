@@ -1413,3 +1413,105 @@ describe('a subtask’s source volume', () => {
         expect(template).not.toContain('variables.spec.affinity');
     });
 });
+
+/**
+ * A protected checkout: the read-only checkout of a repository that a coordinator's subtask names, a volume of its own
+ * that the supervisor writes and the agent mounts read-only. The shape the driver builds is admitted, and the policy
+ * refuses what widens it.
+ */
+describe('a protected checkout', () => {
+    const SOURCE_ROOT = '99999999-9999-4999-8999-999999999999';
+    const config = loadDriverConfig({
+        EXECUTOR: 'kubernetes',
+        K8S_NAMESPACE: 'factory',
+        RUNNER_CREDENTIALS_SECRET: RENDERED_CREDENTIALS,
+        RUNNER_CLASSES: JSON.stringify({ standard: {} }),
+        RUNNER_DEFAULT_CLASS: 'standard',
+    });
+    const pods = renderedPods({ standard: '' }, []);
+    const subtask = (): BoardJob =>
+        ({
+            ...job,
+            ...SUPERVISED,
+            repo: 'acme/widgets',
+            masterPrompt: 'Factory execution contract',
+            sourceVolume: { rootJobId: SOURCE_ROOT, repo: null, volume: `factory-task-${SOURCE_ROOT}-3`, beside: true },
+        }) as BoardJob;
+    type Mount = { name: string; readOnly?: boolean; subPath?: string };
+    type Pod = {
+        spec: {
+            volumes: { name: string; emptyDir?: object; persistentVolumeClaim?: object }[];
+            containers: { name: string; volumeMounts: Mount[] }[];
+            initContainers?: { name: string; volumeMounts?: Mount[] }[];
+        };
+    };
+    const build = (edit: (pod: Pod) => void = () => {}) => {
+        const spec = JSON.parse(JSON.stringify(runnerJobSpec(config, subtask(), { id: SESSION, resume: false })));
+        edit(spec.spec.template);
+        return spec;
+    };
+    const refusedOf = (spec: unknown) => refusals(pods, spec, { kind: { kind: 'Job' } });
+    const mountsOf = (t: Pod, name: string) => t.spec.containers.find((c) => c.name === name)!.volumeMounts;
+    const WHAT = 'a driver-specced pod holds its protected checkout only as an emptyDir';
+    const WHO =
+        'a driver-specced pod mounts its protected checkout writable in the supervisor and read-only in the agent, and nowhere else';
+
+    it('is built as an emptyDir, writable in the supervisor and read-only in the agent, and admitted', () => {
+        const { template } = build().spec;
+        expect(template.spec.volumes).toContainEqual({ name: 'ctl-checkout', emptyDir: {} });
+        expect(mountsOf(template, 'supervisor')).toContainEqual({
+            name: 'ctl-checkout',
+            mountPath: '/factory/checkout',
+        });
+        expect(mountsOf(template, AGENT_CONTAINER)).toContainEqual({
+            name: 'ctl-checkout',
+            mountPath: '/factory/checkout',
+            readOnly: true,
+        });
+        expect(refusedOf(build())).toEqual([]);
+    });
+
+    it('is refused as anything but an emptyDir', () => {
+        const claim = build((t) => {
+            const v = t.spec.volumes.find((x) => x.name === 'ctl-checkout')!;
+            delete v.emptyDir;
+            v.persistentVolumeClaim = { claimName: `factory-task-${SOURCE_ROOT}-3` };
+        });
+        expect(refusedOf(claim)).toContain(WHAT);
+    });
+
+    it('is refused when the agent mounts it writable or at a subpath, or any other container mounts it', () => {
+        for (const edit of [
+            (t: Pod) => {
+                mountsOf(t, AGENT_CONTAINER).find((m) => m.name === 'ctl-checkout')!.readOnly = false;
+            },
+            (t: Pod) => {
+                delete mountsOf(t, AGENT_CONTAINER).find((m) => m.name === 'ctl-checkout')!.readOnly;
+            },
+            (t: Pod) => {
+                mountsOf(t, AGENT_CONTAINER).find((m) => m.name === 'ctl-checkout')!.subPath = 'x';
+            },
+            (t: Pod) => {
+                t.spec.containers
+                    .find((c) => c.name !== AGENT_CONTAINER && c.name !== 'supervisor')!
+                    .volumeMounts.push({ name: 'ctl-checkout', readOnly: true });
+            },
+        ]) {
+            expect(refusedOf(build(edit))).toContain(WHO);
+        }
+    });
+
+    it('is a mount no run without one has: a repository task’s own subtask is admitted without it', () => {
+        const plain = JSON.parse(
+            JSON.stringify(
+                runnerJobSpec(
+                    config,
+                    { ...subtask(), sourceVolume: { ...subtask().sourceVolume!, repo: 'acme/widgets' } } as BoardJob,
+                    { id: SESSION, resume: false }
+                )
+            )
+        );
+        expect(plain.spec.template.spec.volumes.some((v: { name: string }) => v.name === 'ctl-checkout')).toBe(false);
+        expect(refusedOf(plain)).toEqual([]);
+    });
+});

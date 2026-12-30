@@ -37,6 +37,7 @@ const PHASE_SECONDS = {
     mcp: 40,
     'agent-action': 120,
     replay: 150,
+    subtasks: 150,
     'claude-gateway': 90,
 };
 // What one group spends before its first phase: Postgres database, stub images, board boot.
@@ -46,7 +47,7 @@ export const GROUPS = [
     { name: 'disruption', phases: ['node-disruption', 'driver-kill'] },
     { name: 'engine', phases: ['compose-driver', 'acceptance'] },
     { name: 'cli-stop', phases: ['cooperative-stop', 'tool-isolation', 'credential-canary', 'image-checks', 'repo-skills'] },
-    { name: 'core', phases: ['board', 'driver', 'services', 'orphan-reaper', 'auth', 'replay', 'mcp', 'agent-action'] },
+    { name: 'core', phases: ['board', 'driver', 'services', 'orphan-reaper', 'auth', 'replay', 'subtasks', 'mcp', 'agent-action'] },
     { name: 'guards', phases: ['run-deadline', 'capacity', 'review'] },
     { name: 'cli-ask', phases: ['ask-user-question', 'question-round-trip', 'finish-gate', 'pinned-skills', 'claude-gateway'] },
 ];

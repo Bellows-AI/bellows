@@ -340,7 +340,7 @@ describe('a subtask’s source volume', () => {
         },
         spec: { accessModes: modes },
     });
-    const subtask = (): BoardJob => job({ sourceVolume: { rootJobId: SOURCE } });
+    const subtask = (): BoardJob => job({ sourceVolume: { rootJobId: SOURCE, repo: null } });
     const reads = (calls: { method: string }[]) => calls.filter((c) => c.method !== 'GET');
 
     it('is resolved to its highest live generation and recorded with its claim uid', async () => {
@@ -349,6 +349,7 @@ describe('a subtask’s source volume', () => {
         await resolveSourceVolume(deps, claimed);
         expect(claimed.sourceVolume).toEqual({
             rootJobId: SOURCE,
+            repo: null,
             volume: `factory-task-${SOURCE}-3`,
             identity: `${SOURCE}@uid-3`,
             beside: false,
@@ -547,7 +548,7 @@ describe('whether a running subtask’s source moved (Runner.sourceMoved)', () =
         status: { phase: 'Running' },
     });
     const watched = (over: Record<string, unknown> = {}) =>
-        job({ sourceVolume: { rootJobId: SOURCE, recorded: `${SOURCE}@uid-1`, ...over } });
+        job({ sourceVolume: { rootJobId: SOURCE, repo: null, recorded: `${SOURCE}@uid-1`, ...over } });
     /** The subtask's own pod sits on `own`; the source thread's pods are `beside`. */
     const cluster = (own: unknown[], beside: unknown[], claims: unknown = { items: [claimOf(1, 'uid-1')] }) =>
         server({

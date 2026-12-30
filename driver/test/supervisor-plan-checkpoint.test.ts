@@ -77,6 +77,24 @@ describe('the supervisor’s checkpoint environment', () => {
         }
     });
 
+    it('configures a protected checkout’s run to save its session and no tree', () => {
+        const protectedRun = {
+            sourceVolume: { rootJobId: '99999999-9999-4999-8999-999999999999', repo: null },
+        } as Partial<BoardJob>;
+        // Claude rebuilds its session from the board's transcripts: nothing is saved at all.
+        expect(envOf(withControl(protectedRun))).not.toHaveProperty(SUPERVISOR_ENV.checkpointScript);
+        const env = envOf(withControl({ ...protectedRun, executorType: 'opencode' }));
+        expect(env[SUPERVISOR_ENV.checkpointOpencodeDb]).toBe(`/task/.factory/opencode/${ROOT}/opencode/opencode.db`);
+        for (const name of [
+            SUPERVISOR_ENV.checkpointCheckout,
+            SUPERVISOR_ENV.checkpointBranch,
+            SUPERVISOR_ENV.checkpointBase,
+            SUPERVISOR_ENV.checkpointStart,
+        ]) {
+            expect(env).not.toHaveProperty(name);
+        }
+    });
+
     it('configures none for a repo-free OpenCode job with no control endpoint', () => {
         const job = { ...withControl({ repo: null, executorType: 'opencode' }), supervisorEnv: undefined };
         expect(envOf(job as unknown as BoardJob)).not.toHaveProperty(SUPERVISOR_ENV.checkpointScript);
