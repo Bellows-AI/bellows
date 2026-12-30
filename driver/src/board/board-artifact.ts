@@ -1,4 +1,4 @@
-import type { Board, BoardJob } from './board.js';
+import type { BoardJob } from './board.js';
 import { BoardUncodedAnswerError } from './board-retry.js';
 
 /**
@@ -52,7 +52,27 @@ const isVersion = (value: unknown): value is PublishedVersion => {
     return typeof id === 'string' && typeof name === 'string' && typeof version === 'number';
 };
 
-export function artifactVersionCalls(post: Post): Pick<Board, 'publishArtifact'> {
+/** What the board's answer says; anything but a version, a refusal or a lease verdict throws (no answer). */
+async function verdictOf(response: Response): Promise<ArtifactVerdict> {
+    if (response.status === HTTP_NOT_FOUND) return { kind: 'removed' };
+    if (response.status === HTTP_CONFLICT) return { kind: 'lost' };
+    const answered = (await response.json().catch(() => null)) as unknown;
+    if (REFUSALS.includes(response.status)) {
+        const error = (answered as { error?: unknown } | null)?.error;
+        return { kind: 'refused', message: typeof error === 'string' ? error : 'refused' };
+    }
+    // Anything but a version is no answer: the caller retries with the same key or gives up, never decides.
+    if (!isVersion(answered)) throw new Error('the board answered an artifact publish with no version');
+    return { kind: 'published', version: { id: answered.id, name: answered.name, version: answered.version } };
+}
+
+/** The board's artifact publish call, as `Board` extends it. */
+export interface ArtifactVersionBoard {
+    /** Hands a document the agent's helper wrote to the board as an immutable artifact version, under the lease; a throw is no answer. */
+    publishArtifact(job: BoardJob, input: ArtifactInput): Promise<ArtifactVerdict>;
+}
+
+export function artifactVersionCalls(post: Post): ArtifactVersionBoard {
     return {
         async publishArtifact(job: BoardJob, input: ArtifactInput): Promise<ArtifactVerdict> {
             let response: Response;
@@ -70,16 +90,7 @@ export function artifactVersionCalls(post: Post): Pick<Board, 'publishArtifact'>
                 if (e instanceof BoardUncodedAnswerError && e.status === HTTP_NOT_FOUND) return { kind: 'unsupported' };
                 throw e;
             }
-            if (response.status === HTTP_NOT_FOUND) return { kind: 'removed' };
-            if (response.status === HTTP_CONFLICT) return { kind: 'lost' };
-            const answered = (await response.json().catch(() => null)) as unknown;
-            if (REFUSALS.includes(response.status)) {
-                const error = (answered as { error?: unknown } | null)?.error;
-                return { kind: 'refused', message: typeof error === 'string' ? error : 'refused' };
-            }
-            // Anything but a version is no answer: the caller retries with the same key or gives up, never decides.
-            if (!isVersion(answered)) throw new Error('the board answered an artifact publish with no version');
-            return { kind: 'published', version: { id: answered.id, name: answered.name, version: answered.version } };
+            return verdictOf(response);
         },
     };
 }

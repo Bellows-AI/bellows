@@ -128,6 +128,11 @@ function validate(input: PublishInput): Buffer {
     if (input.publishKey != null && !ARTIFACT_PUBLISH_KEY_PATTERN.test(input.publishKey)) {
         throw new ArtifactRefusedError('bad-key');
     }
+    return validateBody(input);
+}
+
+/** The body's own checks: size in bytes, no NUL, and JSON that parses for a JSON document. Returns its bytes. */
+function validateBody(input: PublishInput): Buffer {
     const bytes = Buffer.from(input.body, 'utf8');
     if (bytes.length > MAX_ARTIFACT_BYTES) throw new ArtifactRefusedError('too-large');
     // PostgreSQL text cannot hold NUL; a refusal here names it instead of a database error.
@@ -186,6 +191,29 @@ export async function readableVersionIds(
 }
 
 /**
+ * The version this run already wrote under `publishKey`, read under the thread's lock: a repeat of a publish whose answer
+ * was lost finds it. The same key with other content is refused. Null when the key is new.
+ */
+async function writtenUnderKey(
+    tx: TransactionSql,
+    input: PublishInput,
+    seen: { publishKey: string; sha256: string; predecessorId: string | null }
+): Promise<ArtifactVersionMeta | null> {
+    const [written] = await tx<VersionRow[]>`
+        select ${META_COLUMNS(tx)} from artifact_version v
+        where v.org_id = ${input.orgId} and v.producer_job_id = ${input.producerJobId} and v.publish_key = ${seen.publishKey}
+    `;
+    if (!written) return null;
+    const same =
+        written.name === input.name &&
+        written.media_type === input.mediaType &&
+        written.sha256 === seen.sha256 &&
+        written.predecessor_id === seen.predecessorId;
+    if (!same) throw new ArtifactRefusedError('key-reused');
+    return metaOf(written);
+}
+
+/**
  * Publishes one version in the caller's transaction: the producer's root row `for no key update nowait`, then the
  * thread lock, then the number (one above the highest of the name in this thread), then the insert. A root in use throws
  * Postgres' `55P03`: `publishArtifactVersion` retries the whole transaction. The predecessor, when named, must be
@@ -215,20 +243,8 @@ export async function publishInTx(tx: TransactionSql, input: PublishInput): Prom
     const sha256 = createHash('sha256').update(bytes).digest('hex');
     const publishKey = input.publishKey ?? null;
     if (publishKey !== null) {
-        // Under the thread's lock: a repeat of a publish whose answer was lost finds the version it wrote.
-        const [written] = await tx<VersionRow[]>`
-            select ${META_COLUMNS(tx)} from artifact_version v
-            where v.org_id = ${orgId} and v.producer_job_id = ${input.producerJobId} and v.publish_key = ${publishKey}
-        `;
-        if (written) {
-            const same =
-                written.name === input.name &&
-                written.media_type === input.mediaType &&
-                written.sha256 === sha256 &&
-                written.predecessor_id === predecessorId;
-            if (!same) throw new ArtifactRefusedError('key-reused');
-            return metaOf(written);
-        }
+        const written = await writtenUnderKey(tx, input, { publishKey, sha256, predecessorId });
+        if (written) return written;
     }
     if (predecessorId !== null) {
         const readable = await readableVersionIds(tx, orgId, { rootJobId }, [predecessorId]);

@@ -11,7 +11,8 @@ import { parseJsonObject } from './json-parse.js';
 
 export const ARTIFACT_PATH = '/artifact';
 /** A 256 KiB body may travel JSON-escaped, so the request is bounded far above it; the proxy and the relay cap hold the same. */
-export const ARTIFACT_BODY_LIMIT = 1024 * 1024;
+const BYTES_PER_KIB = 1024;
+export const ARTIFACT_BODY_LIMIT = BYTES_PER_KIB * BYTES_PER_KIB;
 
 const HTTP_OK = 200;
 const HTTP_BAD_REQUEST = 400;
