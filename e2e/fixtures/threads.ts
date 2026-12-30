@@ -919,8 +919,24 @@ export function measuredActivityOf(jobs: readonly ThreadJob[], options: { live?:
     };
 }
 
+/** What the tree-budget read answers for a task whose budgets have room: nothing is shown. */
+const ROOMY_BUDGET = {
+    descendants: { used: 0, max: 100, branch: { taskId: '00000000-0000-4000-8000-000000000000', used: 0 } },
+    tokens: { used: 0, max: null, branch: { taskId: '00000000-0000-4000-8000-000000000000', used: 0 } },
+};
+
+/** Answer the header's tree-budget read for a task the board does not hold: the real board would 404 a fixture's id. */
+export async function routeTreeBudget(page: Page): Promise<void> {
+    await page.unroute('**/api/jobs/*/tree-budget');
+    await page.route('**/api/jobs/*/tree-budget', (route) => {
+        const [, id] = /\/api\/jobs\/([^/]+)\/tree-budget/.exec(route.request().url()) ?? [];
+        return route.fulfill({ json: { rootTaskId: id, ...ROOMY_BUDGET } });
+    });
+}
+
 /** Answer every thread poll on the page with `jobs` — the rest of the page stays the real board's. */
 export async function routeThread(page: Page, jobs: readonly ThreadJob[]): Promise<void> {
+    await routeTreeBudget(page);
     await page.unroute('**/api/jobs/*/thread*');
     await page.route('**/api/jobs/*/thread*', (route) => route.fulfill({ json: { jobs } }));
     await page.unroute('**/api/jobs/*/activity');

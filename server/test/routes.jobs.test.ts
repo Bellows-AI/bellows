@@ -19,6 +19,7 @@ import type {
 } from '../src/db/jobs/job-store-job-types.js';
 import { TelemetryError } from '../src/db/telemetry-errors.js';
 import type { ActivityRecords } from '../src/telemetry/run-activity.js';
+import type { TreeBudget } from '../src/db/jobs/job-store-orchestration.js';
 import { activityWorld, minute } from './helpers-activity.js';
 import { trackApps } from './helpers-http.js';
 import type {
@@ -210,6 +211,8 @@ function stubStore(
         reclaimId?: string | null;
         job?: Job | null;
         thread?: Job[] | null;
+        /** What `treeBudget` answers; null (no such task) when absent. */
+        treeBudget?: TreeBudget | null;
         /** What `activityRecords` answers (issue #983 S4); empty when absent. */
         records?: ActivityRecords;
         /** What `taskJobIds` answers: the canonical task's job ids, from board records; just the asked id when absent. */
@@ -601,6 +604,10 @@ function stubStore(
         async get() {
             boom();
             return options.job ?? null;
+        },
+        async treeBudget() {
+            boom();
+            return options.treeBudget ?? null;
         },
         async relationToTask() {
             // A person's read is never judged, so no route test asks.
@@ -3816,6 +3823,23 @@ describe('GET /api/jobs', () => {
         }
     });
 
+    it('reads the budget of the tree a task belongs to, and 404s a task that does not exist', async () => {
+        const budget = {
+            rootTaskId: ID,
+            descendants: { used: 3, max: 100, branch: { taskId: FOLLOW_UP_ID, used: 2 } },
+            tokens: { used: 900, max: null, branch: { taskId: FOLLOW_UP_ID, used: 800 } },
+        };
+        const instance = await harnessWith(stubStore({ treeBudget: budget }));
+        const response = await instance.inject({ method: 'GET', url: `/api/jobs/${FOLLOW_UP_ID}/tree-budget` });
+        expect(response.statusCode).toBe(200);
+        expect(response.json()).toEqual(budget);
+        const missing = await (await harnessWith(stubStore({}))).inject({
+            method: 'GET',
+            url: `/api/jobs/${ID}/tree-budget`,
+        });
+        expect(missing.statusCode).toBe(404);
+    });
+
     it('lists jobs', async () => {
         const instance = await harnessWith(stubStore({ job }));
         const response = await instance.inject({ method: 'GET', url: '/api/jobs?status=succeeded' });
@@ -4979,6 +5003,7 @@ describe('error-path mapping', () => {
         ['a done mark on a missing task', POST(`${JOB}/done`, {}), { done: 'missing' }, [404, null]],
         ['a read of an unknown job', GET(JOB), { job: null }, [404, null]],
         ['a thread read of a missing job', GET(`${JOB}/thread`), { thread: null }, [404, null]],
+        ['a tree budget read of a missing job', GET(`${JOB}/tree-budget`), { treeBudget: null }, [404, null]],
         ['an activity read of an unknown job', GET(`${JOB}/activity`), { job: null }, [404, null]],
     ])('maps %s', async (_label, request, options, [status, code]) => {
         const instance = await harnessWith(stubStore(options));

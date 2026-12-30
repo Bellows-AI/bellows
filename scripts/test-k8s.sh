@@ -604,6 +604,12 @@ render | grep -A1 'name: ORCHESTRATION_MAX_DEPTH$' | grep 'value: ""' >/dev/null
     bad 'the orchestration depth cap defaults to the board default' "$(render | grep -A1 ORCHESTRATION_MAX_DEPTH)"
 render --set-string dashboard.orchestration.maxDepth=2 | grep -A1 'name: ORCHESTRATION_MAX_DEPTH' | grep 'value: "2"' >/dev/null && ok 'the orchestration depth cap renders' ||
     bad 'the orchestration depth cap renders' "$(render --set-string dashboard.orchestration.maxDepth=2 | grep -A1 ORCHESTRATION_MAX)"
+render | grep -A1 'name: ORCHESTRATION_MAX_TREE_TOKENS$' | grep 'value: ""' >/dev/null && ok 'the tree budgets default to the board default' ||
+    bad 'the tree budgets default to the board default' "$(render | grep -A1 ORCHESTRATION_MAX_TREE_TOKENS)"
+render --set-string dashboard.orchestration.maxDescendants=50,dashboard.orchestration.maxTreeTokens=2000000 |
+    grep -A3 'name: ORCHESTRATION_MAX_DESCENDANTS$' | tr -d ' \n' |
+    grep 'value:"50"-name:ORCHESTRATION_MAX_TREE_TOKENSvalue:"2000000"' >/dev/null && ok 'the tree budgets render' ||
+    bad 'the tree budgets render' "$(render --set-string dashboard.orchestration.maxDescendants=50,dashboard.orchestration.maxTreeTokens=2000000 | grep -A3 ORCHESTRATION_MAX_DESCENDANTS)"
 render | grep -A1 'name: POSTHOG_PROJECT_TOKEN$' | grep 'value: ""' >/dev/null && ok 'PostHog defaults to off' ||
     bad 'PostHog defaults to off' "$(render | grep -A1 POSTHOG_PROJECT_TOKEN)"
 render --set-string dashboard.posthog.projectToken=phc_test,dashboard.posthog.host=https://ph.example |

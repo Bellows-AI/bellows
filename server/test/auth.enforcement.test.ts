@@ -304,6 +304,8 @@ const ROUTE_TABLE: readonly (readonly [string, string])[] = [
     // The driver's one use for it (the worktree-reclaim terminality) rides the
     // lease-guarded complete response as 'threadDone' instead.
     ['/api/jobs/:id/thread', 'user'],
+    // The budget of the tree a task belongs to: a person's read, answered to a task caller for its own share only.
+    ['/api/jobs/:id/tree-budget', 'user'],
     ['/api/replays', 'user'],
     ['/api/replays/:id', 'user'],
     ['/api/replays/:id/bundle', 'user'],
