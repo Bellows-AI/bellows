@@ -469,15 +469,34 @@ describe.skipIf(!enabled)('the archive cascade', () => {
         expect(await actOpen(a)).toBe(false);
     });
 
-    it('a task being deleted is skipped and does not keep the act open', async () => {
+    it('a task whose deletion began is skipped and does not keep the act open', async () => {
         const a = await finished();
         const t = await below(a);
-        await sql`insert into thread_expiry (org_id, root_job_id, unit) values (${ORG}, ${t}, 'task')`;
+        await sql`
+            insert into thread_expiry (org_id, root_job_id, unit, deleting_at) values (${ORG}, ${t}, 'task', now())`;
         await store.archiveThread(a, AUTHOR);
 
         expect(await cascadeOf().run()).toMatchObject({ closed: 1, open: 0 });
 
         expect(await archivedOf(t)).toBe(false);
+    });
+
+    it('a task stamped for expiry keeps the act open until retention gives it back, then follows', async () => {
+        const a = await finished();
+        const t = await below(a);
+        await sql`insert into thread_expiry (org_id, root_job_id, unit) values (${ORG}, ${t}, 'task')`;
+        await store.archiveThread(a, AUTHOR);
+
+        expect(await cascadeOf().run()).toMatchObject({ closed: 0, open: 1 });
+        expect(await archivedOf(t)).toBe(false);
+        expect(await actOpen(a)).toBe(true);
+
+        // Retention sees the archive above and takes its stamp back (the deletion had not begun).
+        await sql`delete from thread_expiry where org_id = ${ORG} and root_job_id = ${t}`;
+        expect(await cascadeOf().run()).toMatchObject({ closed: 1, open: 0 });
+
+        expect(await archivedOf(t)).toBe(true);
+        expect(await actOpen(a)).toBe(false);
     });
 
     it('an archive above that is not committed yet: the task below ends archived', async () => {

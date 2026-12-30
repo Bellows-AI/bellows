@@ -59,10 +59,15 @@ export function createArchiveCascadeStore({
 
     /**
      * The threads below the act's root, at any depth, of which the acts above ask something, except `excluded`. The
-     * filter comes before the limit: a thread that cannot be worked now never holds the place of one that can. A thread
-     * the retention pass stamped for expiry is left out: it is being deleted, and it does not keep the act open.
+     * filter comes before the limit: a thread that cannot be worked now never holds the place of one that can.
+     *
+     * A thread the retention pass stamped for expiry cannot be locked, so it is not listed to be worked (`stamped:
+     * 'leave'`). It still keeps the act open (`'count'`) until retention gives it back (the stamp is taken back when
+     * the archive above is seen, `deleting_at` null) and it follows, or is gone: only a deletion that has begun is gone.
      */
-    const asked = (act: Act, excluded: readonly string[], limit: number) => sql<{ id: string }[]>`
+    const asked = (act: Act, excluded: readonly string[], limit: number, stamped: 'leave' | 'count' = 'leave') => sql<
+        { id: string }[]
+    >`
         with recursive below(id) as (
             select j.id from job j
             where j.org_id = ${orgId} and j.orchestrator_root_job_id = ${act.root_job_id} and j.id = j.root_job_id
@@ -72,7 +77,9 @@ export function createArchiveCascadeStore({
         )
         select t.id from below b join job t on t.org_id = ${orgId} and t.id = b.id
         where ${archiveAskedOf(sql, 't')} is not null
-          and not exists (select 1 from thread_expiry e where e.org_id = t.org_id and e.root_job_id = t.id)
+          and not exists (
+              select 1 from thread_expiry e where e.org_id = t.org_id and e.root_job_id = t.id
+                and (${stamped === 'leave'} or e.deleting_at is not null))
           and t.id <> all(${[...excluded]}::uuid[])
         order by t.created_at, t.id
         limit ${limit}
@@ -121,7 +128,7 @@ export function createArchiveCascadeStore({
 
     /** Closes the act when a fresh read finds nothing left and no newer act moved its revision meanwhile. */
     async function close(act: Act): Promise<boolean> {
-        if ((await asked(act, [], 1)).length > 0) return false;
+        if ((await asked(act, [], 1, 'count')).length > 0) return false;
         const closed = await sql`
             update task_archive set cascaded_at = clock_timestamp()
             where org_id = ${orgId} and root_job_id = ${act.root_job_id}
