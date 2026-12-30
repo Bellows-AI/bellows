@@ -24,9 +24,6 @@ import {
     handleReclaimsAck,
     handleReclaimsClaim,
     handleReclaimsRenew,
-    handleArchive,
-    handleArchivePreview,
-    handleUnarchive,
     handleReopen,
     handleRetry,
     handleStop,
@@ -59,6 +56,7 @@ import {
 } from './job-limits.js';
 import type { ClaimPollOutcome } from '../../metrics.js';
 import type { GitIdentity } from '../../github/git-identity.js';
+import { handleArchive, handleArchivePreview, handleUnarchive } from './job-handlers-archive.js';
 import type { OrgRegistry } from '../../orgs.js';
 
 // A session report may carry the claim's gate configuration, which outgrows the control limit.

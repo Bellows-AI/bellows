@@ -18,12 +18,7 @@ import { bindAttachmentsInTx, revokeThreadAttachmentsInTx } from './job-store-at
 import * as grants from '../artifact-grant-store.js';
 import { exists, hasRunningMember, workspacePathFor } from './job-store-rows.js';
 import { stopJob } from './job-store-run-control.js';
-import {
-    archiveBelowMethods,
-    archiveLockedThreadInTx,
-    recordArchiveAct,
-    unarchiveLockedThreadInTx,
-} from './job-store-archive.js';
+import * as archive from './job-store-archive.js';
 import { queueReclaimIfThreadDone } from './job-store-reclaim-queue.js';
 import { recordCreateDecisionInTx, recordFollowUpDecisionInTx } from './job-store-skill-pin.js';
 import { threadRefusalOf } from './job-store-thread-refusal.js';
@@ -619,12 +614,9 @@ export async function markJobDone(
 }
 
 /**
- * The user's archive: the thread leaves the active list and stays readable. A live member is stopped first (the
- * stop the Stop button does, its reviews included — a running one settles on its next heartbeat), then, under the
- * thread's root row and lock, the stamp lands on every member, so a follow-up racing it is refused one way or the
- * other, and the act and the stop fence are recorded (`archiveLockedThreadInTx`). First writer wins like done's stamp,
- * which makes a repeat idempotent. The thread's open PR wait is cancelled: nothing may wake an archived thread. No
- * worktree reclaim is queued — archive is orthogonal to Done, and an unarchive returns the thread to the bucket it left.
+ * The user's archive: the thread leaves the active list and stays readable. A live member is stopped first (as the Stop
+ * button does), then, under the thread's root row and lock, the stamp, the act and the stop fence are written
+ * (`archiveLockedThreadInTx`); a repeat is idempotent and the thread's open PR wait is cancelled.
  */
 export async function archiveJobThread(
     ctx: JobStoreContext,
@@ -646,16 +638,12 @@ export async function archiveJobThread(
     return beginRetrying(sql, async (tx) => {
         const rootJobId = await lockThreadOf(tx, orgId, id);
         if (!rootJobId) return 'missing';
-        await archiveLockedThreadInTx(tx, ctx, rootJobId, { archivedBy, from: null });
+        await archive.archiveLockedThreadInTx(tx, ctx, rootJobId, { archivedBy, from: null });
         return { result: 'ok', rootJobId };
     });
 }
 
-/**
- * Archive's inverse: clears the stamp on every member, so the thread is in the bucket it left and takes work again, and
- * records the act the cascade carries to what was archived with it. It starts no run: the stop fence stays and covers
- * only the runs older than it.
- */
+/** Archive's inverse: clears the stamp on every member and records the act. It starts no run. */
 export async function unarchiveJobThread(
     ctx: JobStoreContext,
     id: string,
@@ -666,8 +654,8 @@ export async function unarchiveJobThread(
         const rootJobId = await lockThreadOf(tx, orgId, id);
         if (!rootJobId) return 'missing';
         if (!(await threadArchivedInTx(tx, orgId, rootJobId))) return 'not_archived';
-        await unarchiveLockedThreadInTx(tx, orgId, rootJobId);
-        await recordArchiveAct(tx, { orgId, rootJobId, archived: false, actedBy });
+        await archive.unarchiveLockedThreadInTx(tx, orgId, rootJobId);
+        await archive.recordArchiveAct(tx, { orgId, rootJobId, archived: false, actedBy });
         return { result: 'ok' };
     });
 }
@@ -977,7 +965,7 @@ export function threadActionMethods(
 ): Omit<JobActionStore, 'create' | 'bindConnection' | 'dismissRequirement' | 'stop' | 'suspend' | 'interrupt'> &
     ArchiveBelowStore {
     return {
-        ...archiveBelowMethods(ctx),
+        ...archive.archiveBelowMethods(ctx),
 
         // The rest tuple keeps the interface's five parameters (the params ceiling is for hand-written signatures).
         async createFollowUp(
