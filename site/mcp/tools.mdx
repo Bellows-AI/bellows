@@ -42,7 +42,7 @@ Task states used across these tools: `pending`, `running`, `succeeded`, `failed`
 
 | Tool | What it does | Key inputs |
 | --- | --- | --- |
-| `wait_task` | Waits until the head run settles, then returns its verified result: `succeeded`, `failed`, `cancelled`, `needs_attention` (parked on a workflow wait, or the running task waits on an unanswered agent question) or `timeout`. A timeout is not a failure; call it again | `taskId`, `budgetSeconds` (default 45, max 55) |
+| `wait_task` | Waits until the head run settles, then returns its verified result: `succeeded`, `failed`, `cancelled`, `needs_attention` (parked on a workflow wait, or the running task waits on an unanswered agent question) or `timeout`. A timeout is not a failure; call it again. The run that waits keeps its slot on a runner; a task it created and waits for can starve for want of one, so end the run and let the wake continue it | `taskId`, `budgetSeconds` (default 45, max 55) |
 
 ## Acting
 

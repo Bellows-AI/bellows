@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { BoardJob } from '../src/board/board.js';
 import { createLoop } from '../src/loop/loop.js';
 import { config, job, ok, sleep, stubBoard, stubRunner } from './fixtures/loop-stubs.js';
 
@@ -34,6 +35,179 @@ describe('claim slots', () => {
         loop.stop();
         expect(loop.slots().open).toBe(0);
         releases[1]!();
+        await finished;
+    });
+});
+
+/**
+ * A subtask uses its asker's slot (212): a full driver asks the board for the subtasks of the runs it holds, and for
+ * nothing else; such a run counts in a second set, so the driver holds at most twice its slots.
+ */
+describe('subtasks on their asker’s slot', () => {
+    const SOURCE = { rootJobId: '0000000a-1111-4111-8111-111111111111', repo: null, recorded: null } as const;
+    /** A subtask claim: read-only, reading `asker`'s volume, on its slot unless the claim says another one's. */
+    const subtask = (n: number, asker: BoardJob | null): BoardJob => ({
+        ...job(n),
+        access: 'read',
+        sourceVolume: SOURCE,
+        ...(asker ? { askerSlotOf: asker.id } : {}),
+    });
+    const [A, B, C, D] = [job(1), job(2), job(3), job(4)] as const;
+
+    /** Runs every claim until it is released by id. */
+    const controlled = () => {
+        const started: string[] = [];
+        const releases = new Map<string, () => void>();
+        const runner = stubRunner(
+            (claimed) =>
+                new Promise((resolve) => {
+                    started.push(claimed.id);
+                    releases.set(claimed.id, () => resolve(ok()));
+                })
+        );
+        const release = (claimed: BoardJob) => releases.get(claimed.id)!();
+        return { started, runner, release };
+    };
+
+    const driverOf = (
+        jobs: BoardJob[],
+        subtasks: (BoardJob | Error)[],
+        concurrency: number,
+        run: ReturnType<typeof controlled>,
+        log: (message: string) => void = () => {}
+    ) => {
+        const { board, attach } = stubBoard(jobs, { idleBeforeStop: 1_000_000, subtasks });
+        const loop = createLoop({
+            board,
+            runner: run.runner,
+            config: config({ DRIVER_CONCURRENCY: String(concurrency) }),
+            sleep,
+            log,
+        });
+        attach(loop);
+        return { board, loop };
+    };
+
+    it('a full driver starts the subtask of a run it holds and no ordinary run', async () => {
+        const run = controlled();
+        const { board, loop } = driverOf([A, C], [subtask(2, A)], 1, run);
+        const finished = loop.start();
+
+        await until(() => run.started.length === 2);
+        expect(run.started).toEqual([A.id, B.id]);
+        expect(board.subtaskPolls[0]).toEqual([A.id]);
+        // The slot is full and stays so: the ordinary job waits, though it is queued.
+        expect(loop.slots()).toEqual({ busy: 2, open: 0 });
+        expect(run.started).not.toContain(C.id);
+
+        loop.stop();
+        run.release(B);
+        run.release(A);
+        await finished;
+    });
+
+    it('ordinary work is claimed as soon as a slot is free, while such a subtask runs', async () => {
+        const run = controlled();
+        const { loop } = driverOf([A, B, D], [subtask(3, A)], 2, run);
+        const finished = loop.start();
+
+        await until(() => run.started.length === 2);
+        // Open slots: none, so the subtask route is asked; C runs beside A and B.
+        await until(() => run.started.includes(C.id));
+        run.release(B);
+        await until(() => run.started.includes(D.id));
+        expect(loop.slots()).toEqual({ busy: 3, open: 0 });
+
+        loop.stop();
+        for (const claimed of [A, C, D]) run.release(claimed);
+        await finished;
+    });
+
+    it('with one slot, an asker and two subtasks one after the other all finish', async () => {
+        const run = controlled();
+        const { board, loop } = driverOf([A], [subtask(2, A), subtask(3, A)], 1, run);
+        const finished = loop.start();
+
+        await until(() => run.started.length === 2);
+        run.release(B);
+        await until(() => run.started.length === 3);
+        run.release(C);
+        await until(() => board.completed.length === 2);
+
+        loop.stop();
+        run.release(A);
+        await finished;
+        expect(board.completed.map(({ id }) => id).sort()).toEqual([A.id, B.id, C.id].sort());
+    });
+
+    it('a foreign asker’s subtask takes a slot', async () => {
+        const run = controlled();
+        const { board, loop } = driverOf([subtask(2, C)], [], 1, run);
+        const finished = loop.start();
+
+        await until(() => run.started.length === 1);
+        expect(loop.slots()).toEqual({ busy: 1, open: 0 });
+        // A subtask is no asker: a full driver that holds only subtasks does not ask.
+        await new Promise<void>((resolve) => setTimeout(resolve, 20));
+        expect(board.subtaskPolls).toEqual([]);
+
+        loop.stop();
+        run.release(B);
+        await finished;
+    });
+
+    it('a board without the route: the driver works as before, logging the answer once', async () => {
+        const run = controlled();
+        const lines: string[] = [];
+        const gone = new Error('/api/jobs/claim-subtask answered 404');
+        const { board, loop } = driverOf([A], [gone, gone, gone], 1, run, (line) => lines.push(line));
+        const finished = loop.start();
+
+        await until(() => board.subtaskPolls.length >= 3);
+        expect(lines.filter((line) => line.includes('subtask claim failed'))).toHaveLength(1);
+        expect(run.started).toEqual([A.id]);
+
+        loop.stop();
+        run.release(A);
+        await finished;
+        expect(board.completed.map(({ id }) => id)).toEqual([A.id]);
+    });
+
+    it('a draining driver asks for nothing, and waits for both sets', async () => {
+        const run = controlled();
+        const { board, loop } = driverOf([A], [subtask(2, A)], 1, run);
+        let done = false;
+        const finished = loop.start().then(() => {
+            done = true;
+        });
+        await until(() => run.started.length === 2);
+
+        loop.stop();
+        const polls = board.subtaskPolls.length;
+        run.release(A);
+        await new Promise<void>((resolve) => setTimeout(resolve, 30));
+        expect(board.subtaskPolls.length).toBe(polls);
+        // The asker ended; its subtask, still running, is waited for.
+        expect(done).toBe(false);
+        run.release(B);
+        await finished;
+        expect(board.completed).toHaveLength(2);
+    });
+
+    it('a subtask whose asker ends while it stops fills a slot of its own, so a driver never holds more than twice its slots', async () => {
+        const run = controlled();
+        const { loop } = driverOf([A, B], [subtask(3, A)], 2, run);
+        const finished = loop.start();
+
+        await until(() => run.started.length === 3);
+        expect(loop.slots()).toEqual({ busy: 3, open: 0 });
+        run.release(A);
+        await until(() => loop.slots().busy === 2);
+        expect(loop.slots()).toEqual({ busy: 2, open: 0 });
+
+        loop.stop();
+        run.release(B);
+        run.release(C);
         await finished;
     });
 });
