@@ -32,6 +32,7 @@ export async function resolvedForClaim(
         readOnlyRun: false,
         delegation: true,
         agent: false,
+        subtask: false,
     };
     return resolveAttemptExecutor(
         {

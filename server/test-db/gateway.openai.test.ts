@@ -105,6 +105,7 @@ async function attemptOf(claim: Claim): Promise<GatewayAttempt> {
         readOnlyRun: false,
         delegation: true,
         agent: false,
+        subtask: false,
     };
 }
 

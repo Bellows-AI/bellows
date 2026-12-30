@@ -21,6 +21,8 @@ import type { JobTitleStore } from './job-store-title.js';
 import type { JobWorkerStore } from './job-store-worker.js';
 import type { PhaseCheckpointStore } from './job-store-phase-checkpoints.js';
 import type { StartRevisionStore } from './job-store-start-revision.js';
+import type { SourceStore } from './job-store-source.js';
+import type { SubtaskStore } from './job-store-subtasks.js';
 import type { GateRunStore } from './job-store-gate-runs.js';
 import type { PrOperationStore } from './job-store-pr-operations.js';
 import type { TranscriptToolStore } from './job-store-transcript-tools.js';
@@ -47,6 +49,8 @@ export type JobStore = AgentInvokeStore &
     JobWorkerStore &
     PhaseCheckpointStore &
     StartRevisionStore &
+    SubtaskStore &
+    SourceStore &
     GateRunStore &
     PrOperationStore &
     TranscriptToolStore;

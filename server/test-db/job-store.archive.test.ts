@@ -570,3 +570,61 @@ describe.skipIf(!enabled)('the preview of an archive', () => {
         expect(await store.archivePreview(randomUUID())).toBe('missing');
     });
 });
+
+/** A subtask root (204): below `parent` by the orchestrator link and reading its volume, written as the insert makes it. */
+const subtaskBelow = async (parent: string, status: 'queued' | 'running' | 'succeeded') => {
+    const id = randomUUID();
+    await sql`
+        insert into job (org_id, id, root_job_id, command, status, created_by, execution_user_id, repo,
+                         lease_expires_at, finished_at, orchestrator_root_job_id, source_root_job_id)
+        values (${ORG}, ${id}, ${id}, 'review', ${status}, ${AUTHOR}, ${AUTHOR}, 'acme/widgets',
+                ${status === 'running' ? sql`now() + interval '5 minutes'` : sql`now() - interval '1 second'`},
+                ${status === 'succeeded' ? sql`now()` : null}, ${parent}, ${parent})
+    `;
+    return id;
+};
+
+describe.skipIf(!enabled)('archiving a task with subtasks below it (204)', () => {
+    const cascade = () =>
+        createArchiveCascadeStore({ sql, orgId: ORG, followArchive: (root) => store.followArchive(root) });
+    const stateOf = async (id: string) =>
+        (
+            await sql<{ archived_at: Date | null; status: string; cancel_requested_at: Date | null }[]>`
+                select archived_at, status, cancel_requested_at from job where org_id = ${ORG} and id = ${id}`
+        )[0]!;
+    const unfinished = async () =>
+        (
+            await sql<{ n: number }[]>`
+                select count(*)::int as n from job where org_id = ${ORG} and status in ('queued', 'running')
+                  and cancel_requested_at is null`
+        )[0]!.n;
+
+    it('archives and stops them with the task, and brings them back without starting a run', async () => {
+        const a = await craft({ status: 'succeeded', finishedMinutesAgo: 1 });
+        const running = await subtaskBelow(a, 'running');
+        const queued = await subtaskBelow(a, 'queued');
+        const done = await subtaskBelow(a, 'succeeded');
+        await store.archiveThread(a, AUTHOR);
+        await cascade().run();
+
+        expect(await stateOf(queued)).toMatchObject({ status: 'stopped', archived_at: expect.any(Date) });
+        expect(await stateOf(running)).toMatchObject({ cancel_requested_at: expect.any(Date) });
+        expect((await stateOf(running)).archived_at).not.toBeNull();
+        expect((await stateOf(done)).archived_at).not.toBeNull();
+
+        await store.unarchiveThread(a, AUTHOR);
+        await cascade().run();
+        for (const id of [running, queued, done]) expect((await stateOf(id)).archived_at).toBeNull();
+        // Nothing queued or running again: the stopped one stays stopped, the asked-to-stop one still stops.
+        expect((await stateOf(queued)).status).toBe('stopped');
+        expect(await unfinished()).toBe(0);
+    });
+
+    it('counts them in what an archive takes along, said before it', async () => {
+        const a = await craft({ status: 'succeeded', finishedMinutesAgo: 1 });
+        await subtaskBelow(a, 'running');
+        await subtaskBelow(a, 'queued');
+        await subtaskBelow(a, 'succeeded');
+        expect(await store.archivePreview(a)).toEqual({ below: 3, running: 2 });
+    });
+});

@@ -1,5 +1,6 @@
 /** The job record and the vocabulary around it: status, outcome, failure kinds, gate reports, vitals, and the lease/settle results. Types only. */
 
+import type { SourceChanged } from './source-changed.js';
 import type {
     AgentInvocationSource,
     AttachmentMeta,
@@ -281,6 +282,11 @@ export interface Job {
      * What caused a `gate`, `publish` or `helper` failure — the half that says what to do next. Null beside any other kind, on success, and when the worker reported none.
      */
     failureCause: FailureCause | null;
+    /**
+     * A subtask's answer to whether the files it read changed while it ran (204): `yes`, also when they were changed
+     * back; `no`; or `unknown`, only for a check that failed. Absent for a run that is no subtask, and until one ended.
+     */
+    sourceChanged?: SourceChanged;
     /**
      * The verification gates this run has run or is running — the checks the job's checkout
      * declares in `.bellows.yaml` and the driver executes in the declared environment image.

@@ -566,7 +566,7 @@ describe.skipIf(!enabled)('a task caller whose claim changed after its request a
         });
         const { id } = await jobs.create('coordinate', userOf('alice'), { repo: null, executor: null });
         const run = await claimed(id);
-        const task = { jobId: id, rootJobId: id, claimSeq: run.claimSeq };
+        const task = { jobId: id, rootJobId: id, claimSeq: run.claimSeq, kind: 'coordinator' as const };
         callers.set(TOKEN, { ...alice, scopes: ['factory:read', 'factory:write'], task });
         const child = async () =>
             (await call(url, TOKEN, 'create_task', { command: 'child', repo: REPO })).data.id as string;
@@ -660,7 +660,7 @@ describe.skipIf(!enabled)('what a task that starts tasks reads — database', ()
                     {
                         ...people.alice,
                         scopes: readOnly.includes(name) ? ['factory:read'] : ['factory:read', 'factory:write'],
-                        task: { jobId: root, rootJobId: root, claimSeq: 1 },
+                        task: { jobId: root, rootJobId: root, claimSeq: 1, kind: 'coordinator' as const },
                     },
                 ])
             );
@@ -848,7 +848,7 @@ describe.skipIf(!enabled)('what a task that starts tasks may steer — database'
         callers.set(TOKEN, {
             ...alice,
             scopes: ['factory:read', 'factory:write'],
-            task: { jobId: id, rootJobId: id, claimSeq },
+            task: { jobId: id, rootJobId: id, claimSeq, kind: 'coordinator' as const },
         });
         return { url, user, userOf, parent, id };
     }
@@ -1090,7 +1090,7 @@ describe.skipIf(!enabled)('published artifact versions — database', () => {
             callers.set(token, {
                 ...alice,
                 scopes: ['factory:read', 'factory:write'],
-                task: { jobId: id, rootJobId: id, claimSeq },
+                task: { jobId: id, rootJobId: id, claimSeq, kind: 'coordinator' as const },
             });
             return { id, token };
         };
@@ -1202,5 +1202,81 @@ describe.skipIf(!enabled)('published artifact versions — database', () => {
         const reader = await run();
         const read = await call(url, reader.token, 'read_artifact', { artifactId: randomUUID() });
         expect(read.data).toMatchObject({ outcome: 'inconclusive', reason: expect.stringMatching(/503/) });
+    });
+});
+
+describe.skipIf(!enabled)('a task that has a repository starts subtasks (204)', () => {
+    const TOKEN = 'gwt_TASK';
+    const DRIVER = { readOnlyRuns: true, subtasks: true } as const;
+
+    async function repositoryTask() {
+        const callers = new Map<string, Caller>();
+        let alice!: Caller;
+        const { url, userOf } = await boot((people) => {
+            alice = people.alice;
+            return callers;
+        });
+        const { id } = await jobs.create('change it', userOf('alice'), { repo: REPO, executor: null });
+        const run = await claimed(id);
+        const task = { jobId: id, rootJobId: id, claimSeq: run.claimSeq, kind: 'task' as const };
+        callers.set(TOKEN, { ...alice, scopes: ['factory:read', 'factory:write'], task });
+        return { url, id };
+    }
+    const subtasksOf = (id: string) =>
+        sql<{ id: string; repo: string | null; source: string | null; asker: string | null }[]>`
+            select id, repo, source_root_job_id as source, asked_by_job_id as asker from job
+            where org_id = ${ORG} and orchestrator_root_job_id = ${id}`;
+
+    it('starts one on its own repository, read-only, asked by its run', async () => {
+        const { url, id } = await repositoryTask();
+        const started = await call(url, TOKEN, 'start_subtask', { command: 'review my change' });
+        expect(started.isError, JSON.stringify(started.data)).toBeFalsy();
+        expect(await subtasksOf(id)).toEqual([{ id: started.data.id, repo: REPO, source: id, asker: id }]);
+        const [row] = await sql`select access from job where id = ${started.data.id}`;
+        expect(row!.access).toBe('read');
+    });
+
+    it('refuses another repository, and starts nothing', async () => {
+        const { url, id } = await repositoryTask();
+        const refused = await call(url, TOKEN, 'start_subtask', { command: 'look', repo: 'acme/other' });
+        expect(refused.data).toMatchObject({ outcome: 'refused', code: 'FORBIDDEN', status: 403 });
+        expect(await subtasksOf(id)).toEqual([]);
+    });
+
+    it('starts nothing once its caller was asked to stop', async () => {
+        const { url, id } = await repositoryTask();
+        await jobs.stop(id, null);
+        const refused = await call(url, TOKEN, 'start_subtask', { command: 'late' });
+        expect(refused.data).toMatchObject({ outcome: 'refused', code: 'FORBIDDEN', status: 403 });
+        expect(await subtasksOf(id)).toEqual([]);
+    });
+
+    it('starts one for a repeat with the same key', async () => {
+        const { url, id } = await repositoryTask();
+        const args = { command: 'review my change', idempotencyKey: 'subtask-key-0001' };
+        const first = await call(url, TOKEN, 'start_subtask', args);
+        const again = await call(url, TOKEN, 'start_subtask', args);
+        expect(again.data.id).toBe(first.data.id);
+        expect(await subtasksOf(id)).toHaveLength(1);
+    });
+
+    it('stores a no_room verdict as config, and get_task_result shows its text', async () => {
+        const { url, id } = await repositoryTask();
+        const started = await call(url, TOKEN, 'start_subtask', { command: 'review my change' });
+        const claim = await jobs.claim(`w-${randomUUID()}`, LEASE_SECONDS, DRIVER);
+        expect(claim?.id).toBe(started.data.id);
+        const text = 'no_room: the pod stayed Pending for 5 minutes on the parent’s node';
+        await jobs.complete(claim!.id, claim!.leaseToken, {
+            status: 'failed',
+            exitCode: 1,
+            output: text,
+            failureKind: 'config',
+            sourceChanged: 'unknown',
+        });
+        const [row] = await sql`select failure_kind, output from job where id = ${started.data.id}`;
+        expect(row).toEqual({ failure_kind: 'config', output: text });
+        const read = await call(url, TOKEN, 'get_task_result', { taskId: started.data.id });
+        expect(read.data).toMatchObject({ error: { kind: 'config', message: text }, sourceChanged: 'unknown' });
+        expect(id).not.toBe(started.data.id);
     });
 });

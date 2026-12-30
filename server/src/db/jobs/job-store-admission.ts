@@ -308,6 +308,8 @@ export interface ClaimOptions {
     takeoverOnly?: boolean;
     /** The driver knows a read-only run; without it none is offered, a takeover included. */
     readOnlyRuns?: boolean;
+    /** The driver can mount another thread's volume read-only; without it (and `readOnlyRuns`) no subtask is offered, a takeover included (204). */
+    subtasks?: boolean;
     refusal?: ClaimRefusal;
 }
 

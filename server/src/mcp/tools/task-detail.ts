@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isSourceChanged, SOURCE_CHANGED_ANSWERS } from '../../db/jobs/source-changed.js';
 import { judge, success } from '../result.js';
 import { defineTool, READ_ONLY } from '../tool.js';
 import {
@@ -210,6 +211,12 @@ export const TaskResultSchema = z.object({
     state: RunStateSchema,
     outcome: z.enum(['final', 'in_progress', 'needs_attention', 'inconclusive']),
     summary: z.string().optional(),
+    sourceChanged: z
+        .enum(SOURCE_CHANGED_ANSWERS)
+        .optional()
+        .describe(
+            'Only for a subtask: whether the files it read changed while it ran, also when they were changed back (yes), not (no), or the check itself failed (unknown). Absent for any other task and until it ended.'
+        ),
     pullRequest: PullRequestView.optional(),
     checks: z
         .object({
@@ -279,6 +286,7 @@ export const taskResultOf = (head: LenientRun) => {
         state,
         outcome,
         ...(summary === null ? {} : { summary }),
+        ...(isSourceChanged(head.sourceChanged) ? { sourceChanged: head.sourceChanged } : {}),
         ...(pullRequest === null ? {} : { pullRequest }),
         ...(gates.length === 0 ? {} : { checks: { verdict: verdictOf(gates), gates } }),
         ...(state === 'needs_attention' ? { attention: { openQuestions, integrationRequirements } } : {}),

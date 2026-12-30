@@ -19,7 +19,7 @@ import type {
 } from '../src/db/jobs/job-store-job-types.js';
 import { TelemetryError } from '../src/db/telemetry-errors.js';
 import type { ActivityRecords } from '../src/telemetry/run-activity.js';
-import type { TreeBudget } from '../src/db/jobs/job-store-orchestration.js';
+import { SubtaskSourceGoneError, type TreeBudget } from '../src/db/jobs/job-store-orchestration.js';
 import { activityWorld, minute } from './helpers-activity.js';
 import { trackApps } from './helpers-http.js';
 import type {
@@ -55,6 +55,9 @@ import type { WorkflowDefinition } from '../src/db/workflows/workflow-schema.js'
 import { buildJobsApp } from './harness-area.js';
 import type { UserExecutorStore } from '../src/db/user-executor-store.js';
 import { memoryAuthStore } from './helpers-auth-store-credentials.js';
+import { bridgedRequestClass } from '../src/bridge-binding.js';
+import type { Caller } from '../src/auth/store.js';
+import { SUBTASK_CALLER_MESSAGE, TASK_CREATE_MESSAGE } from '../src/routes/jobs/job-handlers-subtask.js';
 import { makeClaim } from './helpers-claim.js';
 import { githubAuth, testConfig, TEST_DRIVER_CREDENTIAL, testDriverCredentials } from './helpers-config.js';
 import { memoryEnvVarStore } from './helpers-env-var-store.js';
@@ -656,6 +659,22 @@ function stubStore(
         async recordStartRevision() {
             boom();
             return { result: 'ok' };
+        },
+        async subtaskDefaultsOf() {
+            boom();
+            return { repo: null, executor: null, executorScope: null, agentModel: null };
+        },
+        async recordSourceVolume() {
+            boom();
+            return { result: 'ok', state: 'recorded' };
+        },
+        async recordSourceFingerprint(_id, _lease, fingerprint) {
+            boom();
+            return { result: 'ok', fingerprint };
+        },
+        async createSubtask() {
+            boom();
+            return { id: 'subtask-id' };
         },
         async list(filter) {
             boom();
@@ -1486,6 +1505,105 @@ describe('POST /api/jobs/claim', () => {
             const instance = await harnessWith(stubStore({ claim, claimed }));
             await post(instance, '/api/jobs/claim', { worker: 'w1', leaseSeconds: 300, ...said });
             expect(claimed).toEqual([['w1', 300, expect.objectContaining({ readOnlyRuns: told })]]);
+        }
+    });
+
+    it('tells the store whether the driver can mount a source: only an explicit true counts, as for a read-only run', async () => {
+        for (const [said, told] of [
+            [{ subtasks: true }, true],
+            [{}, false],
+            [{ subtasks: false }, false],
+            [{ subtasks: 'true' }, false],
+            [{ subtasks: 1 }, false],
+        ] as const) {
+            const claimed: unknown[][] = [];
+            const instance = await harnessWith(stubStore({ claim, claimed }));
+            await post(instance, '/api/jobs/claim', { worker: 'w1', leaseSeconds: 300, ...said });
+            expect(claimed).toEqual([['w1', 300, expect.objectContaining({ subtasks: told })]]);
+        }
+    });
+
+    it('refuses a create by a task that has a repository, and answers a subtask create only for a running task', async () => {
+        const caller = (kind: 'coordinator' | 'task'): Caller => ({
+            ...memoryAuthStore().seedMember('org-a', 'octocat', 'member'),
+            scopes: ['factory:read', 'factory:write'],
+            task: { jobId: ID, rootJobId: ID, claimSeq: 1, kind },
+        });
+        const config = testConfig({ auth: githubAuth() });
+        const instance = track(
+            await buildJobsApp({
+                config,
+                auth: memoryAuthStore(),
+                orgs: staticRegistry({ config, jobs: stubStore({}) }),
+            })
+        );
+        const as = (who: Caller, url: string) =>
+            instance.inject({
+                Request: bridgedRequestClass(who as never),
+                method: 'POST',
+                url,
+                payload: { command: 'do it' },
+            });
+        const refused = await as(caller('task'), '/api/jobs');
+        expect(refused.statusCode).toBe(403);
+        expect(refused.json()).toMatchObject({ code: 'FORBIDDEN', error: TASK_CREATE_MESSAGE });
+        // A person has no volume for a subtask to read.
+        const person = await as({ ...caller('task'), task: undefined }, '/api/jobs/subtasks');
+        expect(person.statusCode).toBe(403);
+        expect(person.json()).toMatchObject({ error: SUBTASK_CALLER_MESSAGE });
+    });
+
+    it('gives a subtask the caller’s model only on the caller’s own executor', async () => {
+        const made: unknown[] = [];
+        const jobs = stubStore({});
+        jobs.subtaskDefaultsOf = async () => ({
+            repo: null,
+            executor: 'main',
+            executorScope: 'user',
+            agentModel: 'm1',
+        });
+        jobs.createSubtask = async (_command, _by, target) => {
+            made.push(target.agentModel);
+            return { id: 'subtask-id' };
+        };
+        const config = testConfig({ auth: githubAuth() });
+        const instance = track(
+            await buildJobsApp({ config, auth: memoryAuthStore(), orgs: staticRegistry({ config, jobs }) })
+        );
+        const caller: Caller = {
+            ...memoryAuthStore().seedMember('org-a', 'octocat', 'member'),
+            scopes: ['factory:read', 'factory:write'],
+            task: { jobId: ID, rootJobId: ID, claimSeq: 1, kind: 'coordinator' },
+        };
+        const ask = (payload: object) =>
+            instance.inject({
+                Request: bridgedRequestClass(caller as never),
+                method: 'POST',
+                url: '/api/jobs/subtasks',
+                payload,
+            });
+        expect((await ask({ command: 'look' })).statusCode).toBe(201);
+        expect((await ask({ command: 'look', executor: 'other' })).statusCode).toBe(201);
+        expect((await ask({ command: 'look', executor: 'other', model: 'm2' })).statusCode).toBe(201);
+        expect(made).toEqual(['m1', null, 'm2']);
+    });
+
+    it('answers a follow-up of a subtask whose source is gone 409 with its own code', async () => {
+        const jobs = stubStore({});
+        jobs.createFollowUp = async () => {
+            throw new SubtaskSourceGoneError();
+        };
+        jobs.createRetry = async () => {
+            throw new SubtaskSourceGoneError();
+        };
+        const instance = await harnessWith(jobs);
+        for (const [url, payload] of [
+            [`/api/jobs/${ID}/follow-up`, { command: 'more' }],
+            [`/api/jobs/${ID}/retry`, {}],
+        ] as const) {
+            const response = await post(instance, url, payload);
+            expect(response.statusCode, url).toBe(409);
+            expect(response.json()).toMatchObject({ code: 'SUBTASK_SOURCE_GONE' });
         }
     });
 

@@ -542,6 +542,30 @@ describe.skipIf(!enabled)('orchestration wakes — database', () => {
         expect(await followUpsOf(p)).toHaveLength(2);
     });
 
+    it('a wake keeps the asker of the run it continues, and a person’s run has none', async () => {
+        const asker = randomUUID();
+        const p = randomUUID();
+        await sql`
+            insert into job (org_id, id, root_job_id, command, status, created_by, execution_user_id, finished_at,
+                             asked_by_job_id)
+            values (${ORG}, ${p}, ${p}, 'parent', 'succeeded', ${USER.id}, ${USER.id}, now(), ${asker})
+        `;
+        const c = await create(p);
+        await settle(c, 'succeeded');
+        expect(await wakes.deliver(25)).toEqual({ delivered: 1, waiting: 0, dropped: 0 });
+        const [wake] = await sql<{ id: string }[]>`
+            select follow_up_job_id as id from orchestration_wake where org_id = ${ORG} and child_job_id = ${c}
+        `;
+        const askerOf = async (id: string) =>
+            (await sql<{ a: string | null }[]>`select asked_by_job_id as a from job where id = ${id}`)[0]!.a;
+        expect(await askerOf(wake!.id)).toBe(asker);
+        // A person's follow-up on the same thread asked for it alone.
+        await settle(wake!.id, 'succeeded');
+        const personal = await jobs.createFollowUp(p, 'more', USER.id);
+        if (typeof personal === 'string') throw new Error(personal);
+        expect(await askerOf(personal.id)).toBeNull();
+    });
+
     it('the wake run keeps the request of the run it continues', async () => {
         const { p, c } = await parentAndChild();
         const requestOf = async (id: string) =>

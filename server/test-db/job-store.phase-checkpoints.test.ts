@@ -682,6 +682,23 @@ describe.skipIf(!enabled)('replays', () => {
         await refusedInvalid(id);
     });
 
+    it('refuses a subtask as the source: its files are not kept as its first run saw them (204)', async () => {
+        const source = await sourceRoot();
+        const id = randomUUID();
+        await sql`
+            insert into job (org_id, id, command, root_job_id, created_by, execution_user_id, repo, start_revision,
+                             source_root_job_id)
+            values (${REPLAY_ORG}, ${id}, 'review', ${id}, ${ALICE.id}, ${ALICE.id}, 'acme/web', ${SHA_A}, ${source.id})
+        `;
+        expect(
+            await replayStore().createReplay(
+                { source: id, requesterId: BOB.id, overrides: {} },
+                readersAnswering(null, null)
+            )
+        ).toEqual({ result: 'refused', code: 'REPLAY_SOURCE_SUBTASK' });
+        expect(await replayCountOf(id)).toBe(0);
+    });
+
     it('refuses a non-root row as the source', async () => {
         const on = replayStore();
         const root = await sourceRoot();

@@ -16,6 +16,9 @@ export interface OrchestrationLimits {
     readonly maxTreeTokens?: number | undefined;
 }
 
+/** The caps, and whether the depth is checked: a subtask counts as a child and as a descendant, and not toward the depth (R12). */
+export type OrchestrationCheck = OrchestrationLimits & { checkDepth?: boolean | undefined };
+
 export const DEFAULT_MAX_DESCENDANTS = 100;
 
 export const ORCHESTRATION_DEFAULTS: OrchestrationLimits = {
@@ -80,6 +83,18 @@ export class ParentExpiringError extends Error {
 }
 
 /**
+ * A follow-up or a retry of a subtask named a source whose files are gone or on their way out: reclaimed, a reclaim
+ * ordered, stamped for expiry, or the thread deleted. The run could never start, because the driver would wait for a
+ * volume that does not come back; the routes answer 409 `SUBTASK_SOURCE_GONE`.
+ */
+export class SubtaskSourceGoneError extends Error {
+    constructor() {
+        super('the files this subtask read are gone, or are being removed: start a new subtask instead');
+        this.name = 'SubtaskSourceGoneError';
+    }
+}
+
+/**
  * The topmost root above `rootId` (itself when nothing starts it). Every link is confirmed: a missing row, or a chain
  * past `ORCHESTRATION_ANCESTOR_LIMIT` links, throws a retryable `CallerClaimError`; it is never "this is the top". A task caller holds
  * the roots above it `for share` (`holdCallerClaim`), so the answer cannot change under the create.
@@ -114,7 +129,7 @@ export async function refuseOrchestrationLimits(
     tx: TransactionSql,
     orgId: string,
     parentRootId: string,
-    limits: OrchestrationLimits
+    limits: OrchestrationCheck
 ): Promise<void> {
     const top = await topRootOf(tx, orgId, parentRootId);
     await waitAdvisoryXactLock(tx, `orchestration:tree:${orgId}:${top}`);
@@ -124,19 +139,21 @@ export async function refuseOrchestrationLimits(
     await tx`select 1 from job where org_id = ${orgId} and id = ${parentRootId} and root_job_id = id for share`;
     const [stamp] = await tx`select 1 from thread_expiry where org_id = ${orgId} and root_job_id = ${parentRootId}`;
     if (stamp) throw new ParentExpiringError();
-    const [chain] = await tx<{ depth: number }[]>`
-        with recursive chain (id, depth) as (
-            select ${parentRootId}::uuid, 0
-            union all
-            select j.orchestrator_root_job_id, c.depth + 1
-            from chain c join job j on j.org_id = ${orgId} and j.id = c.id
-            -- The walk stops at the cap: reaching it is already a refusal, so a longer chain is never read.
-            where j.orchestrator_root_job_id is not null and c.depth < ${limits.maxDepth}
-        )
-        select max(depth)::int as depth from chain
-    `;
-    if (chain!.depth + 1 > limits.maxDepth) {
-        throw new OrchestrationLimitError('depth', limits.maxDepth, { used: chain!.depth });
+    if (limits.checkDepth !== false) {
+        const [chain] = await tx<{ depth: number }[]>`
+            with recursive chain (id, depth) as (
+                select ${parentRootId}::uuid, 0
+                union all
+                select j.orchestrator_root_job_id, c.depth + 1
+                from chain c join job j on j.org_id = ${orgId} and j.id = c.id
+                -- The walk stops at the cap: reaching it is already a refusal, so a longer chain is never read.
+                where j.orchestrator_root_job_id is not null and c.depth < ${limits.maxDepth}
+            )
+            select max(depth)::int as depth from chain
+        `;
+        if (chain!.depth + 1 > limits.maxDepth) {
+            throw new OrchestrationLimitError('depth', limits.maxDepth, { used: chain!.depth });
+        }
     }
     const [count] = await tx<{ n: number }[]>`
         select count(*)::int as n from job
@@ -221,7 +238,7 @@ export async function refuseOrchestrationOf(
     tx: TransactionSql,
     orgId: string,
     parentRootId: string | undefined,
-    limits: OrchestrationLimits | undefined
+    limits: OrchestrationCheck | undefined
 ): Promise<void> {
     if (parentRootId === undefined) return;
     const caps = limits ?? ORCHESTRATION_DEFAULTS;
@@ -362,4 +379,32 @@ export async function treeBudgetOf(
         },
         tokens: { used: tokens.used, max: limits.maxTreeTokens ?? null, branch: tokens.branch },
     };
+}
+
+/**
+ * The caps of a create under a parent task (none without one), and the subtask columns it writes (`subtaskColumns`).
+ * Refuses in the create transaction; returns the thread the new root reads and the run that asked.
+ */
+export async function refuseCreateLimits(
+    tx: TransactionSql,
+    orgId: string,
+    target: Parameters<typeof subtaskColumns>[0] & { orchestratorRootJobId?: string | undefined },
+    orchestration: OrchestrationLimits | undefined
+): Promise<{ source: string | null; askedBy: string | null }> {
+    const { source, askedBy, limits } = subtaskColumns(target, orchestration);
+    await refuseOrchestrationOf(tx, orgId, target.orchestratorRootJobId, limits);
+    return { source, askedBy };
+}
+
+/**
+ * The subtask columns of a create (204): the thread whose volume it reads, the run that asked for it, and the caps it
+ * answers to: a subtask counts as a child and as a descendant of its tree, and not toward the depth.
+ */
+export function subtaskColumns(
+    target: { sourceRootJobId?: string | undefined; callerClaim?: { jobId: string } | undefined },
+    orchestration: OrchestrationLimits | undefined
+) {
+    const source = target.sourceRootJobId ?? null;
+    const limits = { ...(orchestration ?? ORCHESTRATION_DEFAULTS), checkDepth: source === null };
+    return { source, askedBy: target.callerClaim?.jobId ?? null, limits };
 }

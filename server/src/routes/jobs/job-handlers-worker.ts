@@ -21,10 +21,10 @@ import {
     validateRepoField,
     validateTitleField,
     validateSkillsField,
-    validateVerdictBody,
 } from './job-field-validation.js';
 import { validateGates } from './job-gate-validation.js';
 import { bad, body } from '../helpers.js';
+import { validateVerdict } from './job-verdict-body.js';
 import { guard } from '../../error-handler.js';
 import { resolveLeasedRoute, resolveClaimRoute, resolveJobRoute } from '../route-guards.js';
 import { UUID } from '../../identifiers.js';
@@ -49,6 +49,7 @@ import {
     runtimeVitals,
 } from './job-limits.js';
 import { callerClaimOf } from './job-handlers-follow-up.js';
+import { TASK_CREATE_MESSAGE } from './job-handlers-subtask.js';
 import type { JobActionStore } from '../../db/jobs/job-store-action-types.js';
 import type { JobAdmissionStore } from '../../db/jobs/job-store-admission.js';
 import type { JobClaimStore } from '../../db/jobs/job-store-claim.js';
@@ -107,6 +108,10 @@ function checkedFields(reply: FastifyReply, fields: Record<string, unknown>) {
 }
 
 export async function handleCreateJob(orgs: OrgRegistry, request: FastifyRequest, reply: FastifyReply) {
+    // A repository task starts subtasks, never tasks (R26): the tools hide `create_task`, and the route refuses it.
+    if (callerOf(request)?.task?.kind === 'task') {
+        return bad(reply, ERROR_CODES.FORBIDDEN, TASK_CREATE_MESSAGE, HTTP_FORBIDDEN);
+    }
     const store = await storeFor<keyof JobActionStore>(orgs, request);
     if (!store) return noBoard(reply);
     const fields = body(request.body);
@@ -209,11 +214,13 @@ export async function handleClaimJob(
     const { orgs, firstJobClaim, claimPoll, gitIdentity } = claiming;
     const claimRoute = await resolveClaimRoute<keyof (JobClaimStore & JobAdmissionStore)>(orgs, request, reply);
     if (!claimRoute) return reply;
-    const { boards, worker, lease, readOnlyRuns } = claimRoute;
+    const { boards, worker, lease, readOnlyRuns, subtasks } = claimRoute;
 
     const claimFailed = (e: Error) => request.log.error({ err: e }, 'job claim failed');
     const claim = await guard(reply, claimFailed, () =>
-        firstJobClaim(boards, claimFailed, (board, options) => board.claim(worker, lease, { ...options, readOnlyRuns }))
+        firstJobClaim(boards, claimFailed, (board, options) =>
+            board.claim(worker, lease, { ...options, readOnlyRuns, subtasks })
+        )
     );
     if (!claim.ok) {
         claimPoll?.('error');
@@ -402,7 +409,7 @@ export async function handleConclusion(orgs: OrgRegistry, request: FastifyReques
     if (lease === null) {
         return bad(reply, ERROR_CODES.BAD_LEASE, `leaseSeconds must be an integer 1..${LEASE_SECONDS_MAX}`);
     }
-    const parsed = validateVerdictBody(fields);
+    const parsed = validateVerdict(fields);
     if (!parsed.ok) return bad(reply, parsed.code, parsed.message);
 
     const result = await guard(

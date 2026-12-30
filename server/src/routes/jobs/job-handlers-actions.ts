@@ -9,13 +9,9 @@ import { TelemetryError } from '../../db/telemetry-errors.js';
 import { buildRunActivity, gateActivityOf, prActivityOf } from '../../telemetry/run-activity.js';
 import { retryRefusal, waitControlRefusal } from './job-refusals.js';
 import { guardKeyed, idempotencyOf, sendQueued } from './job-idempotency.js';
-import {
-    validateCommandField,
-    validateListQuery,
-    validateVerdictBody,
-    validateWaitQuery,
-} from './job-field-validation.js';
+import { validateCommandField, validateListQuery, validateWaitQuery } from './job-field-validation.js';
 import { bad, body } from '../helpers.js';
+import { validateVerdict } from './job-verdict-body.js';
 import { guard } from '../../error-handler.js';
 import { refuseOutsideSubtree, resolveLeasedRoute, resolveClaimRoute, resolveJobRoute } from '../route-guards.js';
 import { UUID } from '../../identifiers.js';
@@ -411,7 +407,7 @@ export async function handleCompleteJob(orgs: OrgRegistry, request: FastifyReque
     const route = await resolveLeasedRoute<keyof JobWorkerStore>(orgs, request, reply);
     if (!route) return reply;
     const { store, id, fields, leaseToken } = route;
-    const parsed = validateVerdictBody(fields);
+    const parsed = validateVerdict(fields);
     if (!parsed.ok) return bad(reply, parsed.code, parsed.message);
 
     const result = await guard(

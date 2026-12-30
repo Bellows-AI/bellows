@@ -36,6 +36,8 @@ export function createOrchestrationWaker({ orgs }: { orgs: Pick<OrgRegistry, 'li
                     'archive cascade',
                     runtime?.archiveCascade && (() => runtime.archiveCascade!.run())
                 );
+                // The subtasks whose asker ended, last of the cascades.
+                await guarded(org.id, 'asker cascade', runtime?.askerCascade && (() => runtime.askerCascade!.run()));
                 if (runtime?.orchestrationWakes) await runtime.orchestrationWakes.deliver(PARENTS_PER_PASS);
             } catch (e) {
                 logger('orchestration').error({ orgId: org.id, err: e }, 'orchestration wake pass failed');
