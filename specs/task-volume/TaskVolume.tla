@@ -122,7 +122,7 @@ Plan ==
             /\ head' = "running"
     ELSE
         /\ head' = "terminal"
-        /\ UNCHANGED <<vol, run, session>>
+        /\ UNCHANGED <<vol, run>>
 
 \* A queued run, or a running one whose attempt was lost (takeover).
 Claim ==

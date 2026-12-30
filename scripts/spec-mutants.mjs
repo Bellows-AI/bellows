@@ -118,7 +118,8 @@ export function problemsOf(suite, source, rules) {
         if (!covered.has(id) && !leftOut.includes(id)) say(id, 'has no expectation and is not left out');
 
     for (const { id, breaks, equivalent } of mutants) {
-        if ((breaks === undefined) === (equivalent === undefined)) say(id, 'needs either breaks or equivalent');
+        if (list(breaks).length === 0 && equivalent === undefined) say(id, 'needs either breaks or equivalent');
+        if (breaks !== undefined && equivalent !== undefined) say(id, 'needs either breaks or equivalent');
         for (const name of list(breaks))
             if (!expectations.some((expectation) => expectation.id === name)) say(id, `breaks names nothing: ${name}`);
     }
@@ -148,6 +149,19 @@ function proofFor(source, mutant) {
     const takes = old.text.startsWith(`${name}(`);
     if (takes !== (over !== undefined))
         throw new Error(`${mutant.id}: over must give the values of ${name}'s argument`);
+    // The values compared must be the ones the model asks about: an empty set would prove anything.
+    for (const [side, offset] of [
+        [old.before, 0],
+        [old.after, old.before.length + old.text.length],
+    ]) {
+        for (const use of side.matchAll(new RegExp(`\\b${name}\\((\\w+)\\)`, 'g'))) {
+            const bound = [...source.slice(0, offset + use.index).matchAll(/(\w+) \\in (\w+)/g)]
+                .filter((match) => match[1] === use[1])
+                .at(-1)?.[2];
+            if (bound !== over)
+                throw new Error(`${mutant.id}: the model asks ${use[0]} over ${bound}, not over ${over}`);
+        }
+    }
     const renamed = `Mutant_${mutant.id}`;
     const claim = takes ? `\\A x \\in ${over} : ${name}(x) = ${renamed}(x)` : `${name} = ${renamed}`;
     return `${edited.text.replace(name, renamed)}\n${operator(proofOf(mutant))} == ${claim}`;

@@ -32,9 +32,9 @@ scenarios:
       head = "terminal" /\ session /\ \A g \in 1..MaxGen : vol[g].st = "none"
   - id: restored_after_delete
     from: R9.S1
-    meaning: No volume was left, so the claim continues the session on one it created, from a checkpoint of all the work.
+    meaning: No volume was left, so the claim continues the session on one it created, from the newest attempt's checkpoint.
     reach: >-
-      run.st = "up" /\ session /\ vol[run.g].uid = seq /\ vol[run.g].v = 0 /\ ck.v > 0 /\ ck.v = ver
+      run.st = "up" /\ session /\ vol[run.g].uid = seq /\ vol[run.g].v = 0 /\ ck.v > 0 /\ ck.s = seq - 1
       /\ \A g \in 1..MaxGen \ {run.g} : vol[g].st = "none"
   - id: follow_up_after_listing
     from: R3
@@ -73,6 +73,11 @@ guarantees:
     exercised_by: follow_up_after_listing
     step: >-
       reap.pc = "scanned" /\ reap'.pc = "confirmed" => head = "terminal"
+  - id: no_delete_without_last_read
+    from: R3
+    exercised_by: follow_up_after_listing
+    step: >-
+      reap.pc = "scanned" /\ reap'.pc /= "scanned" => vol' = vol
   - id: no_delete_before_ttl
     from: R4
     exercised_by: fresh_after_listing
@@ -143,6 +148,12 @@ mutants:
       - find: "reap' = IF Condemned"
         replace: "reap' = IF TRUE"
     breaks: [no_delete_while_live, no_delete_before_ttl, not_whole_kept_to_bound]
+  - id: delete_skips_last_read
+    meaning: The reaper may send the delete before its last read.
+    edits:
+      - find: '/\ reap.pc = "confirmed"'
+        replace: '/\ reap.pc /= "idle"'
+    breaks: no_delete_without_last_read
   - id: ttl_ignored
     meaning: A whole thread goes as soon as it ends.
     edits:
@@ -161,6 +172,12 @@ mutants:
       - find: 'ELSE IF ~session \/'
         replace: 'ELSE IF ver = 0 \/'
     breaks: session_not_on_empty
+  - id: newest_checkpoint_refused
+    meaning: A claim restores only from a checkpoint older than the newest attempt's.
+    edits:
+      - find: '(ck.s > 0 /\ (StaleRestore'
+        replace: '(ck.s > 0 /\ ck.s < seq /\ (StaleRestore'
+    breaks: restored_after_delete
   - id: no_uid_check
     meaning: The delete compares the resource version but not the uid.
     edits:

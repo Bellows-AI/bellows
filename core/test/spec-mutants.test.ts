@@ -116,6 +116,10 @@ describe('scripts/spec-mutants.mjs', () => {
     it('takes no word for an equivalence it cannot compare', async () => {
         const elsewhere = only(['no_uid_check'], { edits: [{ find: ' \\/ RoundFails\n', replace: '\n' }] });
         await expect(runSuite(elsewhere, source)).rejects.toThrow('edits more than Deletable');
+        const nowhere = only(['no_uid_check'], {
+            equivalent: { because: 'x', definition: 'Deletable', over: '{}' },
+        });
+        await expect(runSuite(nowhere, source)).rejects.toThrow('over Gens, not over {}');
         const primed = only(['no_last_read'], {
             breaks: undefined,
             equivalent: { because: 'x', definition: 'Reread' },
@@ -166,6 +170,12 @@ describe('scripts/spec-mutants.mjs', () => {
         changed.guarantees = changed.guarantees.map((rule, i) => (i === 0 ? { ...rule, always: 'AdoptedKept' } : rule));
         expect(problemsOf(changed, source, rules)).toEqual([
             'adopted_volume_stays: uses AdoptedKept, which the model defines and a mutant may change',
+        ]);
+    });
+
+    it('refuses a mutant that says nothing about what notices it', () => {
+        expect(problemsOf(only(['ttl_ignored'], { breaks: [] }), source, rules)).toEqual([
+            'ttl_ignored: needs either breaks or equivalent',
         ]);
     });
 

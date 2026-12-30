@@ -48,13 +48,15 @@ node scripts/spec-mutants.mjs specs/task-volume/mutants.yaml
 | `no_adoption` | R1.S1 unreachable, so R1 holds with nothing to protect |
 | `no_deletion` | R7.S2 unreachable, and R7 broken |
 | `no_last_read` | R3, R4 and R5 broken |
+| `delete_skips_last_read` | R3 broken: the delete goes out with no last read |
 | `ttl_ignored` | R4 broken |
 | `no_cleanup_at_ttl` | R7.S1 unreachable |
 | `empty_volume_for_a_session` | R11 broken: a session goes on over an empty volume |
+| `newest_checkpoint_refused` | R9.S1 unreachable |
 | `no_uid_check` | nothing: it is equivalent, because `touch` alone already tells two volumes apart |
 
-- `Safe.cfg` and `Cleanup.cfg` do not notice `no_last_read` or `ttl_ignored`: no work is lost and no adopted volume goes,
-  but the reaper deletes too early. The expectations for R3, R4 and R5 close that gap.
+- `Safe.cfg` and `Cleanup.cfg` miss five of these: `no_last_read`, `ttl_ignored`, `no_cleanup_at_ttl`,
+  `empty_volume_for_a_session` and `newest_checkpoint_refused`. The expectations taken from the contract close that gap.
 - The bounds are 4 claims, 3 versions and 3 generations. "Unreachable" and "equivalent" hold within them.
 - A mutant is equivalent when the one definition it edits has the same value as before in every state of the model.
 - The mutants change the model, not the code. `mutants.yaml` lists the rules the model leaves out, with the reason.
