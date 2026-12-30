@@ -2,6 +2,7 @@ import { validateResult, type RequestResultAnswer, type ResultRefusal } from '@f
 import type { Sql, TransactionSql } from 'postgres';
 import { readableVersionIds, versionIdOf } from './artifact-version-store.js';
 import { holdCallerClaim, type TaskClaim } from './jobs/caller-claim.js';
+import { stoppedWhileWaiting } from './task-wait-store.js';
 
 /**
  * What a run submits for the request it answers (205). A submission is staged under the run's CURRENT claim: it is written
@@ -107,7 +108,10 @@ export async function readRequestResult(
     if (!run) return { result: 'missing' };
     if (run.request_job_id !== null) return { result: 'not-first', requestId: run.request_job_id };
     const [row] = await sql<ResultRow[]>`
-        select q.job_id, q.claim_seq::int as claim_seq, q.status, q.state, q.reason, q.schema, q.payload,
+        select q.job_id, q.claim_seq::int as claim_seq,
+               -- No run changed its status when a wait was cancelled as stopped: the row says what the last run did.
+               case when ${stoppedWhileWaiting(sql, 'q.org_id', 'q.job_id')} then 'stopped' else q.status end as status,
+               q.state, q.reason, q.schema, q.payload,
                q.created_at::text as created_at, j.summary
         from request_result q
         -- The summary is the newest agent run's (the rule the submission follows); the status stays the last run's.

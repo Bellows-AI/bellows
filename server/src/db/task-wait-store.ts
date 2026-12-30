@@ -1,5 +1,5 @@
 import { TASK_WAIT_ALL, type TaskWaitAnswer, type TaskWaitMode } from '@factory-ai/core/contract';
-import type { TransactionSql } from 'postgres';
+import type { Fragment, Sql, TransactionSql } from 'postgres';
 import { lockThreadInTx } from './connection-bindings.js';
 import { holdCallerClaim, type TaskClaim } from './jobs/caller-claim.js';
 
@@ -58,7 +58,9 @@ export async function readAnswers(
     requestIds: readonly string[]
 ): Promise<TaskWaitAnswer[]> {
     const rows = await tx<AnswerRow[]>`
-        select a.id as request_id, r.root_job_id as task_id, r.id is not null as job_found, q.status, q.state
+        select a.id as request_id, r.root_job_id as task_id, r.id is not null as job_found,
+               case when ${stoppedWhileWaiting(tx, 'q.org_id', 'q.job_id')} then 'stopped' else q.status end as status,
+               q.state
         from unnest(${requestIds as string[]}::uuid[]) with ordinality as a (id, n)
         left join job r on r.org_id = ${orgId} and r.id = a.id
         left join request_result q on q.org_id = ${orgId} and q.request_job_id = a.id
@@ -210,4 +212,46 @@ export async function registerWaitInTx(tx: TransactionSql, input: RegisterWaitIn
     `;
     if (!row) throw new Error('the wait was not stored');
     return { result: 'waiting', waitId: row.id, deadlineAt: row.deadline_at.toISOString(), answers };
+}
+
+export type CancelReason = 'stopped' | 'closed' | 'replaced';
+
+/**
+ * Cancels every pending wait of a thread, in the caller's transaction: a stop or an archive of the thread ends what it
+ * waited for. Answers the requests of the waits it cancelled, so the caller can leave their results to the pass.
+ */
+export async function cancelWaitsInTx(
+    tx: TransactionSql,
+    { orgId, rootId, reason }: { orgId: string; rootId: string; reason: CancelReason }
+): Promise<number> {
+    const cancelled = await tx`
+        update task_wait set state = 'cancelled', cancel_reason = ${reason}, settled_at = now()
+        where org_id = ${orgId} and parent_root_job_id = ${rootId} and state = 'pending'
+        returning id
+    `;
+    return cancelled.length;
+}
+
+/** Whether a thread has a pending wait: it is waiting, not finished. */
+export async function hasPendingWait(tx: TransactionSql, orgId: string, rootId: string): Promise<boolean> {
+    const [row] = await tx<{ waiting: boolean }[]>`
+        select exists (
+            select 1 from task_wait where org_id = ${orgId} and parent_root_job_id = ${rootId} and state = 'pending'
+        ) as waiting
+    `;
+    if (typeof row?.waiting !== 'boolean') throw new Error('the pending wait read returned no answer');
+    return row.waiting;
+}
+
+/**
+ * True for a run that only registered a wait, which was cancelled as `stopped` (the task was stopped while it waited):
+ * no run changed its status, so its recorded status says `succeeded` and this says what it came to. The one rule
+ * `read_result`, the follow-up of a wait and the line of a wake ask.
+ */
+export function stoppedWhileWaiting(q: Sql | TransactionSql, org: string, run: string): Fragment {
+    return q`exists (
+        select 1 from task_wait sw
+        where sw.org_id = ${q.unsafe(org)} and sw.parent_job_id = ${q.unsafe(run)}
+          and sw.state = 'cancelled' and sw.cancel_reason = 'stopped'
+    )`;
 }

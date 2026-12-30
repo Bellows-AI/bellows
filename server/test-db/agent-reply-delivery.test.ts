@@ -1171,6 +1171,35 @@ describe.skipIf(!enabled)('durable waits — database', () => {
         expect((await wakeStates(top)).filter((w) => w.state === 'delivered')).toHaveLength(1);
     });
 
+    it('stopped while waiting: its parent is woken once', async () => {
+        const top = await create();
+        await finish(top);
+        const q = await create(top);
+        await sql`update job set request_parent_root_job_id = ${top} where org_id = ${ORG} and id = ${q}`;
+        const qClaim = await running(q);
+        const deep = jobStoreOf({ sql, orgId: ORG, orchestration: { maxDepth: 5, maxChildren: 50 } });
+        const made = await deep.create('do the work', USER.id, {
+            repo: null,
+            executor: null,
+            orchestratorRootJobId: q,
+        });
+        if (typeof made === 'string') throw new Error(made);
+        await sql`update job set request_parent_root_job_id = ${q} where org_id = ${ORG} and id = ${made.id}`;
+        await register({ claim: { jobId: q, claimSeq: Number(qClaim.claimSeq) } }, [made.id]);
+        await jobs.complete(q, qClaim.leaseToken, succeeded);
+        await wakes.deliver(25);
+        expect(await followUps(top)).toEqual([]);
+
+        // No run changes its status: the held wake is ordinary again, and says what became of the task.
+        expect(await jobs.stop(q, null)).toEqual({ result: 'stopped' });
+        await wakes.deliver(25);
+        await wakes.deliver(25);
+        const woken = await followUps(top);
+        expect(woken).toHaveLength(1);
+        expect(await commandOf(woken[0]!.id)).toContain('stopped');
+        expect((await waitRows(q))[0]).toMatchObject({ state: 'cancelled', cancel_reason: 'stopped' });
+    });
+
     it('a failed read leaves it pending', async () => {
         const { p, c1, c2 } = await waiting();
         await finish(c1);

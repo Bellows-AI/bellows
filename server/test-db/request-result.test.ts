@@ -4,7 +4,7 @@ import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
 import { createRequestResultStore } from '../src/orchestration/result-pass.js';
 import { resultMethods } from '../src/db/jobs/job-store-results.js';
 import { CallerClaimError } from '../src/db/jobs/caller-claim.js';
-import { ResultRefusedError } from '../src/db/request-result-store.js';
+import { readRequestResult, ResultRefusedError } from '../src/db/request-result-store.js';
 import { runControlMethods } from '../src/db/jobs/job-store-run-control.js';
 import { workerMethods } from '../src/db/jobs/job-store-worker.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
@@ -279,6 +279,19 @@ describe.skipIf(!process.env.DATABASE_URL)('the final result of a request — da
             await end(wait, 'cancelled');
             expect(await pass().finalizeLeftovers(10)).toEqual({ written: 1, failed: 0 });
             expect(await resultsOf(first)).toMatchObject([{ job_id: first, state: 'none' }]);
+        });
+
+        it('a request stopped while it waited reads as stopped', async () => {
+            const first = await request();
+            const wait = await waitOf(first);
+            await settle(first, 'succeeded');
+            await end(wait, 'cancelled');
+            expect(await pass().finalizeLeftovers(10)).toEqual({ written: 1, failed: 0 });
+
+            // No run changed its status: the row says what the last run did, the read says what became of the request.
+            expect(await resultsOf(first)).toMatchObject([{ status: 'succeeded' }]);
+            const read = await readRequestResult(db.sql, ORG, first);
+            expect(read).toMatchObject({ result: 'ok', answer: { state: 'none', status: 'stopped' } });
         });
 
         it('another request of the thread is answered meanwhile', async () => {

@@ -3,6 +3,7 @@ import { lockThreadRootInTx } from '../db/connection-bindings.js';
 import { isBusy } from '../db/jobs/caller-claim.js';
 import { logger } from '../log.js';
 import { requestIdFragment } from '../db/jobs/job-store-sql-fragments.js';
+import { stoppedWhileWaiting } from '../db/task-wait-store.js';
 import { continueParent } from './continue-parent.js';
 import { wakeNotHeld } from './wake-hold.js';
 import { renderWakeCommand, type SettledChild } from './wake-command.js';
@@ -55,7 +56,8 @@ async function deliverParent(
     const stopped = await dropStoppedWakes(tx, { orgId, parentRootId });
     const wakes = await tx<WakeRow[]>`
         select w.child_job_id as "childJobId", w.claim_seq::text as "claimSeq", w.child_root_job_id as "rootJobId",
-               w.status, r.repo, p.pr_url as "prUrl",
+               case when ${stoppedWhileWaiting(tx, 'w.org_id', 'w.child_job_id')} then 'stopped' else w.status end as status,
+               r.repo, p.pr_url as "prUrl",
                -- A run in the middle of a request a wait named, which has no answer yet (210): not announced as its answer.
                exists (
                    select 1 from job cj
