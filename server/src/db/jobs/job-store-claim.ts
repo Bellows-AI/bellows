@@ -14,7 +14,6 @@ import { LEASE_EXPIRED_REASON } from './job-store-run-control.js';
 import { interruptionsSpent, retirementCause, type SpentRule, spentRule } from './job-store-interruption-budget.js';
 import { resolveClaimSkills } from './job-store-claim-skills.js';
 import {
-    admitInTx,
     askerWork,
     awaitingTakeover,
     behindAsker,
@@ -23,7 +22,6 @@ import {
     offeredWork,
     orgAdmission,
     repoRoom,
-    takeAskerSlot,
 } from './job-store-admission.js';
 import { type ResolvedClaimExecutor, recordClaimedExecutor } from './job-store-claim-executor.js';
 import { announceReadOnlyClaim, claimedExecutorOf, offeredAccess } from './job-store-read-only.js';
@@ -40,6 +38,7 @@ import type { Claim, ClaimHelperPlan } from './job-store-claim-types.js';
 import type { CreateJobStoreDeps, JobStoreContext, JobStorePrs } from './job-store-context.js';
 import type { JobStore } from './job-store-types.js';
 import type { ReviewerSpec } from './job-store-reviews.js';
+import { type ClaimGate, REFUSED, slotsFor } from './job-store-claim-slots.js';
 import { type ClaimCandidateRow, rootRowClaimFields, withClaimAttachments } from './job-store-claim-row.js';
 import type { ClaimWorkflowRow } from './job-store-claim-row.js';
 import { settleFencedRun } from './job-store-claim-fence.js';
@@ -138,9 +137,6 @@ interface ReservedCandidate {
 
 /** The answer an acquisition that lost its candidate gives: move to the next one. */
 const NEXT_CANDIDATE = Symbol('next candidate');
-
-/** The answer an acquisition a full budget refused gives: the candidate keeps its place, skipped this poll. */
-const REFUSED = Symbol('refused by a budget');
 
 /**
  * The claimability rules, rendered for the reservation and the acquisition alike.
@@ -277,54 +273,6 @@ async function prepareCandidate(ctx: JobStoreContext, reserved: ReservedCandidat
         reserved.access !== 'write' ||
         (reserved.workflow_node !== null && (await isCancelledContinuation(sql, orgId, reserved.id)));
     return resolveClaimGates(skip ? undefined : planReader, { orgId, rootJobId: reserved.root_job_id }, reserved);
-}
-
-/** What this claim may take, and where it reports a global refusal. */
-type ClaimGate = Required<Omit<ClaimOptions, 'askers'>> & { askers: readonly string[] | null };
-
-/**
- * New work takes a slot in every budget; a takeover keeps the slots its row holds, and its `asker_slot`. A queued
- * subtask first tries its asker's slot (212): taken, it counts in no budget. Otherwise a queued row is an ordinary run,
- * REFUSED when the claim is takeover-only (the row changed under its reservation), when a full driver's poll takes no
- * ordinary work, or when a budget is full.
- */
-async function slotsFor(
-    tx: TransactionSql,
-    ctx: JobStoreContext,
-    reserved: ReservedCandidate,
-    step: { status: string; gate: ClaimGate; probe: ReturnType<typeof startAcquire> }
-): Promise<{ slots: Fragment; askerSlot: Fragment } | typeof REFUSED> {
-    // Wrapped: a bare fragment is a thenable, and returning it from an async function would run it as a query.
-    const { sql, orgId, admission } = ctx;
-    const { status, gate, probe } = step;
-    if (status !== 'queued') {
-        return {
-            slots: sql`admission_slot_global, admission_slot_org, admission_slot_repo`,
-            askerSlot: sql`asker_slot`,
-        };
-    }
-    // A refusal gives the reservation's deferral back under this row lock, so the next poll can claim the row at once.
-    const restoreDeferral = () =>
-        tx`update job set claim_deferred_until = ${reserved.prior_deferral}
-           where org_id = ${orgId} and id = ${reserved.id}`;
-    if (await takeAskerSlot(tx, orgId, reserved.id)) {
-        return { slots: sql`null::int, null::int, null::int`, askerSlot: sql`true` };
-    }
-    if (gate.takeoverOnly || gate.askers !== null) {
-        await restoreDeferral();
-        return REFUSED;
-    }
-    const admitted = await admitInTx(tx, admission, orgId, reserved.repo);
-    if (!('full' in admitted)) {
-        return {
-            slots: sql`${admitted.global}::int, ${admitted.org}::int, ${admitted.repo}::int`,
-            askerSlot: sql`false`,
-        };
-    }
-    if (admitted.full === 'global') gate.refusal.global = true;
-    await restoreDeferral();
-    probe.refused(admitted.full);
-    return REFUSED;
 }
 
 /**

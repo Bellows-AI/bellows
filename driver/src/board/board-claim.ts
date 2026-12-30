@@ -228,7 +228,7 @@ export function claimOf(
         // Null, which only a read-only claim may say, is no recorded commit.
         ...startRevisionOf(startRevision),
         ...sourceVolumeOf(sourceVolume),
-        ...(typeof askerSlotOf === 'string' && askerSlotOf !== '' ? { askerSlotOf } : {}),
+        ...askerSlotFields(askerSlotOf),
         // The round cap: a non-negative integer or absent (unknown), never defaulted to 0.
         ...(typeof finishRounds === 'number' && Number.isSafeInteger(finishRounds) && finishRounds >= 0
             ? { finishRounds }
@@ -248,6 +248,9 @@ export function claimOf(
         env: claimed.env ?? {},
     };
 }
+
+const askerSlotFields = (value: unknown): { askerSlotOf?: string } =>
+    typeof value === 'string' && value !== '' ? { askerSlotOf: value } : {};
 
 const startRevisionOf = (value: unknown): { startRevision?: string } =>
     typeof value === 'string' ? { startRevision: value } : {};

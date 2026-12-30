@@ -211,6 +211,103 @@ function startVerdictReclaim(
     reclaims.set(root, reclaim);
 }
 
+/**
+ * The runs of one driver: `active` fills its slots; `onAskerSlot` holds the subtasks that run on the slot of a run in `active`
+ * (212), each with that run's id, one more run per asker that the board counts nowhere; `askers` is the runs in `active` that
+ * are no subtasks, the ones a full driver may ask the board for subtasks of. A run whose asker is not in `active` counts in it.
+ */
+function runSets() {
+    const active = new Set<Promise<void>>();
+    const onAskerSlot = new Map<Promise<void>, string>();
+    const askers = new Map<string, Promise<void>>();
+    return {
+        active,
+        onAskerSlot,
+        askers,
+        enter(job: BoardJob, promise: Promise<void>): void {
+            if (job.askerSlotOf !== undefined && askers.has(job.askerSlotOf)) {
+                onAskerSlot.set(promise, job.askerSlotOf);
+                return;
+            }
+            active.add(promise);
+            if (job.sourceVolume === undefined) askers.set(job.id, promise);
+        },
+        leave(job: BoardJob, promise: Promise<void>): void {
+            active.delete(promise);
+            onAskerSlot.delete(promise);
+            if (askers.get(job.id) !== promise) return;
+            askers.delete(job.id);
+            // The asker is gone while its subtask still stops: that one now fills a slot of its own, so the driver never
+            // holds more than twice its slots.
+            for (const [slotted, asker] of onAskerSlot) {
+                if (asker !== job.id) continue;
+                onAskerSlot.delete(slotted);
+                active.add(slotted);
+            }
+        },
+    };
+}
+
+/**
+ * What a full driver does instead of claiming (212): asks for the subtasks of the runs it holds, which run on those runs'
+ * slots, and for nothing else. An answer other than a claim or "none" (a board without the route answers 404, a refused
+ * credential, a failure) means nothing to start: logged when it changes, and the loop goes on.
+ */
+async function claimSubtask(
+    { board, config, log }: Pick<LoopRuntime, 'board' | 'config' | 'log'>,
+    asking: readonly string[],
+    poll: { note: string }
+): Promise<BoardJob | null> {
+    try {
+        const job = await withClaimSpan('claim', config.executor, () => board.claimSubtask(config.worker, asking));
+        poll.note = '';
+        return job;
+    } catch (e) {
+        const note = `subtask claim failed, starting none: ${describeError(e)}`;
+        if (note !== poll.note) log(note);
+        poll.note = note;
+        return null;
+    }
+}
+
+/**
+ * A full driver: waits for a run to end or for `pollMs`, then, still full and still running, asks for the subtasks of the runs
+ * it holds. With no such run it only waits for one to end.
+ */
+async function waitWhileFull(
+    rt: LoopRuntime,
+    held: { active: ReadonlySet<Promise<void>>; askers: ReadonlyMap<string, unknown>; subtaskPoll: { note: string } },
+    stillRunning: () => boolean
+): Promise<BoardJob | null> {
+    const { active, askers, subtaskPoll } = held;
+    if (askers.size === 0) {
+        await Promise.race(active);
+        return null;
+    }
+    await Promise.race([Promise.race(active), rt.sleep(rt.config.pollMs)]);
+    if (!stillRunning() || active.size < rt.config.concurrency || askers.size === 0) return null;
+    return claimSubtask(rt, [...askers.keys()], subtaskPoll);
+}
+
+/**
+ * Reported with a reason rather than dropped, so a job this loop cannot run as claimed reaches a terminal state somebody
+ * can see instead of being reclaimed on every lease expiry forever. True when it was refused.
+ */
+async function refusedClaim(rt: Pick<LoopRuntime, 'log' | 'report'>, job: BoardJob): Promise<boolean> {
+    const refusal = claimRefusal(job);
+    if (!refusal) return false;
+    rt.log(`job ${job.id}: ${refusal.log}`);
+    await rt
+        .report(job, {
+            status: 'failed',
+            exitCode: null,
+            output: refusal.output,
+            failureKind: refusal.config ? 'config' : 'runner_error',
+        })
+        .catch((e: Error) => rt.log(`job ${job.id}: could not report the failure: ${describeError(e)}`));
+    return true;
+}
+
 export function createLoop({
     board,
     runner,
@@ -223,17 +320,8 @@ export function createLoop({
     sourceMarkBoundMs,
 }: LoopDeps): Loop {
     let running = true;
-    /** The attempts that fill this driver's slots. */
-    const active = new Set<Promise<void>>();
-    /**
-     * Subtasks that run on the slot of a run in `active` (212), each with that run's id: one more run per asker, which the
-     * board counts nowhere. A run whose asker is not in `active` is no such run and counts in `active`.
-     */
-    const onAskerSlot = new Map<Promise<void>, string>();
-    /** The runs in `active` that are no subtasks, by id: the askers a full driver may ask the board for subtasks of. */
-    const askers = new Map<string, Promise<void>>();
-    /** The last note the subtask poll logged, so an unchanged answer is logged once. */
-    let subtaskPollNote = '';
+    const { active, onAskerSlot, askers, enter, leave } = runSets();
+    const subtaskPoll = { note: '' };
 
     /*
      * In-flight worktree reclaims, keyed by the thread's ROOT id (`rootJobId ?? id`, the same
@@ -332,26 +420,8 @@ export function createLoop({
         // As its class runs it: a docker class's platform DOCKER_HOST wins in every env the attempt renders.
         const promise: Promise<void> = runJob(rt, classClaimOf(config, job), claimSentAt)
             .catch((e: Error) => log(`job ${job.id}: the attempt threw, leaving it to the lease: ${describeError(e)}`))
-            .finally(() => {
-                active.delete(promise);
-                onAskerSlot.delete(promise);
-                if (askers.get(job.id) === promise) {
-                    askers.delete(job.id);
-                    // The asker is gone while its subtask still stops: that one now fills a slot of its own, so the
-                    // driver never holds more than twice its slots.
-                    for (const [slotted, asker] of onAskerSlot) {
-                        if (asker !== job.id) continue;
-                        onAskerSlot.delete(slotted);
-                        active.add(slotted);
-                    }
-                }
-            });
-        if (job.askerSlotOf !== undefined && askers.has(job.askerSlotOf)) {
-            onAskerSlot.set(promise, job.askerSlotOf);
-        } else {
-            active.add(promise);
-            if (job.sourceVolume === undefined) askers.set(job.id, promise);
-        }
+            .finally(() => leave(job, promise));
+        enter(job, promise);
     }
 
     /**
@@ -428,58 +498,8 @@ export function createLoop({
         await startClaimed(job, claimSentAt);
     }
 
-    /**
-     * What a full driver does instead of claiming (212): asks for the subtasks of the runs it holds, which run on those
-     * runs' slots, and for nothing else. An answer other than a claim or "none" (a board without the route answers 404,
-     * a refused credential, a failure) means nothing to start: logged when it changes, and the loop goes on.
-     */
-    async function claimSubtaskAndTrack(asking: readonly string[]): Promise<void> {
-        const claimSentAt = Date.now();
-        let job: BoardJob | null;
-        try {
-            job = await withClaimSpan('claim', config.executor, () => board.claimSubtask(config.worker, asking));
-        } catch (e) {
-            const note = `subtask claim failed, starting none: ${describeError(e)}`;
-            if (note !== subtaskPollNote) log(note);
-            subtaskPollNote = note;
-            return;
-        }
-        subtaskPollNote = '';
-        if (job) await startClaimed(job, claimSentAt);
-    }
-
-    /**
-     * Reported with a reason rather than dropped, so a job this loop cannot run as claimed
-     * reaches a terminal state somebody can see instead of being reclaimed on every lease
-     * expiry forever; otherwise the attempt takes it from here.
-     */
     async function startClaimed(job: BoardJob, claimSentAt: number): Promise<void> {
-        const refusal = claimRefusal(job);
-        if (refusal) {
-            log(`job ${job.id}: ${refusal.log}`);
-            await report(job, {
-                status: 'failed',
-                exitCode: null,
-                output: refusal.output,
-                failureKind: refusal.config ? 'config' : 'runner_error',
-            }).catch((e: Error) => log(`job ${job.id}: could not report the failure: ${describeError(e)}`));
-            return;
-        }
-        track(job, claimSentAt);
-    }
-
-    /**
-     * A full driver: waits for a run to end or for `pollMs`, then, still full and still running, asks for the subtasks of the
-     * runs it holds. With no such run it only waits for one to end.
-     */
-    async function waitWhileFull(): Promise<void> {
-        if (askers.size === 0) {
-            await Promise.race(active);
-            return;
-        }
-        await Promise.race([Promise.race(active), sleep(config.pollMs)]);
-        if (running && active.size >= config.concurrency && askers.size > 0)
-            await claimSubtaskAndTrack([...askers.keys()]);
+        if (!(await refusedClaim(rt, job))) track(job, claimSentAt);
     }
 
     return {
@@ -508,7 +528,8 @@ export function createLoop({
 
             while (running) {
                 if (active.size >= config.concurrency) {
-                    await waitWhileFull();
+                    const subtask = await waitWhileFull(rt, { active, askers, subtaskPoll }, () => running);
+                    if (subtask) await startClaimed(subtask, Date.now());
                     continue;
                 }
                 await claimAndTrack();

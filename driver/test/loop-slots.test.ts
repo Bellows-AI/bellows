@@ -69,13 +69,14 @@ describe('subtasks on their asker’s slot', () => {
         return { started, runner, release };
     };
 
+    const logTo = { current: (_message: string) => {} };
     const driverOf = (
         jobs: BoardJob[],
         subtasks: (BoardJob | Error)[],
         concurrency: number,
-        run: ReturnType<typeof controlled>,
-        log: (message: string) => void = () => {}
+        run: ReturnType<typeof controlled>
     ) => {
+        const log = logTo.current;
         const { board, attach } = stubBoard(jobs, { idleBeforeStop: 1_000_000, subtasks });
         const loop = createLoop({
             board,
@@ -160,7 +161,8 @@ describe('subtasks on their asker’s slot', () => {
         const run = controlled();
         const lines: string[] = [];
         const gone = new Error('/api/jobs/claim-subtask answered 404');
-        const { board, loop } = driverOf([A], [gone, gone, gone], 1, run, (line) => lines.push(line));
+        logTo.current = (line) => lines.push(line);
+        const { board, loop } = driverOf([A], [gone, gone, gone], 1, run);
         const finished = loop.start();
 
         await until(() => board.subtaskPolls.length >= 3);
