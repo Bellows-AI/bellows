@@ -1005,7 +1005,8 @@ describe('the claude-executor managed settings', () => {
         expect(settings.permissions).toEqual({
             // Pinned: a session left to the CLI's default mode denies every command outside this allowlist.
             defaultMode: 'auto',
-            additionalDirectories: ['/task', '/tmp'],
+            // /source: where a subtask reads the files of the task that asked for it (mounted read-only, or not there).
+            additionalDirectories: ['/task', '/tmp', '/source'],
             allow: [
                 'Bash(sed -i *)',
                 'Bash(grep *)',

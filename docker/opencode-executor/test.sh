@@ -332,6 +332,32 @@ else
     bad 'the fence stays as baked without the driver-shaped XDG_DATA_HOME' "${standalone:0:400}"
 fi
 
+# A subtask's source at /source: opencode may open it, and /task and a protected checkout beside it, only where /source is
+# mounted. Any other run keeps the fence it had.
+SRC_VOL="$(mktemp -d)"
+WS="$(mktemp -d)"
+chmod -R a+rwX "$WS"
+with_source="$(docker run --rm -v "$SRC_VOL:/source:ro" -v "$WS:/task" -e XDG_DATA_HOME=/task/.factory/opencode/task \
+    "$IMAGE" debug config 2>/dev/null)"
+without_source="$(docker run --rm -v "$WS:/task" -e XDG_DATA_HOME=/task/.factory/opencode/task "$IMAGE" debug config 2>/dev/null)"
+rm -rf "$SRC_VOL" "$WS"
+if node -e '
+    const s = process.argv[1]; const o = JSON.parse(s.slice(s.indexOf("{"))).permission.external_directory;
+    const keys = Object.keys(o);
+    process.exit(["/source/**", "/task/**", "/factory/checkout/**"].every((k) => o[k] === "allow" && keys.indexOf("*") < keys.indexOf(k)) && o["*"] === "deny" ? 0 : 1);' \
+    "$with_source" >/dev/null 2>&1; then
+    ok 'a run with /source may open it, its scratch and a protected checkout'
+else
+    bad 'a run with /source may open it, its scratch and a protected checkout' "${with_source:0:400}"
+fi
+if node -e '
+    const s = process.argv[1]; const o = JSON.parse(s.slice(s.indexOf("{"))).permission.external_directory;
+    process.exit(!("/source/**" in o) && !("/factory/checkout/**" in o) ? 0 : 1);' "$without_source" >/dev/null 2>&1; then
+    ok 'a run without /source has the rules it had'
+else
+    bad 'a run without /source has the rules it had' "${without_source:0:400}"
+fi
+
 # A missing WORKDIR must refuse in place, not start an agent in the wrong directory.
 docker run --rm -e WORKDIR=/nope "$IMAGE" run 'hi' >/dev/null 2>&1
 if [ "$?" = "2" ]; then ok 'a missing WORKDIR exits 2'; else bad 'a missing WORKDIR exits 2' 'see above'; fi
@@ -653,6 +679,11 @@ for provider in anthropic litellm openai openrouter openai-compatible; do
         opencode "$provider" "$ABSENT_MODEL"
     check_undeclared_run_fails "a run of $provider fails without the model's declaration" "$provider" "$ABSENT_MODEL"
 done
+
+# The files of the task that asked, read through the CLI's own tools (docker/subtask-source-checks.sh).
+# shellcheck source=../subtask-source-checks.sh
+. "$HERE/../subtask-source-checks.sh"
+check_subtask_source opencode opencode
 
 # The agent's tool isolation, the same checks in both images.
 # shellcheck source=../tool-isolation-checks.sh

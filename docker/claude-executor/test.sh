@@ -498,6 +498,12 @@ rm -rf "$hook_ws" "$hook_log" "$hook_out"
 check_read_only_run 'a read-only run needs only its listed model operations' claude-code '' "$ABSENT_MODEL"
 check_read_only_run 'a read-only run with no model names a default one' claude-code '' ''
 
+# The files of the task that asked, read through the CLI's own tools (docker/subtask-source-checks.sh). Managed settings
+# name /source among the additional directories; a run without the mount reads nothing there.
+# shellcheck source=../subtask-source-checks.sh
+. "$HERE/../subtask-source-checks.sh"
+check_subtask_source claude claude-code
+
 # The agent's tool isolation, the same checks in both images.
 # shellcheck source=../tool-isolation-checks.sh
 . "$HERE/../tool-isolation-checks.sh"

@@ -179,6 +179,7 @@ export const RULES = [
     [/^docker\/executor-common\//, [...REAL, 'image-checks'], 'files both executor images copy in'],
     [/^docker\/tool-isolation-checks\.sh$/, ['tool-isolation'], 'tool isolation'],
     [/^docker\/read-only-run-checks\.sh$/, ['image-checks'], 'the read-only run checks both executor image checks source'],
+    [/^docker\/subtask-source-checks\.sh$/, ['image-checks'], 'the subtask source checks both executor image checks source'],
     [/^docker\/skills\/factory-task-title\//, ['tool-isolation', 'question-round-trip'], 'task title helper and skill'],
     [/^docker\/skills\/factory-(jira|linear)\//, ['tool-isolation', 'question-round-trip', 'credential-canary'], 'tracker helpers the connection round trip runs, and the canary probes'],
     [/^docker\/skills\//, ['tool-isolation'], 'skill helper scripts'],
