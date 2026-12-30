@@ -10,6 +10,8 @@
 --                            on a root: the attempt that reported the replacement. A repeat of its call answers
 --                            `replaced` again, and a checkpoint of an attempt before it is never offered.
 --   job.source_fingerprint   on a run: the first digest of the source the run holds (or `failed`).
+--   job.asker_tried_at       on a run: when the asker cascade last tried to end it, a failed try included: the least recently
+--                            tried first, so a run that keeps failing never holds the front of every pass.
 --   job.source_changed       on a run: `yes`, `no` or `unknown`, the verdict's answer to "did the files change".
 --
 -- A root with a source is always `read` (199's job_inherit_access).
@@ -30,7 +32,8 @@ alter table job
     add column if not exists source_replaced_job_id uuid,
     add column if not exists source_replaced_claim_seq bigint,
     add column if not exists source_fingerprint text,
-    add column if not exists source_changed text;
+    add column if not exists source_changed text,
+    add column if not exists asker_tried_at timestamptz;
 
 alter table job drop constraint if exists job_source_changed_ck;
 alter table job add constraint job_source_changed_ck check (source_changed in ('yes', 'no', 'unknown'));

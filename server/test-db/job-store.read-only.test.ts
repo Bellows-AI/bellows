@@ -15,6 +15,7 @@ import { readOnlyClaim } from '../../driver/test/fixtures/read-only-claim.js';
 import { createAttemptOfGatewayToken } from '../src/db/attempt-of-gateway-token.js';
 import { ConnectionRefusedError } from '../src/db/connection-bindings.js';
 import { createEnvVarStore } from '../src/db/env-var-store.js';
+import { reclaimSourceIfFree } from '../src/db/jobs/job-store-reclaim-queue.js';
 import { INTERRUPTION_BUDGET } from '../src/db/jobs/job-store-interruption-budget.js';
 import { claimMethods } from '../src/db/jobs/job-store-claim.js';
 import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
@@ -1272,6 +1273,88 @@ describe.skipIf(!enabled)('a subtask', () => {
             const { sub } = await scene();
             await finish(await claimSubtask(), { sourceChanged: 'yes' });
             expect((await store.get(sub))?.sourceChanged).toBe('yes');
+        });
+    });
+
+    describe('a follow-up or a retry of a subtask whose source may be gone', () => {
+        const SOURCE_GONE = { name: 'SubtaskSourceGoneError' };
+        /** A caller (a task, running) and its subtask, whose one run has ended. */
+        async function endedSubtask() {
+            const caller = await runningCaller();
+            const sub = await subtaskOf(caller);
+            await finish(await claimSubtask());
+            const claim = { jobId: caller.id, claimSeq: caller.claimSeq };
+            return { caller, sub, claim };
+        }
+        type Who = 'a person' | 'a task';
+        const ACTS: [string, Who, (sub: string, claim: { jobId: string; claimSeq: number }) => Promise<unknown>][] = [
+            ['a follow-up', 'a person', (sub) => store.createFollowUp(sub, 'more', ALICE.id)],
+            [
+                'a follow-up',
+                'a task',
+                (sub, claim) =>
+                    store.createFollowUp(sub, 'more', ALICE.id, undefined, undefined, false, undefined, null, claim),
+            ],
+            ['a retry', 'a person', (sub) => store.createRetry(sub, ALICE.id)],
+            ['a retry', 'a task', (sub, claim) => store.createRetry(sub, ALICE.id, undefined, false, claim)],
+        ];
+        const GONE: [string, (source: string) => Promise<unknown>][] = [
+            [
+                'reclaimed',
+                (source) => sql`update job set worktree_reclaimed_at = now() where org_id = ${ORG} and id = ${source}`,
+            ],
+            [
+                'a reclaim is ordered',
+                (source) => sql`insert into task_reclaim (org_id, root_job_id) values (${ORG}, ${source})`,
+            ],
+            [
+                'stamped for expiry',
+                (source) =>
+                    sql`insert into thread_expiry (org_id, root_job_id, unit) values (${ORG}, ${source}, 'task')`,
+            ],
+        ];
+
+        it.each(ACTS)('%s by %s is accepted while the source’s files are there', async (_what, _who, act) => {
+            const { sub, claim } = await endedSubtask();
+            expect(await act(sub, claim)).toMatchObject({ id: expect.any(String) });
+        });
+
+        for (const [what, who, act] of ACTS) {
+            it.each(GONE)(`${what} by ${who} is refused when the source’s files are %s`, async (_state, gone) => {
+                const { caller, sub, claim } = await endedSubtask();
+                await gone(caller.id);
+                await expect(act(sub, claim)).rejects.toMatchObject(SOURCE_GONE);
+                // Nothing was queued.
+                expect(
+                    (await sql`select 1 from job where org_id = ${ORG} and root_job_id = ${sub} and status = 'queued'`)
+                        .length
+                ).toBe(0);
+            });
+        }
+
+        it('a follow-up and a reclaim of the source at once: the run is refused, or the files stay', async () => {
+            const { caller, sub } = await endedSubtask();
+            await finish(caller);
+            await store.markDone(caller.id, null);
+            for (let round = 0; round < 3; round += 1) {
+                const [followed, reclaimed] = await Promise.allSettled([
+                    store.createFollowUp(sub, 'more', ALICE.id),
+                    sql.begin((tx) => reclaimSourceIfFree(tx, ORG, caller.id)),
+                ]);
+                const ordered = (
+                    await sql`select 1 from task_reclaim where org_id = ${ORG} and root_job_id = ${caller.id}`
+                ).length;
+                expect(reclaimed.status).toBe('fulfilled');
+                if (followed.status === 'fulfilled') {
+                    // Accepted: its queued run protects the files, so no reclaim was ordered (this round or ever).
+                    expect(ordered).toBe(0);
+                    await sql`update job set status = 'stopped', finished_at = now() where org_id = ${ORG} and root_job_id = ${sub} and status = 'queued'`;
+                } else {
+                    expect((followed.reason as { name?: string }).name).toBe('SubtaskSourceGoneError');
+                    expect(ordered).toBe(1);
+                    break;
+                }
+            }
         });
     });
 });

@@ -6,7 +6,7 @@
  */
 
 import type { TransactionSql } from 'postgres';
-import { lockThreadRootInTx } from '../connection-bindings.js';
+import { lockThreadInTx, lockThreadRootInTx } from '../connection-bindings.js';
 import { beginRetrying } from './caller-claim.js';
 import { tryLockRunningAttempt } from './job-store-rows.js';
 import type { JobStoreContext } from './job-store-context.js';
@@ -119,4 +119,51 @@ export function sourceMethods(ctx: JobStoreContext): SourceStore {
             });
         },
     };
+}
+
+/**
+ * A follow-up or a retry of a subtask named a source whose files are gone or on their way out: reclaimed, a reclaim
+ * ordered, stamped for expiry, or the thread deleted. The run could never start, because the driver would wait for a
+ * volume that does not come back; the routes answer 409 `SUBTASK_SOURCE_GONE`.
+ */
+export class SubtaskSourceGoneError extends Error {
+    constructor() {
+        super('the files this subtask read are gone, or are being removed: start a new subtask instead');
+        this.name = 'SubtaskSourceGoneError';
+    }
+}
+
+/**
+ * For a thread that reads another's volume (204): holds the source's root `for share`, then its thread lock, in the order
+ * the roots above a caller are held, and throws `SubtaskSourceGoneError` when the files are gone or on their way out.
+ * Called inside the transaction that inserts the new run, after the thread's own root is held: a reclaim of the source
+ * takes the same locks, so either it was ordered first (refused here) or it waits and sees the new run, which protects
+ * the files from this commit on. `wait` false: the row is only tried (`55P03` for `beginRetrying`), for a task caller
+ * that holds other rows. A read that fails throws; it is never "gone" and never "there".
+ */
+export async function holdSubtaskSource(
+    tx: TransactionSql,
+    orgId: string,
+    threadRootId: string,
+    { wait }: { wait: boolean }
+): Promise<void> {
+    const [root] = await tx<{ source: string | null }[]>`
+        select source_root_job_id as source from job where org_id = ${orgId} and id = ${threadRootId}
+    `;
+    if (!root) throw new Error('the thread root of a subtask could not be read');
+    if (root.source === null) return;
+    const source = root.source;
+    const held = wait
+        ? await tx`select 1 from job where org_id = ${orgId} and id = ${source} for share`
+        : await tx`select 1 from job where org_id = ${orgId} and id = ${source} for share nowait`;
+    if (held.length === 0) throw new SubtaskSourceGoneError();
+    await lockThreadInTx(tx, source);
+    const [facts] = await tx<{ gone: boolean }[]>`
+        select (r.worktree_reclaimed_at is not null
+                or exists (select 1 from task_reclaim t where t.org_id = r.org_id and t.root_job_id = r.id)
+                or exists (select 1 from thread_expiry e where e.org_id = r.org_id and e.root_job_id = r.id)) as gone
+        from job r where r.org_id = ${orgId} and r.id = ${source}
+    `;
+    if (typeof facts?.gone !== 'boolean') throw new Error('the files of the source of a subtask could not be read');
+    if (facts.gone) throw new SubtaskSourceGoneError();
 }

@@ -19,6 +19,7 @@ import * as grants from '../artifact-grant-store.js';
 import { exists, hasRunningMember, workspacePathFor } from './job-store-rows.js';
 import { stopJob } from './job-store-run-control.js';
 import * as archive from './job-store-archive.js';
+import { holdSubtaskSource } from './job-store-source.js';
 import { queueReclaimIfThreadDone, reclaimSourceIfFree } from './job-store-reclaim-queue.js';
 import { recordCreateDecisionInTx, recordFollowUpDecisionInTx } from './job-store-skill-pin.js';
 import { threadRefusalOf } from './job-store-thread-refusal.js';
@@ -359,6 +360,7 @@ export async function followUpInTx(tx: TransactionSql, input: FollowUpRowInput):
     const admitted = await admitThreadInsert(tx, { orgId, parentId, createdBy, admin, idem });
     if ('answer' in admitted) return admitted.answer;
     const { rootJobId } = admitted;
+    await holdSubtaskSource(tx, orgId, rootJobId, { wait: input.callerClaim === undefined });
     await refuseOverBudget(tx, orgId, askedBy, input.orchestration);
     const fallback = await defaultOfExecutorlessJob(tx, orgId, { id: parentId }, createdBy);
     const rows = await tx<{ id: string }[]>`
@@ -498,6 +500,7 @@ async function retryInTx(tx: TransactionSql, input: RetryRowInput): Promise<Retr
     const admin = adminActs(createdBy, input.admin);
     const admitted = await admitThreadInsert(tx, { orgId, parentId: id, createdBy, admin, idem });
     if ('answer' in admitted) return admitted.answer;
+    await holdSubtaskSource(tx, orgId, admitted.rootJobId, { wait: input.callerClaim === undefined });
     await refuseOverBudget(tx, orgId, askedBy, input.orchestration);
     const fallback = await defaultOfExecutorlessJob(tx, orgId, { rootJobId: admitted.rootJobId }, createdBy);
     const rows = await tx<{ id: string; head_id: string; root_job_id: string }[]>`

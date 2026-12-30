@@ -521,6 +521,57 @@ describe.skipIf(!process.env.DATABASE_URL)('the stop cascade — database', () =
             expect((await statusOf(personal)).status).toBe('queued');
         });
 
+        it('keeps to a time budget, leaving the rest for the next pass', async () => {
+            const source = await craft({ status: 'succeeded', finishedMinutesAgo: 1 });
+            const ended = await craft({ status: 'failed', finishedMinutesAgo: 1, root: source, parent: source });
+            const subs = [
+                await subtaskOf(source, ended),
+                await subtaskOf(source, ended),
+                await subtaskOf(source, ended),
+            ];
+            const jobs = store();
+            const clock = { t: 0 };
+            const cascade = askerCascade({
+                passBudgetMs: 100,
+                now: () => clock.t,
+                stopBelow: async (id, by) => {
+                    clock.t += 150;
+                    return jobs.stopBelow(id, by);
+                },
+            });
+            expect(await cascade.run()).toEqual({ stopped: 1, failed: 0 });
+            clock.t = 0;
+            await cascade.run();
+            clock.t = 0;
+            await cascade.run();
+            for (const id of subs) expect((await statusOf(id)).status).toBe('stopped');
+        });
+
+        it('a slow run that fails each time does not starve the one after it', async () => {
+            const source = await craft({ status: 'succeeded', finishedMinutesAgo: 1 });
+            const ended = await craft({ status: 'failed', finishedMinutesAgo: 1, root: source, parent: source });
+            const slow = await subtaskOf(source, ended);
+            const next = await subtaskOf(source, ended);
+            const jobs = store();
+            const clock = { t: 0 };
+            const cascade = askerCascade({
+                passBudgetMs: 100,
+                now: () => clock.t,
+                stopBelow: async (id, by) => {
+                    if (id === slow) {
+                        clock.t += 150;
+                        throw new Error('this one is slow and fails');
+                    }
+                    return jobs.stopBelow(id, by);
+                },
+            });
+            await cascade.run();
+            clock.t = 0;
+            await cascade.run();
+            expect((await statusOf(next)).status).toBe('stopped');
+            expect((await statusOf(slow)).status).toBe('queued');
+        });
+
         it('changes nothing for a missing asker or a failed read, and one that cannot be stopped holds back no other', async () => {
             const source = await craft({ status: 'succeeded', finishedMinutesAgo: 1 });
             const missing = await subtaskOf(source, randomUUID());

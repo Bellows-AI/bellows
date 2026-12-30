@@ -1,6 +1,7 @@
 import type { Sql } from 'postgres';
 import { findFreedSources, reclaimSourceIfFree } from '../db/jobs/job-store-reclaim-queue.js';
 import { logger } from '../log.js';
+import { STOP_PASS_BUDGET_MS } from './stop-cascade.js';
 
 /**
  * The asker cascade (docs/orchestration.md, 204): a subtask ends with the run that asked for it. Every pass lists the
@@ -31,12 +32,18 @@ export function createAskerCascadeStore({
     orgId,
     ready,
     stopBelow,
+    passBudgetMs = STOP_PASS_BUDGET_MS,
+    now = Date.now,
 }: {
     sql: Sql;
     orgId: string;
     ready?: Promise<unknown> | undefined;
     /** One run's stop, without a fence of its own (`JobActionStore.stopBelow`). */
     stopBelow: (id: string, stoppedBy: string | null) => Promise<unknown>;
+    /** The time one `run()` works before it leaves the rest for the next pass. */
+    passBudgetMs?: number;
+    /** The clock the budget reads. */
+    now?: () => number;
 }): AskerCascadeStore {
     const log = logger('orchestration');
 
@@ -49,7 +56,7 @@ export function createAskerCascadeStore({
           and r.source_root_job_id is not null
           and a.status in ('succeeded', 'failed', 'dead', 'stopped')
           and j.id <> all(${[...excluded]}::uuid[])
-        order by j.created_at, j.id
+        order by j.asker_tried_at nulls first, j.created_at, j.id
         limit ${limit}
     `;
 
@@ -76,26 +83,50 @@ export function createAskerCascadeStore({
         }
     }
 
+    /** One run's end: marked when it is really tried, a failed try included, so a run that keeps failing goes last. */
+    async function endOne(id: string): Promise<boolean> {
+        try {
+            await sql`update job set asker_tried_at = clock_timestamp() where org_id = ${orgId} and id = ${id}`;
+            await stopBelow(id, NO_ACTOR);
+            return true;
+        } catch (e) {
+            // One run that cannot be stopped holds back no other.
+            log.error({ orgId, runId: id, err: e }, 'asker cascade: a subtask was not stopped');
+            return false;
+        }
+    }
+
+    /** Ends the runs of one page until the budget is spent; the number stopped, the failed ids added to `failed`. */
+    async function endPage(runs: readonly { id: string }[], failed: string[], expired: () => boolean): Promise<number> {
+        let stopped = 0;
+        for (const { id } of runs) {
+            // The budget is spent: what is left keeps its place at the front of the next pass.
+            if (expired()) break;
+            if (await endOne(id)) stopped += 1;
+            else failed.push(id);
+        }
+        return stopped;
+    }
+
+    /** Stops the runs whose asker ended, a page at a time, until the budget is spent. */
+    async function endAskedRuns(expired: () => boolean): Promise<{ stopped: number; failed: string[] }> {
+        let stopped = 0;
+        const failed: string[] = [];
+        for (let page = 0; page < ASKED_PAGES_PER_PASS && !expired(); page += 1) {
+            const runs = await left(failed, ASKED_RUNS_PER_PAGE);
+            if (runs.length === 0) break;
+            stopped += await endPage(runs, failed, expired);
+        }
+        return { stopped, failed };
+    }
+
     return {
         async run() {
             await ready;
-            let stopped = 0;
-            const failed: string[] = [];
-            for (let page = 0; page < ASKED_PAGES_PER_PASS; page += 1) {
-                const runs = await left(failed, ASKED_RUNS_PER_PAGE);
-                if (runs.length === 0) break;
-                for (const { id } of runs) {
-                    try {
-                        await stopBelow(id, NO_ACTOR);
-                        stopped += 1;
-                    } catch (e) {
-                        // One run that cannot be stopped holds back no other.
-                        failed.push(id);
-                        log.error({ orgId, runId: id, err: e }, 'asker cascade: a subtask was not stopped');
-                    }
-                }
-            }
-            await queueFreedSources();
+            const deadline = now() + passBudgetMs;
+            const expired = () => now() >= deadline;
+            const { stopped, failed } = await endAskedRuns(expired);
+            if (!expired()) await queueFreedSources();
             const missing = (await orphans())[0]?.n ?? 0;
             if (missing > 0)
                 log.warn({ orgId, missing }, 'asker cascade: subtasks whose asker was not found are left alone');

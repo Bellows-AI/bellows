@@ -55,6 +55,7 @@ import type { WorkflowDefinition } from '../src/db/workflows/workflow-schema.js'
 import { buildJobsApp } from './harness-area.js';
 import type { UserExecutorStore } from '../src/db/user-executor-store.js';
 import { memoryAuthStore } from './helpers-auth-store-credentials.js';
+import { SubtaskSourceGoneError } from '../src/db/jobs/job-store-source.js';
 import { bridgedRequestClass } from '../src/bridge-binding.js';
 import type { Caller } from '../src/auth/store.js';
 import { SUBTASK_CALLER_MESSAGE, TASK_CREATE_MESSAGE } from '../src/routes/jobs/job-handlers-subtask.js';
@@ -1586,6 +1587,25 @@ describe('POST /api/jobs/claim', () => {
         expect((await ask({ command: 'look', executor: 'other' })).statusCode).toBe(201);
         expect((await ask({ command: 'look', executor: 'other', model: 'm2' })).statusCode).toBe(201);
         expect(made).toEqual(['m1', null, 'm2']);
+    });
+
+    it('answers a follow-up of a subtask whose source is gone 409 with its own code', async () => {
+        const jobs = stubStore({});
+        jobs.createFollowUp = async () => {
+            throw new SubtaskSourceGoneError();
+        };
+        jobs.createRetry = async () => {
+            throw new SubtaskSourceGoneError();
+        };
+        const instance = await harnessWith(jobs);
+        for (const [url, payload] of [
+            [`/api/jobs/${ID}/follow-up`, { command: 'more' }],
+            [`/api/jobs/${ID}/retry`, {}],
+        ] as const) {
+            const response = await post(instance, url, payload);
+            expect(response.statusCode, url).toBe(409);
+            expect(response.json()).toMatchObject({ code: 'SUBTASK_SOURCE_GONE' });
+        }
     });
 
     it('passes a resolved environment through verbatim', async () => {
