@@ -75,6 +75,7 @@ export const ORG_TABLES = [
     'task_reclaim_ack',
     'task_stop',
     'task_token_usage',
+    'task_wait',
     'telemetry_session_owner',
     'thread_expiry',
     'tracked_repo',
