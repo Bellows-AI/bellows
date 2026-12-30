@@ -245,7 +245,7 @@ const StoppedSchema = z.object({
 export const stopTask = defineTool({
     name: 'stop_task',
     description:
-        'Stop a queued or running task. A queued run is stopped at once; a running one is asked to stop and settles at its next heartbeat (`cancelRequestedAt` is set). Destructive: requires confirm: true.',
+        'Stop a queued or running task, and every unfinished task and review below it, at any depth. A queued run is stopped at once; a running one is asked to stop and settles at its next heartbeat (`cancelRequestedAt` is set). Runs started after the stop are not touched, and a follow-up on the stopped task does not restart what was stopped. Destructive: requires confirm: true.',
     scope: 'factory:write',
     routes: [['POST', '/api/jobs/:id/stop']],
     annotations: DESTRUCTIVE,

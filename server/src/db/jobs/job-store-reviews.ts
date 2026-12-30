@@ -11,6 +11,7 @@
 
 import { type AgentAccess, OBJECTIVE_MODE, USER_SCOPE, type JobMode } from '@factory-ai/core/contract';
 import type { TransactionSql } from 'postgres';
+import { derivedFromStopped, retryOnBusy } from './caller-claim.js';
 import { readReviewEvidence } from './job-store-evidence.js';
 import { LEASE_EXPIRED_REASON } from './job-store-run-control.js';
 import { buildClaimResult } from './job-store-claim.js';
@@ -139,31 +140,48 @@ export async function requestReviewFor(
     leaseToken: string,
     request: ReviewRequest
 ): Promise<RequestReviewResult> {
-    const { sql, orgId } = ctx;
+    const { sql } = ctx;
     // Before the transaction: the profiles' conversion takes pool connections of its own.
     await ctx.executorConfig?.ready?.();
-    const tally = createTally();
-    const answer = await sql.begin(async (tx): Promise<RequestReviewResult> => {
-        const caller = await lockedCaller(tx, orgId, id, leaseToken);
-        if (!caller) return { result: (await exists(tx, orgId, id)) ? 'lost' : 'missing' };
-        // A workflow thread's graph owns its review node; a profile review belongs to the
-        // objective path, whose evidence has no graph to read it from.
-        if (caller.mode !== OBJECTIVE_MODE) return { result: 'unsupported' };
-        const evidence = () => readReviewEvidence(tx, { orgId, rootJobId: caller.root_job_id }, null);
-        const stored = await reviewByKey(tx, orgId, id, request.key);
-        if (stored) return storedAnswer(ctx, tx, caller, { stored, evidence: await evidence(), tally });
-        const spec = caller.reviewers?.find((profile) => profile.name === request.profile);
-        const refusal = refusalOf(caller, request, spec);
-        if (refusal) return { result: refusal };
-        // One review of a caller runs at a time: the next key waits for the verdict of this one.
-        const running = await runningReview(tx, orgId, id);
-        if (running) return { result: 'running', review: viewOf(running, await evidence()) };
-        const created = await insertReview(tx, orgId, { caller, spec: spec!, request, githubApp: ctx.githubApp });
-        const claim = await reviewClaim(ctx, tx, created.id);
-        return { result: 'created', review: viewOf(created, await evidence()), claim };
-    });
+    // Each try has a tally of its own; only the one that committed is reported.
+    const { answer, tally } = await retryOnBusy(() =>
+        sql.begin(async (tx) => {
+            const tally = createTally();
+            return { answer: await requestReviewInTx(ctx, tx, { id, leaseToken, request, tally }), tally };
+        })
+    );
     tally.report(ctx.metrics);
     return answer;
+}
+
+/** One review request in its transaction: the caller under its lease, then the review, or why there is none. */
+async function requestReviewInTx(
+    ctx: JobStoreContext,
+    tx: TransactionSql,
+    call: { id: string; leaseToken: string; request: ReviewRequest; tally: OutcomeTally }
+): Promise<RequestReviewResult> {
+    const { orgId } = ctx;
+    const { id, leaseToken, request, tally } = call;
+    const caller = await lockedCaller(tx, orgId, id, leaseToken);
+    if (!caller) return { result: (await exists(tx, orgId, id)) ? 'lost' : 'missing' };
+    // A caller a stop above covers, or that was asked to stop, gets no review: it would derive from that run. A stop
+    // not yet committed is a busy root above, retried a few times and then the retryable 503.
+    if (await derivedFromStopped(tx, orgId, caller.id)) return { result: 'lost' };
+    // A workflow thread's graph owns its review node; a profile review belongs to the
+    // objective path, whose evidence has no graph to read it from.
+    if (caller.mode !== OBJECTIVE_MODE) return { result: 'unsupported' };
+    const evidence = () => readReviewEvidence(tx, { orgId, rootJobId: caller.root_job_id }, null);
+    const stored = await reviewByKey(tx, orgId, id, request.key);
+    if (stored) return storedAnswer(ctx, tx, caller, { stored, evidence: await evidence(), tally });
+    const spec = caller.reviewers?.find((profile) => profile.name === request.profile);
+    const refusal = refusalOf(caller, request, spec);
+    if (refusal) return { result: refusal };
+    // One review of a caller runs at a time: the next key waits for the verdict of this one.
+    const running = await runningReview(tx, orgId, id);
+    if (running) return { result: 'running', review: viewOf(running, await evidence()) };
+    const created = await insertReview(tx, orgId, { caller, spec: spec!, request, githubApp: ctx.githubApp });
+    const claim = await reviewClaim(ctx, tx, created.id);
+    return { result: 'created', review: viewOf(created, await evidence()), claim };
 }
 
 /** A finished review is answered from its row; a live one is leased to THIS caller claim. */

@@ -6,6 +6,7 @@
 
 import { waitAdvisoryXactLock } from '../pool.js';
 import type { TransactionSql } from 'postgres';
+import { beginRetrying, threadRests } from './caller-claim.js';
 import { USER_SCOPE, WORKFLOW_MODE, type ExecutorScope, type JobMode } from '@factory-ai/core/contract';
 import { lockRootRowsInTx, requirementWaitOf } from '../connection-bindings.js';
 import { orgRelease } from '../org-status.js';
@@ -13,7 +14,7 @@ import { planLimits, type StopCause } from '../plan-limits.js';
 import type { EvidencePolicy } from '../evidence-policy.js';
 import { type RequireConnectionResult, requireConnectionRow } from './job-store-connections.js';
 import { enforceCompletionPolicy } from './job-store-evidence.js';
-import { createTally, type OutcomeTally } from './job-store-outcome-tally.js';
+import { type OutcomeTally, reportCommitted, withTally } from './job-store-outcome-tally.js';
 import { ignoresPublication } from './job-store-read-only.js';
 import { recordReportedSession, recordRunEnvironment, type SessionEvidence } from './job-store-provenance.js';
 import { answeredQuestionsOf } from './job-store-questions.js';
@@ -379,13 +380,11 @@ export async function completeJob(
     leaseToken: string,
     result: CompleteResult
 ): ReturnType<JobStore['complete']> {
-    // One transaction, because the terminality answer must describe the thread AS THE VERDICT
-    // lands: the walk runs on the same connection, where the just-updated row's new status is
-    // visible and no follow-up inserted after the commit can be.
-    const tally = createTally();
-    const outcome = await ctx.sql.begin((tx) => completeInTx(tx, ctx, { id, leaseToken, result }, tally));
-    tally.report(ctx.metrics);
-    return outcome;
+    // One transaction, because the terminality answer must describe the thread AS THE VERDICT lands: the walk runs on
+    // the same connection, where the just-updated row's new status is visible and no later follow-up can be.
+    return reportCommitted(ctx.metrics, () =>
+        beginRetrying(ctx.sql, (tx) => withTally((t) => completeInTx(tx, ctx, { id, leaseToken, result }, t)))
+    );
 }
 
 /** Whether the attempt staged a conclusion other than this request under its lease. */
@@ -779,12 +778,8 @@ export async function runWorkflowTransition(tx: TransactionSql, input: WorkflowT
     // mid-flight behavior — successors still insert — because the marker, not done_at, is the
     // discriminator.
     if (await mergeClosureMarkerSet(tx, orgId, rootJobId)) return;
-    // An archived thread walks no further either: archive stopped what it could, and a verdict landing after it
-    // rests instead of queueing a successor that would run, and surface the thread in an active bucket.
-    const [archived] = await tx`
-        select 1 from job where org_id = ${orgId} and root_job_id = ${rootJobId} and archived_at is not null limit 1
-    `;
-    if (archived) return;
+    // An archived thread walks no further either, nor a run a stop above covers (`threadRests`).
+    if (await threadRests(tx, { orgId, rootJobId, completedId })) return;
 
     // The whole thread, oldest first — the audit trail the decision derives from: loop counts
     // are row counts per node (dead rows included), the halted node is the newest carried node,

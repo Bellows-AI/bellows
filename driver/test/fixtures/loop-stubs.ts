@@ -2,6 +2,7 @@
  * The claim loop's stub board, runner and gate stack, shared by `loop/` and the phase-boundary
  * fault harness (`loop-phase-faults.test.ts`): every call is recorded, every answer scripted.
  */
+import type { SourceFingerprintAnswer, SourceRecord } from '../../src/board/board-source.js';
 import type { StartConfirmation } from '../../src/board/board-start-revision.js';
 import type {
     ArtifactManifest,
@@ -55,6 +56,8 @@ import type {
 } from '../../src/runner.js';
 import { failureExcerpt } from '../../src/gates/gate-excerpt.js';
 import { ARTIFACT_LIMIT, REPORT_BYTE_LIMIT, tailKept } from '../../src/runner.js';
+import type { SourceWatch } from '../../src/runner.js';
+import type { KillRecord } from '../../src/termination.js';
 import type { StepResult, SupervisorBinding } from '../../src/supervisor-contract.js';
 
 export const USER = '44444444-4444-4444-8444-444444444444';
@@ -102,6 +105,9 @@ export interface BoardStub extends Board {
     }[];
     /** The run claim sequence of every phase checkpoint read the loop made, with the job's lease token. */
     phaseCheckpointReads: { id: string; leaseToken: string; runClaimSeq: number }[];
+    /** Every source identity the loop reported, and every source digest it stored, in call order. */
+    sourceIdentities: { id: string; identity: string }[];
+    sourceFingerprints: { id: string; fingerprint: string }[];
     /** Every start commit the loop wrote, in write order. */
     startRevisionsWritten: { id: string; leaseToken: string; head: string; base: string }[];
     /** Every gate-run row the loop wrote, in write order. */
@@ -203,6 +209,10 @@ export function stubBoard(
         /** The board's answer to a start-commit write; `ok` when absent. */
         startRevisionWrite?: 'ok' | 'lost' | 'rejected';
         /** The board's answer to each confirmation of a read-only start commit; the asked commit stored when absent. */
+        /** The board's answer to a source identity report; `recorded` when absent. */
+        sourceRecord?: SourceRecord | ((call: number) => SourceRecord);
+        /** The board's answer to a source digest; the first one stored for the job when absent. */
+        sourceFingerprint?: SourceFingerprintAnswer;
         startConfirmation?: (call: number, signal?: AbortSignal) => StartConfirmation | Promise<StartConfirmation>;
         /** The board's answer to a gate-run read; null (unreadable) when absent. */
         gateRuns?: GateRunRecord[] | null | ((signal?: AbortSignal) => Promise<GateRunRecord[] | null>);
@@ -240,6 +250,8 @@ export function stubBoard(
         phaseCheckpointsWritten: [],
         phaseCheckpointReads: [],
         startRevisionsWritten: [],
+        sourceIdentities: [],
+        sourceFingerprints: [],
         gateRunsWritten: [],
         gateRunReads: [],
         finishPassesWritten: [],
@@ -399,6 +411,16 @@ export function stubBoard(
             board.startRevisionsWritten.push({ id: claimed.id, leaseToken: claimed.leaseToken, ...revisions });
             return options.startRevisionWrite ?? 'ok';
         },
+        async recordSourceVolume(claimed, identity) {
+            board.sourceIdentities.push({ id: claimed.id, identity });
+            const answer = options.sourceRecord ?? { state: 'recorded' };
+            return typeof answer === 'function' ? answer(board.sourceIdentities.length) : answer;
+        },
+        async sourceFingerprint(claimed, fingerprint) {
+            const first = board.sourceFingerprints.find((held) => held.id === claimed.id);
+            board.sourceFingerprints.push({ id: claimed.id, fingerprint });
+            return options.sourceFingerprint ?? { state: 'stored', fingerprint: first?.fingerprint ?? fingerprint };
+        },
         async confirmStartRevision(claimed, revisions, signal) {
             board.startRevisionsWritten.push({ id: claimed.id, leaseToken: claimed.leaseToken, ...revisions });
             const call = board.startRevisionsWritten.length;
@@ -522,6 +544,12 @@ export function stubRunner(
             session: RunSession | null,
             control: ReviewControl
         ) => Promise<StepResult>;
+        /** What the runner reads of the source a subtask reads; every call is recorded in `sourceLooks`. Absent: `same`. */
+        sourceMoved?: (job: BoardJob, signal: AbortSignal) => Promise<SourceWatch>;
+        /** The digest of a subtask's source, scan by scan; every call is recorded in `scans`. Absent: a failed scan (null). */
+        scanSource?: (job: BoardJob, signal?: AbortSignal) => Promise<string | null>;
+        /** The durable record of why the driver ends a run: absent writes it; a function may throw, a write that fails. */
+        recordKill?: (job: BoardJob, kill: KillRecord) => Promise<void>;
         /** A finished runner of an earlier claim to adopt; absent finds none. */
         adopt?: (job: BoardJob, signal?: AbortSignal) => Promise<AdoptedRun | LiveRun | null>;
     } = {}
@@ -552,6 +580,12 @@ export function stubRunner(
     rebound: { group: BoardJob; binding: SupervisorBinding }[];
     /** Every attempt the loop abandoned to the next holder. */
     abandoned: BoardJob[];
+    /** Every look the loop took at a subtask's source. */
+    sourceLooks: BoardJob[];
+    /** Every scan of a subtask's source the loop asked for. */
+    scans: BoardJob[];
+    /** The kill reasons the loop asked to be recorded, in order, written or not. */
+    killRecords: KillRecord[];
 } {
     const { sample = null, publish = null, sync = null, syncError = null, reclaim = null } = options;
     const reclaimQueue = options.reclaimSequence ? [...options.reclaimSequence] : [];
@@ -651,7 +685,21 @@ export function stubRunner(
         adopt: options.adopt ?? (async () => null),
         // A runner with no supervisor to stop through: the stop is the hard kill.
         stopAgent: (stoppedJob: BoardJob) => runner.kill(stoppedJob),
-        async recordKill() {},
+        scans: [] as BoardJob[],
+        async scanSource(scanned: BoardJob, signal?: AbortSignal): Promise<string | null> {
+            runner.scans.push(scanned);
+            return options.scanSource ? options.scanSource(scanned, signal) : null;
+        },
+        sourceLooks: [] as BoardJob[],
+        async sourceMoved(looked: BoardJob, signal: AbortSignal): Promise<SourceWatch> {
+            runner.sourceLooks.push(looked);
+            return options.sourceMoved ? options.sourceMoved(looked, signal) : 'same';
+        },
+        killRecords: [] as KillRecord[],
+        async recordKill(recorded: BoardJob, kill: KillRecord) {
+            runner.killRecords.push(kill);
+            await options.recordKill?.(recorded, kill);
+        },
         async finish(finishedJob: BoardJob) {
             runner.finished.push(finishedJob.id);
         },

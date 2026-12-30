@@ -49,6 +49,11 @@ export interface VolumeListing {
      * cleared, only when no live volume is left — and deleted once a live one is verified.
      */
     unschedulable: number[];
+    /**
+     * A subtask's scratch generations stamped with another source than the claim's: never `live` nor `unschedulable`,
+     * counted in `highest`, deleted once the new group is up (`dropStaleScratch`).
+     */
+    stale?: number[];
 }
 
 /** The thread cannot be rebuilt: the failure kind `checkpoint_unrestorable`, a person's to act on. */
@@ -144,6 +149,11 @@ function heldOver(read: CheckpointRead, listing: VolumeListing): number | undefi
     return [...listing.unschedulable].sort((x, y) => y - x)[0];
 }
 
+/** Remembers the scratch of an older source, which the listing set aside, for the delete once the new group is up. */
+function noteStale(job: BoardJob, listing: VolumeListing): void {
+    if (job.sourceVolume && listing.stale?.length) job.sourceVolume.stale = [...listing.stale];
+}
+
 /**
  * Decides which volume the attempt runs on and what it owes it, setting `job.taskGeneration` and
  * `job.taskRestore`. Answers whether the volume must be created.
@@ -166,6 +176,8 @@ export async function planTaskVolume(
             'the claim continues a session, but no start commit is recorded for its thread'
         );
     }
+    // The scratch of an older source, set aside by the listing: deleted once the new group is up.
+    noteStale(job, listing);
     const live = [...listing.live].sort((a, b) => b - a);
     const current = live[0];
     if (current !== undefined) {

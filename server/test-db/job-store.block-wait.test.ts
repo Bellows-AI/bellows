@@ -6,6 +6,8 @@ import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
 import { createPrLifecycleStore } from '../src/db/pr-lifecycle-store.js';
 import { sweepRuntimeWakes } from '../src/db/workflows/workflow-blocks/runtime.js';
 import type { WorkflowDefinition } from '../src/db/workflows/workflow-schema.js';
+import { CallerClaimError } from '../src/db/jobs/caller-claim.js';
+import { linkBelow, stopFence, uncommittedStop } from './fixtures-stop.js';
 import { useTestDb } from './harness.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
 import { expireLease, mustCreate } from './fixtures-jobs.js';
@@ -873,5 +875,119 @@ describe.skipIf(!enabled)('durable block waits — the chosen model', () => {
 
         expect(successor.command).toBe('check');
         expect(await store.get(successor.id)).toMatchObject(chosen);
+    });
+});
+
+describe.skipIf(!enabled)('durable block waits — below a stopped task', () => {
+    const waitOpen = async (root: string) => {
+        const wait = await prs.waitOf(root);
+        return { open: wait?.cancelledAt === null && wait.completedAt === null, reason: wait?.terminalReason ?? null };
+    };
+    /** A thread parked on its PR wait, a task started by `top`. */
+    async function parkedBelow(name: string, prNumber: number) {
+        const root = await publishAndTransition(name, prNumber);
+        const top = (await mustCreate(store.create('the top', null, { repo: null, executor: null }))).id;
+        await linkBelow(sql, ORG, root, top);
+        return { top, root };
+    }
+    const noContinuation = async (root: string) =>
+        (await sql`select 1 from job where org_id = ${ORG} and root_job_id = ${root} and workflow_node = 'review'`)
+            .length === 0;
+
+    it('does not wake a wait while the stop above is not committed, and cancels it once it is', async () => {
+        const { top, root } = await parkedBelow('stop-uncommitted', 31);
+        const stopping = await uncommittedStop(sql, ORG, top);
+
+        expect(await deliverAndSweep(root, randomUUID(), 31)).toEqual([]);
+        expect(await waitOpen(root)).toEqual({ open: true, reason: null });
+
+        await stopping.commit();
+        expect(await deliverAndSweep(root, randomUUID(), 31)).toEqual([]);
+        expect(await waitOpen(root)).toEqual({ open: false, reason: 'task stopped' });
+        expect(await noContinuation(root)).toBe(true);
+    });
+
+    it('cancels the wait of a covered run instead of waking it, before the cascade has reached it', async () => {
+        const { top, root } = await parkedBelow('stop-committed', 32);
+        await stopFence(sql, ORG, top);
+
+        expect(await deliverAndSweep(root, randomUUID(), 32)).toEqual([]);
+        expect(await waitOpen(root)).toEqual({ open: false, reason: 'task stopped' });
+        expect(await noContinuation(root)).toBe(true);
+    });
+
+    it('wakes a wait whose run started after the stop', async () => {
+        const { top, root } = await parkedBelow('stop-before-run', 33);
+        await stopFence(sql, ORG, top);
+        await sql`update job set created_at = now() + interval '1 minute' where org_id = ${ORG} and root_job_id = ${root}`;
+
+        expect(await deliverAndSweep(root, randomUUID(), 33)).toHaveLength(1);
+        expect((await waitOpen(root)).open).toBe(true);
+    });
+
+    it('walks no further past a node: a covered run leaves no successor and no wait', async () => {
+        const root = await queueWaitingThread('stop-successor');
+        const claim = (await store.claim(WORKER, 60)) as Claim;
+        expect(claim.id).toBe(root);
+        const top = (await mustCreate(store.create('the top', null, { repo: null, executor: null }))).id;
+        await linkBelow(sql, ORG, root, top);
+        const stopping = await uncommittedStop(sql, ORG, top);
+        const verdict = {
+            status: 'succeeded',
+            exitCode: 0,
+            output: 'published',
+            publication: {
+                repo: REPO,
+                prNumber: 34,
+                prUrl: `https://github.com/${REPO}/pull/34`,
+                headBranch: `factory/${root}`,
+                baseBranch: 'main',
+            },
+        } as const;
+
+        const busy = await store.complete(claim.id, claim.leaseToken, verdict).then(
+            () => null,
+            (e: unknown) => e
+        );
+        expect(busy).toBeInstanceOf(CallerClaimError);
+        expect((await sql`select status from job where org_id = ${ORG} and id = ${root}`)[0]).toEqual({
+            status: 'running',
+        });
+
+        await stopping.commit();
+        await store.complete(claim.id, claim.leaseToken, verdict);
+        expect(await roundRows(root)).toEqual([]);
+        expect(await prs.waitOf(root)).toBeNull();
+    });
+
+    it('reports one outcome when the verdict is tried again after a busy root above', async () => {
+        const settled: string[] = [];
+        const metered = jobStoreOf({
+            sql,
+            orgId: ORG,
+            prs,
+            // Every other observation is a no-op; only the settled outcomes are kept.
+            metrics: new Proxy(
+                { settled: (outcome: string) => void settled.push(outcome) },
+                { get: (target, key) => (target as Record<PropertyKey, unknown>)[key] ?? (() => undefined) }
+            ) as never,
+        });
+        const root = await queueWaitingThread('stop-tally');
+        const claim = (await metered.claim(WORKER, 60)) as Claim;
+        const top = (await mustCreate(store.create('the top', null, { repo: null, executor: null }))).id;
+        await linkBelow(sql, ORG, root, top);
+        const stopping = await uncommittedStop(sql, ORG, top);
+
+        const completing = metered.complete(claim.id, claim.leaseToken, {
+            status: 'succeeded',
+            exitCode: 0,
+            output: 'ok',
+        });
+        // The first try meets the busy root and rolls back; the stop lands before the last one.
+        await new Promise((resolve) => setTimeout(resolve, 80));
+        await stopping.commit();
+        await completing;
+
+        expect(settled).toEqual(['succeeded']);
     });
 });

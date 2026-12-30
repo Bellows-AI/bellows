@@ -40,7 +40,7 @@ import {
     transcriptDir,
     workspacePathOf,
 } from '../claim.js';
-import { TASK_MOUNT, TASK_VOLUME, taskInitScript, taskPodVolume } from '../task-volume.js';
+import { SOURCE_MOUNT, SOURCE_VOLUME, TASK_MOUNT, TASK_VOLUME, taskInitScript, taskPodVolume } from '../task-volume.js';
 import {
     claudeTurnsScript,
     claudeExportScript,
@@ -314,6 +314,10 @@ function supervisorContainer(
         ],
         volumeMounts: [
             taskMount(),
+            // A subtask's source, read-only: the supervisor's scan of it (`source-scan.cjs`) runs where the agent cannot forge it.
+            ...(!group.agentless && job.sourceVolume
+                ? [{ name: SOURCE_VOLUME, mountPath: SOURCE_MOUNT, readOnly: true as const }]
+                : []),
             ...mailboxesOf(group.reviewing).map((box) => mailboxMount(box, 'rw')),
             bindingMount,
             ...serviceRestartMounts(group.services),

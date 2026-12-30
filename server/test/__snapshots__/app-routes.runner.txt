@@ -373,6 +373,9 @@
 │       ├── /artifact/manifest (PUT)
 │       │   • (onRequest) ["anonymous()"]
 │       │   • (onSend) ["anonymous()"]
+│       ├── /artifact-versions (POST)
+│       │   • (onRequest) ["anonymous()"]
+│       │   • (onSend) ["anonymous()"]
 │       ├── /attachments/:attachmentId/content (POST)
 │       │   • (onRequest) ["anonymous()"]
 │       │   • (onSend) ["anonymous()"]

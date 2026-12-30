@@ -344,6 +344,8 @@ export interface K8sDeps {
     leases?: (ids: readonly string[]) => Promise<BoardLease[] | null>;
     /** The board's checkpoint read, for a continuing claim whose task volume is gone (`task-restore.ts`). */
     checkpoints?: Pick<Board, 'checkpoint'>;
+    /** The board's record of a subtask's source identity (`source-identity.ts`). */
+    sources?: Pick<Board, 'recordSourceVolume'>;
     /**
      * The supervised-step channel every sync, probe, snapshot, publish and helper runs
      * through, and the endpoint a supervisor-only group (a terminal reclaim) is served on. Absent,
@@ -371,6 +373,8 @@ export interface K8sDeps {
     ledger?: KillLedger;
     /** Test-only: how often a group's end is looked for (`group-watch.ts`); production never sets it. */
     groupWatchMs?: number;
+    /** The wait for a subtask's source, when not `SOURCE_WAIT_MS` (a test compresses it). */
+    sourceWaitMs?: number;
     /** Where a kill whose end could not be confirmed is reported (`kill-report.ts`). */
     log?: KillReporting['log'];
 }

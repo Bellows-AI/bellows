@@ -1,5 +1,6 @@
 import type { KillReporting } from '../kill-report.js';
-import { resolveSourceVolume } from './docker-source-volume.js';
+import { confirmSourceIdentity } from '../source-identity.js';
+import { dockerSourceMoved, resolveSourceVolume } from './docker-source-volume.js';
 import { ensureTaskVolume, removeTaskVolumes } from './docker-task-volume.js';
 import { claimContinuesSession } from '../claim.js';
 import { deliverClaimInputs, hasClaimInputs } from '../skill-inputs.js';
@@ -132,7 +133,11 @@ interface RunnerDeps extends KillReporting {
     endpoint?: SupervisorEndpoint;
     /** The board's checkpoint read, for a continuing claim whose task volume is gone (`task-restore.ts`). */
     checkpoints?: Pick<Board, 'checkpoint'>;
+    /** The board's record of a subtask's source identity (`source-identity.ts`). */
+    sources?: Pick<Board, 'recordSourceVolume'>;
     groupWatchMs?: number;
+    /** The wait for a subtask's source, when not `SOURCE_WAIT_MS` (a test compresses it). */
+    sourceWaitMs?: number;
     /** The attempt groups this runner created, by lease token: one per attempt, never shared. */
     groups: Map<string, GroupState>;
     /**
@@ -224,6 +229,7 @@ async function ensureGroup(
     await awaitVolumeFree(deps, job, deps.ledger.signal(job));
     // A subtask's source first: its identity is what the run's own volume is made, or checked, against.
     await resolveSourceVolume(deps, job, signal);
+    await confirmSourceIdentity(deps.sources, job, signal);
     await ensureTaskVolume(deps, job, signal);
     // A fresh supervisor answers the token from here: not one a kill already took away.
     attachSteps(stepHostOf(deps), job);
@@ -248,6 +254,8 @@ async function ensureGroup(
     }
     const group: GroupState = { startedAt, session };
     rememberGroup(deps, job, group, job.leaseToken);
+    // The new group is up: the scratch of a replaced source is no longer needed. A delete that fails is left to the reaper.
+    await removeTaskVolumes(deps.execDocker, job, job.sourceVolume?.stale ?? []).catch(() => undefined);
     return group;
 }
 
@@ -285,7 +293,9 @@ async function dockerSyncCheckout(
 ): Promise<SyncResult> {
     // A command-only job syncs nothing, but its session may be owed a rebuild (a lost volume) and its inputs and skills a delivery,
     // and both need the group: it plans the volume. A first claim with nothing attached has nothing to do here.
-    if (!checkoutDir(job) && !claimContinuesSession(job) && !hasClaimInputs(job)) return { ok: true, reason: null };
+    // A subtask has a source to scan before its agent starts, and the scan needs the group made for its session here.
+    if (!checkoutDir(job) && !claimContinuesSession(job) && !hasClaimInputs(job) && job.sourceVolume === undefined)
+        return { ok: true, reason: null };
     try {
         await ensureGroup(deps, job, session, signal);
         const host = stepHostOf(deps);
@@ -631,7 +641,9 @@ export function createDockerRunner(
         endpoint?: SupervisorEndpoint;
         sleep?: Sleep;
         checkpoints?: Pick<Board, 'checkpoint'>;
+        sources?: Pick<Board, 'recordSourceVolume'>;
         groupWatchMs?: number;
+        sourceWaitMs?: number;
     } & KillReporting = {}
 ): Runner {
     const deadlines = createDeadlineRegistry();
@@ -681,6 +693,7 @@ export function createDockerRunner(
         deadServices: (job) => dockerDeadServices(deps, job),
         restartServices: (job, signal) => restartJobServices(job, deps, anyOf(signal, ledger.signal(job))),
         startServices: (job, signal) => dockerStartServices(deps, job, signal),
+        sourceMoved: (job, signal) => dockerSourceMoved(deps, job, signal),
         run: (job, session, onOutput) => dockerRun(deps, job, session, onOutput),
         adopt: (job, signal) =>
             dockerAdopt({ ...deps, fence: (fenced, stand) => dockerReclaimFence(deps, fenced, stand) }, job, signal),

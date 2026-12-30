@@ -33,9 +33,15 @@ describe('parseClaim: the source volume', () => {
     });
 
     it('keeps a source named by a uuid', () => {
-        const claim = claimOf({ ...WIRE, sourceVolume: { rootJobId: SOURCE } });
-        expect(claim.sourceVolume).toEqual({ rootJobId: SOURCE });
+        const claim = claimOf({ ...WIRE, sourceVolume: { rootJobId: SOURCE, identity: null } });
+        expect(claim.sourceVolume).toEqual({ rootJobId: SOURCE, recorded: null });
         expect('sourceVolumeFault' in claim).toBe(false);
+    });
+
+    it('reads the identity the board holds into a field of its own, never into the resolved one', () => {
+        const claim = claimOf({ ...WIRE, sourceVolume: { rootJobId: SOURCE, identity: 'uid-1' } });
+        expect(claim.sourceVolume).toEqual({ rootJobId: SOURCE, recorded: 'uid-1' });
+        expect(claim.sourceVolume?.identity).toBeUndefined();
     });
 
     it.each([
@@ -45,6 +51,9 @@ describe('parseClaim: the source volume', () => {
         ['no root', {}],
         ['a root that is no string', { rootJobId: 7 }],
         ['an empty root', { rootJobId: '' }],
+        ['no identity', { rootJobId: SOURCE }],
+        ['an identity that is no string', { rootJobId: SOURCE, identity: 7 }],
+        ['an empty identity', { rootJobId: SOURCE, identity: '' }],
     ])('a source with %s is kept as a fault, never as a source', (_, sourceVolume) => {
         const claim = claimOf({ ...WIRE, sourceVolume });
         expect('sourceVolume' in claim).toBe(false);
@@ -180,6 +189,20 @@ describe('the board client on a malformed claim', () => {
             fetch: (async () => new Response(body, { status: 200 })) as unknown as typeof globalThis.fetch,
         });
 
+    it('the claim request announces subtasks, beside read-only runs', async () => {
+        const sent: unknown[] = [];
+        const board = createBoard({
+            url: 'http://board',
+            leaseSeconds: 300,
+            fetch: (async (_url: unknown, init: RequestInit) => {
+                sent.push(JSON.parse(String(init.body)));
+                return new Response(null, { status: 204 });
+            }) as unknown as typeof globalThis.fetch,
+        });
+        await board.claim('w');
+        expect(sent).toEqual([{ worker: 'w', leaseSeconds: 300, readOnlyRuns: true, subtasks: true }]);
+    });
+
     it('announces that this driver knows a read-only run', async () => {
         const sent: unknown[] = [];
         const board = createBoard({
@@ -191,7 +214,7 @@ describe('the board client on a malformed claim', () => {
             }) as unknown as typeof globalThis.fetch,
         });
         await board.claim('w');
-        expect(sent).toEqual([{ worker: 'w', leaseSeconds: 300, readOnlyRuns: true }]);
+        expect(sent).toEqual([{ worker: 'w', leaseSeconds: 300, readOnlyRuns: true, subtasks: true }]);
     });
 
     it('reports it and returns no job, leaving the lease to expire', async () => {

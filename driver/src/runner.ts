@@ -302,6 +302,13 @@ export class AdoptionBlocked extends Error {}
 export class LeftoverTerminating extends Error {}
 
 /**
+ * A subtask's source volume did not become usable within its wait (`SOURCE_WAIT_MS`). Handed back as a blocked
+ * interruption like a leftover: it spends no budget, for the run never started. A source that never returns cannot be
+ * proven gone, so the subtask waits until its asker ends or a person stops it.
+ */
+export class SourceWaitExpired extends LeftoverTerminating {}
+
+/**
  * A read that proves nothing — a transport failure past its retries, an answer that is neither the
  * thing nor its confirmed absence, a body that is not the shape asked for. Never read as
  * empty or gone: whoever decides a delete or a negative verdict on it stands down instead.
@@ -576,7 +583,23 @@ export interface Runner {
      * touches nothing of the group itself and is safe to call twice or for a run not in flight.
      */
     abandon(job: BoardJob): void;
+    /**
+     * Whether the source a running subtask reads moved from under it, by confirmed reads only: `moved` when the
+     * source's newest generation has another identity (both executors) or, on kubernetes, a live pod of the source's
+     * thread is assigned to another node than the subtask's own pod. A read that failed, timed out or was malformed
+     * is `unread`, never `moved`; so is a lost pod alone, which looks the same as a parent that finished.
+     */
+    sourceMoved(job: BoardJob, signal: AbortSignal): Promise<SourceWatch>;
+    /**
+     * A digest of the tree a subtask reads (`scanSourceTree`), taken by a supervised step: the same tree gives the same
+     * digest unless a file, its size, its mtime or its ctime changed. Null when the scan failed or passed its deadline:
+     * unknown, never a guess.
+     */
+    scanSource(job: BoardJob, signal?: AbortSignal): Promise<string | null>;
 }
+
+/** What `Runner.sourceMoved` answers. */
+export type SourceWatch = 'same' | 'moved' | 'unread';
 
 /**
  * How each Runner member addresses the group: `group` members take the attempt's job through
@@ -617,6 +640,8 @@ const ADDRESSING: Record<keyof Runner, 'group' | 'attempt'> = {
     rebind: 'attempt',
     supervisorServing: 'attempt',
     abandon: 'group',
+    sourceMoved: 'group',
+    scanSource: 'group',
 };
 
 /**

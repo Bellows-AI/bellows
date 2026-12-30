@@ -60,3 +60,21 @@ export function createTally(): OutcomeTally {
     };
     return tally;
 }
+
+/** Runs `work` with a tally of its own and returns both: a retried transaction builds one per try and reports the last. */
+export async function withTally<T>(
+    work: (tally: OutcomeTally) => Promise<T>
+): Promise<{ value: T; tally: OutcomeTally }> {
+    const tally = createTally();
+    return { value: await work(tally), tally };
+}
+
+/** Reports the tally of the try `run` answers, which is the one that committed, and answers its value. */
+export async function reportCommitted<T>(
+    observer: OutcomeObserver | undefined,
+    run: () => Promise<{ value: T; tally: OutcomeTally }>
+): Promise<T> {
+    const { value, tally } = await run();
+    tally.report(observer);
+    return value;
+}

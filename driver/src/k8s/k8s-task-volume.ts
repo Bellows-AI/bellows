@@ -3,7 +3,6 @@ import { readTypedList } from './k8s-poll.js';
 import { optionalTimestamp } from './k8s-shapes.js';
 import { expectOk, HTTP_CONFLICT, HTTP_NOT_FOUND, isRecord, readAnswer } from './k8s-transport.js';
 import type { K8sDeps } from './k8s-transport.js';
-import { StartupRefused } from '../startup-cause.js';
 import { type VolumeListing, planTaskVolume } from '../task-restore.js';
 import {
     TASK_ADOPTED_BY_ANNOTATION,
@@ -13,6 +12,7 @@ import {
     generationOfName,
     taskRootOf,
     taskVolumeName,
+    staleOf,
     taskVolumeSpec,
 } from '../task-volume.js';
 
@@ -24,6 +24,8 @@ interface ListedVolume {
     generation: number;
     terminating: boolean;
     unschedulable: boolean;
+    /** The source the scratch began on (a subtask's own volume), when it says. */
+    began: unknown;
 }
 
 /**
@@ -36,7 +38,7 @@ export async function listTaskVolumes(deps: K8sDeps, job: BoardJob): Promise<Vol
     const path = `${taskVolumesPath(deps.config.k8sNamespace)}?labelSelector=${encodeURIComponent(`${TASK_ROOT_LABEL}=${root}`)}`;
     const entry = (value: unknown): ListedVolume | null => {
         if (!isRecord(value) || !isRecord(value.metadata)) return null;
-        const { name, labels, deletionTimestamp } = value.metadata;
+        const { name, labels, deletionTimestamp, annotations } = value.metadata;
         if (typeof name !== 'string' || !isRecord(labels) || labels[TASK_ROOT_LABEL] !== root) return null;
         const generation = generationOfName(root, name);
         if (generation === null) return null;
@@ -44,17 +46,21 @@ export async function listTaskVolumes(deps: K8sDeps, job: BoardJob): Promise<Vol
             generation,
             terminating: deletionTimestamp !== undefined,
             unschedulable: labels[TASK_UNSCHEDULABLE_LABEL] === 'true',
+            began: isRecord(annotations) ? annotations[TASK_SOURCE_LABEL] : undefined,
         };
     };
     const read = await readTypedList(deps, path, `listing the task volumes of job ${job.id}`, { entry });
     if (read.kind !== 'value') {
         throw new Error(read.reason);
     }
-    const mounted = read.value.filter((volume) => !volume.terminating);
+    // Scratch stamped with another source than the claim's is the old source's: it counts in `highest` and is nothing else.
+    const stale = read.value.filter((volume) => staleOf(job, volume.began));
+    const mounted = read.value.filter((volume) => !volume.terminating && !stale.includes(volume));
     return {
         live: mounted.filter((volume) => !volume.unschedulable).map((volume) => volume.generation),
         highest: Math.max(0, ...read.value.map((volume) => volume.generation)),
         unschedulable: mounted.filter((volume) => volume.unschedulable).map((volume) => volume.generation),
+        ...(stale.length > 0 ? { stale: stale.map((volume) => volume.generation) } : {}),
     };
 }
 
@@ -94,25 +100,11 @@ async function adoptTaskVolume(
     expectOk(answer, what);
     const read = readAnswer(answer, what, (value) => {
         if (!isRecord(value) || !isRecord(value.metadata) || value.metadata.name !== claim) return null;
-        const { deletionTimestamp, annotations } = value.metadata;
-        const began = isRecord(annotations) ? annotations[TASK_SOURCE_LABEL] : undefined;
-        return optionalTimestamp(deletionTimestamp)
-            ? {
-                  terminating: typeof deletionTimestamp === 'string',
-                  began: typeof began === 'string' ? began : undefined,
-              }
-            : null;
+        const { deletionTimestamp } = value.metadata;
+        return optionalTimestamp(deletionTimestamp) ? { terminating: typeof deletionTimestamp === 'string' } : null;
     });
     if (read.kind !== 'value') throw new Error(`${what} did not answer the volume`);
     if (read.value.terminating) throw new Error(`${what}: the volume is being deleted`);
-    // A subtask's own volume remembers the source it began on: a source replaced since is other files.
-    const { began } = read.value;
-    if (job.sourceVolume?.identity !== undefined && began !== undefined && began !== job.sourceVolume.identity) {
-        throw new StartupRefused(
-            `the source volume of job ${job.id} is not the one its run began on (${began}); nothing was mounted`,
-            'transient'
-        );
-    }
 }
 
 /**
