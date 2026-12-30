@@ -18,7 +18,7 @@ import { PROBE_HELPER_ID } from './workflows/workflow-blocks/merge-conflict-auto
 import { nodeOf, type WorkflowDefinition } from './workflows/workflow-schema.js';
 
 /** Versioned so tests and later migrations can name the exact behavior they expect. */
-export const MASTER_PROMPT_VERSION = 'factory-master-prompt/v8';
+export const MASTER_PROMPT_VERSION = 'factory-master-prompt/v9';
 
 /**
  * The character cap on each rendered text, the master prompt and the turn context alike. Generous
@@ -103,6 +103,43 @@ const READ_ONLY_RULES = `${RULES_HEAD}
 - You may edit files, run tests and other local verification, and commit, in this checkout only.
 ${RULES_TAIL}`;
 
+/** What a subtask's rules depend on, all fixed for its thread: whether the thread it reads has a repository, and whether it names one. */
+export interface SubtaskKind {
+    sourceHasRepo: boolean;
+    hasRepo: boolean;
+}
+
+/**
+ * A subtask: a read-only run that reads the files of the task that asked for it at /source (mounted read-only, whole,
+ * with the asker's transcript), works in a scratch volume at /task, and returns its final message as the result. What
+ * differs: where the files are, whether its own clone is a stale copy, and whether its working directory is a protected
+ * checkout. The repository's name is never rendered: the text is fixed per kind, as the prompt must be for a thread.
+ */
+function subtaskRules({ sourceHasRepo, hasRepo }: SubtaskKind): string {
+    const files = sourceHasRepo
+        ? "The files of the task that started you are in /source/<name> (<name> is the repository's name), read-only."
+        : 'The files of the task that started you are in /source, read-only.';
+    const lines = [
+        RULES_HEAD,
+        '- This is a subtask: another task started you and reads your final message. Nothing you do reaches the remote, a pull request, GitHub, Jira, Linear or another task: Factory publishes nothing and runs no gates. You cannot start or steer tasks.',
+        '- Do not push, open, update, merge or close a pull request, comment on GitHub, or use a connection; the attempt is refused.',
+        `- ${files} That task may go on editing, so they may change while you read them. A file that looks cut off or garbled is read again. When you need a stable view, copy what you need to /task while the files are not changing.`,
+        '- /task is scratch: build and run tests there, on a copy of what you read. It is the only place you can write, and nothing in it leaves this run.',
+    ];
+    if (sourceHasRepo && hasRepo) {
+        lines.push(
+            '- Your own clone of the repository under /task is an earlier commit, not the work to check: the files to check are in /source/<name>.'
+        );
+    }
+    if (!sourceHasRepo && hasRepo) {
+        lines.push(
+            '- Your working directory is a read-only checkout of the repository the task named; copy it to /task to build or run tests.'
+        );
+    }
+    lines.push('- Your final message is the result: the task that started you reads it.', RULES_TAIL);
+    return lines.join('\n');
+}
+
 /** A repository-free turn: nothing is checked out, gated or published, so push/PR/exec permissions do not apply. */
 const REPOLESS_RULES = `${RULES_HEAD}
 - This task has no repository: you work in an empty scratch directory, no gates are declared, and Factory publishes nothing — no branch, commit or pull request leaves this run.
@@ -142,6 +179,8 @@ export interface MasterPromptClaimInput {
      * Absent is a repository-backed claim.
      */
     repoless?: boolean;
+    /** The thread is a subtask (it reads another thread's volume): what its rules say depends on its kind. */
+    subtask?: SubtaskKind;
 }
 
 /** The prompt input of one claimed row: the row's snake_case columns, the thread's snapshot and this claim's helper plans. */
@@ -155,6 +194,10 @@ export function claimPromptInput(
         replay_start_revision?: string | null;
         repo: string | null;
         access?: AgentAccess;
+        /** The thread the root reads the volume of (204), with the claim's read of its repository; absent or null for no subtask. */
+        source_root_job_id?: string | null;
+        source_repo?: string | null;
+        source_found?: boolean;
     },
     snapshot: WorkflowDefinition | null,
     helperPlans: ClaimHelperPlan[] | undefined
@@ -170,6 +213,24 @@ export function claimPromptInput(
         ...(row.replay_start_revision ? { isReplay: true } : {}),
         ...(row.access === undefined || row.access === 'write' ? {} : { readOnly: true }),
         repoless: row.repo === null,
+        ...subtaskOf(row),
+    };
+}
+
+/** The subtask's kind. A source that was not found says nothing of its repository: that is no "none", and the claim fails. */
+function subtaskOf(row: {
+    repo: string | null;
+    source_root_job_id?: string | null;
+    source_repo?: string | null;
+    source_found?: boolean;
+}): { subtask?: SubtaskKind } {
+    if (row.source_root_job_id === undefined || row.source_root_job_id === null) return {};
+    if (row.source_found !== true) throw new Error(`the source thread ${row.source_root_job_id} was not found`);
+    return {
+        subtask: {
+            sourceHasRepo: row.source_repo !== null && row.source_repo !== undefined,
+            hasRepo: row.repo !== null,
+        },
     };
 }
 
@@ -183,6 +244,7 @@ interface RenderContext {
     isReplay: boolean;
     readOnly: boolean;
     repoless: boolean;
+    subtask: SubtaskKind | null;
 }
 
 function workflowNameLine(name: string): string {
@@ -290,10 +352,13 @@ function renderContext(input: MasterPromptClaimInput): RenderContext | null {
         isReplay: input.isReplay === true,
         readOnly: input.readOnly === true,
         repoless: input.repoless === true,
+        subtask: input.subtask ?? null,
     };
 }
 
 function rulesOf(ctx: RenderContext): string {
+    // Before the read-only rules, which a subtask is a kind of.
+    if (ctx.subtask !== null) return subtaskRules(ctx.subtask);
     // Before the replay's: a replay of a read-only run has no gates either.
     if (ctx.readOnly) return READ_ONLY_RULES;
     if (ctx.isReplay) return REPLAY_RULES;

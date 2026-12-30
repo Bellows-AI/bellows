@@ -1137,7 +1137,11 @@ describe.skipIf(!enabled)('a subtask', () => {
 
     it("the claim names the source's repository, or null for a coordinator", async () => {
         await scene();
-        expect((await claimSubtask()).sourceVolume?.repo).toBe(REPO);
+        const claimed = await claimSubtask();
+        expect(claimed.sourceVolume?.repo).toBe(REPO);
+        // Its rules say where the files are: the source has a repository, and so has the subtask.
+        expect(claimed.masterPrompt).toContain('This is a subtask');
+        expect(claimed.masterPrompt).toContain('/source/<name>');
         // A coordinator has no repository: a source row written directly, as a null repo.
         const coordinator = randomUUID();
         await sql`insert into job ${sql({ org_id: ORG, id: coordinator, root_job_id: coordinator, command: 'plan', repo: null, status: 'succeeded', finished_at: new Date() })}`;
@@ -1145,6 +1149,7 @@ describe.skipIf(!enabled)('a subtask', () => {
         await sql`insert into job ${sql({ org_id: ORG, id: child, root_job_id: child, command: 'look', repo: null, source_root_job_id: coordinator })}`;
         const claim = await claimSubtask();
         expect([claim.id, claim.sourceVolume]).toEqual([child, { rootJobId: coordinator, identity: null, repo: null }]);
+        expect(claim.masterPrompt).toContain('The files of the task that started you are in /source,');
     });
 
     it('a source row that is not found fails the claim', async () => {
