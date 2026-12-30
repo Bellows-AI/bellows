@@ -1,4 +1,5 @@
 import type { AskedQuestion } from './board/board.js';
+import type { ArtifactSlot } from './artifact-control.js';
 import type { ConnectionSlot } from './connection-control.js';
 import type { PublishRelay, PublishSlot } from './publish/publish-control.js';
 import type { ReviewRelay, ReviewSlot } from './review/review-control.js';
@@ -66,6 +67,8 @@ export interface ControlEntry {
     checkpointing: CheckpointSlot;
     /** The connection route's relay (`connection-control.ts`), the agent's; null until the loop attaches it. */
     connecting: ConnectionSlot;
+    /** The artifact route's relay (`artifact-control.ts`), the agent's; null until the loop attaches it. */
+    artifacting: ArtifactSlot;
     /** The task input route's deliveries (`input-control.ts`), the supervisor's fetch step; none until the loop registers one. */
     inputs: InputSlot;
 }
@@ -89,6 +92,7 @@ export const newControl = (
     exporting: { relay: exporter },
     checkpointing: { relay: null },
     connecting: { relay: null },
+    artifacting: { relay: null },
     inputs: { deliveries: new Map() },
 });
 

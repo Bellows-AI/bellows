@@ -32,7 +32,9 @@ export type ArtifactRefusal =
     | 'invalid-text'
     | 'predecessor-unreadable'
     | 'producer-gone'
-    | 'replay';
+    | 'replay'
+    | 'bad-key'
+    | 'key-reused';
 
 /** A publish the caller asked for wrongly; nothing was written. */
 export class ArtifactRefusedError extends Error {
@@ -56,7 +58,12 @@ export interface PublishInput {
     body: string;
     sourceRevisions?: readonly ArtifactSourceRevision[] | undefined;
     predecessorId?: string | null | undefined;
+    /** Chosen by the caller once per publish: a repeat with the same key returns the version already written (208). */
+    publishKey?: string | null | undefined;
 }
+
+/** The shape of a publish key; the table checks the same. */
+export const ARTIFACT_PUBLISH_KEY_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 
 /** A version id as PostgreSQL answers it: lowercase. Applied where an id comes in, before it is compared or counted. */
 export const versionIdOf = (id: string): string => id.toLowerCase();
@@ -118,13 +125,22 @@ function validate(input: PublishInput): Buffer {
     ) {
         throw new ArtifactRefusedError('bad-revisions');
     }
+    if (input.publishKey != null && !ARTIFACT_PUBLISH_KEY_PATTERN.test(input.publishKey)) {
+        throw new ArtifactRefusedError('bad-key');
+    }
+    return validateBody(input);
+}
+
+/** The body's own checks: size in bytes, no NUL, and JSON that parses for a JSON document. Returns its bytes. */
+function validateBody(input: PublishInput): Buffer {
     const bytes = Buffer.from(input.body, 'utf8');
     if (bytes.length > MAX_ARTIFACT_BYTES) throw new ArtifactRefusedError('too-large');
     // PostgreSQL text cannot hold NUL; a refusal here names it instead of a database error.
     if (input.body.includes('\u0000')) throw new ArtifactRefusedError('invalid-text');
     if (input.mediaType === JSON_CONTENT_TYPE) {
         try {
-            JSON.parse(input.body);
+            // A leading byte-order mark is no part of the JSON; the stored bytes keep it.
+            JSON.parse(input.body.replace(/^\uFEFF/, ''));
         } catch {
             throw new ArtifactRefusedError('invalid-json');
         }
@@ -176,6 +192,34 @@ export async function readableVersionIds(
 }
 
 /**
+ * The version this run already wrote under `publishKey`, read under the thread's lock: a repeat of a publish whose answer
+ * was lost finds it. The same key with other content is refused. Null when the key is new.
+ */
+async function writtenUnderKey(
+    tx: TransactionSql,
+    input: PublishInput,
+    seen: { publishKey: string; sha256: string; predecessorId: string | null }
+): Promise<ArtifactVersionMeta | null> {
+    const [written] = await tx<VersionRow[]>`
+        select ${META_COLUMNS(tx)} from artifact_version v
+        where v.org_id = ${input.orgId} and v.producer_job_id = ${input.producerJobId} and v.publish_key = ${seen.publishKey}
+    `;
+    if (!written) return null;
+    // What the insert would have written, defaults included: any difference is another request under the same key.
+    const revisionsOf = (list: readonly ArtifactSourceRevision[]) =>
+        JSON.stringify(list.map((r) => [r.repo, r.revision]));
+    const same =
+        written.name === input.name &&
+        written.media_type === input.mediaType &&
+        written.sha256 === seen.sha256 &&
+        written.predecessor_id === seen.predecessorId &&
+        written.schema === (input.schema ?? null) &&
+        revisionsOf(written.source_revisions) === revisionsOf(input.sourceRevisions ?? []);
+    if (!same) throw new ArtifactRefusedError('key-reused');
+    return metaOf(written);
+}
+
+/**
  * Publishes one version in the caller's transaction: the producer's root row `for no key update nowait`, then the
  * thread lock, then the number (one above the highest of the name in this thread), then the insert. A root in use throws
  * Postgres' `55P03`: `publishArtifactVersion` retries the whole transaction. The predecessor, when named, must be
@@ -202,6 +246,12 @@ export async function publishInTx(tx: TransactionSql, input: PublishInput): Prom
     const [expiring] = await tx`select 1 from thread_expiry where org_id = ${orgId} and root_job_id = ${rootJobId}`;
     if (expiring) throw new ArtifactRefusedError('producer-gone');
     const predecessorId = input.predecessorId == null ? null : versionIdOf(input.predecessorId);
+    const sha256 = createHash('sha256').update(bytes).digest('hex');
+    const publishKey = input.publishKey ?? null;
+    if (publishKey !== null) {
+        const written = await writtenUnderKey(tx, input, { publishKey, sha256, predecessorId });
+        if (written) return written;
+    }
     if (predecessorId !== null) {
         const readable = await readableVersionIds(tx, orgId, { rootJobId }, [predecessorId]);
         if (!readable.has(predecessorId)) throw new ArtifactRefusedError('predecessor-unreadable');
@@ -213,13 +263,13 @@ export async function publishInTx(tx: TransactionSql, input: PublishInput): Prom
     const [row] = await tx<VersionRow[]>`
         insert into artifact_version as v (
             org_id, name, version, predecessor_id, media_type, schema, size_bytes, sha256, body, source_revisions,
-            producer_job_id, producer_root_job_id, producer_claim_seq
+            producer_job_id, producer_root_job_id, producer_claim_seq, publish_key
         )
         values (
             ${orgId}, ${input.name}, ${next!.version}, ${predecessorId}, ${input.mediaType}, ${input.schema ?? null},
-            ${bytes.length}, ${createHash('sha256').update(bytes).digest('hex')}, ${input.body},
+            ${bytes.length}, ${sha256}, ${input.body},
             ${tx.json((input.sourceRevisions ?? []) as never)}, ${input.producerJobId}, ${rootJobId},
-            ${input.producerClaimSeq ?? null}
+            ${input.producerClaimSeq ?? null}, ${publishKey}
         )
         returning ${META_COLUMNS(tx)}
     `;

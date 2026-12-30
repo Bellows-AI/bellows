@@ -108,6 +108,7 @@ export function claudeManagedSettings(endpoint: string): string {
                 // The skills' gate-server, run-control and environment-image commands: fixed destinations, never a curl.
                 'Bash(factory-gate *)',
                 'Bash(factory-control *)',
+                'Bash(factory-artifact *)',
                 'Bash(factory-exec *)',
                 'Edit(//tmp/**)',
                 'Write(//tmp/**)',

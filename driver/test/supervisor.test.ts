@@ -306,7 +306,7 @@ async function startDriver({
             };
             driver.calls += 1;
             if (driver.silent) return request.socket.destroy();
-            if (/^\/(publish|review|export|connection|tools|gate\/finish)(\/|\?|$)/.test(request.url ?? '')) {
+            if (/^\/(publish|review|export|connection|artifact|tools|gate\/finish)(\/|\?|$)/.test(request.url ?? '')) {
                 const entry = {
                     method: request.method ?? '',
                     url: request.url ?? '',
@@ -2690,6 +2690,7 @@ describe('the supervisor run: the agent and export relay (#829 S3c)', () => {
         ['POST', '/review', '{"profile":"a"}'],
         ['GET', '/review/key-1', undefined],
         ['POST', '/connection', '{"provider":"jira"}'],
+        ['POST', '/artifact', '{"key":"k1"}'],
         ['GET', '/tools', undefined],
         ['POST', '/tools/call', '{"tool":"gate:verify"}'],
         ['POST', '/gate/finish', '{}'],
