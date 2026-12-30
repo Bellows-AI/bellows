@@ -46,6 +46,8 @@ export interface ClaimCandidateRow {
     replay_start_revision: string | null;
     /** The thread root's recorded start commit (190); null until the first starting sync reports it. */
     start_revision: string | null;
+    /** Whether the run may be offered the board's MCP tools (the rule of `board-access.ts`); a non-boolean fails the claim. */
+    board_tools: boolean;
     /** The thread the root reads the volume of (204), read in the same RETURNING; null for any run that is no subtask. */
     source_root_job_id: string | null;
     /** The source volume's identity the driver reported (204); null until its first mount is recorded. */
@@ -83,7 +85,8 @@ export type ClaimWorkflowRow = Pick<
 
 export const rootRowClaimFields = (
     row: ClaimCandidateRow
-): Pick<Claim, 'finishRounds' | 'replayStartRevision' | 'startRevision' | 'access' | 'sourceVolume'> => ({
+): Pick<Claim, 'finishRounds' | 'replayStartRevision' | 'startRevision' | 'access' | 'sourceVolume' | 'boardTools'> => ({
+    boardTools: boardToolsOf(row),
     ...(row.finish_rounds !== null ? { finishRounds: row.finish_rounds } : {}),
     ...(row.replay_start_revision !== null ? { replayStartRevision: row.replay_start_revision } : {}),
     ...(row.start_revision !== null ? { startRevision: row.start_revision } : {}),
@@ -92,6 +95,12 @@ export const rootRowClaimFields = (
     // Present only for a subtask: its absence is how the driver knows the run reads no other volume.
     ...(row.source_root_job_id === null ? {} : { sourceVolume: sourceVolumeOf(row, row.source_root_job_id) }),
 });
+
+/** The claim's `boardTools`: a read that did not answer true or false is no answer, and fails the claim. */
+function boardToolsOf(row: ClaimCandidateRow): boolean {
+    if (typeof row.board_tools !== 'boolean') throw new Error(`the board's tools for job ${row.id} could not be decided`);
+    return row.board_tools;
+}
 
 /** The claim's source: null `repo` means the source has no repository, so a row that was not found fails the claim. */
 function sourceVolumeOf(row: ClaimCandidateRow, rootJobId: string): NonNullable<Claim['sourceVolume']> {

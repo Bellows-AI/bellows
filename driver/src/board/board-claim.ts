@@ -102,6 +102,7 @@ const TYPED: Record<string, Check> = {
     taskGeneration: isNumber,
     agent: (value) => value === false,
     publish: isBoolean,
+    boardTools: isBoolean,
     lastGateReports: (value) => Array.isArray(value) && value.every(isLastGateReport),
     gates: orNull((value) => isRecord(value) && isString(value.image) && Array.isArray(value.gates)),
 };
@@ -122,6 +123,8 @@ function malformedByAccess(raw: Record<string, unknown>): string[] {
 /** The claim's access, a field of `BoardJob`: `read` is a run that holds nothing that can write outside its checkout. Absent is `write`. */
 export interface ClaimAccess {
     access?: 'write' | 'read';
+    /** Whether the run is given the board's MCP tools, as the board decided; absent from an older board (`boardToolsOf`). */
+    boardTools?: boolean;
 }
 
 /**

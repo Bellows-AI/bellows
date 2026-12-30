@@ -114,6 +114,14 @@ describe('opencodeConfigContent', () => {
         expect(backed.mcp?.bellows).toBeUndefined();
     });
 
+    it('follows the board’s decision when the claim carries one', () => {
+        const server = (over: Partial<ReturnType<typeof baseJob>>) =>
+            JSON.parse(opencodeConfigContent({ ...baseJob(PROMPT), ...over })).mcp?.bellows;
+        expect(server({ repo: 'acme/web', boardTools: true })).toBeDefined();
+        expect(server({ repo: null, boardTools: false })).toBeUndefined();
+        expect(server({ repo: null, access: 'read' })).toBeUndefined();
+    });
+
     it('carries only the reserved agent when the claim has no member config', () => {
         const merged = JSON.parse(opencodeConfigContent(baseJob(PROMPT)));
         expect(merged).toEqual({

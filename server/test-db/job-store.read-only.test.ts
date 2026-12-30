@@ -1169,6 +1169,25 @@ describe.skipIf(!enabled)('a subtask', () => {
         expect((await claimSubtask()).id).toBe(sub);
     });
 
+    it('boardTools per kind of run: true for a coordinator and a repository task, false for a subtask and a saved agent’s run', async () => {
+        const coordinator = await store.create('plan', ALICE.id, { repo: null, executor: 'main', executorScope: 'user' });
+        const first = await claimOf();
+        expect([first.id, first.boardTools]).toEqual([coordinator.id, true]);
+
+        const caller = await runningCaller();
+        expect(caller.boardTools).toBe(true);
+
+        const sub = await subtaskOf(caller);
+        const subtask = await claimSubtask();
+        expect([subtask.id, subtask.boardTools]).toEqual([sub, false]);
+
+        for (const access of ['read', 'write']) {
+            const agent = await agentTask({ access });
+            const claim = await claimOf();
+            expect([claim.id, claim.boardTools]).toEqual([agent.id, false]);
+        }
+    });
+
     it('does not make a read-only task that is no subtask carry a source', async () => {
         await agentTask();
         const claim = await claimOf();

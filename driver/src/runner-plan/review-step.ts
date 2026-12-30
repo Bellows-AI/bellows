@@ -131,7 +131,7 @@ export function reviewStepEnv(
     const worktree = reviewWorktreeDir(review);
     if (!clone || !worktree) return null;
     const plan = reviewerPlan(host.config, review, session);
-    const claimEnv = runnerClaimEnv(review);
+    const claimEnv = runnerClaimEnv({ ...review, boardTools: false });
     return {
         argv: plan.argv,
         env: {
