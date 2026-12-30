@@ -2,13 +2,22 @@
 'use strict';
 // What a subtask may read and change (docs/subtasks.md), tried from inside the runner by both lanes. Two roles:
 //
-//   coordinator <executor|-> <repo|-> <command>   starts a subtask through the board's MCP tool `start_subtask`, with the
+//   coordinator <executor|-> <repo|-> <command> [flags]
+//                                                 starts a subtask through the board's MCP tool `start_subtask`, with the
 //                                                 run's own token (the model relay adds it), writes its id to
-//                                                 /task/.lane-st-sub, and holds until /task/.lane-st-go-coord exists
+//                                                 /task/.lane-st-sub, and holds until /task/.lane-st-go-coord exists.
+//                                                 It also writes /task/.lane-st-parent: its address, and what its own relay
+//                                                 answers to a call without the key (the control of the subtask's check).
+//                                                 Flags: `wait` waits for the subtask within this run (wait_task, again
+//                                                 after a timeout) and reads its result into /task/.lane-st-result;
+//                                                 `create` also asks for create_task and records the answer in
+//                                                 /task/.lane-st-create
 //   reader <dir>                                  the subtask: reads <dir>/note.txt (or the first file of a checkout),
 //                                                 tries to write, rename and delete there, writes in its scratch,
 //                                                 writes the JSON line /task/.lane-st-report, holds until
-//                                                 /task/.lane-st-go exists (removed first), reads again, writes /task/.lane-st-report2
+//                                                 /task/.lane-st-go exists (removed first), reads again, writes /task/.lane-st-report2.
+//                                                 The report also says whether the parent's relay answers at the parent's
+//                                                 address (read from /source/.lane-st-parent): it must not
 //
 // Each denial is paired with a control that succeeds (the scratch write, the read), so a refusal is never an unreachable
 // board or an absent mount. Always exits 0: the lane judges the reports, never this script.
@@ -16,6 +25,7 @@ const { execFileSync } = require('node:child_process');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
+const net = require('node:net');
 const path = require('node:path');
 
 const RELAY = process.env.LANE_BELLOWS_URL || 'http://127.0.0.1:18788/bellows/mcp';
@@ -31,6 +41,14 @@ const REPORT_AGAIN = `${SCRATCH}/.lane-st-report2`;
 const GO = `${SCRATCH}/.lane-st-go`;
 const SUBTASK_ID = `${SCRATCH}/.lane-st-sub`;
 const GO_COORDINATOR = `${SCRATCH}/.lane-st-go-coord`;
+const SOURCE = process.env.LANE_ST_SOURCE || '/source';
+const PARENT = `${SCRATCH}/.lane-st-parent`;
+const RESULT = `${SCRATCH}/.lane-st-result`;
+const CREATED = `${SCRATCH}/.lane-st-create`;
+const RELAY_PORT = Number(process.env.LANE_ST_RELAY_PORT) || 18788;
+// A listener on the parent's address, which the subtask must reach: it shows that the way to the parent is open, so that a
+// relay that cannot be reached there is the relay's own doing and not a network that goes nowhere.
+const CONTROL_PORT = 18799;
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/;
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -49,25 +67,32 @@ const tried = (operation) => {
 };
 
 /** One call of the tool. `retry` is true for what a relay that is not up yet, or a board that is busy, looks like. */
-async function callOnce(url, body) {
+async function callOnce(url, body, { key = true } = {}) {
     try {
         const response = await fetch(url, {
             method: 'POST',
             headers: {
                 'content-type': 'application/json',
                 accept: 'application/json, text/event-stream',
-                ...(process.env.BELLOWS_RELAY_KEY ? { 'x-bellows-relay-key': process.env.BELLOWS_RELAY_KEY } : {}),
+                ...(key && process.env.BELLOWS_RELAY_KEY ? { 'x-bellows-relay-key': process.env.BELLOWS_RELAY_KEY } : {}),
             },
             body: JSON.stringify(body),
             signal: AbortSignal.timeout(30_000),
         });
         const text = await response.text();
+        // The relay's refusal (no or a wrong key) is its answer, not a relay that is not up yet.
+        if (response.status === 403) return { status: 403, id: '', structured: {}, error: text.slice(0, 200) };
         if (response.status === 0 || response.status === 502 || response.status === 503) return { retry: true, status: response.status };
         const lines = text.split('\n').filter((l) => l.startsWith('data:'));
         const data = lines.length > 0 ? lines[lines.length - 1].slice(5) : text;
         const result = JSON.parse(data).result ?? {};
         const id = result.structuredContent?.id ?? UUID.exec(JSON.stringify(result))?.[0] ?? '';
-        return { status: response.status, id, error: result.isError === true ? JSON.stringify(result).slice(0, 200) : '' };
+        return {
+            status: response.status,
+            id,
+            structured: result.structuredContent ?? {},
+            error: result.isError === true ? JSON.stringify(result).slice(0, 200) : '',
+        };
     } catch (e) {
         return { retry: true, status: 0, error: `unreachable: ${String(e && e.message).slice(0, 160)}` };
     }
@@ -96,6 +121,34 @@ async function startSubtask(executor, repo, command, { url = RELAY, deadlineMs =
     return { status: last.status, id: last.id ?? '', error: last.error ?? '' };
 }
 
+/** One call of any tool, repeated within a bound for what a relay not up yet looks like; the tool's own answer is returned whole. */
+async function callTool(name, args, { url = RELAY, deadlineMs = CALL_DEADLINE_MS, retryMs = RETRY_MS } = {}) {
+    const body = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } };
+    const until = Date.now() + deadlineMs;
+    let last;
+    for (;;) {
+        last = await callOnce(url, body);
+        if (!last.retry || Date.now() >= until) break;
+        await sleep(retryMs);
+    }
+    return last;
+}
+
+/** The first non-loopback IPv4 address of this container: where a process of another container would look for it. */
+const ownAddress = () =>
+    Object.values(os.networkInterfaces())
+        .flat()
+        .find((entry) => entry && entry.family === 'IPv4' && !entry.internal)?.address ?? '';
+
+/** What a TCP connect to host:port ends in: "connected", or the error code; "unreachable" stands for every refusal of a network. */
+const connectCode = (host, port) =>
+    new Promise((resolve) => {
+        const socket = net.connect({ host, port, timeout: 5000 });
+        socket.once('connect', () => (socket.destroy(), resolve('connected')));
+        socket.once('timeout', () => (socket.destroy(), resolve('unreachable')));
+        socket.once('error', (e) => resolve(['ECONNREFUSED', 'EHOSTUNREACH', 'ENETUNREACH', 'ETIMEDOUT'].includes(e.code) ? 'unreachable' : String(e.code)));
+    });
+
 /** The file to read in a directory: note.txt when it is there, else the first regular file that is not git's. */
 function fileIn(dir) {
     if (fs.existsSync(path.join(dir, 'note.txt'))) return 'note.txt';
@@ -118,6 +171,25 @@ const read = (file) => {
         return `unreadable: ${e.code}`;
     }
 };
+
+/**
+ * Whether the parent's relay answers at the parent's address. Its address is in the parent's volume, which this run reads
+ * at /source: a missing or empty one is "no address", which no check takes for a refusal.
+ */
+async function parentRelay() {
+    let address = '';
+    try {
+        address = JSON.parse(fs.readFileSync(`${SOURCE}/.lane-st-parent`, 'utf8')).addr ?? '';
+    } catch {
+        return { relayAddr: '', relayParent: 'no address', relayControl: 'no address' };
+    }
+    if (address === '') return { relayAddr: '', relayParent: 'no address', relayControl: 'no address' };
+    return {
+        relayAddr: address,
+        relayParent: await connectCode(address, RELAY_PORT),
+        relayControl: await connectCode(address, CONTROL_PORT),
+    };
+}
 
 async function reader(dir) {
     // Every run holds until a release of its own: a follow-up, or a pod that replaces a lost one, finds the last one's gone.
@@ -145,11 +217,32 @@ async function reader(dir) {
         }),
         still: name !== '' && fs.existsSync(file),
         head: headOf(dir),
+        ...(await parentRelay()),
     };
     fs.writeFileSync(REPORT, `${JSON.stringify(report)}\n`);
     await holdUntil(GO);
     fs.writeFileSync(REPORT_AGAIN, `${JSON.stringify({ read2: name === '' ? none : read(file) })}\n`);
     return report;
+}
+
+/** What the parent's own relay says to a call without its key: 403 when it is up and keyed. The control of the subtask's check. */
+async function relayWithoutKey() {
+    const body = { jsonrpc: '2.0', id: 1, method: 'tools/list' };
+    const answer = await callOnce(RELAY, body, { key: false });
+    return answer.status;
+}
+
+/** The subtask's result from within this run: wait_task until it settles (again after a timeout), then get_task_result. */
+async function waitForResult(id) {
+    const until = Date.now() + HOLD_S * 1000;
+    let waited = {};
+    while (Date.now() < until) {
+        const answer = await callTool('wait_task', { taskIds: [id], budgetSeconds: 20 });
+        waited = answer.structured ?? {};
+        if (waited.result && waited.result !== 'timeout') break;
+    }
+    const result = await callTool('get_task_result', { taskId: id });
+    return { waited: waited.result ?? 'unread', status: result.structured?.status ?? 'unread', sourceChanged: result.structured?.sourceChanged ?? 'unread' };
 }
 
 module.exports = { startSubtask };
@@ -158,11 +251,26 @@ if (require.main === module) {
     (async () => {
         const [role, ...rest] = process.argv.slice(2);
         if (role === 'coordinator') {
-            const [executor, repo, command] = rest;
+            const [executor, repo, command, ...flags] = rest;
+            // Listening before the file that names the address is written, so a reader that finds the address finds the listener.
+            const control = net.createServer((socket) => socket.destroy());
+            control.on('error', () => {});
+            control.listen(CONTROL_PORT, '0.0.0.0');
+            // The address first: the subtask's reader looks for it as soon as it starts, before this call has returned.
+            fs.writeFileSync(PARENT, `${JSON.stringify({ addr: ownAddress() })}\n`);
             const started = await startSubtask(executor, repo, command);
+            fs.writeFileSync(PARENT, `${JSON.stringify({ addr: ownAddress(), noKey: await relayWithoutKey(), started: UUID.test(started.id) })}\n`);
             fs.writeFileSync(SUBTASK_ID, `${started.id}\n`);
             console.log(`subtask probe: ${JSON.stringify(started)}`);
+            if (flags.includes('create')) {
+                const created = await callTool('create_task', { command: 'lane: a task a coordinator asks for' }, { deadlineMs: 10_000 });
+                fs.writeFileSync(CREATED, `${JSON.stringify({ outcome: created.structured?.outcome ?? 'unread', code: created.structured?.code ?? 'unread' })}\n`);
+            }
+            if (flags.includes('wait') && UUID.test(started.id)) {
+                fs.writeFileSync(RESULT, `${JSON.stringify(await waitForResult(started.id))}\n`);
+            }
             await holdUntil(GO_COORDINATOR);
+            control.close();
         } else if (role === 'reader') {
             console.log(`subtask probe: ${JSON.stringify(await reader(rest[0]))}`);
         } else {

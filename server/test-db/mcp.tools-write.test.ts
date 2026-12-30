@@ -1878,8 +1878,8 @@ describe.skipIf(!enabled)('a task that has a repository starts subtasks (204)', 
                 sourceChanged: 'no',
             });
 
-            const waited = await call(url, TOKEN, 'wait_task', { taskId: subtask, budgetSeconds: 5 });
-            expect(waited.data).toMatchObject({ result: 'succeeded' });
+            const waited = await call(url, TOKEN, 'wait_task', { taskIds: [subtask], budgetSeconds: 5 });
+            expect(waited.data).toMatchObject({ result: 'done', tasks: [{ result: 'succeeded' }] });
             const result = await call(url, TOKEN, 'get_task_result', { taskId: subtask });
             expect(result.data).toMatchObject({ sourceChanged: 'no' });
 

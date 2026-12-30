@@ -1583,7 +1583,7 @@ describe('POST /api/jobs/claim', () => {
         const coordinator: Caller = {
             ...memoryAuthStore().seedMember('org-a', 'octocat', 'member'),
             scopes: ['factory:read', 'factory:write'],
-            task: { jobId: ID, rootJobId: ID, claimSeq: 1, kind: 'coordinator' },
+            task: { jobId: ID, rootJobId: ID, claimSeq: 1, kind: 'coordinator', delegation: true },
         };
         const as = (who: Caller, payload: object) =>
             instance.inject({
@@ -1594,6 +1594,11 @@ describe('POST /api/jobs/claim', () => {
             });
         const person = await as({ ...coordinator, task: undefined }, { requestIds: [ID] });
         expect(person.statusCode).toBe(403);
+        expect(asked).toEqual([]);
+        // A repository task waits with wait_task within its run: the route refuses it, whatever it names.
+        const repositoryTask = { ...coordinator, task: { ...coordinator.task!, kind: 'task' as const } };
+        const refusedTask = await as(repositoryTask, { requestIds: [ID] });
+        expect(refusedTask.statusCode).toBe(403);
         expect(asked).toEqual([]);
         expect((await as(coordinator, { requestIds: [] })).statusCode).toBe(400);
         expect((await as(coordinator, { requestIds: [ID, ID] })).statusCode).toBe(400);

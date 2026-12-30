@@ -450,6 +450,23 @@ describe('a task that has a repository, and a subtask (204)', () => {
         expect(names(asTask('coordinator'))).toContain('await_children');
         expect(names(asTask('task'))).not.toContain('await_children');
         expect(names(member)).not.toContain('await_children');
+        // The whole list a repository task may use, written down once: a change to it is a decision.
+        expect(names(asTask('task')).sort()).toEqual([
+            'follow_up_task',
+            'get_task',
+            'get_task_result',
+            'list_repos',
+            'list_tasks',
+            'preflight_task',
+            'publish_artifact',
+            'read_artifact',
+            'read_result',
+            'retry_task',
+            'start_subtask',
+            'stop_task',
+            'submit_result',
+            'wait_task',
+        ]);
         // Every other tool a coordinator has, a task has: follow up, retry, stop, wait and read its result.
         for (const name of ['follow_up_task', 'retry_task', 'stop_task', 'wait_task', 'get_task_result']) {
             expect(names(asTask('task'))).toContain(name);
