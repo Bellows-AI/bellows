@@ -59,7 +59,7 @@ export async function readAnswers(
 ): Promise<TaskWaitAnswer[]> {
     const rows = await tx<AnswerRow[]>`
         select a.id as request_id, r.root_job_id as task_id, r.id is not null as job_found,
-               case when ${stoppedWhileWaiting(tx, 'q.org_id', 'q.job_id')} then 'stopped' else q.status end as status,
+               case when ${stoppedWhileWaiting(tx, 'q.org_id', 'a.id')} then 'stopped' else q.status end as status,
                q.state
         from unnest(${requestIds as string[]}::uuid[]) with ordinality as a (id, n)
         left join job r on r.org_id = ${orgId} and r.id = a.id
@@ -218,7 +218,7 @@ export type CancelReason = 'stopped' | 'closed' | 'replaced';
 
 /**
  * Cancels every pending wait of a thread, in the caller's transaction: a stop or an archive of the thread ends what it
- * waited for. Answers the requests of the waits it cancelled, so the caller can leave their results to the pass.
+ * waited for. Answers how many it cancelled; the results of their requests are left to the pass over leftovers.
  */
 export async function cancelWaitsInTx(
     tx: TransactionSql,
@@ -244,14 +244,46 @@ export async function hasPendingWait(tx: TransactionSql, orgId: string, rootId: 
 }
 
 /**
- * True for a run that only registered a wait, which was cancelled as `stopped` (the task was stopped while it waited):
- * no run changed its status, so its recorded status says `succeeded` and this says what it came to. The one rule
- * `read_result`, the follow-up of a wait and the line of a wake ask.
+ * True for a request (the column or expression `request`) one of whose waits was cancelled as `stopped`: the task was
+ * stopped while it waited. No run changed its status, so the recorded status of its last run says what it did, and this
+ * says what became of the request: whichever run wrote the answer. The one rule `read_result`, the thread read
+ * (`get_task_result`, `wait_task`), the follow-up of a wait and the line of a wake ask.
  */
-export function stoppedWhileWaiting(q: Sql | TransactionSql, org: string, run: string): Fragment {
+export function stoppedWhileWaiting(q: Sql | TransactionSql, org: string, request: string): Fragment {
     return q`exists (
         select 1 from task_wait sw
-        where sw.org_id = ${q.unsafe(org)} and sw.parent_job_id = ${q.unsafe(run)}
+        where sw.org_id = ${q.unsafe(org)} and sw.request_job_id = ${q.unsafe(request)}
           and sw.state = 'cancelled' and sw.cancel_reason = 'stopped'
     )`;
+}
+
+/**
+ * Drops the pending wakes (189) of the runs of a request, which told the task above that something ended that now goes
+ * on: a run that only registered a wait, once the request has another run. `whileWaiting`: only while the request still
+ * has a pending wait (a run that starts without ending the wait); otherwise always (the wait just resolved). The roots
+ * above are held by the caller (`derivedState`, `holdCallerClaim`).
+ */
+export async function dropWakesOfRequest(
+    tx: TransactionSql,
+    { orgId, requestId, whileWaiting }: { orgId: string; requestId: string; whileWaiting: boolean }
+): Promise<void> {
+    await tx`
+        update orchestration_wake w set state = 'dropped', settled_at = now()
+        from job c
+        where w.org_id = ${orgId} and w.state = 'pending'
+          and c.org_id = w.org_id and c.id = w.child_job_id
+          and coalesce(c.request_job_id, c.id) = ${requestId}
+          and (not ${whileWaiting}::boolean or exists (
+              select 1 from task_wait t where t.org_id = w.org_id and t.state = 'pending' and t.request_job_id = ${requestId}
+          ))
+    `;
+}
+
+/** `dropWakesOfRequest` for the request a newly started run belongs to, while that request still waits. */
+export async function dropWakesOfRunsBefore(tx: TransactionSql, orgId: string, runId: string): Promise<void> {
+    const [run] = await tx<{ request_id: string }[]>`
+        select coalesce(request_job_id, id) as request_id from job where org_id = ${orgId} and id = ${runId}
+    `;
+    if (!run) throw new Error('the run that continues a request was not found');
+    await dropWakesOfRequest(tx, { orgId, requestId: run.request_id, whileWaiting: true });
 }

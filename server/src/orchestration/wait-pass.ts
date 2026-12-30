@@ -1,10 +1,10 @@
-import { type TaskWaitAnswer, type TaskWaitMode } from '@factory-ai/core/contract';
-import type { Sql, TransactionSql } from 'postgres';
+import { TASK_WAIT_ALL, type TaskWaitAnswer, type TaskWaitMode } from '@factory-ai/core/contract';
+import type { Fragment, Sql, TransactionSql } from 'postgres';
 import { lockThreadRootInTx } from '../db/connection-bindings.js';
 import { isBusy } from '../db/jobs/caller-claim.js';
-import { deliverWakesOf, isMet, readAnswers } from '../db/task-wait-store.js';
+import { deliverWakesOf, dropWakesOfRequest, isMet, readAnswers } from '../db/task-wait-store.js';
 import { logger } from '../log.js';
-import { continueParent, stoppedSince } from './continue-parent.js';
+import { continueParent, stoppedSince, stoppedSinceFragment } from './continue-parent.js';
 import { renderWaitCommand, type WaitHow } from './wait-command.js';
 
 /**
@@ -43,6 +43,24 @@ interface WaitRow {
     mode: TaskWaitMode;
     due: boolean;
 }
+
+/**
+ * The condition of a wait on the recorded results, as SQL over a `task_wait t`: `all` needs every request answered, `any`
+ * one. A request whose first run is gone counts as answered, as `readAnswers` counts it (`isMet` is the same rule).
+ */
+const metFragment = (q: Sql): Fragment => q`(
+    case t.mode
+        when ${TASK_WAIT_ALL} then not exists (
+            select 1 from unnest(t.awaited) as a (id)
+            where not ${answeredFragment(q)}
+        )
+        else exists (select 1 from unnest(t.awaited) as a (id) where ${answeredFragment(q)})
+    end
+)`;
+const answeredFragment = (q: Sql): Fragment => q`(
+    exists (select 1 from request_result q where q.org_id = t.org_id and q.request_job_id = a.id)
+    or not exists (select 1 from job r where r.org_id = t.org_id and r.id = a.id)
+)`;
 
 /** `where state = 'pending'`: every change of a wait asks it, so a wait is ended once. */
 async function cancel(tx: TransactionSql, orgId: string, id: string, reason: Cancel): Promise<void> {
@@ -143,13 +161,7 @@ async function settleResolved(
         followUpId,
     });
     // The runs of the waiting request told the task above that something ended, which now goes on.
-    await tx`
-        update orchestration_wake w set state = 'dropped', settled_at = now()
-        from job c
-        where w.org_id = ${orgId} and w.state = 'pending'
-          and c.org_id = w.org_id and c.id = w.child_job_id
-          and coalesce(c.request_job_id, c.id) = ${wait.request_job_id}
-    `;
+    await dropWakesOfRequest(tx, { orgId, requestId: wait.request_job_id, whileWaiting: false });
 }
 
 export function createTaskWaitStore({
@@ -188,10 +200,22 @@ export function createTaskWaitStore({
         async resolve(max) {
             await ready;
             // The least recently tried first. Only a list: everything is read again under the lock.
+            // Only the waits that have something to do: past the deadline, enough results there, or to be cancelled
+            // (stopped, done, archived). The filter comes before the limit, so waits that are not due hold no place of
+            // one that is. Everything is judged again under the lock.
             const picked = await sql<{ id: string; parent_root_job_id: string }[]>`
-                select id, parent_root_job_id from task_wait
-                where org_id = ${orgId} and state = 'pending'
-                order by tried_at nulls first, created_at, id
+                select t.id, t.parent_root_job_id from task_wait t
+                where t.org_id = ${orgId} and t.state = 'pending' and (
+                    clock_timestamp() >= t.deadline_at
+                    or ${metFragment(sql)}
+                    or ${stoppedSinceFragment(sql, orgId, sql`t.parent_root_job_id`, sql`t.created_at`)}
+                    or exists (
+                        select 1 from job m
+                        where m.org_id = t.org_id and m.root_job_id = t.parent_root_job_id
+                          and (m.done_at is not null or m.archived_at is not null)
+                    )
+                )
+                order by t.tried_at nulls first, t.created_at, t.id
                 limit ${max}
             `;
             const tally: WaitTally = { resolved: 0, cancelled: 0, waiting: 0 };

@@ -155,6 +155,8 @@ export const BoardRunSchema = z.object({
         .partial()
         .nullish(),
     doneAt: text,
+    /** The request the run belongs to; absent from an older board. */
+    requestId: z.string().nullish(),
     /** The pending waits for the answers of several requests (210); an older board sends none. */
     waitingFor: z.array(WaitingForSchema).optional(),
     /** File metadata only; the schema drops everything else a board row may carry (content, links). */

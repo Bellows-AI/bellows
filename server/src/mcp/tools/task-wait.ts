@@ -163,9 +163,13 @@ export const waitTask = defineTool({
             // open workflow wait even while the head is queued or running, and a question one while the head runs,
             // and answering `open` there would re-poll into the same answer without holding. Only a terminal poll
             // whose head has since moved on is waited on again.
+            // A newest run that only registered a wait for others has not finished the task, whatever its status word.
+            const waits = (head.waitingFor ?? []).some((w) => w.requestId === head.requestId);
             const result =
                 poll === 'terminal'
-                    ? WAIT_RESULT_OF_STATUS[head.status as keyof typeof WAIT_RESULT_OF_STATUS]
+                    ? waits
+                        ? null
+                        : WAIT_RESULT_OF_STATUS[head.status as keyof typeof WAIT_RESULT_OF_STATUS]
                     : 'needs_attention';
             return {
                 kind: 'head',

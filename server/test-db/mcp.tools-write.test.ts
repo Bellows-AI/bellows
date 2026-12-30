@@ -1653,15 +1653,49 @@ describe.skipIf(!enabled)('published artifact versions — database', () => {
         });
 
         it('a failed read is 503 and stores nothing', async () => {
-            const failing: JobStore = {
-                ...jobs,
-                registerWait: () => Promise.reject(Object.assign(new Error('gone'), { code: 'ECONNRESET' })),
-            };
+            // The read of the answers inside the registration fails, after the checks and the replace were written.
+            const failingSql = new Proxy(sql, {
+                get: (target, key, receiver) =>
+                    key === 'begin'
+                        ? (work: (tx: never) => Promise<unknown>) =>
+                              target.begin((tx) =>
+                                  work(
+                                      new Proxy(tx, {
+                                          apply: (fn, self, args: unknown[]) => {
+                                              const text =
+                                                  (args[0] as readonly string[] | undefined)?.join?.('?') ?? '';
+                                              return text.includes('join request_result q')
+                                                  ? Promise.reject(
+                                                        Object.assign(new Error('gone'), { code: 'ECONNRESET' })
+                                                    )
+                                                  : Reflect.apply(fn, self, args);
+                                          },
+                                      }) as never
+                                  )
+                              )
+                        : Reflect.get(target, key, receiver),
+            }) as typeof sql;
+            const failing = createJobStore({ sql: failingSql, orgId: ORG });
             const { url, run } = await rig(failing);
             const parent = await run();
-            const out = await wait(url, parent.token, { requestIds: [randomUUID()] });
-            expect(out.data).toMatchObject({ outcome: 'inconclusive', reason: expect.stringMatching(/503/) });
+            const a = await ask(url, parent.token);
+            const before = await call(url, parent.token, 'await_children', { requestIds: [a] });
+            expect(before.data).toMatchObject({ outcome: 'inconclusive', reason: expect.stringMatching(/503/) });
             expect(await waitsOf(parent.id)).toEqual([]);
+        });
+
+        it('a task stopped while it waited reads stopped to get_task_result and wait_task too', async () => {
+            const r = await rig();
+            const parent = await r.run();
+            const a = await ask(r.url, parent.token);
+            await wait(r.url, parent.token, { requestIds: [a] });
+            await settle(parent.id, 'succeeded');
+            expect(await jobs.stop(parent.id, null)).toEqual({ result: 'stopped' });
+
+            const result = await call(r.url, 'alice', 'get_task_result', { taskId: parent.id });
+            expect(result.data).toMatchObject({ status: 'stopped', state: 'cancelled' });
+            const waited = await call(r.url, 'alice', 'wait_task', { taskIds: [parent.id], budgetSeconds: 5 });
+            expect(waited.data).toMatchObject({ result: 'done', tasks: [{ result: 'cancelled' }] });
         });
     });
 });

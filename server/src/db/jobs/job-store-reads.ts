@@ -19,7 +19,13 @@ import {
     workspacePathFor,
 } from './job-store-rows.js';
 import type { Job, JobArtifactScope, SettleOutcome } from './job-store-job-types.js';
-import { requestWaitsFragment, threadFactsOf, threadWaitsFragment, waitingForOf } from './job-store-thread-state.js';
+import {
+    readStatusFragment,
+    requestWaitsFragment,
+    threadFactsOf,
+    threadWaitsFragment,
+    waitingForOf,
+} from './job-store-thread-state.js';
 import type { JobStore } from './job-store-types.js';
 import type { JobStoreContext } from './job-store-context.js';
 import type { RestoreScopeResult } from '../restore-types.js';
@@ -28,7 +34,7 @@ import type { ActivityRecords } from '../../telemetry/run-activity.js';
 import { abortableSleep } from '../../abortable-sleep.js';
 import { questionsOfJobs } from './job-store-questions.js';
 import { type TaskCursor, decodeCursor, encodeCursor } from '../task-summary.js';
-import { terminalFragment, doneFragment } from './job-store-sql-fragments.js';
+import { terminalFragment, doneFragment, requestIdFragment } from './job-store-sql-fragments.js';
 import { subtreeRelation, subtreeRoots, treeBudgetOf, type SubtreeRelation } from './job-store-orchestration.js';
 import type { ExecutorScope, TaskTitleOrigin, UserRef } from '@factory-ai/core/contract';
 import type { JobStatus } from './job-store-job-types.js';
@@ -173,7 +179,7 @@ export async function threadOf(ctx: JobStoreContext, id: string): Promise<Job[] 
     // order — the conversation still reads top to bottom. An absent id resolves nothing
     // and the read answers null.
     const rows = await sql<JobRow[]>`
-        select job.id, command, status, attempts, max_attempts, claimed_by, created_by,
+        select job.id, command, ${readStatusFragment(sql)} as status, ${requestIdFragment(sql, 'job')} as request_id, attempts, max_attempts, claimed_by, created_by,
                session_id, exit_code, output, gates, runtime, repo, executor, executor_scope, agent_model, run_model,
                parent_job_id, root_job_id, workflow_node, workflow_name, job.mode, done_at, job.archived_at, cancel_requested_at, job.created_at, started_at, finished_at,
                -- The task's overall wall clock, summed over the thread the WHERE already
@@ -209,6 +215,7 @@ export async function threadOf(ctx: JobStoreContext, id: string): Promise<Job[] 
     return rows.map((row) => ({
         ...toJobRow(ctx, row),
         questions: questions.get(row.id) ?? [],
+        requestId: row.request_id ?? null,
         waitingFor,
         attachments: attachments.get(row.id) ?? [],
         ...ownedBy(ctx.orgId, row.created_by, integrations),
@@ -294,7 +301,7 @@ export async function getJob(ctx: JobStoreContext, id: string): Promise<Job | nu
         publicationColumns,
     } = ctx;
     const rows = await sql<JobRow[]>`
-        select job.id, command, status, attempts, max_attempts, claimed_by, created_by,
+        select job.id, command, ${readStatusFragment(sql)} as status, ${requestIdFragment(sql, 'job')} as request_id, attempts, max_attempts, claimed_by, created_by,
                session_id, exit_code, output, gates, runtime, repo, executor, executor_scope, agent_model, run_model,
                parent_job_id, root_job_id, workflow_node, workflow_name, job.mode, done_at, job.archived_at, cancel_requested_at, job.created_at, started_at, finished_at,
                summary, wall_clock_ms, agent_turns, setup_ms, interruptions, failure_kind, failure_cause, source_changed,
@@ -318,6 +325,7 @@ export async function getJob(ctx: JobStoreContext, id: string): Promise<Job | nu
     return {
         ...toJobRow(ctx, row),
         questions: questions.get(row.id) ?? [],
+        requestId: row.request_id ?? null,
         waitingFor: await waitingForOf(ctx, row.root_job_id),
         ...ownedBy(ctx.orgId, row.created_by, integrations),
     };

@@ -1,4 +1,4 @@
-import type { TransactionSql } from 'postgres';
+import type { Fragment, Sql, TransactionSql } from 'postgres';
 import { CallerClaimError, derivedState } from '../db/jobs/caller-claim.js';
 import { followUpInTx } from '../db/jobs/job-store-thread-actions.js';
 
@@ -85,19 +85,32 @@ export async function stoppedSince(
     { orgId, rootId, since }: { orgId: string; rootId: string; since: Date | string }
 ): Promise<boolean> {
     const rows = await tx<{ stopped: boolean }[]>`
+        select ${stoppedSinceFragment(tx, orgId, tx`${rootId}::uuid`, tx`${since}::timestamptz`)} as stopped
+    `;
+    const stopped = rows[0]?.stopped;
+    if (typeof stopped !== 'boolean') throw new CallerClaimError(true);
+    return stopped;
+}
+
+/**
+ * `stoppedSince` as a condition for a query: a stop (`task_stop`) of the root `root` or of one above it has `stopped_at >= since`.
+ * `root` and `since` are SQL expressions, so the wait pass asks it of every pending wait in one statement.
+ */
+export function stoppedSinceFragment(
+    q: Sql | TransactionSql,
+    orgId: string,
+    root: Fragment,
+    since: Fragment
+): Fragment {
+    return q`exists (
         with recursive chain(id) as (
-            select ${rootId}::uuid
+            select ${root}
             union
             select j.orchestrator_root_job_id
             from chain join job j on j.org_id = ${orgId} and j.id = chain.id
             where j.orchestrator_root_job_id is not null
         )
-        select exists (
-            select 1 from chain join task_stop s on s.org_id = ${orgId} and s.root_job_id = chain.id
-            where s.stopped_at >= ${since}::timestamptz
-        ) as stopped
-    `;
-    const stopped = rows[0]?.stopped;
-    if (typeof stopped !== 'boolean') throw new CallerClaimError(true);
-    return stopped;
+        select 1 from chain join task_stop s on s.org_id = ${orgId} and s.root_job_id = chain.id
+        where s.stopped_at >= ${since}
+    )`;
 }

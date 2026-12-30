@@ -2,7 +2,8 @@ import type { Fragment, Sql, TransactionSql } from 'postgres';
 import type { JobStoreContext } from './job-store-context.js';
 import type { JobStatus, JobWaitingFor } from './job-store-job-types.js';
 import type { JobThreadFacts } from '../lease-types.js';
-import { requestIdFragment, subtaskUnfinishedFragment } from './job-store-sql-fragments.js';
+import { requestIdFragment, subtaskUnfinishedFragment, terminalFragment } from './job-store-sql-fragments.js';
+import { stoppedWhileWaiting } from '../task-wait-store.js';
 
 const LIVE_STATUSES: readonly JobStatus[] = ['queued', 'running'];
 
@@ -137,4 +138,18 @@ export async function threadFactsOf(
             ];
         })
     );
+}
+
+/**
+ * The status a detail read answers for a run (`job` is the table alias): the newest run of the thread of a request that was
+ * stopped while it waited reads `stopped`, though no run changed its status (210). The same rule as `read_result`.
+ */
+export function readStatusFragment(q: Sql | TransactionSql): Fragment {
+    return q`case when ${terminalFragment(q, 'job.status')} and job.status <> 'stopped'
+                       and not exists (
+                           select 1 from job n
+                           where n.org_id = job.org_id and n.root_job_id = job.root_job_id and n.review_of is null
+                             and (n.created_at, n.id) > (job.created_at, job.id))
+                       and ${stoppedWhileWaiting(q, 'job.org_id', 'coalesce(job.request_job_id, job.id)')}
+                  then 'stopped' else job.status end`;
 }

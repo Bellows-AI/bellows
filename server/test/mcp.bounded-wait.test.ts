@@ -708,6 +708,58 @@ describe('wait_task with several tasks', () => {
         });
     });
 
+    it('a task whose newest run only registered a wait is open again at the confirmation', async () => {
+        const waiting = threadOf(
+            runOf(A, {
+                status: 'succeeded',
+                requestId: A,
+                waitingFor: [
+                    {
+                        waitId: 'w',
+                        requestId: A,
+                        answered: 0,
+                        expected: 2,
+                        mode: 'all',
+                        deadlineAt: '2026-01-02T00:00:00.000Z',
+                    },
+                ],
+            })
+        );
+        const { call } = multiRig({
+            polls: { [A]: [done(A), open(A, 5)], [B]: [open(B, 1), done(B)] },
+            threads: { [A]: [threadDone(A), waiting], [B]: threadDone(B) },
+        });
+        const out = await call({ taskIds: [A, B], budgetSeconds: 8 });
+        expect(out.structuredContent).toMatchObject({
+            result: 'timeout',
+            tasks: [
+                { taskId: A, result: 'timeout' },
+                { taskId: B, result: 'succeeded' },
+            ],
+        });
+    });
+
+    it('a wait of another request of the thread does not hold the newest run', async () => {
+        const other = threadOf(
+            runOf(A, {
+                status: 'succeeded',
+                requestId: A,
+                waitingFor: [
+                    {
+                        waitId: 'w',
+                        requestId: 'another',
+                        answered: 0,
+                        expected: 2,
+                        mode: 'all',
+                        deadlineAt: '2026-01-02T00:00:00.000Z',
+                    },
+                ],
+            })
+        );
+        const { call } = multiRig({ polls: { [A]: [done(A)] }, threads: { [A]: other } });
+        expect((await call({ taskIds: [A] })).structuredContent).toMatchObject({ result: 'done' });
+    });
+
     it('ten tasks: never more than one poll per open task, and the budget holds', async () => {
         const ids = Array.from({ length: 10 }, (_, i) => idOf(i + 10));
         const polls: MultiRig['polls'] = {};

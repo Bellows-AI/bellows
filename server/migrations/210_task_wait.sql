@@ -50,6 +50,10 @@ create unique index if not exists task_wait_pending_request_idx on task_wait (or
     where state = 'pending';
 create index if not exists task_wait_pending_root_idx on task_wait (org_id, parent_root_job_id)
     where state = 'pending';
+-- The lookups that read settled waits too: the stop of a request (every answer asks it), the follow-up line of a request a
+-- resolved wait named, and the foreign key of every deleted `job` row (`parent_root_job_id`).
+create index if not exists task_wait_request_idx on task_wait (org_id, request_job_id);
+create index if not exists task_wait_root_idx on task_wait (org_id, parent_root_job_id);
 create index if not exists task_wait_pending_tried_idx on task_wait (org_id, tried_at nulls first)
     where state = 'pending';
 

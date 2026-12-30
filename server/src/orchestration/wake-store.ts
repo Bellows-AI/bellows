@@ -3,7 +3,7 @@ import { lockThreadRootInTx } from '../db/connection-bindings.js';
 import { isBusy } from '../db/jobs/caller-claim.js';
 import { logger } from '../log.js';
 import { requestIdFragment } from '../db/jobs/job-store-sql-fragments.js';
-import { stoppedWhileWaiting } from '../db/task-wait-store.js';
+import { dropWakesOfRunsBefore, stoppedWhileWaiting } from '../db/task-wait-store.js';
 import { continueParent } from './continue-parent.js';
 import { wakeNotHeld } from './wake-hold.js';
 import { renderWakeCommand, type SettledChild } from './wake-command.js';
@@ -56,7 +56,7 @@ async function deliverParent(
     const stopped = await dropStoppedWakes(tx, { orgId, parentRootId });
     const wakes = await tx<WakeRow[]>`
         select w.child_job_id as "childJobId", w.claim_seq::text as "claimSeq", w.child_root_job_id as "rootJobId",
-               case when ${stoppedWhileWaiting(tx, 'w.org_id', 'w.child_job_id')} then 'stopped' else w.status end as status,
+               case when ${stoppedWhileWaiting(tx, 'w.org_id', 'wc.request_id')} then 'stopped' else w.status end as status,
                r.repo, p.pr_url as "prUrl",
                -- A run in the middle of a request a wait named, which has no answer yet (210): not announced as its answer.
                exists (
@@ -71,6 +71,7 @@ async function deliverParent(
                ) as "requestOpen"
         from orchestration_wake w
         join job r on r.org_id = w.org_id and r.id = w.child_root_job_id
+        join lateral (select coalesce(c.request_job_id, c.id) as request_id from job c where c.org_id = w.org_id and c.id = w.child_job_id) wc on true
         left join job_pr p on p.org_id = w.org_id and p.root_job_id = w.child_root_job_id
         where w.org_id = ${orgId} and w.parent_root_job_id = ${parentRootId} and w.state = 'pending'
           and ${wakeNotHeld(tx, 'w')}
@@ -96,6 +97,8 @@ async function deliverParent(
     const continued = await continueParent(tx, { orgId, parentRootId, command, githubApp });
     switch (continued.kind) {
         case 'created':
+            // The continued request may wait itself: its earlier runs told the task above of something that goes on.
+            await dropWakesOfRunsBefore(tx, orgId, continued.id);
             await settle(carried, 'delivered', { followUp: continued.id });
             return 'delivered';
         case 'covered':

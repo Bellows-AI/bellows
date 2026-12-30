@@ -294,7 +294,7 @@ describe.skipIf(!process.env.DATABASE_URL)('the final result of a request — da
             expect(read).toMatchObject({ result: 'ok', answer: { state: 'none', status: 'stopped' } });
         });
 
-        it('another request of the thread is answered meanwhile', async () => {
+        it('another request of the thread is answered meanwhile, when nothing below the thread is unfinished', async () => {
             const first = await request();
             await waitOf(first);
             await settle(first, 'succeeded');

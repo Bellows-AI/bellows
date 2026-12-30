@@ -110,7 +110,7 @@ export async function readRequestResult(
     const [row] = await sql<ResultRow[]>`
         select q.job_id, q.claim_seq::int as claim_seq,
                -- No run changed its status when a wait was cancelled as stopped: the row says what the last run did.
-               case when ${stoppedWhileWaiting(sql, 'q.org_id', 'q.job_id')} then 'stopped' else q.status end as status,
+               case when ${stoppedWhileWaiting(sql, 'q.org_id', 'q.request_job_id')} then 'stopped' else q.status end as status,
                q.state, q.reason, q.schema, q.payload,
                q.created_at::text as created_at, j.summary
         from request_result q

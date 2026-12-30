@@ -219,6 +219,8 @@ export interface JobWaitingFor {
 
 export interface Job {
     id: string;
+    /** The request the run belongs to (its first run's id); filled by the detail reads (get/thread) only. */
+    requestId: string | null;
     command: string;
     /** The thread root's stored title, or null while the fallback derived from `command` stands. */
     title: string | null;
