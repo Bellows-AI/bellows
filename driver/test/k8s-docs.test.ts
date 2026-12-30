@@ -490,7 +490,9 @@ describe('the subtask access mode record', () => {
     // A default installation refuses every subtask: the limit and the way out are stated where an operator reads them.
     it('states that a subtask needs ReadWriteOnce, which is an option and not the default, and what a hung node costs', () => {
         const limits = prose(readFileSync(join(ROOT, 'docs/kubernetes-limits.md'), 'utf8'));
-        expect(limits).toContain('With the default `ReadWriteOncePod` every subtask is refused with a message that names the mode');
+        expect(limits).toContain(
+            'With the default `ReadWriteOncePod` every subtask is refused with a message that names the mode'
+        );
         expect(limits).toContain('`taskVolume.accessMode: ReadWriteOnce` allows it, for volumes created afterwards');
         expect(limits).toContain('It is an option, not the default');
         expect(limits).toContain('about 16 minutes');

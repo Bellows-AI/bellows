@@ -567,7 +567,13 @@ describe.skipIf(!enabled)('a task caller whose claim changed after its request a
         });
         const { id } = await jobs.create('coordinate', userOf('alice'), { repo: null, executor: null });
         const run = await claimed(id);
-        const task = { jobId: id, rootJobId: id, claimSeq: run.claimSeq, kind: 'coordinator' as const, delegation: true };
+        const task = {
+            jobId: id,
+            rootJobId: id,
+            claimSeq: run.claimSeq,
+            kind: 'coordinator' as const,
+            delegation: true,
+        };
         callers.set(TOKEN, { ...alice, scopes: ['factory:read', 'factory:write'], task });
         const child = async () =>
             (await call(url, TOKEN, 'create_task', { command: 'child', repo: REPO })).data.id as string;
@@ -661,7 +667,13 @@ describe.skipIf(!enabled)('what a task that starts tasks reads — database', ()
                     {
                         ...people.alice,
                         scopes: readOnly.includes(name) ? ['factory:read'] : ['factory:read', 'factory:write'],
-                        task: { jobId: root, rootJobId: root, claimSeq: 1, kind: 'coordinator' as const, delegation: true },
+                        task: {
+                            jobId: root,
+                            rootJobId: root,
+                            claimSeq: 1,
+                            kind: 'coordinator' as const,
+                            delegation: true,
+                        },
                     },
                 ])
             );
@@ -1016,7 +1028,9 @@ describe.skipIf(!enabled)('what a task that starts tasks may steer — database'
             expect(followed.isError, JSON.stringify(followed.data)).toBeFalsy();
             const queued = await task('queued', user, id);
             expect((await call(url, TOKEN, 'stop_task', { jobId: queued, confirm: true })).isError).toBeFalsy();
-            expect((await call(url, TOKEN, 'stop_task', { jobId: followed.data.id, confirm: true })).isError).toBeFalsy();
+            expect(
+                (await call(url, TOKEN, 'stop_task', { jobId: followed.data.id, confirm: true })).isError
+            ).toBeFalsy();
         });
 
         it('retries a failed subtask below it', async () => {

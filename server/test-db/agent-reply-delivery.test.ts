@@ -622,10 +622,7 @@ describe.skipIf(!enabled)('orchestration wakes — database', () => {
             insert into orchestration_wake (org_id, child_job_id, claim_seq, child_root_job_id, parent_root_job_id, status)
             values (${ORG}, ${root}, 1, ${root}, ${p}, 'succeeded')
         `;
-        const migration = readFileSync(
-            new URL('../migrations/209_subtask_no_wake.sql', import.meta.url),
-            'utf8'
-        );
+        const migration = readFileSync(new URL('../migrations/209_subtask_no_wake.sql', import.meta.url), 'utf8');
         await sql.unsafe(migration.slice(migration.indexOf('update orchestration_wake')));
         const states = await sql<{ child: string; state: string }[]>`
             select child_job_id as child, state from orchestration_wake where org_id = ${ORG}`;

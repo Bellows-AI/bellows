@@ -85,7 +85,10 @@ export type ClaimWorkflowRow = Pick<
 
 export const rootRowClaimFields = (
     row: ClaimCandidateRow
-): Pick<Claim, 'finishRounds' | 'replayStartRevision' | 'startRevision' | 'access' | 'sourceVolume' | 'boardTools'> => ({
+): Pick<
+    Claim,
+    'finishRounds' | 'replayStartRevision' | 'startRevision' | 'access' | 'sourceVolume' | 'boardTools'
+> => ({
     boardTools: boardToolsOf(row),
     ...(row.finish_rounds !== null ? { finishRounds: row.finish_rounds } : {}),
     ...(row.replay_start_revision !== null ? { replayStartRevision: row.replay_start_revision } : {}),
@@ -98,7 +101,8 @@ export const rootRowClaimFields = (
 
 /** The claim's `boardTools`: a read that did not answer true or false is no answer, and fails the claim. */
 function boardToolsOf(row: ClaimCandidateRow): boolean {
-    if (typeof row.board_tools !== 'boolean') throw new Error(`the board's tools for job ${row.id} could not be decided`);
+    if (typeof row.board_tools !== 'boolean')
+        throw new Error(`the board's tools for job ${row.id} could not be decided`);
     return row.board_tools;
 }
 

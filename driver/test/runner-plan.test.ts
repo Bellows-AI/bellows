@@ -54,8 +54,7 @@ const plan = (j: BoardJob, session: RunSession | null, env: NodeJS.ProcessEnv = 
 
 describe('the claude-code runner plan', () => {
     describe('the board decides who gets the bellows server', () => {
-        const hasServer = (j: BoardJob) =>
-            plan(j, { id: SESSION, resume: false }).cliArgs.includes('--mcp-config');
+        const hasServer = (j: BoardJob) => plan(j, { id: SESSION, resume: false }).cliArgs.includes('--mcp-config');
 
         it('a repository task gets the server', () => {
             expect(hasServer({ ...job, repo: 'acme/web', boardTools: true })).toBe(true);
@@ -76,9 +75,9 @@ describe('the claude-code runner plan', () => {
             expect(hasServer({ ...job, repo: null })).toBe(true);
             expect(hasServer({ ...job, repo: 'acme/web' })).toBe(false);
             expect(hasServer({ ...job, repo: null, access: 'read' })).toBe(false);
-            expect(hasServer({ ...job, repo: null, sourceVolume: { rootJobId: 'r', identity: null, repo: null } })).toBe(
-                false
-            );
+            expect(
+                hasServer({ ...job, repo: null, sourceVolume: { rootJobId: 'r', identity: 'uid', repo: 'acme/web' } })
+            ).toBe(false);
         });
     });
 
