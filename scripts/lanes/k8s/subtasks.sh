@@ -53,11 +53,15 @@ st_advance() { # st_advance <subject> -> the sha of a new commit on the origin's
         git -C /tmp/st push -q origin HEAD:main
         git -C /tmp/st rev-parse HEAD' "/origins/$SMOKE_REPO.git" "$1"
 }
-st_refused() { # st_refused <name> <report> <key> -> ok when the operation failed with an error code, not when it worked or was never reported
-    local got
-    got="$(st_json "$2" "$3")"
-    case "$got" in ok | unread | undefined | '') bad "$1" "$3 answered '$got' in: ${2:0:300}" ;; *) ok "$1" ;; esac
+st_refused() { # st_refused <name> <report> <key> -> ok only when the file system said it is read-only: another code (EACCES) is another mount
+    lane_check "$1" "$(st_json "$2" "$3")" EROFS
 }
+st_is_sha() { # st_is_sha <value> -> success for 40 hex digits: a commit that was read, never "none", empty or "unread"
+    case "$1" in *[!0-9a-f]* | '') return 1 ;; esac
+    [ "${#1}" -eq 40 ]
+}
+# Every run of this phase holds 900 s (LANE_ST_HOLD_S in scripts/k8s-stub.sh), longer than the loss of a pod and its replacement
+# take with their bounds (180 s for the pod, 180 s for the report): a coordinator that ended earlier would stop its subtask.
 st_await_report() { # st_await_report <pod> <seconds> -> success once the pod's own reader wrote its report (an earlier pod's is on the same volume)
     local until=$(($(date +%s) + $2))
     while [ "$(date +%s)" -lt "$until" ]; do
@@ -94,6 +98,7 @@ else
     if [ -n "$st_subpod1" ] && st_await_report "$st_subpod1" 120; then
         ok 'subtasks: the subtask pod reaches its barrier'
         st_report="$(st_exec "$st_subpod1" cat /task/.lane-st-report)"
+        lane_check 'subtasks: its reader looked at /source' "$(st_json "$st_report" dir)" /source
         lane_check 'subtasks: it reads the file its coordinator just wrote' "$(st_json "$st_report" read1)" v1
         lane_check 'subtasks: a write in its scratch succeeds (control)' "$(st_json "$st_report" scratch)" ok
         lane_check 'subtasks: a copy of the file in its scratch can be changed (control)' "$(st_json "$st_report" copy)" ok
@@ -130,7 +135,9 @@ else
     if [ -n "$st_subpod2" ] && st_await_report "$st_subpod2" 180; then
         st_report="$(st_exec "$st_subpod2" cat /task/.lane-st-report)"
         st_head="$(st_json "$st_report" head)"
-        case "$st_head" in ????????????????????????????????????????) ok 'subtasks: its working directory is a checkout at a commit' ;; *) bad 'subtasks: its working directory is a checkout at a commit' "head '$st_head'" ;; esac
+        lane_check 'subtasks: its reader looked at the checkout, not at /source' "$(st_json "$st_report" dir | cut -c1-18)" /factory/checkout/
+        st_is_sha "$st_head" && ok 'subtasks: its working directory is a checkout at a commit' ||
+            bad 'subtasks: its working directory is a checkout at a commit' "head '$st_head'"
         lane_check 'subtasks: a write in its scratch succeeds (control)' "$(st_json "$st_report" scratch)" ok
         lane_check 'subtasks: a copy of a checkout file in its scratch can be changed (control)' "$(st_json "$st_report" copy)" ok
         st_refused 'subtasks: a new file in the checkout is refused' "$st_report" write
@@ -142,11 +149,16 @@ else
 
         # The pod is deleted without a grace and the origin moves on: the next pod goes on, on the same commit.
         st_tip="$(st_advance 'the tip has moved on')"
-        [ -n "$st_tip" ] && [ "$st_tip" != "$st_head" ] && ok 'subtasks: the origin moved on (control)' || bad 'subtasks: the origin moved on (control)' "pinned '$st_head' tip '$st_tip'"
+        st_is_sha "$st_tip" && [ "$st_tip" != "$st_head" ] && ok 'subtasks: the origin moved on (control)' || bad 'subtasks: the origin moved on (control)' "pinned '$st_head' tip '$st_tip'"
         lane_kill_pod_hard "$st_subpod2" && ok 'subtasks: the subtask pod is deleted mid-run' || bad 'subtasks: the subtask pod is deleted mid-run' "$st_subpod2"
         st_next="$(st_pod_of "$st_sub2" "$st_subpod2")"
         if [ -n "$st_next" ] && st_await_report "$st_next" 180; then
-            lane_check 'subtasks: the new pod is on the same commit' "$(st_json "$(st_exec "$st_next" cat /task/.lane-st-report)" head)" "$st_head"
+            st_new_head="$(st_json "$(st_exec "$st_next" cat /task/.lane-st-report)" head)"
+            if st_is_sha "$st_new_head"; then
+                lane_check 'subtasks: the new pod is on the same commit' "$st_new_head" "$st_head"
+            else
+                bad 'subtasks: the new pod is on the same commit' "its head: '$st_new_head'"
+            fi
             st_exec "$st_next" touch /task/.lane-st-go >/dev/null
         else
             bad 'subtasks: a new pod goes on' "next: '$st_next'"
@@ -154,14 +166,22 @@ else
         lane_check 'subtasks: the subtask on a repository settles' "$(await_brief "$st_sub2" 'succeeded|*' 240 | cut -d'|' -f1)" succeeded
 
         # A person's follow-up of it stays on the commit its thread was pinned to.
-        lane_check 'subtasks: the thread is pinned to the commit its checkout stood at' \
-            "$(lane_psql "select start_revision from job where id = '$st_sub2'")" "$st_head"
+        st_pinned="$(lane_psql "select start_revision from job where id = '$st_sub2'")"
+        if st_is_sha "$st_pinned"; then
+            lane_check 'subtasks: the thread is pinned to the commit its checkout stood at' "$st_pinned" "$st_head"
+        else
+            bad 'subtasks: the thread is pinned to the commit its checkout stood at' "recorded '$st_pinned'"
+        fi
         st_follow="$(st_follow_up "$st_sub2" 'look again factory-stub-subtask-reader factory-stub-subtask-checkout')"
         if [ -n "$st_follow" ]; then
             st_followpod="$(st_pod_of "$st_follow")"
             if [ -n "$st_followpod" ] && st_await_report "$st_followpod" 180; then
-                lane_check 'subtasks: the follow-up is on the same commit although the origin moved on' \
-                    "$(st_json "$(st_exec "$st_followpod" cat /task/.lane-st-report)" head)" "$st_head"
+                st_follow_head="$(st_json "$(st_exec "$st_followpod" cat /task/.lane-st-report)" head)"
+                if st_is_sha "$st_follow_head"; then
+                    lane_check 'subtasks: the follow-up is on the same commit although the origin moved on' "$st_follow_head" "$st_head"
+                else
+                    bad 'subtasks: the follow-up is on the same commit although the origin moved on' "its head: '$st_follow_head'"
+                fi
                 st_exec "$st_followpod" touch /task/.lane-st-go >/dev/null
             else
                 bad 'subtasks: the follow-up pod reaches its barrier' "pod: '$st_followpod'"

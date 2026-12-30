@@ -37,10 +37,15 @@ case "$*" in
     subtask_repo="$(stub_word factory-stub-subtask-repo "$*")"
     cd /task || exit 1
     echo v1 >/task/note.txt
+    # The subtask's own prompt: a subtask that names a repository works in its read-only checkout, so its reader must look there.
+    subtask_prompt='look at the files factory-stub-subtask-reader factory-stub-patient'
+    if [ -n "$subtask_repo" ]; then subtask_prompt="$subtask_prompt factory-stub-subtask-checkout"; fi
     node /usr/local/bin/model-relay.cjs &
     subtask_relay=$!
-    FACTORY_CONTROL_SOCKET="$FACTORY_CTL_OUT/control.sock" node /usr/local/bin/lane-subtask-probe.cjs coordinator \
-        "${subtask_executor:--}" "${subtask_repo:--}" 'look at the files factory-stub-subtask-reader factory-stub-patient'
+    # The probe's call repeats within a bound while the relay comes up. The hold outlasts the lane's longest check, the loss
+    # of a subtask's pod and its replacement included: 900 s, as `factory-stub-patient` holds a wait.
+    LANE_ST_HOLD_S=900 FACTORY_CONTROL_SOCKET="$FACTORY_CTL_OUT/control.sock" node /usr/local/bin/lane-subtask-probe.cjs coordinator \
+        "${subtask_executor:--}" "${subtask_repo:--}" "$subtask_prompt"
     kill "$subtask_relay" 2>/dev/null
     wait "$subtask_relay" 2>/dev/null || true
     ;;
@@ -52,7 +57,7 @@ case "$*" in
 *factory-stub-subtask-reader*)
     subtask_dir=/source
     case "$*" in *factory-stub-subtask-checkout*) subtask_dir="$WORKDIR" ;; esac
-    node /usr/local/bin/lane-subtask-probe.cjs reader "$subtask_dir"
+    LANE_ST_HOLD_S=900 node /usr/local/bin/lane-subtask-probe.cjs reader "$subtask_dir"
     ;;
 esac
 # `factory-stub-opencode-gateway`: an OpenCode agent's model call, through the real relay. The relay is the runner module the

@@ -29,8 +29,14 @@ st_post_id() { # st_post_id <path> <json> <key> -> that field of a 2xx answer, e
     answer="$(api POST "$1" "$2")"
     case "$(status "$answer")" in 2??) field "$(body "$answer")" "$3" ;; *) printf 'status: %.300s' "$answer" ;; esac
 }
-st_steps() { # st_steps <bash command> -> the scripted model's --steps: one Bash call
-    node -e 'process.stdout.write(JSON.stringify([{ tool: "Bash", input: { command: process.argv[1], timeout: 290000, description: "lane" } }]))' "$1"
+st_steps() { # st_steps <bash command>... -> the scripted model's --steps: one Bash call each
+    node -e 'process.stdout.write(JSON.stringify(process.argv.slice(1).map((command) => ({ tool: "Bash", input: { command, timeout: 590000, description: "lane" } }))))' "$@"
+}
+st_steps_resumed() { # st_steps_resumed <bash command> -> one Bash call, a step that ends the turn, then the same call again
+    # A scripted endpoint hands out its steps by request count. The run's second request names a tool the CLI does not offer,
+    # which ends the turn; a follow-up is the third request and runs the call again, so the probe runs once per run.
+    node -e 'const call = { tool: "Bash", input: { command: process.argv[1], timeout: 590000, description: "lane" } };
+        process.stdout.write(JSON.stringify([call, { tool: "LaneEndTurn", input: {} }, call]))' "$1"
 }
 st_model() { # st_model <label> <steps> -> the scripted model on $LANE_HOST; sets st_fake_pid and st_fake_port
     node scripts/fake-model-endpoint.mjs --steps "$2" >"$work/fake-st-$1.port" &
@@ -66,20 +72,35 @@ st_advance() { # st_advance <subject> -> the sha of a new commit on the origin's
         git -C /tmp/st rev-parse HEAD' "/origins/$ST_ORIGIN" "$1" 2>/dev/null
 }
 st_probe_b64="$(base64 <scripts/lane-subtask-probe.cjs | tr -d '\n')"
-st_probe() { # st_probe <args...> -> the Bash text that puts the probe in the container and runs it with those arguments
-    printf 'echo %s | base64 -d >/tmp/lane-st-probe.cjs && node /tmp/lane-st-probe.cjs %s' "$st_probe_b64" "$*"
+st_probe() { # st_probe <args...> -> the Bash text that puts the probe in the container and runs it with those arguments, each whole
+    # The hold outlasts every wait of this phase (the Bash tool ends a call at 590 s, so no more is possible): a run that ends before the lane is done takes its subtask with it.
+    local quoted='' arg
+    for arg in "$@"; do quoted="$quoted $(printf '%q' "$arg")"; done
+    printf 'echo %s | base64 -d >/tmp/lane-st-probe.cjs && LANE_ST_HOLD_S=580 node /tmp/lane-st-probe.cjs%s' "$st_probe_b64" "$quoted"
 }
-st_refused() { # st_refused <name> <report> <key> -> ok when the operation failed (any error code), not when it worked or was never reported
-    local got
-    got="$(st_json "$2" "$3")"
-    case "$got" in ok | unread | undefined | '') bad "$1" "$3 answered '$got' in: ${2:0:300}" ;; *) ok "$1" ;; esac
+st_is_sha() { # st_is_sha <value> -> success for 40 hex digits: a commit that was read, never "none", empty or "unread"
+    case "$1" in *[!0-9a-f]* | '') return 1 ;; esac
+    [ "${#1}" -eq 40 ]
+}
+st_quiet() { # st_quiet <root job id> -> stops what the thread still runs or queues (a wake after a settled subtask), then waits for none
+    local ids id until=$(($(date +%s) + 60))
+    while [ "$(date +%s)" -lt "$until" ]; do
+        ids="$(compose exec -T postgres psql -U factory -d "$DB" -Atc "select id from job where root_job_id = '$1' and status in ('queued', 'running')" 2>/dev/null)" || return 1
+        [ -z "$ids" ] && return 0
+        for id in $ids; do api POST "/api/jobs/$id/stop" '{}' >/dev/null; done
+        sleep 2
+    done
+    return 1
+}
+st_refused() { # st_refused <name> <report> <key> -> ok only when the file system said it is read-only: another code (EACCES) is another mount
+    lane_check "$1" "$(st_json "$2" "$3")" EROFS
 }
 
 if ! docker image inspect "$ST_IMAGE" >/dev/null 2>&1; then
     bad 'subtasks: the run starts' "the $ST_IMAGE image is missing — run make runners, or name one in LANE_CLAUDE_IMAGE"
 else
     env RUNNER_SKIP_PERMISSIONS=1 JOB_BOARD_URL="$BASE" CLAUDE_EXECUTOR_IMAGE="$ST_IMAGE" OPENCODE_EXECUTOR_IMAGE="$ST_IMAGE" \
-        RUNNER_SERVICES=0 REPO_CLONE_BASE="$CLONE_BASE" RUNNER_NETWORK="$NETWORK" DRIVER_POLL_MS=500 DRIVER_CONCURRENCY=2 \
+        RUNNER_SERVICES=0 REPO_CLONE_BASE="$CLONE_BASE" RUNNER_NETWORK="$NETWORK" DRIVER_POLL_MS=500 DRIVER_CONCURRENCY=4 \
         DRIVER_LEASE_SECONDS=60 GATE_LISTEN_HOST="$LANE_HOST" GATEWAY_URL="http://host.docker.internal:$GATEWAY_PORT" \
         node driver/dist/index.js >>"$work/driver.log" 2>&1 &
     driver_pid=$!
@@ -108,6 +129,7 @@ else
             lane_await_file 240 /task/.lane-st-report && ok 'subtasks: the subtask reaches its barrier' ||
                 bad 'subtasks: the subtask reaches its barrier' "$(body "$(api GET "/api/jobs/$st_sub1")" | cut -c1-300)"
             st_report="$(st_cat /task/.lane-st-report)"
+            lane_check 'subtasks: its reader looked at /source' "$(st_json "$st_report" dir)" /source
             lane_check 'subtasks: it reads the file its coordinator just wrote' "$(st_json "$st_report" read1)" v1
             lane_check 'subtasks: a write in its scratch succeeds (control)' "$(st_json "$st_report" scratch)" ok
             lane_check 'subtasks: a copy of the file in its scratch can be changed (control)' "$(st_json "$st_report" copy)" ok
@@ -133,12 +155,15 @@ else
         lane_use "$st_job1"
         lane_touch /task/.lane-st-go-coord
         expect_contains 'subtasks: the coordinator settles' "$(await_settled "$st_job1" 240)" succeeded
+        # Until the board stops waking a coordinator for a settled subtask, the coordinator's thread starts a run of its own.
+        # Its endpoint goes next: that run must not be left holding a slot of the driver.
+        st_quiet "$st_job1" && ok 'subtasks: the coordinator thread is quiet' || bad 'subtasks: the coordinator thread is quiet' 'a run of it is still queued or running'
     fi
     lane_endpoint_stop "$st_reader1_pid"
     lane_endpoint_stop "$st_coord1_pid"
 
     # --- A coordinator that names a repository: a read-only checkout ---------------------------------
-    st_model reader2 "$(st_steps "$(st_probe reader "$ST_REPO_DIR")")"
+    st_model reader2 "$(st_steps_resumed "$(st_probe reader "$ST_REPO_DIR")")"
     st_reader2_pid="$st_fake_pid"
     st_executor "st-reader2-$ST_TAG" "$st_fake_port" >/dev/null
     st_model coord2 "$(st_steps "echo v1 >/task/note.txt; $(st_probe coordinator "st-reader2-$ST_TAG" "$SMOKE_REPO" 'check the checkout and report')")"
@@ -160,7 +185,10 @@ else
                 bad 'subtasks: the subtask on a repository reaches its barrier' "$(body "$(api GET "/api/jobs/$st_sub2")" | cut -c1-300)"
             st_report="$(st_cat /task/.lane-st-report)"
             st_head="$(st_json "$st_report" head)"
-            case "$st_head" in ????????????????????????????????????????) ok 'subtasks: its working directory is a checkout at a commit' ;; *) bad 'subtasks: its working directory is a checkout at a commit' "head '$st_head'" ;; esac
+            st_host="$(st_json "$st_report" host)"
+            lane_check 'subtasks: its reader looked at the checkout, not at /source' "$(st_json "$st_report" dir | cut -c1-18)" /factory/checkout/
+            st_is_sha "$st_head" && ok 'subtasks: its working directory is a checkout at a commit' ||
+                bad 'subtasks: its working directory is a checkout at a commit' "head '$st_head'"
             lane_check 'subtasks: a write in its scratch succeeds (control)' "$(st_json "$st_report" scratch)" ok
             lane_check 'subtasks: a copy of a checkout file in its scratch can be changed (control)' "$(st_json "$st_report" copy)" ok
             st_refused 'subtasks: a new file in the checkout is refused' "$st_report" write
@@ -172,18 +200,40 @@ else
             lane_touch /task/.lane-st-go
             expect_contains 'subtasks: the subtask on a repository settles' "$(await_settled "$st_sub2" 240)" succeeded
 
-            # The origin moves on; a person's follow-up is on the commit the thread was pinned to.
-            st_pinned="$(compose exec -T postgres psql -U factory -d "$DB" -Atc "select start_revision from job where id = '$st_sub2'" 2>/dev/null)"
-            lane_check 'subtasks: the thread is pinned to the commit its checkout stood at' "$st_pinned" "$st_head"
+            # The origin moves on; a person's follow-up runs the probe again, and its checkout is on the commit of the first run.
             st_tip="$(st_advance 'the tip has moved on')"
-            [ -n "$st_tip" ] && [ "$st_tip" != "$st_head" ] && ok 'subtasks: the origin moved on (control)' ||
+            st_is_sha "$st_tip" && [ "$st_tip" != "$st_head" ] && ok 'subtasks: the origin moved on (control)' ||
                 bad 'subtasks: the origin moved on (control)' "pinned '$st_head' tip '$st_tip'"
             st_follow="$(st_post_id "/api/jobs/$st_sub2/follow-up" '{"command":"look again"}' id)"
             if lane_is_uuid "$st_follow"; then
                 printf '%s\n' "$st_follow" >>"$work/created-jobs"
+                # The first run's report is still on the volume until the follow-up's reader removes it: wait for one from another container.
+                st_again=""
+                for _ in $(seq 1 240); do
+                    st_again="$(st_cat /task/.lane-st-report)"
+                    case "$(st_json "$st_again" host)" in unread | undefined | '' | "$st_host") ;; *) break ;; esac
+                    st_again=""
+                    sleep 1
+                done
+                if [ -z "$st_again" ]; then
+                    bad 'subtasks: the follow-up runs the probe again' "no report from another container: $(body "$(api GET "/api/jobs/$st_follow")" | cut -c1-300)"
+                else
+                    ok 'subtasks: the follow-up runs the probe again'
+                    if st_is_sha "$(st_json "$st_again" head)"; then
+                        lane_check 'subtasks: the follow-up is on the same commit although the origin moved on' "$(st_json "$st_again" head)" "$st_head"
+                    else
+                        bad 'subtasks: the follow-up is on the same commit although the origin moved on' "its head: '$(st_json "$st_again" head)'"
+                    fi
+                    lane_check 'subtasks: the follow-up still refuses a write in the checkout' "$(st_json "$st_again" write)" EROFS
+                    lane_touch /task/.lane-st-go
+                fi
                 expect_contains 'subtasks: the follow-up settles' "$(await_settled "$st_follow" 240)" succeeded
-                lane_check 'subtasks: the thread is still pinned to the same commit' \
-                    "$(compose exec -T postgres psql -U factory -d "$DB" -Atc "select start_revision from job where id = '$st_sub2'" 2>/dev/null)" "$st_head"
+                st_pinned="$(compose exec -T postgres psql -U factory -d "$DB" -Atc "select start_revision from job where id = '$st_sub2'" 2>/dev/null)"
+                if st_is_sha "$st_pinned"; then
+                    lane_check 'subtasks: the thread is pinned to the commit its checkout stood at' "$st_pinned" "$st_head"
+                else
+                    bad 'subtasks: the thread is pinned to the commit its checkout stood at' "recorded '$st_pinned'"
+                fi
             else
                 bad 'subtasks: a person follows the subtask up' "$st_follow"
             fi
@@ -191,6 +241,8 @@ else
         lane_use "$st_job2"
         lane_touch /task/.lane-st-go-coord
         expect_contains 'subtasks: the coordinator that named a repository settles' "$(await_settled "$st_job2" 240)" succeeded
+        st_quiet "$st_job2" && ok 'subtasks: the coordinator thread that named a repository is quiet' ||
+            bad 'subtasks: the coordinator thread that named a repository is quiet' 'a run of it is still queued or running'
     fi
     lane_endpoint_stop "$st_reader2_pid"
     lane_endpoint_stop "$st_coord2_pid"

@@ -1,4 +1,6 @@
 import { spawnSync } from 'node:child_process';
+import { createRequire } from 'node:module';
+import { createServer } from 'node:http';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -132,5 +134,101 @@ describe('the lane phase files', () => {
         for (const file of files('jobs')) {
             expect(read(`scripts/lanes/jobs/${file}.sh`), file).not.toMatch(/\bPORT \+ \d/);
         }
+    });
+});
+
+/*
+ * The subtask phases (scripts/lanes/{jobs,k8s}/subtasks.sh) run only on a docker daemon and a cluster, so what can be
+ * decided on paper is pinned here: the probe's call survives a relay that is not up yet, the docker lane hands the probe
+ * its arguments whole, and neither lane takes any error for a refusal or compares two commits it never read.
+ */
+describe('the subtask lane phases', () => {
+    const probe = createRequire(import.meta.url)(join(ROOT, 'scripts/lane-subtask-probe.cjs')) as {
+        startSubtask: (
+            executor: string,
+            repo: string,
+            command: string,
+            options: { url: string; deadlineMs: number; retryMs: number }
+        ) => Promise<{ status: number; id: string; error: string }>;
+    };
+    const ID = '99999999-9999-4999-8999-999999999999';
+
+    it('the probe repeats a call a relay that is not up yet failed, with one idempotency key, and reads the id', async () => {
+        const keys: string[] = [];
+        let calls = 0;
+        const server = createServer((request, reply) => {
+            const chunks: Buffer[] = [];
+            request.on('data', (chunk: Buffer) => chunks.push(chunk));
+            request.on('end', () => {
+                calls += 1;
+                keys.push(JSON.parse(Buffer.concat(chunks).toString()).params.arguments.idempotencyKey);
+                if (calls < 3) return void reply.writeHead(503).end('{}');
+                reply.writeHead(200, { 'content-type': 'application/json' });
+                reply.end(JSON.stringify({ jsonrpc: '2.0', id: 1, result: { structuredContent: { id: ID } } }));
+            });
+        });
+        await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+        const { port } = server.address() as { port: number };
+        try {
+            const answer = await probe.startSubtask('-', '-', 'look', {
+                url: `http://127.0.0.1:${port}/bellows/mcp`,
+                deadlineMs: 10_000,
+                retryMs: 10,
+            });
+            expect(answer).toMatchObject({ status: 200, id: ID });
+            expect(calls).toBe(3);
+            expect(new Set(keys).size).toBe(1);
+        } finally {
+            server.close();
+        }
+    });
+
+    it('the probe gives up within its bound when nothing ever listens, and reports no id', async () => {
+        const started = Date.now();
+        const answer = await probe.startSubtask('-', '-', 'look', {
+            url: 'http://127.0.0.1:1/bellows/mcp',
+            deadlineMs: 300,
+            retryMs: 20,
+        });
+        expect(answer.id).toBe('');
+        expect(answer.error).toContain('unreachable');
+        expect(Date.now() - started).toBeLessThan(5_000);
+    });
+
+    it('the docker lane hands the probe each argument whole, a command with spaces included', () => {
+        const lane = read('scripts/lanes/jobs/subtasks.sh');
+        const text = /^st_probe\(\) \{.*?^\}/ms.exec(lane)?.[0] ?? '';
+        expect(text).not.toBe('');
+        const run = spawnSync(
+            'bash',
+            [
+                '-c',
+                `st_probe_b64=QUJD; ${text}\nline="$(st_probe coordinator exec - 'read the files and report')"; echo "$line"`,
+            ],
+            { encoding: 'utf8' }
+        );
+        const rest = run.stdout.split('node /tmp/lane-st-probe.cjs ')[1] ?? '';
+        const args = spawnSync('bash', ['-c', `printf '%s\\n' ${rest}`], { encoding: 'utf8' })
+            .stdout.trim()
+            .split('\n');
+        expect(args).toEqual(['coordinator', 'exec', '-', 'read the files and report']);
+    });
+
+    it.each(['scripts/lanes/jobs/subtasks.sh', 'scripts/lanes/k8s/subtasks.sh'])(
+        '%s takes only EROFS for a refusal and compares commits only once both are 40 hex digits',
+        (script) => {
+            const lane = read(script);
+            expect(lane).toContain('EROFS');
+            expect(lane).not.toMatch(/\*\) ok "\$1" ;;/);
+            expect(lane).toContain('st_is_sha');
+            expect(lane).toContain('LANE_ST_HOLD_S');
+        }
+    );
+
+    it('the kind stub gives a subtask that names a repository the checkout marker, so its reader looks at the checkout', () => {
+        const stub = read('scripts/k8s-stub.sh');
+        const coordinator = /\*factory-stub-subtask-coordinator\*\).*?;;/s.exec(stub)?.[0] ?? '';
+        expect(coordinator).toContain('factory-stub-subtask-checkout');
+        expect(coordinator).toContain('LANE_ST_HOLD_S');
     });
 });

@@ -13,12 +13,18 @@
 // Each denial is paired with a control that succeeds (the scratch write, the read), so a refusal is never an unreachable
 // board or an absent mount. Always exits 0: the lane judges the reports, never this script.
 const { execFileSync } = require('node:child_process');
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
 const RELAY = process.env.LANE_BELLOWS_URL || 'http://127.0.0.1:18788/bellows/mcp';
-const HOLD_S = 280;
+// How long a run holds for the lane's release. It must outlast the whole check that holds it, the loss of a pod and its
+// replacement included, or the subtask is stopped with its asker: the lanes set LANE_ST_HOLD_S (900 s), this default is for
+// a probe run by hand.
+const HOLD_S = Number(process.env.LANE_ST_HOLD_S) || 280;
+const CALL_DEADLINE_MS = 120_000;
+const RETRY_MS = 1000;
 const SCRATCH = '/task';
 const REPORT = `${SCRATCH}/.lane-st-report`;
 const REPORT_AGAIN = `${SCRATCH}/.lane-st-report2`;
@@ -42,24 +48,48 @@ const tried = (operation) => {
     }
 };
 
-async function startSubtask(executor, repo, command) {
-    const args = { command, ...(executor === '-' ? {} : { executor, executorScope: 'org' }), ...(repo === '-' ? {} : { repo }) };
-    const body = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'start_subtask', arguments: args } };
+/** One call of the tool. `retry` is true for what a relay that is not up yet, or a board that is busy, looks like. */
+async function callOnce(url, body) {
     try {
-        const response = await fetch(RELAY, {
+        const response = await fetch(url, {
             method: 'POST',
             headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
             body: JSON.stringify(body),
             signal: AbortSignal.timeout(30_000),
         });
         const text = await response.text();
-        const data = text.includes('\ndata:') || text.startsWith('data:') ? text.split('\n').filter((l) => l.startsWith('data:')).pop().slice(5) : text;
+        if (response.status === 0 || response.status === 502 || response.status === 503) return { retry: true, status: response.status };
+        const lines = text.split('\n').filter((l) => l.startsWith('data:'));
+        const data = lines.length > 0 ? lines[lines.length - 1].slice(5) : text;
         const result = JSON.parse(data).result ?? {};
         const id = result.structuredContent?.id ?? UUID.exec(JSON.stringify(result))?.[0] ?? '';
         return { status: response.status, id, error: result.isError === true ? JSON.stringify(result).slice(0, 200) : '' };
     } catch (e) {
-        return { status: 0, id: '', error: `unreachable: ${String(e && e.message).slice(0, 160)}` };
+        return { retry: true, status: 0, error: `unreachable: ${String(e && e.message).slice(0, 160)}` };
     }
+}
+
+/**
+ * Starts the subtask. The relay is a process the stub starts in the background, so the first calls may find nothing
+ * listening: the call is repeated within a bound, always with one idempotency key, so a call whose answer was lost starts
+ * one subtask and the repeat reads it.
+ */
+async function startSubtask(executor, repo, command, { url = RELAY, deadlineMs = CALL_DEADLINE_MS, retryMs = RETRY_MS } = {}) {
+    const args = {
+        command,
+        idempotencyKey: `lane-st-${crypto.randomUUID()}`,
+        ...(executor === '-' ? {} : { executor, executorScope: 'org' }),
+        ...(repo === '-' ? {} : { repo }),
+    };
+    const body = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'start_subtask', arguments: args } };
+    const until = Date.now() + deadlineMs;
+    let last;
+    for (;;) {
+        last = await callOnce(url, body);
+        if (!last.retry || Date.now() >= until) break;
+        await sleep(retryMs);
+    }
+    return { status: last.status, id: last.id ?? '', error: last.error ?? '' };
 }
 
 /** The file to read in a directory: note.txt when it is there, else the first regular file that is not git's. */
@@ -114,17 +144,21 @@ async function reader(dir) {
     return report;
 }
 
-(async () => {
-    const [role, ...rest] = process.argv.slice(2);
-    if (role === 'coordinator') {
-        const [executor, repo, command] = rest;
-        const started = await startSubtask(executor, repo, command);
-        fs.writeFileSync(SUBTASK_ID, `${started.id}\n`);
-        console.log(`subtask probe: ${JSON.stringify(started)}`);
-        await holdUntil(GO_COORDINATOR);
-    } else if (role === 'reader') {
-        console.log(`subtask probe: ${JSON.stringify(await reader(rest[0]))}`);
-    } else {
-        console.log(`subtask probe: ${JSON.stringify({ error: 'unknown role' })}`);
-    }
-})().catch((e) => console.log(`subtask probe: ${JSON.stringify({ error: String(e && e.message).slice(0, 160) })}`));
+module.exports = { startSubtask };
+
+if (require.main === module) {
+    (async () => {
+        const [role, ...rest] = process.argv.slice(2);
+        if (role === 'coordinator') {
+            const [executor, repo, command] = rest;
+            const started = await startSubtask(executor, repo, command);
+            fs.writeFileSync(SUBTASK_ID, `${started.id}\n`);
+            console.log(`subtask probe: ${JSON.stringify(started)}`);
+            await holdUntil(GO_COORDINATOR);
+        } else if (role === 'reader') {
+            console.log(`subtask probe: ${JSON.stringify(await reader(rest[0]))}`);
+        } else {
+            console.log(`subtask probe: ${JSON.stringify({ error: 'unknown role' })}`);
+        }
+    })().catch((e) => console.log(`subtask probe: ${JSON.stringify({ error: String(e && e.message).slice(0, 160) })}`));
+}
