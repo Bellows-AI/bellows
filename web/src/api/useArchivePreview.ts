@@ -24,17 +24,18 @@ const isPreview = (body: unknown): body is ArchivePreview => {
 export function useArchivePreview(taskId: string | null, open: boolean): ArchivePreviewState {
     const [state, setState] = useState<ArchivePreviewState>('loading');
     useEffect(() => {
-        if (!open || taskId === null) return undefined;
-        setState('loading');
         const own = new AbortController();
-        void request<ArchivePreview>(`/api/jobs/${taskId}/archive-preview`, {
-            signal: own.signal,
-            guard: isPreview,
-            verb: 'Could not count the tasks below',
-        }).then((result) => {
-            if (own.signal.aborted) return;
-            setState(result.ok ? { below: result.value.below, running: result.value.running } : 'unknown');
-        });
+        if (open && taskId !== null) {
+            setState('loading');
+            void request<ArchivePreview>(`/api/jobs/${taskId}/archive-preview`, {
+                signal: own.signal,
+                guard: isPreview,
+                verb: 'Could not count the tasks below',
+            }).then((result) => {
+                if (own.signal.aborted) return;
+                setState(result.ok ? { below: result.value.below, running: result.value.running } : 'unknown');
+            });
+        }
         return () => own.abort();
     }, [taskId, open]);
     return state;
