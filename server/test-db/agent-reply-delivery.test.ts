@@ -614,6 +614,31 @@ describe.skipIf(!enabled)('orchestration wakes — database', () => {
         expect(await wakeRows(p)).toMatchObject([{ state: 'delivered', reason: null }]);
     });
 
+    it('a child started after the stop wakes the coordinator once it has stopped', async () => {
+        const p = await runningCoordinator();
+        const child = await create(p);
+        await stopWithCascade(p);
+        // A person follows up on the stopped child: a run the stop does not cover, ended while the coordinator still
+        // has its stop request.
+        const again = await jobs.createFollowUp(child, 'carry on', USER.id);
+        if (typeof again === 'string') throw new Error(again);
+        await settle(again.id, 'succeeded');
+
+        // The stop's own wake is dropped; the later one waits for the coordinator to end.
+        expect(await wakes.deliver(25)).toEqual({ delivered: 0, waiting: 1, dropped: 0 });
+        expect(await wakeRows(p)).toMatchObject([
+            { state: 'dropped', reason: 'task_stopped' },
+            { state: 'pending', reason: null },
+        ]);
+        expect(await followUpsOf(p)).toHaveLength(0);
+
+        const lease = (await sql<{ lease_token: string }[]>`select lease_token from job where id = ${p}`)[0]!;
+        await jobs.suspend(p, lease.lease_token);
+        expect(await wakes.deliver(25)).toEqual({ delivered: 1, waiting: 0, dropped: 0 });
+        expect(await followUpsOf(p)).toHaveLength(1);
+        expect(await wakes.deliver(25)).toEqual({ delivered: 0, waiting: 0, dropped: 0 });
+    });
+
     it('stopping only a child still wakes its coordinator', async () => {
         const { p, c } = await parentAndChild();
         await stopWithCascade(c);

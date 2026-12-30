@@ -1,3 +1,4 @@
+import { ORCHESTRATION_ANCESTOR_LIMIT } from '@factory-ai/core/contract';
 import { setTimeout } from 'node:timers/promises';
 import type { Sql, TransactionSql } from 'postgres';
 import { coveredRun, isCovered } from './task-stop-fence.js';
@@ -47,9 +48,6 @@ export async function holdCallerClaim(tx: TransactionSql, orgId: string, claim: 
     await refuseCovered(tx, orgId, claim.jobId);
 }
 
-/** Longest chain of parent links walked; a longer one is not confirmed, never "no stop above". */
-const ANCESTOR_LIMIT = 32;
-
 /** The roots above the run's thread, nearest first, each held `for share nowait`. A missing link is not confirmed. */
 export async function holdRootsAbove(tx: TransactionSql, orgId: string, runId: string): Promise<string[]> {
     // The caller's own root is read, not held: a settle of another run of the thread takes it for a moment.
@@ -65,7 +63,7 @@ export async function holdRootsAbove(tx: TransactionSql, orgId: string, runId: s
     let link = own.link;
     for (let walked = 0; link !== null; walked += 1) {
         // Only null ends the walk: a link that is not a string, or a chain too long, is not confirmed.
-        if (typeof link !== 'string' || walked === ANCESTOR_LIMIT) throw new CallerClaimError(true);
+        if (typeof link !== 'string' || walked === ORCHESTRATION_ANCESTOR_LIMIT) throw new CallerClaimError(true);
         above.push(link);
         let rows: { orchestrator_root_job_id: string | null }[];
         try {
@@ -91,15 +89,30 @@ export async function holdRootsAbove(tx: TransactionSql, orgId: string, runId: s
  * follow-up, or a write by a caller that is not covered itself, starts something new.
  */
 export async function derivedFromStopped(tx: TransactionSql, orgId: string, runId: string): Promise<boolean> {
+    return (await derivedState(tx, orgId, runId)) !== 'free';
+}
+
+/**
+ * `derivedFromStopped`, told apart: `covered` (a stop above covers the run: nothing derived from it may start, ever)
+ * and `asked` (the run itself carries a stop request and has not ended: a derived run waits for it to end, it is not
+ * covered by anything). A wake keeps waiting on `asked` and is dropped on `covered`; every other caller refuses both.
+ */
+export async function derivedState(
+    tx: TransactionSql,
+    orgId: string,
+    runId: string
+): Promise<'covered' | 'asked' | 'free'> {
     await holdRootsAbove(tx, orgId, runId);
-    const rows = await tx<{ barred: boolean }[]>`
-        select (${coveredRun(tx, 'c')} or c.cancel_requested_at is not null) as barred
+    const rows = await tx<{ covered: boolean; asked: boolean }[]>`
+        select ${coveredRun(tx, 'c')} as covered, c.cancel_requested_at is not null as asked
         from job c where c.org_id = ${orgId} and c.id = ${runId}
     `.catch((e: unknown) => {
         throw new CallerClaimError(true, e);
     });
-    if (typeof rows[0]?.barred !== 'boolean') throw new CallerClaimError(true);
-    return rows[0].barred;
+    const row = rows[0];
+    if (typeof row?.covered !== 'boolean' || typeof row.asked !== 'boolean') throw new CallerClaimError(true);
+    if (row.covered) return 'covered';
+    return row.asked ? 'asked' : 'free';
 }
 
 async function refuseCovered(tx: TransactionSql, orgId: string, runId: string): Promise<void> {

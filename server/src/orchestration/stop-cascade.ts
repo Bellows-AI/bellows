@@ -19,6 +19,8 @@ export interface StopCascadeStore {
 export const FENCES_PER_PASS = 25;
 export const RUNS_PER_PAGE = 50;
 export const PAGES_PER_FENCE = 20;
+/** The time one pass of the loop spends on stop fences; what is left stays open for the next pass. */
+export const STOP_PASS_BUDGET_MS = 10_000;
 const CANCELLED_REASON = 'task stopped';
 
 interface Fence {
@@ -34,6 +36,8 @@ export function createStopCascadeStore({
     ready,
     stopBelow,
     fencesPerPass = FENCES_PER_PASS,
+    passBudgetMs = STOP_PASS_BUDGET_MS,
+    now = Date.now,
 }: {
     sql: Sql;
     orgId: string;
@@ -42,6 +46,10 @@ export function createStopCascadeStore({
     stopBelow: (id: string, stoppedBy: string | null) => Promise<unknown>;
     /** Fences worked per pass; the default is `FENCES_PER_PASS`. */
     fencesPerPass?: number;
+    /** The time one `run()` works before it leaves the rest for the next pass; the default is `STOP_PASS_BUDGET_MS`. */
+    passBudgetMs?: number;
+    /** The clock the budget reads. */
+    now?: () => number;
 }): StopCascadeStore {
     const log = logger('orchestration');
 
@@ -84,13 +92,14 @@ export function createStopCascadeStore({
     `;
 
     /** Stops the runs the fence covers, a page at a time; the ids whose stop failed. */
-    async function stopRuns(fence: Fence): Promise<{ stopped: number; failed: string[] }> {
+    async function stopRuns(fence: Fence, expired: () => boolean): Promise<{ stopped: number; failed: string[] }> {
         let stopped = 0;
         const failed: string[] = [];
-        for (let page = 0; page < PAGES_PER_FENCE; page += 1) {
+        for (let page = 0; page < PAGES_PER_FENCE && !expired(); page += 1) {
             const runs = await left(fence, failed, RUNS_PER_PAGE);
             if (runs.length === 0) break;
             for (const { id } of runs) {
+                if (expired()) break;
                 try {
                     await stopBelow(id, fence.stopped_by);
                     stopped += 1;
@@ -144,18 +153,23 @@ export function createStopCascadeStore({
         return closed.length > 0;
     }
 
-    async function work(fence: Fence): Promise<{ stopped: number; closed: boolean }> {
-        const { stopped, failed } = await stopRuns(fence);
+    async function work(fence: Fence, expired: () => boolean): Promise<{ stopped: number; closed: boolean }> {
+        const { stopped, failed } = await stopRuns(fence, expired);
         const cancelled = await cancelOpenWaits(fence);
         return { stopped, closed: failed.length === 0 && cancelled && (await close(fence)) };
     }
 
     /** Works each fence of the list, one failing never holding back the others. */
-    async function workAll(fences: readonly Fence[]) {
+    async function workAll(fences: readonly Fence[], expired: () => boolean = () => false) {
         const tally = { stopped: 0, closed: 0, open: 0 };
         for (const fence of fences) {
+            if (expired()) {
+                // The budget is spent: the fence stays open, and the order by last try keeps the next pass fair.
+                tally.open += 1;
+                continue;
+            }
             try {
-                const done = await work(fence);
+                const done = await work(fence, expired);
                 tally.stopped += done.stopped;
                 if (done.closed) tally.closed += 1;
                 else tally.open += 1;
@@ -184,7 +198,8 @@ export function createStopCascadeStore({
                 )
                 returning root_job_id, stopped_at, stopped_by, revision::text as revision
             `;
-            return workAll(fences);
+            const deadline = now() + passBudgetMs;
+            return workAll(fences, () => now() >= deadline);
         },
 
         async runFor(runId) {
