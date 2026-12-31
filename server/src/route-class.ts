@@ -123,6 +123,7 @@ export const ROUTE_CLASSES: readonly (readonly [
     ['GET', '/api/jobs/:id/artifacts', 'read', MEMBER_ROLE],
     ['GET', '/api/jobs/:id/artifacts/read', 'read', MEMBER_ROLE],
     ['GET', '/api/jobs/:id/thread', 'read', MEMBER_ROLE],
+    ['GET', '/api/jobs/:id/tree', 'read', MEMBER_ROLE],
     ['GET', '/api/jobs/:id/tree-budget', 'read', MEMBER_ROLE],
     ['GET', '/api/replays', 'read', MEMBER_ROLE],
     ['GET', '/api/replays/:id', 'read', MEMBER_ROLE],

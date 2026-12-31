@@ -1,6 +1,6 @@
 import { CLAUDE_CODE } from '@factory-ai/core/contract';
 import { type APIResponse, expect, type Locator, type Page } from '@playwright/test';
-import { queuedThread } from './fixtures/threads.js';
+import { loneTreeOf, queuedThread } from './fixtures/threads.js';
 
 /** The one executor the composer specs start tasks with. No driver runs here, so nothing resolves it. */
 export const E2E_EXECUTOR = {
@@ -81,6 +81,10 @@ export async function stubLaunch(page: Page): Promise<void> {
     );
     const launched = queuedThread.map((job) => ({ ...job, id: E2E_LAUNCHED_ID, rootJobId: E2E_LAUNCHED_ID }));
     await page.route(`**/api/jobs/${E2E_LAUNCHED_ID}/thread*`, (route) => route.fulfill({ json: { jobs: launched } }));
+    // The page also reads the tasks below the launched one, which the board does not hold either.
+    await page.route(`**/api/jobs/${E2E_LAUNCHED_ID}/tree`, (route) =>
+        route.fulfill({ json: loneTreeOf(E2E_LAUNCHED_ID) })
+    );
 }
 
 /** Serves `/api/repos` with exactly these repositories as the board's tracked list. */

@@ -451,12 +451,18 @@
 │       │   └── /chunk (POST)
 │       │       • (onRequest) ["anonymous()"]
 │       │       • (onSend) ["anonymous()"]
-│       ├── /tree-budget (GET)
+│       ├── /tree (GET)
 │       │   • (onRequest) ["anonymous()"]
 │       │   • (onSend) ["anonymous()"]
-│       │   /tree-budget (HEAD)
+│       │   /tree (HEAD)
 │       │   • (onRequest) ["anonymous()"]
 │       │   • (onSend) ["anonymous()","headRouteOnSendHandler()"]
+│       │   └── -budget (GET)
+│       │       • (onRequest) ["anonymous()"]
+│       │       • (onSend) ["anonymous()"]
+│       │       -budget (HEAD)
+│       │       • (onRequest) ["anonymous()"]
+│       │       • (onSend) ["anonymous()","headRouteOnSendHandler()"]
 │       ├── /thread (GET)
 │       │   • (onRequest) ["anonymous()"]
 │       │   • (onSend) ["anonymous()"]

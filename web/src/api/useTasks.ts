@@ -52,6 +52,8 @@ export interface TaskSummary {
     activityAt: string;
     /** Whether any run of the thread holds a question a member can still answer. */
     needsAnswer: boolean;
+    /** Whether the thread has a pending wait for other tasks (210); absent, as from an older board, is false. */
+    waitsForTasks?: boolean;
 }
 
 export interface TaskNavigation {

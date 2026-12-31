@@ -9,6 +9,7 @@ import { exists, userRef } from './job-store-rows.js';
 import type { JobStoreContext } from './job-store-context.js';
 import type { UserRef } from '@factory-ai/core/contract';
 import { onTarget, type TaskClaim } from './caller-claim.js';
+import { subtreeRoots } from './job-store-orchestration.js';
 
 /** An agent's questions and the member's answers. */
 export interface JobQuestionStore {
@@ -89,13 +90,14 @@ export const questionOpen = (sql: Sql | TransactionSql, q: string, j: string): F
 // `work_asked_by` is who asked for the work the asking run belongs to: the first run of its request (198) names the
 // thread of the task that asked, or none (a person, or the board). A first run that is not found is null, which
 // fails the read in `toQuestion`: it is never "a person".
-const questionSelect = (sql: Sql | TransactionSql) => sql`
+const questionSelect = (sql: Sql | TransactionSql, extra?: Fragment) => sql`
     select q.job_id, q.question_id, q.attempt, q.questions, q.state, q.answers, q.asked_at, q.answered_at,
            ${questionOpen(sql, 'q', 'j')} as answerable,
            au.id as answerer_id, au.github_login as answerer_login, au.display_name as answerer_name,
            au.avatar_url as answerer_avatar_url, q.answered_by_job_id, ar.root_job_id as answered_by_root_job_id,
            case when f.id is null then null
                 when f.request_parent_root_job_id is not null then 'task' else 'person' end as work_asked_by
+           ${extra ? sql`, ${extra}` : sql``}
     from job_question q
     join job j on j.org_id = q.org_id and j.id = q.job_id
     left join job f on f.org_id = j.org_id and f.id = coalesce(j.request_job_id, j.id)
@@ -160,6 +162,62 @@ export async function questionsOfJobs(
         byJob.set(row.job_id, list);
     }
     return byJob;
+}
+
+/** An open question of a task below another, with the task that asks (`root_job_id` of the asking run) and its title columns. */
+export interface OpenQuestionBelow {
+    taskId: string;
+    title: string | null;
+    titleOrigin: 'user' | 'agent' | null;
+    command: string;
+    jobId: string;
+    question: JobQuestion;
+}
+
+/**
+ * The open questions of every task below `rootId`, at any depth and listed or not, never its own, oldest first, at most
+ * `limit`; `total` counts all of them. A question whose request cannot be read fails the read, as `toQuestion` does.
+ */
+export async function openQuestionsBelow(
+    tx: Sql | TransactionSql,
+    orgId: string,
+    rootId: string,
+    limit: number
+): Promise<{ total: number; items: OpenQuestionBelow[] }> {
+    const rows = await tx<
+        (QuestionRow & {
+            task_id: string;
+            title: string | null;
+            title_origin: 'user' | 'agent' | null;
+            command: string;
+            total: string;
+        })[]
+    >`
+        ${questionSelect(
+            tx,
+            tx`j.root_job_id as task_id, count(*) over () as total,
+               (select r.title from job r where r.org_id = j.org_id and r.id = j.root_job_id) as title,
+               (select r.title_origin from job r where r.org_id = j.org_id and r.id = j.root_job_id) as title_origin,
+               (select r.command from job r where r.org_id = j.org_id and r.id = j.root_job_id) as command`
+        )}
+        where q.org_id = ${orgId} and ${questionOpen(tx, 'q', 'j')}
+          and j.root_job_id in (${subtreeRoots(tx, orgId, rootId)})
+        order by q.asked_at, q.question_id
+        limit ${limit}
+    `;
+    const total = rows[0] === undefined ? 0 : Number(rows[0].total);
+    if (!Number.isSafeInteger(total)) throw new Error('the count of open questions is not a number');
+    return {
+        total,
+        items: rows.map((row) => ({
+            taskId: row.task_id,
+            title: row.title,
+            titleOrigin: row.title_origin,
+            command: row.command,
+            jobId: row.job_id,
+            question: toQuestion(row),
+        })),
+    };
 }
 
 /**

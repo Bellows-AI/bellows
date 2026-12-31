@@ -161,12 +161,14 @@ describe.skipIf(!enabled)('listTasks', () => {
         // The head is finished, but the task has not finished: it is running, whatever its last run says.
         expect(await counts()).toEqual({ running: 1, review: 0, past: 0, archived: 0 });
         const running = await store.listTasks({ state: 'running', sort: 'newest', limit: 30 });
-        expect(running.page.items[0]).toMatchObject({ id: root, status: 'succeeded' });
+        expect(running.page.items[0]).toMatchObject({ id: root, status: 'succeeded', waitsForTasks: true });
 
         await sql`
             update task_wait set state = 'cancelled', cancel_reason = 'stopped', settled_at = now()
             where org_id = ${ORG} and parent_root_job_id = ${root}`;
         expect(await counts()).toEqual({ running: 0, review: 1, past: 0, archived: 0 });
+        const ended = await store.listTasks({ state: 'review', sort: 'newest', limit: 30 });
+        expect(ended.page.items[0]).toMatchObject({ id: root, waitsForTasks: false });
     });
 
     it('buckets an open wait as past once the task is done, never running', async () => {
@@ -585,6 +587,8 @@ describe.skipIf(!enabled)('listTasks: organization-wide summary', () => {
             'waitReason',
             'waitTerminalReason',
             'waitingSince',
+            // A pending wait for other tasks (210): the thread waits, whatever its last run's status says.
+            'waitsForTasks',
         ]);
         expect(JSON.stringify(page.items[0])).not.toContain('cpuPercent');
     });

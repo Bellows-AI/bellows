@@ -1,7 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Sql } from 'postgres';
-import { QUESTIONS_PER_ATTEMPT, REPLAY_QUESTION_ANSWER, questionMethods } from '../src/db/jobs/job-store-questions.js';
+import {
+    QUESTIONS_PER_ATTEMPT,
+    REPLAY_QUESTION_ANSWER,
+    openQuestionsBelow,
+    questionMethods,
+} from '../src/db/jobs/job-store-questions.js';
 import type { AskedQuestion } from '../src/db/jobs/job-store-questions.js';
 import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
 import { useTestDb } from './harness.js';
@@ -403,6 +408,63 @@ describe.skipIf(!enabled)('a replay question — database', () => {
         expect(await ask(id, claim.leaseToken, 'toolu_r2')).toMatchObject({
             result: 'existing',
             question: { status: 'answered', answers: { [QUESTION_TEXT]: REPLAY_QUESTION_ANSWER } },
+        });
+    });
+
+    describe('the questions below a task', () => {
+        let family: JobSlices;
+        beforeAll(() => {
+            family = jobStoreOf({ sql, orgId: ORG, orchestration: { maxDepth: 3, maxChildren: 10 } });
+        });
+        const below = async (root: string) => (await openQuestionsBelow(sql, ORG, root, 50)).items;
+
+        it('open ones only, at any depth, not its own; closed by a takeover, back when the run asks again', async () => {
+            const top = (await family.create('coordinate', null, { repo: null, executor: null })) as { id: string };
+            const topRun = (await family.claim('w-top', LEASE_SECONDS)) as Claim;
+            await family.askQuestion(top.id, topRun.leaseToken, { questionId: 'own', questions: asked('Its own?') });
+            const child = (await family.create('child', null, {
+                repo: null,
+                executor: null,
+                orchestratorRootJobId: top.id,
+                callerClaim: { jobId: top.id, claimSeq: topRun.claimSeq },
+            })) as { id: string };
+            const childRun = (await family.claim('w-child', LEASE_SECONDS)) as Claim;
+            const grandchild = (await family.create('grandchild', null, {
+                repo: null,
+                executor: null,
+                orchestratorRootJobId: child.id,
+                callerClaim: { jobId: child.id, claimSeq: childRun.claimSeq },
+            })) as { id: string };
+            const grandchildRun = (await family.claim('w-grand', LEASE_SECONDS)) as Claim;
+            await family.askQuestion(child.id, childRun.leaseToken, { questionId: 'mid', questions: asked('Middle?') });
+            await family.askQuestion(grandchild.id, grandchildRun.leaseToken, {
+                questionId: 'deep',
+                questions: asked('Deep?'),
+            });
+
+            const items = await below(top.id);
+            expect(items.map((item) => [item.taskId, item.question.id])).toEqual([
+                [child.id, 'mid'],
+                [grandchild.id, 'deep'],
+            ]);
+            expect(items[0]).toMatchObject({ jobId: child.id, question: { status: 'pending', answerable: true } });
+            expect((await below(child.id)).map((item) => item.question.id)).toEqual(['deep']);
+
+            // A takeover changes the lease: the question is closed, so it is no longer listed.
+            await expireLease(sql, grandchild.id);
+            const takeover = (await family.claim('w-grand-2', LEASE_SECONDS)) as Claim;
+            expect(takeover.id).toBe(grandchild.id);
+            expect((await below(top.id)).map((item) => item.question.id)).toEqual(['mid']);
+            // Back when the run asks again under its new lease.
+            await family.askQuestion(grandchild.id, takeover.leaseToken, {
+                questionId: 'deep-2',
+                questions: asked('Deep?'),
+            });
+            expect((await below(top.id)).map((item) => item.question.id)).toEqual(['mid', 'deep-2']);
+            expect(await openQuestionsBelow(sql, ORG, top.id, 1)).toMatchObject({
+                total: 2,
+                items: [{ question: { id: 'mid' } }],
+            });
         });
     });
 

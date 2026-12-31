@@ -11,7 +11,7 @@ import {
     trackRepos,
     withExecutor,
 } from './executor.js';
-import { queuedThread, routeTreeBudget } from './fixtures/threads.js';
+import { queuedThread, routeTreeReads } from './fixtures/threads.js';
 import { stubAttachments } from './fixtures/attachments.js';
 import { dragFiles, gradientPng } from './fixtures/files.js';
 
@@ -661,7 +661,7 @@ test.describe('the base branch and the skill menu', () => {
                 json: { jobs: queuedThread.map((job) => ({ ...job, baseBranch: 'release/1.0' })) },
             })
         );
-        await routeTreeBudget(page);
+        await routeTreeReads(page);
         const seen = await stubBranches(page);
         const launches = countLaunches(page);
         await page.goto('/tasks/new');

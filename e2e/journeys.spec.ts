@@ -6,7 +6,7 @@ import {
     parkedReviewWaitMarkedDoneThread,
     parkedReviewWaitRunningThread,
     parkedReviewWaitThread,
-    routeTreeBudget,
+    routeTreeReads,
     sessionAuthor,
     type ThreadJob,
     taskSummaryOf,
@@ -49,7 +49,7 @@ async function shoot(page: Page, journey: string, step: string, theme: Theme): P
  */
 async function routeTask(page: Page, held: { jobs: ThreadJob[] }): Promise<void> {
     await page.route('**/api/jobs/*/thread*', (route) => route.fulfill({ json: { jobs: held.jobs } }));
-    await routeTreeBudget(page);
+    await routeTreeReads(page);
     // The page's run-activity hook fetches beside the thread poll; a mocked thread
     // answers it too, or the real board 404s a task id the fixture only names.
     await page.route('**/api/jobs/*/activity', (route) => route.fulfill({ json: mockedActivityOf(held.jobs) }));

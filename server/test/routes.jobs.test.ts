@@ -20,6 +20,7 @@ import type {
 import { TelemetryError } from '../src/db/telemetry-errors.js';
 import type { ActivityRecords } from '../src/telemetry/run-activity.js';
 import { SubtaskSourceGoneError, type TaskRelation, type TreeBudget } from '../src/db/jobs/job-store-orchestration.js';
+import type { TaskTree } from '../src/db/jobs/job-store-tree.js';
 import { WaitRefusedError } from '../src/db/task-wait-store.js';
 import { activityWorld, minute } from './helpers-activity.js';
 import { trackApps } from './helpers-http.js';
@@ -148,6 +149,7 @@ interface StoreStub extends JobStore {
     edited: { id: string; command: string; caller: string | null }[];
     markedDone: { id: string; doneBy: string | null }[];
     gatesReported: { id: string; results: GateReport[] }[];
+    treesRead: { id: string; callerRootId: string | null }[];
     stopped: { id: string; stoppedBy: string | null }[];
     archived: { id: string; archivedBy: string | null }[];
     unarchived: string[];
@@ -226,6 +228,8 @@ function stubStore(
         thread?: Job[] | null;
         /** What `treeBudget` answers; null (no such task) when absent. */
         treeBudget?: TreeBudget | null;
+        /** What `tree` answers; null (no such task) when absent. */
+        tree?: TaskTree | null;
         /** What `activityRecords` answers (issue #983 S4); empty when absent. */
         records?: ActivityRecords;
         /** What `taskJobIds` answers: the canonical task's job ids, from board records; just the asked id when absent. */
@@ -298,6 +302,7 @@ function stubStore(
         edited: [],
         markedDone: [],
         gatesReported: [],
+        treesRead: [],
         stopped: [],
         archived: [],
         unarchived: [],
@@ -633,6 +638,11 @@ function stubStore(
         async treeBudget() {
             boom();
             return options.treeBudget ?? null;
+        },
+        async tree(id, callerRootId) {
+            boom();
+            stub.treesRead.push({ id, callerRootId });
+            return options.tree ?? null;
         },
         async relationToTask() {
             // A person's read is never judged; a task caller's is, and a test says how.
@@ -4110,6 +4120,34 @@ describe('GET /api/jobs', () => {
         expect(missing.statusCode).toBe(404);
     });
 
+    it('answers the tree; 404 for no such task; 503 for a failed read, never an empty tree', async () => {
+        const tree = {
+            taskId: ID,
+            above: [],
+            total: 0,
+            counts: { open: 0, questions: 0, failed: 0, finished: 0 },
+            tasks: [],
+            tokens: { used: 0, reported: 0 },
+            questions: { total: 0, items: [] },
+        } satisfies TaskTree;
+        const store = stubStore({ tree });
+        const response = await (await harnessWith(store)).inject({
+            method: 'GET',
+            url: `/api/jobs/${FOLLOW_UP_ID}/tree`,
+        });
+        expect(response.statusCode).toBe(200);
+        expect(response.json()).toEqual(tree);
+        expect(store.treesRead).toEqual([{ id: FOLLOW_UP_ID, callerRootId: null }]);
+        const missing = await (await harnessWith(stubStore({}))).inject({ method: 'GET', url: `/api/jobs/${ID}/tree` });
+        expect(missing.statusCode).toBe(404);
+        const down = await (await harnessWith(stubStore({ fail: true, tree }))).inject({
+            method: 'GET',
+            url: `/api/jobs/${ID}/tree`,
+        });
+        expect(down.statusCode).toBe(503);
+        expect(down.json().tasks).toBeUndefined();
+    });
+
     it('lists jobs', async () => {
         const instance = await harnessWith(stubStore({ job }));
         const response = await instance.inject({ method: 'GET', url: '/api/jobs?status=succeeded' });
@@ -5066,6 +5104,28 @@ describe('a task answers a question of the task below it', () => {
             expect(store.answered).toEqual([]);
         }
     );
+
+    it('reads the tree for a task caller inside its subtree, with its own thread as the end of the path, and refuses outside it', async () => {
+        const read = async (relation: 'subtree' | 'own' | 'other') => {
+            const store = stubStore({ relation: { relation, hasSource: false } });
+            const config = testConfig({ auth: githubAuth() });
+            const instance = track(
+                await buildJobsApp({ config, auth: memoryAuthStore(), orgs: staticRegistry({ config, jobs: store }) })
+            );
+            const response = await instance.inject({
+                Request: bridgedRequestClass(caller('coordinator') as never),
+                method: 'GET',
+                url: `/api/jobs/${FOLLOW_UP_ID}/tree`,
+            });
+            return { response, store };
+        };
+        const inside = await read('subtree');
+        expect(inside.response.statusCode).toBe(404);
+        expect(inside.store.treesRead).toEqual([{ id: FOLLOW_UP_ID, callerRootId: ID }]);
+        const outside = await read('other');
+        expect(outside.response.statusCode).toBe(403);
+        expect(outside.store.treesRead).toEqual([]);
+    });
 
     it('is told 404 for a task of no organization and 503 when the relation cannot be read', async () => {
         expect((await answer(caller('task'), { relation: null })).response.statusCode).toBe(404);

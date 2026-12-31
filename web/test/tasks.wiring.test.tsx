@@ -137,4 +137,31 @@ describe('task actions wiring', () => {
         expect(JSON.parse(init?.body as string)).toEqual({ answers: { 'Which database?': 'SQLite' } });
         expect(outcome.state).toBe('answered');
     });
+
+    it('answeredByTask of the reply reaches the outcome', async () => {
+        let actions: UseTasks['actions'] | undefined;
+        function ActionsProbe() {
+            actions = useTasks(false).actions;
+            return null;
+        }
+        renderToStaticMarkup(
+            <MemoryRouter>
+                <ActionsProbe />
+            </MemoryRouter>
+        );
+        const taskId = crypto.randomUUID();
+        vi.stubGlobal(
+            'fetch',
+            vi.fn(async () =>
+                Response.json({
+                    answers: { 'Which database?': 'SQLite' },
+                    answeredBy: null,
+                    answeredByTask: { taskId },
+                    answeredAt: '2026-09-01T12:05:00.000Z',
+                })
+            )
+        );
+        const outcome = await actions!.answerQuestion(crypto.randomUUID(), 'toolu_01', { 'Which database?': 'SQLite' });
+        expect(outcome).toMatchObject({ state: 'answered', answeredBy: null, answeredByTask: { taskId } });
+    });
 });

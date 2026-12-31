@@ -275,6 +275,18 @@ describe('TaskInboxPage rows', () => {
         expect(row).toMatch(/^<li class="inbox-row row-link">/);
     });
 
+    it('a waiting row shows its word', () => {
+        const html = renderInbox({
+            navigation: navigation({ running: 1 }),
+            items: [taskSummary({ status: 'succeeded', waitsForTasks: true })],
+            nextCursor: null,
+            initial: false,
+        });
+        const [row] = rowsOf(html);
+        expect(row).toContain('Waiting for tasks');
+        expect(row).not.toContain('Succeeded');
+    });
+
     it('makes the title the one link to the detail view, with repo, author and a precise age', () => {
         const author = { id: 'a', login: 'octocat', name: null, avatarUrl: null };
         const html = renderInbox({
