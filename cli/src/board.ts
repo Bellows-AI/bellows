@@ -200,6 +200,7 @@ export interface QuestionRecord {
     answerable: boolean;
     answers: Record<string, string> | null;
     answeredBy: { login: string } | null;
+    answeredByTask?: { taskId: string | null } | null;
     askedAt: string;
     answeredAt: string | null;
 }

@@ -174,6 +174,8 @@ const QUESTION = {
     answerable: true,
     answers: null,
     answeredBy: null,
+    answeredByTask: null,
+    workAskedBy: 'person',
     askedAt: '2026-01-01T00:01:00.000Z',
     answeredAt: null,
 };

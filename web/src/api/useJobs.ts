@@ -160,6 +160,10 @@ export interface JobQuestion {
     /** Question text → the answer; null until answered. */
     answers: Record<string, string> | null;
     answeredBy: AuthorRef | null;
+    /** The task whose run answered, when no person did; the dashboard names no one for it yet. */
+    answeredByTask?: { taskId: string | null } | null;
+    /** Who asked for the work of the asking run: a `task` or a `person`. */
+    workAskedBy?: 'task' | 'person';
     askedAt: string;
     answeredAt: string | null;
 }

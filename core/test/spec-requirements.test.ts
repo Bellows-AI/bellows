@@ -117,6 +117,7 @@ describe('specs/task-delegation/requirements.yaml', () => {
         expect(refused.map((when) => [when['caller.kind'], when['call.kind'], when['target.kind']])).toEqual([
             ['coordinator', 'create', undefined],
             ['coordinator', ['follow_up', 'retry'], 'task'],
+            ['coordinator', 'answer', 'task'],
         ]);
     });
 
@@ -132,6 +133,9 @@ describe('specs/task-delegation/requirements.yaml', () => {
             [['follow_up', 'stop', 'retry'], 'subtree', 'task'],
             [['follow_up', 'stop', 'retry'], 'subtree', 'subtask'],
             ['stop', 'subtree', 'task'],
+            ['answer', 'subtree', undefined],
+            ['answer', 'subtree', 'subtask'],
+            ['answer', 'subtree', 'task'],
         ]);
         for (const when of taskWrites)
             expect(when).toMatchObject({ 'attempt.kind': 'turn', 'attempt.at_commit': 'live' });
@@ -169,7 +173,7 @@ describe('specs/task-delegation/requirements.yaml', () => {
     it('answers what it could not confirm with a retry, never with a refusal or an end', () => {
         const caller = { 'caller.kind': ['coordinator', 'task'], 'attempt.kind': 'turn' };
         const unsettled = { 'attempt.at_commit': ['moving', 'unreadable'], 'user.allowed': true };
-        const steer = ['follow_up', 'stop', 'retry'];
+        const steer = ['follow_up', 'stop', 'retry', 'answer'];
         expect(rowsThat('ask_retry')).toEqual([
             { 'call.door': 'mcp', 'attempt.seen': ['moving', 'unreadable'], 'org.delegation': ['on', 'off'] },
             { 'call.door': 'mcp', 'org.delegation': 'unreadable' },
@@ -184,6 +188,14 @@ describe('specs/task-delegation/requirements.yaml', () => {
             { ...caller, ...unsettled, 'caller.kind': 'coordinator', 'call.kind': 'create', 'tree.room': 'free' },
             { ...caller, ...unsettled, 'call.kind': 'spawn', 'spawn.repo': 'in_reach', 'tree.room': 'free' },
             { ...caller, 'call.kind': steer, 'call.target': 'unconfirmed' },
+            {
+                ...caller,
+                'attempt.at_commit': 'live',
+                'call.kind': 'answer',
+                'call.target': 'subtree',
+                'user.allowed': true,
+                'question.state': 'unreadable',
+            },
             { ...caller, ...unsettled, 'call.kind': steer, 'call.target': 'subtree' },
         ]);
         const unfinished = { 'run.unfinished': true };

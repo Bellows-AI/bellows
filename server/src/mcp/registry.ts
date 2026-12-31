@@ -125,7 +125,7 @@ const openOutput = <S extends z.ZodType>(schema: S): S => {
     } as unknown as S;
 };
 
-/** The tools a task principal sees: discover repos, start, read, wait on, follow up, retry and stop tasks, publish and read artifact versions, and submit the result of their own request (docs/mcp.md). */
+/** The tools a task principal sees: discover repos, start, read, wait on, follow up, retry and stop tasks, list and answer the questions of the tasks below it, publish and read artifact versions, and submit the result of their own request (docs/mcp.md). */
 export const ORCHESTRATION_TOOL_NAMES: readonly string[] = [
     'list_repos',
     'preflight_task',
@@ -143,6 +143,8 @@ export const ORCHESTRATION_TOOL_NAMES: readonly string[] = [
     'read_artifact',
     'read_result',
     'submit_result',
+    'list_questions',
+    'answer_question',
 ];
 
 /** What only a running task is offered: a person has no volume for a subtask to read. */

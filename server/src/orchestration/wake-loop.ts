@@ -1,3 +1,4 @@
+import { QUESTION_PARENTS_PER_PASS } from './question-pass.js';
 import { REQUESTS_PER_PASS } from './result-pass.js';
 import { WAITS_PER_PASS } from './wait-pass.js';
 import { startIntervalLoop } from '../interval-loop.js';
@@ -51,6 +52,12 @@ export function createOrchestrationWaker({ orgs }: { orgs: Pick<OrgRegistry, 'li
                     org.id,
                     'orchestration wake',
                     runtime?.orchestrationWakes && (() => runtime.orchestrationWakes!.deliver(PARENTS_PER_PASS))
+                );
+                // The questions after the wakes: a parent a wake just started runs, and is told when its run ends.
+                await guarded(
+                    org.id,
+                    'question',
+                    runtime?.questionPass && (() => runtime.questionPass!.tell(QUESTION_PARENTS_PER_PASS))
                 );
                 // Last: the wakes delivered above may have ended what the leftovers pass would write.
                 await guarded(

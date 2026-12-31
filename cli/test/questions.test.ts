@@ -71,6 +71,34 @@ describe('bellows job questions', () => {
         expect(text).toContain('toolu_2  closed');
     });
 
+    it('names the task that answered when no person did', async () => {
+        const answered = asked({
+            status: 'answered',
+            answers: { 'Which database?': 'sqlite' },
+            answeredBy: null,
+            answeredByTask: { taskId: 'task-above' },
+            answeredAt: '2026-09-29T13:02:00.000Z',
+        });
+        const { out, io } = harness(() => threadWith(answered));
+
+        await run(['job', 'questions', 'job-1'], io);
+
+        expect(out.join('')).toContain('answered 2026-09-29T13:02:00.000Z by task task-above');
+    });
+
+    it('says a task answered when that task has since been removed', async () => {
+        const answered = asked({
+            status: 'answered',
+            answers: { 'Which database?': 'sqlite' },
+            answeredBy: null,
+            answeredByTask: { taskId: null },
+            answeredAt: '2026-09-29T13:02:00.000Z',
+        });
+        const { out, io } = harness(() => threadWith(answered));
+        await run(['job', 'questions', 'job-1'], io);
+        expect(out.join('')).toContain('by task removed');
+    });
+
     it('says so when the task asked nothing, and puts the list in the json envelope', async () => {
         const empty = harness(() => threadWith());
         expect(await run(['job', 'questions', 'job-1'], empty.io)).toBe(0);

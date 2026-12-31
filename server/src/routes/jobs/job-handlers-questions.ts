@@ -14,7 +14,8 @@ import {
     leaseLost,
     notFoundJob,
 } from './job-limits.js';
-import { resolveLeasedRoute, resolveJobRoute } from '../route-guards.js';
+import { refuseOutsideSubtree, resolveLeasedRoute, resolveJobRoute } from '../route-guards.js';
+import { callerClaimOf } from './job-handlers-follow-up.js';
 import type { JobQuestionStore } from '../../db/jobs/job-store-questions.js';
 
 /**
@@ -48,13 +49,16 @@ export async function handleQuestion(orgs: OrgRegistry, request: FastifyRequest,
     return reply.code(outcome.result === 'created' ? HTTP_CREATED : HTTP_OK).send(outcome.question);
 }
 
-// A member's answer. Any authenticated member of the task's org may answer — the same rule as
-// Stop, the actor off the session, never the body. The store's one conditional update is what
-// makes a retried or concurrent answer land once; the loser is told what the winner left.
+// An answer. Any authenticated member of the task's org may answer — the same rule as Stop, the actor off the
+// session, never the body. A running task answers too, for the tasks and subtasks below it and for no other, judged
+// before anything of the question is read, as a follow-up is (`refuseOutsideSubtree`, answer, never itself); the
+// answer then records the task's run and no person, though the task runs as one. The store's one conditional update
+// is what makes a retried or concurrent answer land once; the loser is told what the winner left.
 export async function handleAnswer(orgs: OrgRegistry, request: FastifyRequest, reply: FastifyReply) {
-    const route = await resolveJobRoute<keyof JobQuestionStore>(orgs, request, reply);
+    const route = await resolveJobRoute<keyof JobQuestionStore | 'relationToTask'>(orgs, request, reply);
     if (!route) return reply;
     const { store, id } = route;
+    if (await refuseOutsideSubtree(store, request, reply, { id, to: 'steer', delegation: true })) return reply;
 
     const { questionId } = request.params as { questionId: string };
     if (!QUESTION_ID.test(questionId)) return notFoundJob(reply);
@@ -64,7 +68,14 @@ export async function handleAnswer(orgs: OrgRegistry, request: FastifyRequest, r
     const result = await guard(
         reply,
         (e) => request.log.error({ err: e }, 'job question answer failed'),
-        () => store.answerQuestion(id, questionId, parsed.value, callerOf(request)?.user.id ?? null)
+        // A task answers as its claim, and no person: the user it runs as is not the one who answered.
+        () =>
+            store.answerQuestion(
+                id,
+                questionId,
+                parsed.value,
+                callerClaimOf(request) ?? callerOf(request)?.user.id ?? null
+            )
     );
     if (!result.ok) return reply;
     const outcome = result.value;
@@ -77,6 +88,7 @@ export async function handleAnswer(orgs: OrgRegistry, request: FastifyRequest, r
             code: ERROR_CODES.QUESTION_ANSWERED,
             answers: outcome.question.answers,
             answeredBy: outcome.question.answeredBy,
+            answeredByTask: outcome.question.answeredByTask,
         });
     }
     if (outcome.reason === 'expired') {
