@@ -157,10 +157,13 @@ export function createQuestionPassStore({
     /** One parent: its questions marked tried first, in a statement of its own, then told in a transaction of its own. */
     async function tryOne(parentRootId: string, tally: QuestionTally): Promise<void> {
         // Whatever comes of the transaction: a parent that always fails would keep the first place of every pass.
+        // `skip locked`: this statement never waits for a row another pass holds, so it cannot be one side of a circle with
+        // the transaction that tells the same questions.
         await sql`
             update job_question u set parent_tried_at = clock_timestamp()
             where u.org_id = ${orgId} and (u.job_id, u.question_id) in (
                 select jq.job_id, jq.question_id ${eligible(sql, orgId)} and r.orchestrator_root_job_id = ${parentRootId}
+                for update of jq skip locked
             )
         `;
         const outcome = await sql.begin((tx) => tellOne(tx, { orgId, parentRootId, githubApp }));
