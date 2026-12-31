@@ -74,7 +74,7 @@ const EXPECTED: string[] = [
     'read_result | factory:read | TFTF | e7f0beec6ba2 | e21d54f6adb5',
     'reopen_task | factory:write | FFTF | 8d0cb9539b48 | 8a4d3e663f7b',
     'retry_task | factory:write | FFFF | 178f76e58a2f | 2ebd99310448',
-    'start_subtask | factory:write | FFFF | 917e7bb68372 | 2ebd99310448',
+    'start_subtask | factory:write | FFFF | 9c8b1964cb93 | ce71c052ee27',
     'stop_task | factory:write | FTFF | 8d0cb9539b48 | fe46880c0bac',
     'submit_result | factory:write | FFFF | 81809796011f | e2d97a5fc2f2',
     'unarchive_task | factory:write | FFFF | 8d0cb9539b48 | f7b3d9825b3e',

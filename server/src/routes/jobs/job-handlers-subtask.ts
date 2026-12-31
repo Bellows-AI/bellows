@@ -14,10 +14,11 @@ import {
     validateModelField,
     validateRepoField,
 } from './job-field-validation.js';
-import { guardKeyed, idempotencyOf, sendQueued } from './job-idempotency.js';
+import { guardKeyed, idempotencyOf } from './job-idempotency.js';
 import { storeFor } from './job-context.js';
-import { CONTROL_BODY_LIMIT, HTTP_FORBIDDEN, noBoard } from './job-limits.js';
+import { BODY_LIMIT, HTTP_FORBIDDEN, noBoard } from './job-limits.js';
 import { sourceRoutes } from './job-handlers-source.js';
+import { launchAsSubagent, sendLaunched, subagentField } from './job-subagent.js';
 import { launchableSelection } from './launch-checks.js';
 import { callerClaimOf } from './job-handlers-follow-up.js';
 
@@ -40,12 +41,15 @@ function subtaskFields(reply: FastifyReply, fields: Record<string, unknown>) {
     if (!scope.ok) return void bad(reply, ERROR_CODES.BAD_EXECUTOR_SCOPE, scope.message);
     const model = validateModelField(fields.model);
     if (!model.ok) return void bad(reply, ERROR_CODES.BAD_BODY, model.message);
+    const subagent = subagentField(reply, fields.subagent);
+    if (!subagent.ok) return;
     return {
         command: command.value,
         repo: repo.value,
         executor: executor.value,
         scope: scope.value,
         model: model.value,
+        subagent: subagent.name,
     };
 }
 
@@ -95,7 +99,8 @@ async function resolveSubtask(
 /**
  * `POST /api/jobs/subtasks`: a read-only run that reads the caller's volume. The body is `command`, and optionally
  * `repo` (a coordinator's read-only checkout; a task's own repository is the default and the only choice), `executor`,
- * `executorScope` and `model`, each defaulting to the caller's own. Never the agent, skills, workflow or title.
+ * `executorScope`, `model` and `subagent` (a name from `list_subagents`; its instructions go below `command`), each
+ * defaulting to the caller's own. Never the agent, skills, workflow or title.
  */
 export async function handleCreateSubtask(orgs: OrgRegistry, request: FastifyRequest, reply: FastifyReply) {
     const caller = callerOf(request);
@@ -113,28 +118,34 @@ export async function handleCreateSubtask(orgs: OrgRegistry, request: FastifyReq
     const resolved = await resolveSubtask(orgs, request, reply, { store, task, userId: caller.user.id, fields });
     if (!resolved) return reply;
     const { repo, selection, own } = resolved;
+    // A coordinator's checkout is the default branch; a task's subagents are read at its own base branch.
+    const branch = task.kind === 'task' ? own.baseBranch : null;
+    const asked = { name: fields.subagent, command: fields.command, repo, branch };
+    const launch = await launchAsSubagent(orgs, request, reply, asked);
+    if (!launch) return reply;
 
     const created = await guardKeyed(
         reply,
         (e) => request.log.error({ err: e }, 'subtask create failed'),
         () =>
-            store.createSubtask(fields.command, caller.user.id, {
+            store.createSubtask(launch.command, caller.user.id, {
                 repo,
                 executor: selection.executor,
                 executorScope: selection.scope,
                 // The caller's model is the default only on the caller's own executor: another executor has its own default.
                 agentModel: fields.model ?? (fields.executor === null ? own.agentModel : null),
                 idempotency: idempotency.value,
+                subagent: launch.subagent ?? undefined,
                 callerClaim: claim,
             })
     );
     if (!created.ok) return reply;
-    return sendQueued(reply, created.value);
+    return sendLaunched(reply, created.value, launch.subagent);
 }
 
 /** The route of a subtask's start and the worker routes of its source (`sourceRoutes`). */
 export function subtaskRoutes(app: FastifyInstance, orgs: OrgRegistry): void {
-    app.post('/api/jobs/subtasks', { bodyLimit: CONTROL_BODY_LIMIT }, (request, reply) =>
+    app.post('/api/jobs/subtasks', { bodyLimit: BODY_LIMIT }, (request, reply) =>
         handleCreateSubtask(orgs, request, reply)
     );
     sourceRoutes(app, orgs);

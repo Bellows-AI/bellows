@@ -1957,6 +1957,24 @@ describe.skipIf(!enabled)('a task that has a repository starts subtasks (204)', 
         expect(row!.access).toBe('read');
     });
 
+    it('a task starts a subagent of its own repository as a read-only subtask, once per key', async () => {
+        const { url, id } = await repositoryTask(true, 'release');
+        const args = { command: 'review my change', subagent: 'reviewer', idempotencyKey: 'subagent-key-0001' };
+        const first = await call(url, TOKEN, 'start_subtask', args);
+        expect(first.isError, JSON.stringify(first.data)).toBeFalsy();
+        const { prompt, permissions: _permissions, ...listed } = REVIEWER;
+        const subagent = { ...listed, source: 'repo', revision: 'c1' };
+        expect(first.data).toMatchObject({ status: 'queued', subagent });
+        expect(subagentReads[0]).toEqual({ repo: REPO, branch: 'release' });
+        const again = await call(url, TOKEN, 'start_subtask', args);
+        expect(again.data).toEqual({ id: first.data.id, status: 'queued' });
+        expect(await subtasksOf(id)).toHaveLength(1);
+        const [row] = await sql`select command, access, subagent, agent_id from job where id = ${first.data.id}`;
+        expect(row).toMatchObject({ access: 'read', subagent, agent_id: null });
+        expect(row!.command.startsWith('review my change\n')).toBe(true);
+        expect(row!.command.endsWith(prompt)).toBe(true);
+    });
+
     it('refuses another repository, and starts nothing', async () => {
         const { url, id } = await repositoryTask();
         const refused = await call(url, TOKEN, 'start_subtask', { command: 'look', repo: 'acme/other' });
