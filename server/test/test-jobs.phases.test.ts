@@ -322,7 +322,7 @@ describe('the subtask lane phases', () => {
 
     it('the kind lane checks one node only where there was a choice, and says skipped otherwise', () => {
         const kind = read('scripts/lanes/k8s/subtasks.sh');
-        const branch = /if \[ "\$st_nodes" -ge 2 \][^\n]*; then(.*?)\n    else\n(.*?)\n    fi/s.exec(kind);
+        const branch = /if \[ "\$st_nodes" -ge 2 \][^\n]*; then(.*?)\n {4}else\n(.*?)\n {4}fi/s.exec(kind);
         expect(branch).not.toBeNull();
         expect(branch![1]).toContain('are on one node');
         expect(branch![2]).toContain('skip subtasks: the parent and its subtask are on one node');
@@ -348,6 +348,54 @@ describe('the subtask lane phases', () => {
         // kubectl prints an empty column for a field the node does not have.
         expect(count('cp\t\tNoSchedule\nw1\t\t\nw2\t\tPreferNoSchedule\nw3\ttrue\tNoSchedule\n')).toBe('2');
         expect(count('')).toBe('0');
+    });
+
+    it('removes its executors, then their connections, and nobody else’s: the phases after it store their own', () => {
+        const lane = read('scripts/lanes/jobs/subtasks.sh');
+        const helper = /^st_drop_executors\(\) \{.*?^\}/ms.exec(lane)?.[0] ?? '';
+        const executors = [
+            { id: 'e1', name: 'claude', providerConnectionId: 'idle' },
+            { id: 'e2', name: 'st-reader1-x', providerConnectionId: 'c2' },
+            { id: 'e3', name: 'st-coord1-x', providerConnectionId: 'c3' },
+        ];
+        const stubs = [
+            `api() { if [ "$1" = GET ]; then printf '200\\t%s' "$LIST"; else echo "$1 $2" >&2; printf '200\\t{}'; fi; }`,
+            `status() { printf '%s' "\${1%%$'\\t'*}"; }`,
+            `body() { printf '%s' "\${1#*$'\\t'}"; }`,
+        ];
+        const { stderr } = spawnSync('bash', ['-c', [...stubs, helper, 'st_drop_executors'].join('\n')], {
+            env: { PATH: process.env.PATH ?? '', LIST: JSON.stringify({ executors }) },
+            encoding: 'utf8',
+        });
+        expect(stderr.trim().split('\n')).toEqual([
+            'DELETE /api/org/executors/e2',
+            'DELETE /api/org/executors/e3',
+            'DELETE /api/provider-connections/c2',
+            'DELETE /api/provider-connections/c3',
+        ]);
+        expect(lane.match(/^ *st_drop_executors$/gm)).toHaveLength(6);
+    });
+
+    it('a look at a task volume cannot change it: docker copies the working directory’s mode over an empty volume', () => {
+        expect(read('scripts/test-jobs.sh')).toContain('docker run --rm -v "$LANE_VOL:$LANE_MNT:nocopy"');
+    });
+
+    it('a probe that could not write its report ends, and says why', () => {
+        const { stdout, status } = spawnSync(
+            'node',
+            [join(ROOT, 'scripts/lane-subtask-probe.cjs'), 'parent-hold', '.go'],
+            {
+                env: {
+                    PATH: process.env.PATH ?? '',
+                    LANE_ST_SCRATCH: '/nowhere',
+                    LANE_BELLOWS_URL: 'http://127.0.0.1:9',
+                },
+                encoding: 'utf8',
+                timeout: 60_000,
+            }
+        );
+        expect(status).toBe(0);
+        expect(stdout).toContain('subtask probe: {"error":"ENOENT');
     });
 
     describe('the helpers that read what the scripted model saw', () => {

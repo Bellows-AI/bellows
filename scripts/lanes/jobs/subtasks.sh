@@ -62,6 +62,22 @@ st_executor() { # st_executor <name> <port> -> the organization executor that ru
     connection="$(lane_connection_id "http://$LANE_HOST:$2" org 2>&1)"
     st_post_id /api/org/executors "{\"name\":\"$1\",\"type\":\"claude-code\",\"config\":{\"model\":\"claude-lane-st\"},\"providerConnectionId\":\"$connection\"}" id
 }
+st_drop_executors() { # st_drop_executors -> deletes this phase's executors and their connections: an organization holds 10 and 20 at most, and a later phase stores its own
+    local path answer
+    answer="$(api GET /api/org/executors)"
+    # Each executor before its connection, which cannot be deleted while an executor selects it.
+    for path in $(body "$answer" | node -e '
+        let s = "";
+        process.stdin.on("data", (d) => (s += d)).on("end", () => {
+            const mine = JSON.parse(s).executors.filter((e) => e.name.startsWith("st-"));
+            const connections = new Set(mine.map((e) => e.providerConnectionId).filter(Boolean));
+            for (const e of mine) console.log(`/api/org/executors/${e.id}`);
+            for (const id of connections) console.log(`/api/provider-connections/${id}`);
+        });'); do
+        answer="$(api DELETE "$path")"
+        case "$(status "$answer")" in 2??) ;; *) echo "subtasks: $path was not deleted: $answer" >&2 ;; esac
+    done
+}
 st_coordinator() { # st_coordinator <command> <executor> -> a task with no repository, recorded for teardown
     local payload id
     payload="$(node -e 'process.stdout.write(JSON.stringify({ command: process.argv[1], executor: process.argv[2], executorScope: "org" }))' "$1" "$2")"
@@ -234,6 +250,7 @@ else
     # them at once: every script has the search, which the endpoint passes over in the second case. The subtask's id is read from the board.
     st_model reader1 "$(st_steps "$(st_probe reader /source)")"
     st_reader1_pid="$st_fake_pid"
+    st_reader1_port="$st_fake_port"
     st_executor "st-reader1-$ST_TAG" "$st_fake_port" >/dev/null
     st_model coord1 "$(st_script \
         "$(st_bash 'echo v1 >/task/note.txt')" \
@@ -259,7 +276,7 @@ else
             printf '%s\n' "$st_sub1" >>"$work/created-jobs"
             lane_use "$st_sub1"
             lane_await_file 240 /task/.lane-st-report && ok 'subtasks: the subtask reaches its barrier' ||
-                bad 'subtasks: the subtask reaches its barrier' "$(body "$(api GET "/api/jobs/$st_sub1")" | cut -c1-300)"
+                bad 'subtasks: the subtask reaches its barrier' "$(st_steps_seen "$st_reader1_port"); $(body "$(api GET "/api/jobs/$st_sub1")" | cut -c1-300)"
             st_report="$(st_cat /task/.lane-st-report)"
             lane_check 'subtasks: its reader looked at /source' "$(st_json "$st_report" dir)" /source
             lane_check 'subtasks: it reads the file its coordinator just wrote' "$(st_json "$st_report" read1)" v1
@@ -293,6 +310,7 @@ else
     fi
     lane_endpoint_stop "$st_reader1_pid"
     lane_endpoint_stop "$st_coord1_pid"
+    st_drop_executors
 
     # --- A coordinator that names a repository: a read-only checkout ---------------------------------
     # The fixtures start with an empty commit: a tracked file goes in first, or the checkout has nothing to read.
@@ -301,6 +319,7 @@ else
         bad 'subtasks: a tracked file is on the origin (control)' "push answered '$st_seeded'"
     st_model reader2 "$(st_steps_resumed "$(st_probe reader "$ST_REPO_DIR")")"
     st_reader2_pid="$st_fake_pid"
+    st_reader2_port="$st_fake_port"
     st_executor "st-reader2-$ST_TAG" "$st_fake_port" >/dev/null
     st_model coord2 "$(st_script \
         "$(st_bash 'echo v1 >/task/note.txt')" \
@@ -322,7 +341,7 @@ else
             printf '%s\n' "$st_sub2" >>"$work/created-jobs"
             lane_use "$st_sub2"
             lane_await_file 300 /task/.lane-st-report && ok 'subtasks: the subtask on a repository reaches its barrier' ||
-                bad 'subtasks: the subtask on a repository reaches its barrier' "$(body "$(api GET "/api/jobs/$st_sub2")" | cut -c1-300)"
+                bad 'subtasks: the subtask on a repository reaches its barrier' "$(st_steps_seen "$st_reader2_port"); $(body "$(api GET "/api/jobs/$st_sub2")" | cut -c1-300)"
             st_report="$(st_cat /task/.lane-st-report)"
             st_head="$(st_json "$st_report" head)"
             st_host="$(st_json "$st_report" host)"
@@ -386,6 +405,7 @@ else
     fi
     lane_endpoint_stop "$st_reader2_pid"
     lane_endpoint_stop "$st_coord2_pid"
+    st_drop_executors
 
     # --- A task WITH a repository starts a subtask on its own repository (part C) --------------------
     # The caller waits for the subtask within its run (wait_task, get_task_result: the model calls them) and the lane reads what
@@ -395,9 +415,10 @@ else
     # push it and ask GitHub for a pull request, which this phase has none of.
     ST_REPO_NAME="${SMOKE_REPO##*/}"
     st_repo_case() { # st_repo_case <label> <yes|no> -> one task with a repository, its subtask and what the caller read of it
-        local label="$1" edit="$2" j sub port wait_port rep_pid rep_port task_pid
+        local label="$1" edit="$2" j sub port wait_port rep_pid rep_reader_port rep_port task_pid
         st_model "reader-$label" "$(st_steps "$(st_probe reader "/source/$ST_REPO_NAME")")"
         rep_pid="$st_fake_pid"
+        rep_reader_port="$st_fake_port"
         st_executor "st-reader-$label-$ST_TAG" "$st_fake_port" >/dev/null
         st_model "task-$label" "$(st_script \
             "$(st_search start_subtask wait_task get_task_result)" \
@@ -433,7 +454,7 @@ else
                 printf '%s\n' "$sub" >>"$work/created-jobs"
                 lane_use "$sub"
                 lane_await_file 300 /task/.lane-st-report && ok "subtasks: the repository task's subtask reaches its barrier ($label)" ||
-                    bad "subtasks: the repository task's subtask reaches its barrier ($label)" "$(body "$(api GET "/api/jobs/$sub")" | cut -c1-300)"
+                    bad "subtasks: the repository task's subtask reaches its barrier ($label)" "$(st_steps_seen "$rep_reader_port"); $(body "$(api GET "/api/jobs/$sub")" | cut -c1-300)"
                 st_report="$(st_cat /task/.lane-st-report)"
                 lane_check "subtasks: its reader looked at the caller's checkout under /source ($label)" "$(st_json "$st_report" dir)" "/source/$ST_REPO_NAME"
                 lane_check "subtasks: it reads the tracked file of the caller's checkout ($label)" "$(st_json "$st_report" read1)" tracked
@@ -476,6 +497,7 @@ else
         fi
         lane_endpoint_stop "$rep_pid"
         lane_endpoint_stop "$task_pid"
+        st_drop_executors
     }
     st_repo_case edited yes
     st_repo_case untouched no
@@ -486,6 +508,7 @@ else
     # (`{}`), here and on the one-slot driver: the relay is not looked at, and the reader would wait a minute for the file.
     st_model reader4 "$(st_steps "$(st_probe reader "/source/$ST_REPO_NAME")")"
     st_reader4_pid="$st_fake_pid"
+    st_reader4_port="$st_fake_port"
     st_executor "st-reader4-$ST_TAG" "$st_fake_port" >/dev/null
     st_model task4 "$(st_script \
         "$(st_search start_subtask)" \
@@ -504,7 +527,7 @@ else
             printf '%s\n' "$st_sub4" >>"$work/created-jobs"
             lane_use "$st_sub4"
             lane_await_file 300 /task/.lane-st-report && ok 'subtasks: the subtask is running at its barrier when its asker ends (control)' ||
-                bad 'subtasks: the subtask is running at its barrier when its asker ends (control)' "$(body "$(api GET "/api/jobs/$st_sub4")" | cut -c1-300)"
+                bad 'subtasks: the subtask is running at its barrier when its asker ends (control)' "$(st_steps_seen "$st_reader4_port"); $(body "$(api GET "/api/jobs/$st_sub4")" | cut -c1-300)"
             lane_use "$st_job4"
             lane_touch /task/.lane-st-go-coord
             expect_contains 'subtasks: the asking run ends' "$(await_settled "$st_job4" 240)" succeeded
@@ -514,6 +537,7 @@ else
     fi
     lane_endpoint_stop "$st_reader4_pid"
     lane_endpoint_stop "$st_task4_pid"
+    st_drop_executors
 
     # --- Delegation: the same create_task succeeds with it on and is refused with it off ----------------
     # Each coordinator starts a subtask (a quick one that settles by itself) and then asks for a task. The setting is read at the
@@ -575,6 +599,7 @@ else
         fi
     done
     lane_endpoint_stop "$st_quick_pid"
+    st_drop_executors
 
     # --- A driver with one slot: the asker's subtasks use its slot, one at a time -------------------
     # The coordinator holds the only slot. An ordinary task queued beside it waits, and its two subtasks run one after the other
@@ -659,6 +684,7 @@ else
         st_no_wake 'subtasks: the coordinator on one slot gets no run of its own' "$st_job7"
     fi
     for st_pid in "$st_reader7a_pid" "$st_reader7b_pid" "$st_ordinary7_pid" "$st_coord7_pid"; do lane_endpoint_stop "$st_pid"; done
+    st_drop_executors
     stop_driver
 
     # The ordinary board and gateway, as the phases after this one expect them.

@@ -328,5 +328,9 @@ if (require.main === module) {
         } else {
             console.log(`subtask probe: ${JSON.stringify({ error: 'unknown role' })}`);
         }
-    })().catch((e) => console.log(`subtask probe: ${JSON.stringify({ error: String(e && e.message).slice(0, 160) })}`));
+    })().catch((e) => {
+        console.log(`subtask probe: ${JSON.stringify({ error: String(e && e.message).slice(0, 160) })}`);
+        // A listener left open would keep a failed probe alive, which looks like one that holds.
+        process.exit(0);
+    });
 }

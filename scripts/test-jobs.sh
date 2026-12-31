@@ -786,9 +786,11 @@ lane_vol_state() { # -> present, absent, or ? when docker did not answer
     case "$out" in '') printf absent ;; *) printf present ;; esac
 }
 
+# `nocopy`: a look at an empty volume must not change it. docker makes the working directory in the container first and
+# then copies it, mode included, over the root of an empty volume, so a poll undid the group write the driver had just set.
 lane_run() { # lane_run <sh script> [arg...] -> the script's own status; 124-127 mean docker or the timeout failed, not the script
     [ "$(lane_vol_state)" = present ] || return 125
-    timeout 30 docker run --rm -v "$LANE_VOL:$LANE_MNT" --user 1000 -e HOME=/tmp -w "$LANE_MNT" "$IMAGE_BASE" \
+    timeout 30 docker run --rm -v "$LANE_VOL:$LANE_MNT:nocopy" --user 1000 -e HOME=/tmp -w "$LANE_MNT" "$IMAGE_BASE" \
         sh -c "$1" sh "${@:2}"
 }
 
