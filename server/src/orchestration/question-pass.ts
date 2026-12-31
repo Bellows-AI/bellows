@@ -1,6 +1,7 @@
 import type { Sql, TransactionSql } from 'postgres';
 import { lockThreadRootInTx } from '../db/connection-bindings.js';
 import { isBusy } from '../db/jobs/caller-claim.js';
+import { dropWakesOfRunsBefore } from '../db/task-wait-store.js';
 import { questionOpen } from '../db/jobs/job-store-questions.js';
 import { coveredRun } from '../db/jobs/task-stop-fence.js';
 import type { OrgDelegation } from '../db/org-delegation.js';
@@ -123,6 +124,9 @@ async function tellOne(
         continuesRunId: first.asker ?? undefined,
     });
     if (continued.kind === 'busy') return 'waiting';
+    // The continued request may wait itself: its earlier runs told the task above of something that goes on, and the new
+    // run replaces them, as after a wake (`deliverParent`) or a person's follow-up. Same transaction as the follow-up.
+    if (continued.kind === 'created') await dropWakesOfRunsBefore(tx, orgId, continued.id);
     // Created, or nobody will be told (closed, covered): either way these questions are not asked again, and a person
     // can still answer them.
     await tx`

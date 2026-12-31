@@ -1667,6 +1667,62 @@ describe.skipIf(!enabled)('durable waits — database', () => {
             expect(await waitRows(co.p)).toEqual([expect.objectContaining({ state: 'resolved' })]);
         });
 
+        /** A nested coordinator M below `top`: run 1 registered a wait for A and B and ended; C, a third task of M, asks. */
+        async function nestedAsking() {
+            const top = await create();
+            await finish(top);
+            const m = await create(top);
+            await sql`update job set request_parent_root_job_id = ${top} where org_id = ${ORG} and id = ${m}`;
+            const claim = await running(m);
+            const deep = jobStoreOf({ sql, orgId: ORG, orchestration: { maxDepth: 5, maxChildren: 50 } });
+            const child = async () => {
+                const made = await deep.create('do the work', USER.id, {
+                    repo: null,
+                    executor: null,
+                    orchestratorRootJobId: m,
+                });
+                if (typeof made === 'string') throw new Error(made);
+                await sql`update job set request_parent_root_job_id = ${m} where org_id = ${ORG} and id = ${made.id}`;
+                return made.id;
+            };
+            const [a, b, c] = [await child(), await child(), await child()];
+            await register({ claim: { jobId: m, claimSeq: Number(claim.claimSeq) } }, [a, b]);
+            await jobs.complete(m, claim.leaseToken, succeeded);
+            const asking = await running(c);
+            await jobs.askQuestion(c, asking.leaseToken, { questionId: 'toolu_1', questions: PROMPT });
+            await pass().tell(25);
+            const [second] = await startedBy(m);
+            expect(second).toBeDefined();
+            const run2 = await running(second!.id);
+            return { top, m, a, b, second: second!.id, run2 };
+        }
+
+        it('a task above is told once when the question pass starts a nested coordinator’s second run', async () => {
+            const { top, a, b, second, run2 } = await nestedAsking();
+            await finish(a);
+            await finish(b);
+            expect((await register({ claim: { jobId: second, claimSeq: Number(run2.claimSeq) } }, [a, b])).result).toBe(
+                'satisfied'
+            );
+            // Run 1 only registered the wait: its wake no longer tells the task above anything.
+            await wakes.deliver(25);
+            expect(await followUps(top)).toEqual([]);
+            await jobs.complete(second, run2.leaseToken, succeeded);
+            await wakes.deliver(25);
+            expect(await followUps(top)).toHaveLength(1);
+        });
+
+        it('a task above is told once when a nested coordinator the question pass started is stopped', async () => {
+            const { top, second } = await nestedAsking();
+            expect(await jobs.stop(second, null)).toMatchObject({ result: 'requested' });
+            await wakes.deliver(25);
+            expect(await followUps(top)).toEqual([]);
+            await sql`update job set status = 'stopped', finished_at = now(), lease_token = null where org_id = ${ORG} and id = ${second}`;
+            await wakes.deliver(25);
+            await wakes.deliver(25);
+            expect(await followUps(top)).toHaveLength(1);
+        });
+
         it('with two requests of the parent, the follow-up continues the one that asked for the work', async () => {
             const p = await idle();
             const second = await jobs.createFollowUp(p, 'the other thing', USER.id);
