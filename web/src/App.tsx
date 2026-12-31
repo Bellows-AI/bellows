@@ -15,6 +15,7 @@ import { SettingsAgentPage } from './pages/SettingsAgentPage.js';
 import { SettingsAgentsPage } from './pages/SettingsAgentsPage.js';
 import { SettingsAgentTabPage } from './pages/SettingsAgentTabPage.js';
 import { SettingsSkillsPage } from './pages/SettingsSkillsPage.js';
+import { SettingsSubagentsPage } from './pages/SettingsSubagentsPage.js';
 import { SettingsIntegrationDetailPage } from './pages/SettingsIntegrationDetailPage.js';
 import { SettingsIntegrationsPage } from './pages/SettingsIntegrationsPage.js';
 import { SettingsLayout } from './pages/SettingsLayout.js';
@@ -88,6 +89,7 @@ export const appRoutes: RouteObject[] = createRoutesFromElements(
                 </Route>
                 <Route path="repos" element={<SettingsRepositoriesPage />} />
                 <Route path="skills" element={<SettingsSkillsPage />} />
+                <Route path="subagents" element={<SettingsSubagentsPage />} />
                 <Route path="agents" element={<SettingsAgentsPage />} />
                 <Route path="agents/new" element={<SettingsAgentPage />} />
                 <Route path="agents/:id" element={<SettingsAgentPage />} />

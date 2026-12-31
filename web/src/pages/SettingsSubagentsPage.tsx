@@ -1,0 +1,251 @@
+import { ADMIN_ROLE } from '@factory-ai/core/contract';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
+import { deleteOrgSubagent, enableOrgSubagent, listOrgSubagents, type OrgSubagent } from '../api/orgSubagents.js';
+import { ConfirmDialog } from '../components/ConfirmDialog.js';
+import { Icon } from '../components/Icon.js';
+import { PageHeader } from '../components/PageHeader.js';
+import { RowActions } from '../components/RowActions.js';
+import { ScrollRegion } from '../components/ScrollRegion.js';
+import { Skeleton } from '../components/Skeleton.js';
+import { StateNote } from '../components/StateNote.js';
+import { useUnsavedChanges } from '../components/UnsavedChangesDialog.js';
+import { SUBAGENT_DRAFT_ID, SubagentEditor } from '../panels/SubagentEditor.js';
+import { useSettingsPage } from './SettingsLayout.js';
+
+/** Name, Description, Updated, Enabled; an admin has Actions too. */
+const MEMBER_COLUMNS = 4;
+const DATE_LENGTH = 10;
+/** The open editor of a subagent that does not exist yet. */
+const NEW = 'new';
+
+/** `rows` is the last list that was read, null before the first; `error` is the newest read's, when it failed. */
+type List = { rows: OrgSubagent[] | null; error: string | null };
+
+/** The list, read on mount and after each write; a failed read keeps the rows, and an open editor with them. */
+function useOrgSubagents() {
+    const [list, setList] = useState<List>({ rows: null, error: null });
+    const alive = useRef(true);
+    const reload = useCallback(async () => {
+        const read = await listOrgSubagents();
+        if (!alive.current) return;
+        setList((held) => (read.ok ? { rows: read.value, error: null } : { ...held, error: read.error }));
+    }, []);
+    useEffect(() => {
+        alive.current = true;
+        void reload();
+        return () => {
+            alive.current = false;
+        };
+    }, [reload]);
+    return { ...list, reload };
+}
+
+function SubagentRow({
+    subagent,
+    canWrite,
+    busy,
+    open,
+    onOpen,
+    onToggle,
+    onDelete,
+}: {
+    subagent: OrgSubagent;
+    canWrite: boolean;
+    busy: boolean;
+    open: boolean;
+    onOpen: () => void;
+    onToggle: () => void;
+    onDelete: () => void;
+}) {
+    const { name, description, model, enabled, updatedAt } = subagent;
+    return (
+        <tr className="row-link">
+            <td data-label="Name">
+                <button
+                    type="button"
+                    className="tertiary row-link-target mono"
+                    title={name}
+                    aria-expanded={open}
+                    disabled={busy}
+                    onClick={onOpen}
+                >
+                    {name}
+                </button>
+            </td>
+            <td data-label="Description">
+                <span className="skill-description" title={description ?? undefined}>
+                    {description}
+                </span>
+                {model ? <p className="skill-note mono">{model}</p> : null}
+            </td>
+            <td data-label="Updated" className="muted">
+                {updatedAt.slice(0, DATE_LENGTH)}
+            </td>
+            <td data-label="Enabled">
+                <label className="settings-toggle">
+                    <input
+                        type="checkbox"
+                        role="switch"
+                        aria-checked={enabled}
+                        className="switch"
+                        checked={enabled}
+                        disabled={!canWrite || busy}
+                        aria-label={`Enable ${name}`}
+                        onChange={onToggle}
+                    />
+                </label>
+            </td>
+            {canWrite ? (
+                <td data-label="Actions">
+                    <RowActions
+                        rowName={name}
+                        primary={null}
+                        actions={[{ label: 'Delete', onSelect: onDelete, danger: true }]}
+                        disabled={busy}
+                    />
+                </td>
+            ) : null}
+        </tr>
+    );
+}
+
+/** The writes a row makes: one at a time, each with its status line or its refusal, then the list is read again. */
+function useRowWrites(reload: () => Promise<void>) {
+    const [busy, setBusy] = useState(false);
+    const [status, setStatus] = useState('');
+    const [problem, setProblem] = useState<string | null>(null);
+    const write = async (run: () => Promise<{ ok: true } | { ok: false; error: string }>, done: string) => {
+        setBusy(true);
+        setStatus('');
+        setProblem(null);
+        const result = await run();
+        setBusy(false);
+        if (result.ok) setStatus(done);
+        else setProblem(result.error);
+        await reload();
+    };
+    return { busy, setBusy, status, problem, setStatus, write };
+}
+
+/** The organization's subagents: an admin edits them in place, a member reads them. */
+export function SettingsSubagentsPage() {
+    const { session } = useSettingsPage();
+    const canWrite = session?.role === ADMIN_ROLE;
+    const { rows, error, reload } = useOrgSubagents();
+    const { busy, setBusy, status, problem, setStatus, write } = useRowWrites(reload);
+    const [open, setOpen] = useState<string | null>(null);
+    const [deleting, setDeleting] = useState<OrgSubagent | null>(null);
+    const guard = useUnsavedChanges();
+
+    /** Opens one editor and closes the other; a draft that would be lost is asked about first. */
+    const show = async (next: string | null) => {
+        const draft = guard?.dirtyDraft(SUBAGENT_DRAFT_ID);
+        if (draft && guard && !(await guard.confirmDiscard(draft))) return;
+        setStatus('');
+        setOpen(next);
+    };
+    const saved = (message: string) => {
+        setOpen(null);
+        setStatus(message);
+        void reload();
+    };
+    const remove = async (subagent: OrgSubagent) => {
+        setDeleting(null);
+        if (open === subagent.id) setOpen(null);
+        await write(() => deleteOrgSubagent(subagent.id), `Deleted “${subagent.name}”.`);
+    };
+    const toggle = ({ id, name, enabled }: OrgSubagent) =>
+        write(() => enableOrgSubagent(id, !enabled), `${enabled ? 'Disabled' : 'Enabled'} “${name}”.`);
+    const editor = (subagent: OrgSubagent | null) => (
+        <SubagentEditor
+            subagent={subagent}
+            canWrite={canWrite}
+            busy={busy}
+            onBusy={setBusy}
+            onClose={() => void show(null)}
+            onSaved={saved}
+        />
+    );
+
+    return (
+        <>
+            <PageHeader title="Subagents" description="Helpers every task of the organization can start." />
+            <section className="panel">
+                <div className="panel-head">
+                    <h2>Organization</h2>
+                    {canWrite ? (
+                        <button type="button" className="skill-add" disabled={busy} onClick={() => void show(NEW)}>
+                            <Icon name="plus" />
+                            New subagent
+                        </button>
+                    ) : null}
+                </div>
+                {open === NEW ? editor(null) : null}
+                {rows === null && error === null ? <Skeleton shape="rows" label="Loading subagents…" /> : null}
+                {error ? <StateNote state="error">{error}</StateNote> : null}
+                {error === null && rows?.length === 0 ? <StateNote state="empty">No subagents yet.</StateNote> : null}
+                {rows && rows.length > 0 ? (
+                    <ScrollRegion className="table-wrap" aria-label="Organization subagents">
+                        <table className="data data-compact table-cards">
+                            <thead>
+                                <tr>
+                                    <th scope="col">Name</th>
+                                    <th scope="col">Description</th>
+                                    <th scope="col">Updated</th>
+                                    <th scope="col">Enabled</th>
+                                    {canWrite ? (
+                                        <th scope="col">
+                                            <span className="muted">Actions</span>
+                                        </th>
+                                    ) : null}
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {rows.map((subagent) => (
+                                    <Fragment key={subagent.id}>
+                                        <SubagentRow
+                                            subagent={subagent}
+                                            canWrite={canWrite}
+                                            busy={busy}
+                                            open={open === subagent.id}
+                                            onOpen={() => void show(open === subagent.id ? null : subagent.id)}
+                                            onToggle={() => void toggle(subagent)}
+                                            onDelete={() => setDeleting(subagent)}
+                                        />
+                                        {open === subagent.id ? (
+                                            <tr>
+                                                <td colSpan={canWrite ? MEMBER_COLUMNS + 1 : MEMBER_COLUMNS}>
+                                                    {editor(subagent)}
+                                                </td>
+                                            </tr>
+                                        ) : null}
+                                    </Fragment>
+                                ))}
+                            </tbody>
+                        </table>
+                    </ScrollRegion>
+                ) : null}
+                <p className="muted" role="status">
+                    {status}
+                </p>
+                {problem ? <StateNote state="error">{problem}</StateNote> : null}
+            </section>
+            {deleting ? (
+                <ConfirmDialog
+                    open
+                    busy={busy}
+                    title={`Delete “${deleting.name}”?`}
+                    confirmClassName="chat-remove"
+                    confirmText="Delete subagent"
+                    onClose={() => setDeleting(null)}
+                    onConfirm={() => void remove(deleting)}
+                >
+                    <p className="muted">
+                        New tasks can no longer start it, and its saved versions are gone. Tasks that already use it
+                        keep their instructions.
+                    </p>
+                </ConfirmDialog>
+            ) : null}
+        </>
+    );
+}
