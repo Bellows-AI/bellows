@@ -197,6 +197,26 @@ describe('the Subagents page', () => {
         expect(flip.checked).toBe(false);
     });
 
+    it('shows a confirmed switch and delete although the read after each fails', async () => {
+        const options: Options = {};
+        const writes = mount(ADMIN_ROLE, options);
+        const flip = (await screen.findByRole('switch', { name: 'Enable reviewer' })) as HTMLInputElement;
+        options.failing = true;
+        await userEvent.click(flip);
+        expect(await screen.findByText('the board is down')).toBeTruthy();
+        await waitFor(() => expect(flip.disabled).toBe(false));
+        expect(flip.checked).toBe(false);
+        await userEvent.click(flip);
+        await waitFor(() => expect(flip.checked).toBe(true));
+        const sent = writes().map(({ body }) => body);
+        expect(sent).toEqual([{ enabled: false }, { enabled: true }]);
+        await waitFor(() => expect(flip.disabled).toBe(false));
+        await userEvent.click(screen.getByRole('button', { name: 'Actions for reviewer' }));
+        await userEvent.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: 'Delete' }));
+        await userEvent.click(await screen.findByRole('button', { name: 'Delete subagent' }));
+        await waitFor(() => expect(screen.queryByRole('switch', { name: 'Enable reviewer' })).toBeNull());
+    });
+
     it('switches one off and deletes it after a question', async () => {
         const writes = mount(ADMIN_ROLE);
         await userEvent.click(await screen.findByRole('switch', { name: 'Enable reviewer' }));

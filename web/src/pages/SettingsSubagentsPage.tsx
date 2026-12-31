@@ -22,6 +22,9 @@ const NEW = 'new';
 type List = { rows: OrgSubagent[] | null; error: string | null };
 
 /** The list, read on mount and after each write; a failed read keeps the rows, and an open editor with them. */
+/** What a confirmed write did to the rows. */
+type RowChange = (rows: OrgSubagent[]) => OrgSubagent[];
+
 function useOrgSubagents() {
     const [list, setList] = useState<List>({ rows: null, error: null });
     const alive = useRef(true);
@@ -30,6 +33,7 @@ function useOrgSubagents() {
         if (!alive.current) return;
         setList((held) => (read.ok ? { rows: read.value, error: null } : { ...held, error: read.error }));
     }, []);
+    const apply = (change: RowChange) => setList((held) => ({ ...held, rows: held.rows && change(held.rows) }));
     useEffect(() => {
         alive.current = true;
         void reload();
@@ -37,7 +41,7 @@ function useOrgSubagents() {
             alive.current = false;
         };
     }, [reload]);
-    return { ...list, reload };
+    return { ...list, reload, apply };
 }
 
 function SubagentRow({
@@ -110,20 +114,27 @@ function SubagentRow({
 }
 
 /**
- * The writes a row makes: one at a time, each with its status line or its refusal. The controls stay held until the list
- * is read again, so no click acts on a value that was just changed. Answers whether the write went through.
+ * The writes a row makes: one at a time, each with its status line or its refusal. A confirmed write changes the rows at once,
+ * so they are right even when the read after it fails; the controls stay held until that read ends. Answers whether the
+ * write went through.
  */
-function useRowWrites(reload: () => Promise<void>) {
+function useRowWrites({ reload, apply }: Pick<ReturnType<typeof useOrgSubagents>, 'reload' | 'apply'>) {
     const [busy, setBusy] = useState(false);
     const [status, setStatus] = useState('');
     const [problem, setProblem] = useState<string | null>(null);
-    const write = async (run: () => Promise<{ ok: true } | { ok: false; error: string }>, done: string) => {
+    const write = async (
+        run: () => Promise<{ ok: true } | { ok: false; error: string }>,
+        done: string,
+        change: RowChange
+    ) => {
         setBusy(true);
         setStatus('');
         setProblem(null);
         const result = await run();
-        if (result.ok) setStatus(done);
-        else setProblem(result.error);
+        if (result.ok) {
+            apply(change);
+            setStatus(done);
+        } else setProblem(result.error);
         await reload();
         setBusy(false);
         return result.ok;
@@ -139,8 +150,8 @@ const withOpen = (rows: OrgSubagent[] | null, open: OrgSubagent | null) =>
 export function SettingsSubagentsPage() {
     const { session } = useSettingsPage();
     const canWrite = session?.role === ADMIN_ROLE;
-    const { rows, error, reload } = useOrgSubagents();
-    const { busy, setBusy, status, problem, setStatus, write } = useRowWrites(reload);
+    const { rows, error, reload, apply } = useOrgSubagents();
+    const { busy, setBusy, status, problem, setStatus, write } = useRowWrites({ reload, apply });
     const [open, setOpen] = useState<OrgSubagent | typeof NEW | null>(null);
     const [deleting, setDeleting] = useState<OrgSubagent | null>(null);
     const guard = useUnsavedChanges();
@@ -161,11 +172,19 @@ export function SettingsSubagentsPage() {
     };
     const remove = async (subagent: OrgSubagent) => {
         setDeleting(null);
-        const done = await write(() => deleteOrgSubagent(subagent.id), `Deleted “${subagent.name}”.`);
+        const done = await write(
+            () => deleteOrgSubagent(subagent.id),
+            `Deleted “${subagent.name}”.`,
+            (held) => held.filter(({ id }) => id !== subagent.id)
+        );
         if (done && openRow?.id === subagent.id) setOpen(null);
     };
     const toggle = ({ id, name, enabled }: OrgSubagent) =>
-        write(() => enableOrgSubagent(id, !enabled), `${enabled ? 'Disabled' : 'Enabled'} “${name}”.`);
+        write(
+            () => enableOrgSubagent(id, !enabled),
+            `${enabled ? 'Disabled' : 'Enabled'} “${name}”.`,
+            (held) => held.map((row) => (row.id === id ? { ...row, enabled: !enabled } : row))
+        );
     const editor = (subagent: OrgSubagent | null) => (
         <SubagentEditor
             subagent={subagent}
