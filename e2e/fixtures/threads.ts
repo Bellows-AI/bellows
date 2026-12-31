@@ -74,6 +74,7 @@ export interface ThreadQuestion {
     answerable: boolean;
     answers: Record<string, string> | null;
     answeredBy: ThreadUser | null;
+    answeredByTask?: { taskId: string } | null;
     askedAt: string;
     answeredAt: string | null;
 }

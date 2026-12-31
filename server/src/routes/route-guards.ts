@@ -25,7 +25,7 @@ import { DELEGATION_OFF } from '../db/board-access.js';
 const HTTP_UNAUTHORIZED = 401;
 const HTTP_FORBIDDEN = 403;
 export const TASK_SCOPE_MESSAGE = 'A task may read only itself and the tasks it started.';
-const TASK_STEER_MESSAGE = 'A task may follow up, stop and retry only the tasks it started.';
+const TASK_STEER_MESSAGE = 'A task may follow up, stop, retry and answer the questions of only the tasks it started.';
 
 /**
  * The preamble every `/api/jobs/:id` route opens with: the caller's board, and the id its URL
@@ -142,10 +142,10 @@ export async function refuseDelegationOff(request: FastifyRequest, reply: Fastif
 
 /**
  * The one judgment of what a task caller asks of task `id`, made before anything of it is read: true once the refusal is
- * sent. `read` reaches its own thread and its subtree; `steer` (follow-up, stop, retry) its subtree alone, and answers
+ * sent. `read` reaches its own thread and its subtree; `steer` (follow-up, stop, retry, answer) its subtree alone, and answers
  * the same for every other task, so a refusal tells nothing of the task's state. A person (no `task` on the caller) is never judged and costs no query. A task of another organization or none
  * is a 404, one outside the caller's thread and subtree a 403, and a lookup that fails is the `guard`'s retryable 503 —
- * never a refusal, never a 404. `delegation` (follow-up and retry): a coordinator admitted while delegation is off is
+ * never a refusal, never a 404. `delegation` (follow-up, retry and answer): a coordinator admitted while delegation is off is
  * refused for a task below it and allowed for a subtask below it, judged after the check on the caller's tree so a
  * stranger's task is refused as before and nothing is told of it.
  */

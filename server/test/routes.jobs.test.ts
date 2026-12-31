@@ -19,7 +19,7 @@ import type {
 } from '../src/db/jobs/job-store-job-types.js';
 import { TelemetryError } from '../src/db/telemetry-errors.js';
 import type { ActivityRecords } from '../src/telemetry/run-activity.js';
-import { SubtaskSourceGoneError, type TreeBudget } from '../src/db/jobs/job-store-orchestration.js';
+import { SubtaskSourceGoneError, type TaskRelation, type TreeBudget } from '../src/db/jobs/job-store-orchestration.js';
 import { WaitRefusedError } from '../src/db/task-wait-store.js';
 import { activityWorld, minute } from './helpers-activity.js';
 import { trackApps } from './helpers-http.js';
@@ -167,7 +167,13 @@ interface StoreStub extends JobStore {
     recordsRead: string[][];
     /** The question reports and answers the routes handed the store (050). */
     asked: { id: string; questionId: string; questions: AskedQuestion[] }[];
-    answered: { id: string; questionId: string; answers: Record<string, string>; answeredBy: string | null }[];
+    answered: {
+        id: string;
+        questionId: string;
+        answers: Record<string, string>;
+        answeredBy: string | null;
+        claim: { jobId: string; claimSeq: number } | undefined;
+    }[];
     /** The named-reviewer requests and reads the routes handed the store (056). */
     reviewRequests: { id: string; request: ReviewRequest }[];
     reviewReads: { id: string; key: string }[];
@@ -181,6 +187,7 @@ const QUESTION: JobQuestion = {
     answerable: true,
     answers: null,
     answeredBy: null,
+    answeredByTask: null,
     askedAt: '2026-08-21T12:00:00.000Z',
     answeredAt: null,
 };
@@ -253,6 +260,8 @@ function stubStore(
         /** What the question store answers a report and an answer with (050). */
         ask?: AskQuestionResult;
         answer?: AnswerQuestionResult;
+        /** What `relationToTask` answers a task caller's judgment with; `'fail'` throws, null is no such task. */
+        relation?: TaskRelation | null | 'fail';
         reviewRequest?: RequestReviewResult;
         reviewRead?: ReadReviewResult;
         /** The lease rows the store answers a batched lookup with; absent means none. */
@@ -438,9 +447,9 @@ function stubStore(
             stub.reviewReads.push({ id, key });
             return options.reviewRead ?? { result: 'ok', review: REVIEW };
         },
-        async answerQuestion(id, questionId, answers, answeredBy) {
+        async answerQuestion(id, questionId, answers, answeredBy, claim) {
             boom();
-            stub.answered.push({ id, questionId, answers, answeredBy });
+            stub.answered.push({ id, questionId, answers, answeredBy, claim });
             return options.answer ?? { result: 'ok', question: QUESTION };
         },
         async stop(id, stoppedBy) {
@@ -624,8 +633,10 @@ function stubStore(
             return options.treeBudget ?? null;
         },
         async relationToTask() {
-            // A person's read is never judged, so no route test asks.
-            throw new Error('relationToTask is not stubbed');
+            // A person's read is never judged; a task caller's is, and a test says how.
+            if (options.relation === 'fail') throw storeOutage('relation read failed');
+            if (options.relation === undefined) throw new Error('relationToTask is not stubbed');
+            return options.relation;
         },
         async artifactVersion() {
             throw new Error('artifactVersion is not stubbed: routes.artifact-versions.test.ts covers it');
@@ -5007,6 +5018,88 @@ describe('POST /api/jobs/:id/questions/:questionId/answer', () => {
         const instance = await harnessWith(stubStore({ answer: { result: 'unknown' } }));
         expect((await post(instance, ANSWER_URL, { answers })).statusCode).toBe(404);
         expect((await post(instance, `/api/jobs/${ID}/questions/a%20b/answer`, { answers })).statusCode).toBe(404);
+    });
+});
+
+describe('a task answers a question of the task below it', () => {
+    const answers = { 'Which database?': 'Postgres' };
+    const caller = (kind: 'coordinator' | 'task', delegation = true): Caller => ({
+        ...memoryAuthStore().seedMember('org-a', 'octocat', 'member'),
+        scopes: ['factory:read', 'factory:write'],
+        task: { jobId: ID, rootJobId: ID, claimSeq: 7, kind, delegation },
+    });
+    async function answer(who: Caller, options: Parameters<typeof stubStore>[0]) {
+        const store = stubStore(options);
+        const config = testConfig({ auth: githubAuth() });
+        const instance = track(
+            await buildJobsApp({ config, auth: memoryAuthStore(), orgs: staticRegistry({ config, jobs: store }) })
+        );
+        const response = await instance.inject({
+            Request: bridgedRequestClass(who as never),
+            method: 'POST',
+            url: ANSWER_URL,
+            payload: { answers },
+        });
+        return { response, store };
+    }
+
+    it('answers for a task of its subtree with its claim and no person', async () => {
+        const { response, store } = await answer(caller('task'), {
+            relation: { relation: 'subtree', hasSource: false },
+        });
+        expect(response.statusCode).toBe(200);
+        expect(store.answered).toEqual([
+            { id: ID, questionId: ASK.questionId, answers, answeredBy: null, claim: { jobId: ID, claimSeq: 7 } },
+        ]);
+    });
+
+    it.each(['own', 'other'] as const)(
+        'refuses a question of %s thread with 403 and tells nothing',
+        async (relation) => {
+            const { response, store } = await answer(caller('coordinator'), {
+                relation: { relation, hasSource: false },
+            });
+            expect(response.statusCode).toBe(403);
+            expect(response.json().error).toContain('answer');
+            expect(store.answered).toEqual([]);
+        }
+    );
+
+    it('is told 404 for a task of no organization and 503 when the relation cannot be read', async () => {
+        expect((await answer(caller('task'), { relation: null })).response.statusCode).toBe(404);
+        const failed = await answer(caller('task'), { relation: 'fail' });
+        expect(failed.response.statusCode).toBe(503);
+        expect(failed.store.answered).toEqual([]);
+    });
+
+    it('refuses a coordinator a task’s question while delegation is off, and allows a subtask’s', async () => {
+        const off = caller('coordinator', false);
+        const refused = await answer(off, { relation: { relation: 'subtree', hasSource: false } });
+        expect(refused.response.statusCode).toBe(403);
+        expect(refused.response.json().code).toBe('DELEGATION_DISABLED');
+        expect(refused.store.answered).toEqual([]);
+        const allowed = await answer(off, { relation: { relation: 'subtree', hasSource: true } });
+        expect(allowed.response.statusCode).toBe(200);
+        expect(allowed.store.answered).toHaveLength(1);
+    });
+
+    it('tells the task that answered first on the 409, as it tells a person', async () => {
+        const stored = {
+            ...QUESTION,
+            status: 'answered' as const,
+            answers,
+            answeredByTask: { taskId: '22222222-2222-4222-8222-222222222222' },
+        };
+        const { response } = await answer(caller('task'), {
+            relation: { relation: 'subtree', hasSource: false },
+            answer: { result: 'refused', reason: 'answered', question: stored },
+        });
+        expect(response.statusCode).toBe(409);
+        expect(response.json()).toMatchObject({
+            code: 'QUESTION_ANSWERED',
+            answeredBy: null,
+            answeredByTask: { taskId: '22222222-2222-4222-8222-222222222222' },
+        });
     });
 });
 

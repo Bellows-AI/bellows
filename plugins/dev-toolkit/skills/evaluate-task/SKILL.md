@@ -70,7 +70,7 @@ A run **failed by infrastructure** is one with status `dead`, a `failureKind` of
 - **B2 failed runs.** Each run with status `failed` or `stopped` not failed by infrastructure.
 - **B3 questions.** Each entry of every run's `questions` with `answeredAt` set. `answeredBy` is
   evidence when present; a null one (a deployment without sign-in records no answerer) is still a
-  person's answer.
+  person's answer, unless `answeredByTask` names a task: that answer is an agent's, no person's, and B3 does not count it.
 - **B4 working time.** The sum over runs of `wallClockMs`: each run's executed time, every attempt
   of it included, without queue time or waits on an answer. A run whose `wallClockMs` is null makes
   B4 `unmeasured` — never fall back to `finishedAt − startedAt`, which restarts at each claim and

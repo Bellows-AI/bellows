@@ -355,20 +355,23 @@ export function extractBoard(input) {
             const qid = String(q.id);
             const answered = text(q.answeredAt);
             const evidence = [`run:${id}/question:${qid}#${qi}`];
-            if (answered && q.answeredBy) evidence.push(`${evidence[0]}/answeredBy`);
+            // A task above answered (`answeredByTask`, no person): the actor is an agent, never a human.
+            const byTask = !q.answeredBy && Boolean(q.answeredByTask);
+            const answerer = byTask ? ACTOR.agent : ACTOR.human;
+            if (answered && (q.answeredBy || byTask)) evidence.push(`${evidence[0]}/answeredBy`);
             questions.push({
                 id: qid,
                 run: id,
                 askedAt: q.askedAt,
                 answeredAt: answered ? known(answered) : unknown(`the question is ${q.status}`),
                 // A deployment without sign-in records no answerer; an answer is still a person's.
-                answeredBy: answered ? known(ACTOR.human) : unknown(`the question is ${q.status}`),
-                answeredByBasis: !answered ? null : q.answeredBy ? ANSWERER_RECORDED : ANSWERER_NOT_RECORDED,
+                answeredBy: answered ? known(answerer) : unknown(`the question is ${q.status}`),
+                answeredByBasis: !answered ? null : q.answeredBy || byTask ? ANSWERER_RECORDED : ANSWERER_NOT_RECORDED,
                 waitMs: answered ? orUnknown(ms(q.askedAt, answered), 'the question stamps are out of order') : unknown(`the question is ${q.status}`),
                 evidence,
             });
             events.push({ at: q.askedAt, type: 'question_asked', actor: ACTOR.agent, detail: {}, evidence });
-            if (answered) events.push({ at: answered, type: 'question_answered', actor: ACTOR.human, detail: {}, evidence });
+            if (answered) events.push({ at: answered, type: 'question_answered', actor: answerer, detail: {}, evidence });
         });
 
         (run.interruptions ?? []).forEach((it, ii) => {

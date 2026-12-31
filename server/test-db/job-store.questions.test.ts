@@ -404,6 +404,114 @@ describe.skipIf(!enabled)('a replay question — database', () => {
             question: { status: 'answered', answers: { [QUESTION_TEXT]: REPLAY_QUESTION_ANSWER } },
         });
     });
+
+    describe('a task answers a question of the task below it', () => {
+        let family: JobSlices;
+        beforeAll(() => {
+            family = jobStoreOf({ sql, orgId: ORG, orchestration: { maxDepth: 2, maxChildren: 10 } });
+        });
+
+        /** A running coordinator, and a running task it started that has asked `toolu_1`. */
+        async function asking() {
+            const parentRef = await family.create('coordinate', null, { repo: null, executor: null });
+            const parentRun = (await family.claim('w-parent', LEASE_SECONDS)) as Claim;
+            expect(parentRun.id).toBe(parentRef.id);
+            const callerClaim = { jobId: parentRef.id, claimSeq: parentRun.claimSeq };
+            const childRef = await family.create('ask me things', null, {
+                repo: null,
+                executor: null,
+                orchestratorRootJobId: parentRef.id,
+                callerClaim,
+            });
+            const child = (await family.claim('w-child', LEASE_SECONDS)) as Claim;
+            expect(child.id).toBe(childRef.id);
+            await family.askQuestion(child.id, child.leaseToken, { questionId: 'toolu_1', questions: asked() });
+            return { parent: parentRef.id, parentRun, callerClaim, child };
+        }
+
+        it('a task’s answer reaches the asking run’s heartbeat and names the task', async () => {
+            const { parent, callerClaim, child } = await asking();
+
+            const answered = await family.answerQuestion(child.id, 'toolu_1', ANSWERS, null, callerClaim);
+
+            expect(answered).toMatchObject({
+                result: 'ok',
+                question: { status: 'answered', answeredBy: null, answeredByTask: { taskId: parent } },
+            });
+            const [row] = await sql<{ answered_by: string | null; answered_by_job_id: string | null }[]>`
+                select answered_by, answered_by_job_id from job_question where job_id = ${child.id}
+            `;
+            expect(row).toEqual({ answered_by: null, answered_by_job_id: parent });
+            expect((await family.heartbeat(child.id, child.leaseToken, LEASE_SECONDS)).answeredQuestions).toEqual([
+                { questionId: 'toolu_1', answers: ANSWERS },
+            ]);
+            expect((await family.get(child.id))!.questions[0]).toMatchObject({ answeredByTask: { taskId: parent } });
+        });
+
+        it('a person and a task at once: one lands, the other is told which', async () => {
+            const { parent, callerClaim, child } = await asking();
+
+            const results = await Promise.all([
+                family.answerQuestion(child.id, 'toolu_1', ANSWERS, ANSWERER.id),
+                family.answerQuestion(child.id, 'toolu_1', { [QUESTION_TEXT]: 'SQLite' }, null, callerClaim),
+            ]);
+
+            expect(results.filter((r) => r.result === 'ok')).toHaveLength(1);
+            const winner = results.find((r) => r.result === 'ok');
+            const loser = results.find((r) => r.result !== 'ok');
+            expect(loser).toMatchObject({ result: 'refused', reason: 'answered' });
+            const kept = (winner as { question: { answers: unknown } }).question.answers;
+            expect(loser).toMatchObject({ question: { answers: kept } });
+            const attribution = (r: unknown) => {
+                const q = (r as { question: { answeredBy: unknown; answeredByTask?: unknown } }).question;
+                return { by: q.answeredBy === null ? null : 'person', task: q.answeredByTask ?? null };
+            };
+            expect(attribution(loser)).toEqual(attribution(winner));
+            // The task wrote 'SQLite': when it won, the task is named, and when the person won, no task is.
+            const taskWon = (kept as Record<string, string>)[QUESTION_TEXT] === 'SQLite';
+            expect(attribution(winner).task).toEqual(taskWon ? { taskId: parent } : null);
+        });
+
+        it('a taken-over caller writes nothing', async () => {
+            const { parent, callerClaim, child } = await asking();
+            await expireLease(sql, parent);
+            const takeover = (await family.claim('w-new', LEASE_SECONDS)) as Claim;
+            expect(takeover).toMatchObject({ id: parent, claimSeq: callerClaim.claimSeq + 1 });
+
+            await expect(family.answerQuestion(child.id, 'toolu_1', ANSWERS, null, callerClaim)).rejects.toMatchObject({
+                name: 'CallerClaimError',
+                retryable: false,
+            });
+
+            expect(await stateOf(child.id, 'toolu_1')).toBe('pending');
+        });
+
+        it('a question of a run that was asked to stop is refused', async () => {
+            const { callerClaim, child } = await asking();
+            expect(await family.stop(child.id, null)).toMatchObject({ result: 'requested' });
+
+            expect(await family.answerQuestion(child.id, 'toolu_1', ANSWERS, null, callerClaim)).toEqual({
+                result: 'refused',
+                reason: 'closed',
+            });
+
+            expect(await stateOf(child.id, 'toolu_1')).toBe('pending');
+        });
+    });
+
+    // A guard: it passed before the change and must keep passing.
+    it('a person’s answer is recorded as before', async () => {
+        const { id, claim } = await running();
+        await ask(id, claim.leaseToken, 'toolu_1');
+
+        expect(await store.answerQuestion(id, 'toolu_1', ANSWERS, ANSWERER.id)).toMatchObject({
+            result: 'ok',
+            question: { status: 'answered', answeredBy: { id: ANSWERER.id, login: ANSWERER.login } },
+        });
+        const [question] = (await store.get(id))!.questions;
+        expect(question).toMatchObject({ answers: ANSWERS, answeredBy: { id: ANSWERER.id } });
+        expect(question!.answeredByTask ?? null).toBeNull();
+    });
 });
 
 /** A queued root; a replay carries the three columns `job_replay_ck` ties together. */

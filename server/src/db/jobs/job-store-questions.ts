@@ -8,6 +8,7 @@ import type { Sql, TransactionSql } from 'postgres';
 import { exists, userRef } from './job-store-rows.js';
 import type { JobStoreContext } from './job-store-context.js';
 import type { UserRef } from '@factory-ai/core/contract';
+import { onTarget, type TaskClaim } from './caller-claim.js';
 
 /** An agent's questions and the member's answers. */
 export interface JobQuestionStore {
@@ -27,12 +28,17 @@ export interface JobQuestionStore {
      * A member's answer: ONE conditional update (pending, job running under the asking attempt's
      * lease, no stop requested), so a retried or concurrent answer lands once. `answers` maps each
      * stored question text to a trimmed, non-empty answer; any other key set is `invalid`.
+     *
+     * A task answers with its `claim` (`onTarget`: its own claim, then the asking task's root and run `nowait`) and no
+     * person (`answeredBy` null): the row records the task's run in `answered_by_job_id`. A claim that is not live
+     * throws `CallerClaimError` and writes nothing.
      */
     answerQuestion(
         id: string,
         questionId: string,
         answers: Record<string, string>,
-        answeredBy: string | null
+        answeredBy: string | null,
+        claim?: TaskClaim
     ): Promise<AnswerQuestionResult>;
 }
 
@@ -58,6 +64,7 @@ interface QuestionRow {
     answerer_login: string | null;
     answerer_name: string | null;
     answerer_avatar_url: string | null;
+    answered_by_job_id: string | null;
 }
 
 // `answerable` is the answer UPDATE's own condition, written once more as a read: the pending row
@@ -68,7 +75,7 @@ const questionSelect = (sql: Sql | TransactionSql) => sql`
            (q.state = 'pending' and j.status = 'running' and j.lease_token = q.lease_token
                and j.cancel_requested_at is null) as answerable,
            au.id as answerer_id, au.github_login as answerer_login, au.display_name as answerer_name,
-           au.avatar_url as answerer_avatar_url
+           au.avatar_url as answerer_avatar_url, q.answered_by_job_id
     from job_question q
     join job j on j.org_id = q.org_id and j.id = q.job_id
     left join app_user au on au.id = q.answered_by
@@ -89,6 +96,7 @@ function toQuestion(row: QuestionRow): JobQuestion {
         answerable: row.answerable,
         answers: row.answers,
         answeredBy: answerer,
+        answeredByTask: row.answered_by_job_id === null ? null : { taskId: row.answered_by_job_id },
         askedAt: row.asked_at.toISOString(),
         answeredAt: row.answered_at ? row.answered_at.toISOString() : null,
     };
@@ -225,35 +233,43 @@ function answerKeysMismatch(questions: AskedQuestion[], answers: Answers): strin
 
 export async function answerQuestionBy(
     ctx: JobStoreContext,
-    answer: { id: string; questionId: string; answers: Answers; answeredBy: string | null }
+    answer: {
+        id: string;
+        questionId: string;
+        answers: Answers;
+        answeredBy: string | null;
+        claim: TaskClaim | undefined;
+    }
 ): Promise<AnswerQuestionResult> {
     const { sql, orgId } = ctx;
-    const { id, questionId, answers, answeredBy } = answer;
-    const [stored] = await sql<{ questions: AskedQuestion[] }[]>`
-        select questions from job_question
-        where org_id = ${orgId} and job_id = ${id} and question_id = ${questionId}
-    `;
-    if (!stored) return { result: 'unknown' };
-    const mismatch = answerKeysMismatch(stored.questions, answers);
-    if (mismatch !== null) return { result: 'invalid', message: mismatch };
-    // ONE conditional update: pending, the job running under THIS question's lease, no stop
-    // requested. A second or concurrent answer finds the state already `answered` and matches
-    // nothing, so an answer lands once.
-    const landed = await sql<{ question_id: string }[]>`
-        update job_question q set state = 'answered', answers = ${sql.json(answers as never)},
-            answered_by = ${answeredBy}, answered_at = now()
-        from job j
-        where q.org_id = ${orgId} and q.job_id = ${id} and q.question_id = ${questionId}
-          and j.org_id = q.org_id and j.id = q.job_id
-          and q.state = 'pending' and j.status = 'running' and j.lease_token = q.lease_token
-          and j.cancel_requested_at is null
-        returning q.question_id
-    `;
-    const question = await readQuestion(sql, orgId, id, questionId);
-    if (!question) return { result: 'unknown' };
-    if (landed[0]) return { result: 'ok', question };
-    if (question.status === 'answered') return { result: 'refused', reason: 'answered', question };
-    return { result: 'refused', reason: question.status === 'expired' ? 'expired' : 'closed' };
+    const { id, questionId, answers, answeredBy, claim } = answer;
+    return onTarget(sql, { orgId, id, claim }, async (tx): Promise<AnswerQuestionResult> => {
+        const [stored] = await tx<{ questions: AskedQuestion[] }[]>`
+            select questions from job_question
+            where org_id = ${orgId} and job_id = ${id} and question_id = ${questionId}
+        `;
+        if (!stored) return { result: 'unknown' };
+        const mismatch = answerKeysMismatch(stored.questions, answers);
+        if (mismatch !== null) return { result: 'invalid', message: mismatch };
+        // ONE conditional update: pending, the job running under THIS question's lease, no stop
+        // requested. A second or concurrent answer finds the state already `answered` and matches
+        // nothing, so an answer lands once.
+        const landed = await tx<{ question_id: string }[]>`
+            update job_question q set state = 'answered', answers = ${tx.json(answers as never)},
+                answered_by = ${answeredBy}, answered_by_job_id = ${claim?.jobId ?? null}, answered_at = now()
+            from job j
+            where q.org_id = ${orgId} and q.job_id = ${id} and q.question_id = ${questionId}
+              and j.org_id = q.org_id and j.id = q.job_id
+              and q.state = 'pending' and j.status = 'running' and j.lease_token = q.lease_token
+              and j.cancel_requested_at is null
+            returning q.question_id
+        `;
+        const question = await readQuestion(tx, orgId, id, questionId);
+        if (!question) return { result: 'unknown' };
+        if (landed[0]) return { result: 'ok', question };
+        if (question.status === 'answered') return { result: 'refused', reason: 'answered', question };
+        return { result: 'refused', reason: question.status === 'expired' ? 'expired' : 'closed' };
+    });
 }
 
 /** One question the agent asked, as validated at the door (`POST /api/jobs/:id/question`). */
@@ -279,6 +295,8 @@ export interface JobQuestion {
     /** Question text → the answer; null until answered. Member content — never logged. */
     answers: Record<string, string> | null;
     answeredBy: UserRef | null;
+    /** The task whose run answered, when no person did (`answered_by_job_id`, 211). */
+    answeredByTask: { taskId: string } | null;
     askedAt: string;
     answeredAt: string | null;
 }
@@ -307,8 +325,8 @@ export function questionMethods(ctx: JobStoreContext): JobQuestionStore {
             return askQuestionReport(ctx, id, leaseToken, ask);
         },
 
-        async answerQuestion(id, questionId, answers, answeredBy) {
-            return answerQuestionBy(ctx, { id, questionId, answers, answeredBy });
+        async answerQuestion(id, questionId, answers, answeredBy, claim) {
+            return answerQuestionBy(ctx, { id, questionId, answers, answeredBy, claim });
         },
     };
 }

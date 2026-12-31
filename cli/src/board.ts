@@ -200,6 +200,8 @@ export interface QuestionRecord {
     answerable: boolean;
     answers: Record<string, string> | null;
     answeredBy: { login: string } | null;
+    /** The task whose run answered, when no person did. */
+    answeredByTask?: { taskId: string } | null;
     askedAt: string;
     answeredAt: string | null;
 }
