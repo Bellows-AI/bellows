@@ -1211,7 +1211,7 @@ describe.skipIf(!enabled)('durable waits — database', () => {
         const q = await create(top);
         await sql`update job set request_parent_root_job_id = ${top} where org_id = ${ORG} and id = ${q}`;
         const qClaim = await running(q);
-        // Two levels deep: the board's default allows one.
+        // An explicit cap, not the board default, so the test does not depend on the default.
         const deep = jobStoreOf({ sql, orgId: ORG, orchestration: { maxDepth: 5, maxChildren: 50 } });
         const made = await deep.create('do the work', USER.id, {
             repo: null,

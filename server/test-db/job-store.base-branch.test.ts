@@ -197,6 +197,21 @@ describe.skipIf(!enabled)('orchestration — database', () => {
         expect(await childCount(db.sql, c)).toBe(0);
     });
 
+    it('a store with no limits set allows two levels and refuses the third, naming the limit and the subtask way out', async () => {
+        const store = jobStoreOf({ sql: db.sql, orgId: ORG });
+        const p = (await make(store)).id;
+        const c = (await make(store, p)).id;
+        const g = (await make(store, c)).id;
+        expect(await parentOf(db.sql, g)).toBe(c);
+        await expect(make(store, g)).rejects.toMatchObject({
+            name: 'OrchestrationLimitError',
+            limit: 'depth',
+            max: 2,
+            message: expect.stringContaining('may nest 2 level(s) deep and this task is at level 2'),
+        });
+        await expect(make(store, g)).rejects.toThrow(/start_subtask/);
+    });
+
     it('allows a grandchild when the depth cap is two', async () => {
         const store = storeWith(2, 10);
         const p = (await make(store)).id;
