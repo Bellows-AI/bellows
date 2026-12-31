@@ -15,6 +15,7 @@ contracts: [../design-system.md](../design-system.md).
 
 ## Invariants
 
+- The list is trees: counts, rows and the footer count top tasks, and a task below one is a slim line inside its row. A row and a line each have one link, the title; the number that folds a tree and "Show N finished" are buttons.
 - The tab counts read `navigation.counts`, never the applied filters — a filtered view still
   shows the organization total. Needs attention counts `running + review`, the server's own
   `attention` predicate (every task not yet closed).

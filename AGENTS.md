@@ -103,7 +103,7 @@ commit message needs a force-push to fix.
 | `core/src/notifications.ts`, `102_notification_event.sql`, `notification_event` | [docs/notifications.md](docs/notifications.md) |
 | `orchestrator_root_job_id`, `orchestration_wake`, `server/src/orchestration/*`, `ORCHESTRATION_MAX_*` | [docs/orchestration.md](docs/orchestration.md) |
 | `server/migrations/204_subtask.sql`, `job.source_root_job_id`, `asked_by_job_id`, `server/src/orchestration/asker-cascade.ts`, `job-store-subtasks.ts`, `job-store-source.ts`, `start_subtask` | [docs/subtasks.md](docs/subtasks.md) |
-| `server/src/db/jobs/job-store-tree.ts`, `GET /api/jobs/:id/tree`, `web/src/panels/TasksBelow.tsx`, `QuestionsBelow.tsx`, `web/src/api/useTaskTree.ts`, `waitsForTasks`, "Waiting for tasks" | [docs/task-tree.md](docs/task-tree.md) |
+| `server/src/db/jobs/job-store-tree.ts`, `job-store-task-trees.ts`, `job-store-task-set.ts`, `GET /api/jobs/:id/tree`, `GET /api/tasks?view=tree`, `web/src/panels/InboxTree.tsx`, `web/src/panels/TasksBelow.tsx`, `QuestionsBelow.tsx`, `web/src/api/useTaskTree.ts`, `waitsForTasks`, "Waiting for tasks" | [docs/task-tree.md](docs/task-tree.md) |
 | `agent_reply`, `183_agent_reply.sql`, `core/src/agent-reply.ts`, `server/src/agent-replies/*`, `server/src/github/issue-comment.ts` | [docs/agent-replies.md](docs/agent-replies.md) |
 | `agent_trigger`, `185_agent_trigger.sql`, `core/src/agent-trigger.ts`, `server/src/agents/comment-trigger.ts`, `server/src/github/trigger-client.ts` | [docs/agent-triggers.md](docs/agent-triggers.md) |
 | `server/src/agents/comment-trigger.ts`, `server/src/agents/follow-up.ts`, `server/src/db/agents/agent-thread*.ts`, `agent_thread_link`, `186_agent_thread_follow_up.sql` | [docs/agent-follow-ups.md](docs/agent-follow-ups.md) |

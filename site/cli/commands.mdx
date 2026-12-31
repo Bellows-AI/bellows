@@ -85,7 +85,7 @@ bellows job create --repo acme/notes-api -- npm test --watch
 
 | Command | What it does |
 | --- | --- |
-| `bellows task list` | One row per task plus its latest run. |
+| `bellows task list` | One row per task plus its latest run, also for tasks started by a task: the list stays flat (the web inbox shows the tasks below a task inside its row). |
 | `bellows job list` | One row per run, independent reviewers excluded. |
 | `bellows job investigate <id>` | Show a run's details, including each run's model usage (`runtime.modelUsage`): per model, input, output, cache read and cache creation tokens, and the dollar cost when the executor reports one. A figure the executor did not report is `null` or absent, never `0`. |
 | `bellows job activity <id>` | Show a run's activity, including token usage. |

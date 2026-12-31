@@ -57,4 +57,4 @@ Capabilities deliberately absent, and figures that are narrower than they look. 
 - Request limits (`server/src/config-limits.ts`) are per replica and derived, not load-tested: 600/min per credential is
   six tabs at the SPA's fastest polls (2 to 3 s, about 100/min a tab, `web/src/api/useJobs.ts`). The org rate, 16 MCP
   streams per org and the 60 s statement timeout are ceilings; no production timing was read to set them.
-- Test reach at e87fe252, `node scripts/import-graph.mjs --json`: server median 124 tests; 200-commit replay median 74.
+- Test reach at e87fe252, `node scripts/import-graph.mjs --json`: server median 124 tests; 200-commit replay median 74. The task list as trees (`listTaskTrees`), reported 2026-12-31 from one 37 GB runner, one organization of 20,000 threads and 60,000 runs (2,000 trees of 5, one of 100, 20 open questions), page of 30, median of 20 runs: the flat read 1857 ms and the tree read 3603 ms with the default JIT, 220 and 303 ms with `jit = off` on both. The tree read sets `jit = off` for its own transaction. Samples, not bounds.

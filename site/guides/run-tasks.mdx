@@ -11,7 +11,7 @@ Everything here also works from the [CLI](/cli/commands) and the [MCP server](/m
 
 ## The inbox
 
-**Tasks** has four tabs. **Needs attention** holds everything waiting on you: answers, reviews and failures. **Running** is work in progress. **Past** is finished work. **Archived** holds tasks you put away. Filter by repository or person, or search task requests. The repository filter searches every repository the GitHub App can see and loads more as you scroll.
+**Tasks** has four tabs. **Needs attention** holds everything waiting on you: answers, reviews and failures. **Running** is work in progress. **Past** is finished work. **Archived** holds tasks you put away. A task that started other tasks is one row: a number after its title says how many tasks are below it, and folds them. Open and failed tasks below stand as slim lines inside the row; finished ones are behind **Show N finished**. In **Past** and **Archived** the number starts folded. A tree with an open question stands under **Needs answer**, above the days, and the tabs and their counts count whole trees. A tree is in **Needs attention** while its top task is not done, or a task below it is unfinished or failed. Filter by repository or person, or search task requests: a match anywhere in a tree shows below its top task. At most 30 tasks are shown per row; for the rest, open the task. The repository filter searches every repository the GitHub App can see and loads more as you scroll.
 
 <Frame>
   <img src="/images/guides/06-inbox.png" alt="Tasks inbox" />
@@ -27,7 +27,7 @@ Everything here also works from the [CLI](/cli/commands) and the [MCP server](/m
 | **Stop run**              | The run is going the wrong way                                                                     |
 | **Stop task**             | The task has ended its run and only waits for tasks below it. It ends the wait and stops every unfinished task below it, at any depth. **Mark done** is in **More** meanwhile |
 | **Mark done**             | Close the task in Bellows; it doesn't merge or close the PR                                        |
-| **Archive task**          | Take a task off the list without losing it. It moves to **Archived**, where its thread, logs and PR links stay readable. A running task is stopped first, and so is everything it started: the tasks below it, at any depth, are archived with it, and the dialog says how many before you confirm (and how many of them are running). **Unarchive task** (on the archived task's page) brings back the tasks that were archived with it, and starts no run again; a task you archived by itself stays archived, and one you unarchive alone stays on the list. An archived task takes no follow-up until then |
+| **Archive task**          | Take a task off the list without losing it. It moves to **Archived**, where its thread, logs and PR links stay readable. A running task is stopped first, and so is everything it started: the tasks below it, at any depth, are archived with it, and the dialog says how many before you confirm (and how many of them are running). **Unarchive task** (on the archived task's page) brings back the tasks that were archived with it, and starts no run again; a task you archived by itself stays archived and stays under its top task in the list, and one you unarchive alone stays on the list. An archived task takes no follow-up until then |
 
 ### Questions of tasks below a task
 
