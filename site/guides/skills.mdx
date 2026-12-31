@@ -134,6 +134,8 @@ An organization admin creates one with `POST /api/org/subagents` and `{"content"
 
 A save is `PUT /api/org/subagents/<id>` with the new `content` and the `baseVersion` it was edited from. It is refused when someone saved a newer version first. Every save keeps the older versions, which every member can read. The name cannot change.
 
+The versions of a subagent, `GET /api/org/subagents/<id>/versions`, come 20 at a time, newest first. When more are left, `nextBefore` in the answer is the version to pass as `?before=` for the next page.
+
 `PUT /api/org/subagents/<id>/enabled` switches one off. A delete removes the subagent with its versions.
 
 ## From the CLI

@@ -26,8 +26,12 @@ async function boot(over: Partial<OrgSubagentStore> = {}) {
     const calls: unknown[] = [];
     const store: OrgSubagentStore = {
         list: async () => [RECORD],
-        versions: async (id) =>
-            id === ID ? [{ version: 1, content: FILE, createdAt: RECORD.updatedAt, createdBy: 'admin-cat' }] : null,
+        versions: async (id, before) => {
+            calls.push(['versions', before]);
+            return id === ID
+                ? [{ version: 1, content: FILE, createdAt: RECORD.updatedAt, createdBy: 'admin-cat' }]
+                : null;
+        },
         create: async (input) => {
             calls.push(['create', input.name, input.content]);
             return { id: ID };
@@ -53,12 +57,20 @@ async function boot(over: Partial<OrgSubagentStore> = {}) {
     };
     const config = testConfig({ auth: githubAuth() });
     const app = track(await buildSkillsApp({ config, auth, orgs: staticRegistry({ config, orgSubagents: store }) }));
-    const ask = (who: keyof typeof cookies, method: 'GET' | 'POST' | 'PUT' | 'DELETE', path = '', payload?: object) =>
+    const ask = (
+        who: keyof typeof cookies,
+        method: 'GET' | 'POST' | 'PUT' | 'DELETE',
+        path = '',
+        payload?: object | string
+    ) =>
         app.inject({
             method,
             url: `/api/org/subagents${path}`,
             headers: { cookie: cookies[who] },
             ...(payload ? { payload } : {}),
+            ...(typeof payload === 'string'
+                ? { headers: { cookie: cookies[who], 'content-type': 'application/json' } }
+                : {}),
         });
     return { ask, calls };
 }
@@ -74,6 +86,41 @@ describe('/api/org/subagents', () => {
         });
         expect((await ask('member', 'GET', `/${ID}/versions`)).json().versions).toMatchObject([{ content: FILE }]);
         expect((await ask('member', 'GET', `/${randomUUID()}/versions`)).statusCode).toBe(404);
+    });
+
+    it('pages the versions: nextBefore, a before that reaches the store, and a 400 for a bad one', async () => {
+        const many = Array.from({ length: 3 }, (_, n) => ({
+            version: 7 - n,
+            content: FILE,
+            createdAt: RECORD.updatedAt,
+            createdBy: null,
+        }));
+        const { ask, calls } = await boot({ versions: async () => many });
+        const page = (await ask('member', 'GET', `/${ID}/versions?before=8`)).json();
+        expect(page.versions.map((v: { version: number }) => v.version)).toEqual([7, 6, 5]);
+        expect(page.nextBefore).toBe(5);
+        const last = await boot();
+        expect((await last.ask('member', 'GET', `/${ID}/versions`)).json()).toMatchObject({ nextBefore: null });
+        expect(last.calls).toEqual([['versions', undefined]]);
+        const seen = await boot();
+        await seen.ask('member', 'GET', `/${ID}/versions?before=3`);
+        expect(seen.calls).toEqual([['versions', 3]]);
+        expect(calls).toEqual([]);
+        for (const before of ['0', '-1', '1.5', 'x', '', '1&before=2']) {
+            const refused = await seen.ask('member', 'GET', `/${ID}/versions?before=${before}`);
+            expect(refused.statusCode, before).toBe(400);
+            expect(refused.json()).toMatchObject({ code: 'BAD_QUERY' });
+        }
+    });
+
+    it('creates a file whose every non-ASCII character is escaped in the JSON', async () => {
+        const { ask, calls } = await boot();
+        const file = `---\nname: wide\n---\n${'é'.repeat(30_000)}`;
+        const escaped = JSON.stringify({ content: file }).replaceAll('é', '\\u00e9');
+        expect(escaped.length).toBeGreaterThan(2 * 65_536 + 4096);
+        const made = await ask('admin', 'POST', '', escaped);
+        expect(made.statusCode, made.body).toBe(201);
+        expect(calls).toEqual([['create', 'wide', file]]);
     });
 
     it('lets an admin create, save, switch off and delete one, and refuses a member', async () => {

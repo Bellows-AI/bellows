@@ -23,11 +23,17 @@ export interface OrgSubagentVersion {
 /** An organization holds at most this many, so a list stays readable for a running task. */
 export const MAX_ORG_SUBAGENTS = 100;
 
+/** `versions` answers this many at a time. */
+export const ORG_SUBAGENT_VERSIONS_PAGE = 20;
+
 export interface OrgSubagentStore {
     /** Every one of the organization by name, switched off ones too. A failed read throws, never "none". */
     list(): Promise<OrgSubagentRecord[]>;
-    /** Its versions, the newest first; null when there is no such subagent. */
-    versions(id: string): Promise<OrgSubagentVersion[] | null>;
+    /**
+     * One page of its versions, the newest first: the newest ORG_SUBAGENT_VERSIONS_PAGE, only those below `before` when
+     * given. Null when there is nothing to show.
+     */
+    versions(id: string, before?: number): Promise<OrgSubagentVersion[] | null>;
     create(input: { name: string; content: string; by: string | null }): Promise<{ id: string } | 'exists' | 'full'>;
     /**
      * Saves the file as the version after `base`. `stale` when another one was saved since, `renamed` when the file
@@ -69,14 +75,16 @@ export function createOrgSubagentStore({ sql, orgId }: { sql: Sql; orgId: string
             }));
         },
 
-        async versions(id) {
+        async versions(id, before) {
             const rows = await sql<{ version: number; content: string; created_at: Date; login: string | null }[]>`
                 select v.version, v.content, v.created_at, u.github_login as login
                 from org_subagent_version v left join app_user u on u.id = v.created_by
                 where v.org_id = ${orgId} and v.subagent_id = ${id}
+                    and (${before ?? null}::int is null or v.version < ${before ?? null}::int)
                 order by v.version desc
+                limit ${ORG_SUBAGENT_VERSIONS_PAGE}
             `;
-            // A subagent always has its first version, so no row means there is no such subagent.
+            // A subagent always has its first version, so no row means there is nothing to show.
             if (rows.length === 0) return null;
             return rows.map(({ version, content, created_at, login }) => ({
                 version,

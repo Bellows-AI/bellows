@@ -52,6 +52,7 @@ export function buildOrgStores(
     | 'modelRequired'
     | 'prFollower'
     | 'workflows'
+    | 'orgSubagents'
     | 'agents'
     | 'agentTriggers'
     | 'agentTriggerGitHub'

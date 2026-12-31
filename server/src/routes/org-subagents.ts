@@ -14,8 +14,9 @@ const HTTP_NOT_FOUND = 404;
 const HTTP_CONFLICT = 409;
 const HTTP_UNAVAILABLE = 503;
 const CONTROL_BODY_LIMIT = 4096;
-/** JSON escapes a line break or a quote with one more byte. */
-const FILE_BODY_LIMIT = 2 * MAX_SUBAGENT_BYTES + CONTROL_BODY_LIMIT;
+/** A client may escape every character as `\uXXXX`, six bytes each; the decoded file is checked as well. */
+const ESCAPED_BYTES_PER_BYTE = 6;
+const FILE_BODY_LIMIT = ESCAPED_BYTES_PER_BYTE * MAX_SUBAGENT_BYTES + CONTROL_BODY_LIMIT;
 
 /** The settings row: what the file says and who saved it. The file itself comes with `versions`. */
 function wireOf({ content, ...record }: OrgSubagentRecord) {
@@ -119,6 +120,23 @@ async function handleEnabled(orgs: OrgRegistry, request: FastifyRequest, reply: 
     return set.value === 'missing' ? missing(reply) : reply.code(HTTP_NO_CONTENT).send();
 }
 
+/** One page of versions, the newest first; `nextBefore` is the version to ask below, null at the first one. */
+async function handleVersions(orgs: OrgRegistry, request: FastifyRequest, reply: FastifyReply) {
+    const id = idOf(request);
+    if (id === null) return missing(reply);
+    const { before } = request.query as { before?: unknown };
+    if (before !== undefined && (typeof before !== 'string' || !/^[1-9]\d{0,8}$/.test(before))) {
+        return bad(reply, ERROR_CODES.BAD_QUERY, 'before must be a positive integer');
+    }
+    const page = before === undefined ? undefined : Number(before);
+    const read = await withStore(orgs, request, reply, (store) => store.versions(id, page));
+    if (!read) return reply;
+    if (read.value === null) return missing(reply);
+    // Versions are numbered from 1 without gaps, so a last row above 1 means older ones remain.
+    const last = read.value[read.value.length - 1]!.version;
+    return { versions: read.value, nextBefore: last > 1 ? last : null };
+}
+
 /** The organization's subagents: every member reads them, an admin writes them (the class table holds the roles). */
 export const orgSubagentRoutes =
     (orgs: OrgRegistry): FastifyPluginAsync =>
@@ -127,13 +145,7 @@ export const orgSubagentRoutes =
             const listed = await withStore(orgs, request, reply, (store) => store.list());
             return listed ? { subagents: listed.value.map(wireOf) } : reply;
         });
-        app.get('/api/org/subagents/:id/versions', async (request, reply) => {
-            const id = idOf(request);
-            if (id === null) return missing(reply);
-            const read = await withStore(orgs, request, reply, (store) => store.versions(id));
-            if (!read) return reply;
-            return read.value === null ? missing(reply) : { versions: read.value };
-        });
+        app.get('/api/org/subagents/:id/versions', (request, reply) => handleVersions(orgs, request, reply));
         app.post('/api/org/subagents', { bodyLimit: FILE_BODY_LIMIT }, (request, reply) =>
             handleCreate(orgs, request, reply)
         );

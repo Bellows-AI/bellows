@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createOrgSubagentStore, MAX_ORG_SUBAGENTS } from '../src/db/org-subagent-store.js';
+import { createOrgSubagentStore, MAX_ORG_SUBAGENTS, ORG_SUBAGENT_VERSIONS_PAGE } from '../src/db/org-subagent-store.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
 import { useTestDb } from './harness.js';
 
@@ -39,6 +39,22 @@ describe.skipIf(!db.url)('the organization subagent store', () => {
         expect(await store.list()).toMatchObject([{ enabled: false, version: 2 }]);
         expect(await store.remove(made.id)).toBe('ok');
         expect(await store.list()).toEqual([]);
+    });
+
+    it('reads the versions a page at a time, the newest first', async () => {
+        const { store, by } = scene();
+        const made = await store.create({ name: 'paged', content: 'v1', by });
+        if (typeof made === 'string') throw new Error(made);
+        const total = ORG_SUBAGENT_VERSIONS_PAGE + 5;
+        for (let base = 1; base < total; base++) {
+            expect(await store.save(made.id, { name: 'paged', content: `v${base + 1}`, base, by })).toBe('ok');
+        }
+        const first = await store.versions(made.id);
+        expect(first).toHaveLength(ORG_SUBAGENT_VERSIONS_PAGE);
+        expect(first?.[0]?.version).toBe(total);
+        const before = first![first!.length - 1]!.version;
+        expect((await store.versions(made.id, before))?.map(({ version }) => version)).toEqual([5, 4, 3, 2, 1]);
+        expect(await store.versions(made.id, 1)).toBeNull();
     });
 
     it('holds at most the limit, also for creates at once', async () => {
