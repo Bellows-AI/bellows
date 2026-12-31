@@ -80,7 +80,8 @@ export const RULES = [
     [/^server\/src\/(route-class|bridge-binding)\.ts$/, FULL, 'authentication every request passes: the route class and the bridged-caller binding'],
     [/^server\/src\/auth\/(caller-methods|task-caller|task-principal)\.ts$/, ['mcp'], 'the MCP endpoint\'s task principal'],
     [/^server\/src\/db\/board-access\.ts$/, ['mcp', 'claude-gateway'], 'which run may call the board, asked by the gateway and the MCP endpoint'],
-    [/^server\/src\/(mcp\/|auth\/oauth|routes\/oauth)/, ['mcp'], 'MCP server and its OAuth authorization server'],
+    [/^server\/src\/mcp\//, ['subtasks', 'mcp'], 'MCP server: the subtasks phase calls its task tools'],
+    [/^server\/src\/(auth\/oauth|routes\/oauth)/, ['mcp'], 'the MCP OAuth authorization server'],
     [/^scripts\/mcp-phase-client\.mjs$/, ['mcp'], 'the mcp phase client'],
     [/^scripts\/agent-action\.ref$/, ['agent-action'], 'the pinned Action the agent-action phase runs'],
     // The auth plugin, its worker, session and route-class checks and the auth store judge every request, the claim's included.
@@ -120,7 +121,7 @@ export const RULES = [
     [/^server\/src\/(provider-keys\/|net\/pinned-request\.ts$)/, FULL, 'the provider key check server/src/main.ts builds on every board'],
     [/^server\/src\/oauth\/(rate-limit|special-use-address)\.ts$/, FULL, 'the rate limiter every request passes'],
     [/^server\/src\/db\/artifact-(version|grant)-store\.ts$/, ['driver', 'pinned-skills'], 'published artifact versions: the claim lists them and the driver fetches them as input files, the way task input is delivered; pinned by server/test-db/artifact-version-store.test.ts, server/test-db/artifact-grant.test.ts and server/test-db/job-store.attachment-manifest.test.ts'],
-    [/^server\/src\/db\/task-wait-store\.ts$/, NONE, 'the durable wait store: called only by the wait route and the wait pass, which no jobs phase calls; pinned by server/test-db/mcp.tools-write.test.ts and server/test-db/agent-reply-delivery.test.ts'],
+    [/^server\/src\/db\/task-wait-store\.ts$/, ['subtasks'], 'the durable wait store: the subtasks phase makes a coordinator wait for two tasks; also pinned by server/test-db/mcp.tools-write.test.ts and server/test-db/agent-reply-delivery.test.ts'],
     [/^server\/src\/db\/request-result-store\.ts$/, NONE, 'the result submission store: called only by the submit routes, which no jobs phase calls; pinned by server/test-db/request-result.test.ts'],
     [/^server\/src\/attachments\/(attachment-collector|attachment-store|attachment-rows)\.ts$/, FULL, 'the attachment sweep every board runs over the shared object store'],
     [/^server\/src\/routes\/(auth|auth-onboarding|auth-shared|health|executor-fields|executor-names|helpers|route-guards|plan-limit|env|workspace|org-executors|operation-receipts|ingest|stats|connections|onboarding-setup|provider-setup)\.ts$/, FULL, 'routes the lane fixture, the driver or a runner calls in every phase; the provider setup writes the default executor every launch resolves'],
@@ -197,11 +198,11 @@ export const RULES = [
     [/^docker\/dev-runner\/Dockerfile$/, NONE, 'the .bellows.yaml gate image, not loaded by the lane'],
 
     // --- scripts --------------------------------------------------------------------------------
-    [/^scripts\/fake-model-endpoint\.mjs$/, [...REAL, 'claude-gateway'], 'scripted model endpoint'],
+    [/^scripts\/fake-model-endpoint\.mjs$/, [...REAL, 'claude-gateway', 'subtasks'], 'scripted model endpoint'],
     [/^scripts\/tool-seam-lane\.mjs$/, ['tool-isolation'], 'tool isolation seam verdicts'],
     [/^scripts\/credential-canary\.(mjs|ratchet)$/, ['credential-canary'], 'the credential canary and its ratchet'],
     [/^scripts\/lane-capacity-samples\.mjs$/, ['capacity'], 'capacity verdict'],
-    [/^scripts\/acceptance-[a-z-]+\.(mjs|sh)$/, ['acceptance'], 'failure-matrix acceptance helpers'],
+    [/^scripts\/acceptance-[a-z-]+\.(mjs|sh)$/, ['acceptance', 'subtasks'], 'failure-matrix acceptance helpers; the kind subtasks phase reads a task tree through acceptance-job.mjs'],
     [/^scripts\/k8s-stub\.sh$/, ['acceptance'], 'the stub agent the docker acceptance phase builds and runs'],
     [/^scripts\/(test-k8s\.sh|kind-cluster[a-z-]*\.(sh|yaml)|k8s-[a-z-]+\.(mjs|sh)|bench-summary\.mjs|release\.sh|lint-changed\.sh|test-changed\.mjs|spawn-inputs\.mjs|import-(edges|graph)\.mjs|import-graph-budget\.json|gate-jq\.sh|pin-digests\.sh|spec-(requirements|solve|realize)\.mjs|plugin-dist\.sh)$/, NONE, 'not part of the docker lane'],
 
