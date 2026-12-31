@@ -37,7 +37,7 @@ import { type TaskCursor, decodeCursor, encodeCursor } from '../task-summary.js'
 import { terminalFragment, doneFragment, requestIdFragment } from './job-store-sql-fragments.js';
 import { subtreeRelation, subtreeRoots, treeBudgetOf, type TaskRelation } from './job-store-orchestration.js';
 import { treeOf, type TaskTree } from './job-store-tree.js';
-import type { ExecutorScope, TaskTitleOrigin, UserRef } from '@factory-ai/core/contract';
+import type { ExecutorScope, JobSubagent, TaskTitleOrigin, UserRef } from '@factory-ai/core/contract';
 import type { JobStatus } from './job-store-job-types.js';
 
 /** The reads: a job, a thread, the task list, the settle wait, and the scopes artifacts and restore resolve against. */
@@ -232,7 +232,13 @@ export async function threadOf(ctx: JobStoreContext, id: string): Promise<Job[] 
 
 type ThreadIntegrations = Pick<
     Job,
-    'connections' | 'bindingRevision' | 'integrationRequirements' | 'executionUser' | 'agent' | 'orchestratorRootJobId'
+    | 'connections'
+    | 'bindingRevision'
+    | 'integrationRequirements'
+    | 'executionUser'
+    | 'agent'
+    | 'orchestratorRootJobId'
+    | 'subagent'
 > & {
     ownerId: string | null;
 };
@@ -268,11 +274,12 @@ async function integrationsOf(ctx: JobStoreContext, rootJobId: string): Promise<
             exec_name: string | null;
             exec_avatar_url: string | null;
             orchestrator_root_job_id: string | null;
+            subagent: JobSubagent | null;
         }[]
     >`
         select job.binding_revision, job.execution_user_id as owner_id, eu.id as exec_id, eu.github_login as exec_login,
                eu.display_name as exec_name, eu.avatar_url as exec_avatar_url,
-               job.orchestrator_root_job_id
+               job.orchestrator_root_job_id, job.subagent
         from job left join app_user eu on eu.id = job.execution_user_id
         where job.org_id = ${orgId} and job.id = ${rootJobId}
     `;
@@ -293,6 +300,7 @@ async function integrationsOf(ctx: JobStoreContext, rootJobId: string): Promise<
         executionUser: root ? userRef(root.exec_id, root.exec_login, root.exec_name, root.exec_avatar_url) : null,
         agent: await agentOfThread(sql, orgId, rootJobId),
         orchestratorRootJobId: root?.orchestrator_root_job_id ?? null,
+        subagent: root?.subagent ?? null,
         ownerId: root?.owner_id ?? null,
     };
 }

@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import type { AppDeps } from '../app.js';
 import { skillRoutes } from '../routes/skills.js';
 import { skillStoreRoutes } from '../routes/skills-store.js';
+import { orgSubagentRoutes } from '../routes/org-subagents.js';
 import { subagentRoutes } from '../routes/subagents.js';
 import { skillCatalog } from '../skills.js';
 
@@ -13,4 +14,5 @@ export async function registerSkillsArea(
     await app.register(skillRoutes(skillCatalog, orgs, { version }));
     await app.register(skillStoreRoutes({ orgs, builtin: skillCatalog }));
     await app.register(subagentRoutes(orgs));
+    await app.register(orgSubagentRoutes(orgs));
 }

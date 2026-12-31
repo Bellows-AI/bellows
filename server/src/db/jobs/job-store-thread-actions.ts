@@ -140,7 +140,7 @@ export async function insertJobInTx(
                 org_id, command, created_by, repo, executor, executor_scope, id, root_job_id,
                 workflow_id, workflow_name, workflow_node, workflow_snapshot, workflow_params, mode,
                 execution_user_id, skills, base_branch, skill_pin, skill_hidden, agent_model, gate_fix_rounds,
-                agent_id, agent_snapshot, orchestrator_root_job_id, request_parent_root_job_id,
+                agent_id, agent_snapshot, subagent, orchestrator_root_job_id, request_parent_root_job_id,
                 source_root_job_id, asked_by_job_id, is_replay, replay_of, replay_overrides, replay_start_revision, replay_start_exact
             )
             select ${orgId}, ${command}, ${createdBy}, ${target.repo}, ${target.executor}, ${target.executorScope ?? USER_SCOPE}, x, x,
@@ -158,6 +158,7 @@ export async function insertJobInTx(
                    ${gateFixRoundsFragment(tx, { orgId, createdBy: executionUser, target, frozen: replayValues.gateFixRounds })},
                    ${target.agent?.id ?? null}::uuid,
                    ${jsonOrNull(sql, target.agent?.snapshot)}::jsonb,
+                   ${jsonOrNull(sql, target.subagent)}::jsonb,
                    ${askedBy}::uuid,
                    ${askedBy}::uuid,
                    ${source}::uuid, ${askedByRun}::uuid,

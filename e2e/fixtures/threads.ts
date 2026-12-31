@@ -16,6 +16,7 @@
 import {
     type AgentInvocationSource,
     type AttachmentMeta,
+    type JobSubagent,
     OBJECTIVE_MODE,
     type ReplyTarget,
     WORKFLOW_MODE,
@@ -181,6 +182,8 @@ export interface ThreadJob {
     agent: ThreadAgent | null;
     /** The root of the task that started this thread through its task principal; null on every fixture a person started. */
     orchestratorRootJobId: string | null;
+    /** The subagent the thread was started as; null on every fixture no subagent started. */
+    subagent: JobSubagent | null;
 }
 
 /** The agent a task belongs to as the job view shows it; copied from the server's job read. */
@@ -321,6 +324,7 @@ function run(fields: RunFields): ThreadJob {
         actingFor: fields.actingFor === undefined ? null : fields.actingFor,
         agent: fields.agent === undefined ? null : fields.agent,
         orchestratorRootJobId: fields.orchestratorRootJobId === undefined ? null : fields.orchestratorRootJobId,
+        subagent: null,
         createdBy: author?.id ?? null,
     };
 }

@@ -4,14 +4,13 @@ import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import { callerOf, orgOf } from '../auth/plugin.js';
 import { guard } from '../error-handler.js';
 import type { OrgRegistry, OrgRuntime } from '../orgs.js';
-import { abortOnClose } from '../skill-catalog.js';
-import { findSubagent, type SubagentCatalog, subagentCatalog } from '../subagents.js';
 import { sameRepo } from '../identifiers.js';
+import { findSubagent } from '../subagents.js';
 import { bad, checkReposVisible } from './helpers.js';
 import { validateRepoField } from './jobs/job-field-validation.js';
+import { confirmedCatalog } from './jobs/job-subagent.js';
 
 const HTTP_FORBIDDEN = 403;
-const HTTP_UNAVAILABLE = 503;
 const BRANCH_LIMIT = 255;
 
 type SubagentsRoute = { Querystring: { repo?: string; branch?: string; name?: string } };
@@ -68,23 +67,6 @@ async function targetOf(
         return null;
     }
     return { repo: repo.value, branch };
-}
-
-/** The subagents of `target`, or null once the 503 of a read that did not confirm is on `reply`. */
-export async function confirmedCatalog(
-    rt: OrgRuntime | null,
-    request: FastifyRequest,
-    reply: FastifyReply,
-    target: Target
-): Promise<SubagentCatalog | null> {
-    try {
-        return await subagentCatalog({ read: rt?.repoSubagents, ...target, signal: abortOnClose(reply) });
-    } catch (err) {
-        request.log.warn({ err }, 'subagents read failed');
-        const message = `The subagents of ${target.repo} could not be read`;
-        bad(reply, ERROR_CODES.UNAVAILABLE, message, HTTP_UNAVAILABLE);
-        return null;
-    }
 }
 
 /** Whether the board tracks the repository; a refusal is on `reply` otherwise. */

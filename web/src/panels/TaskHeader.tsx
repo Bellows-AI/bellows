@@ -304,6 +304,16 @@ export function TaskHeader({
                                 <AgentProvenance agent={rootTask.agent} />
                             </>
                         ) : null}
+                        {rootTask.subagent ? (
+                            <>
+                                <span aria-hidden="true">·</span>
+                                <span
+                                    title={`${rootTask.subagent.path} at ${rootTask.subagent.revision.slice(0, SHORT_ID_LENGTH)}`}
+                                >
+                                    Subagent {rootTask.subagent.name}
+                                </span>
+                            </>
+                        ) : null}
                         {rootTask.orchestratorRootJobId && above.length === 0 ? (
                             <>
                                 <span aria-hidden="true">·</span>

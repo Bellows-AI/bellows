@@ -52,6 +52,7 @@ export function staticRegistry(
         jobs?: OrgRuntime['jobs'];
         artifacts?: OrgRuntime['artifacts'];
         workflows?: OrgRuntime['workflows'];
+        orgSubagents?: OrgRuntime['orgSubagents'];
         agentReplies?: OrgRuntime['agentReplies'];
         agents?: OrgRuntime['agents'];
         agentTriggers?: OrgRuntime['agentTriggers'];
@@ -90,6 +91,7 @@ export function staticRegistry(
         jobs: parts.jobs,
         artifacts: parts.artifacts,
         workflows: parts.workflows,
+        orgSubagents: parts.orgSubagents,
         agentReplies: parts.agentReplies,
         agents: parts.agents,
         agentTriggers: parts.agentTriggers,
