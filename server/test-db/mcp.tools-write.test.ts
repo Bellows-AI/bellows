@@ -1960,6 +1960,24 @@ describe.skipIf(!enabled)('a task that has a repository starts subtasks (204)', 
         expect(row!.access).toBe('read');
     });
 
+    it('a coordinator creates a task that works as a subagent and may write', async () => {
+        const { url, id } = await repositoryTask();
+        const args = { command: 'fix it', repo: REPO, subagent: 'reviewer', idempotencyKey: 'subagent-task-0001' };
+        const created = await call(url, AWAITER, 'create_task', args);
+        expect(created.isError, JSON.stringify(created.data)).toBeFalsy();
+        const [row] = await sql`
+            select access, command, subagent, agent_id, orchestrator_root_job_id as parent
+            from job where id = ${created.data.id}`;
+        expect(row).toMatchObject({ access: 'write', subagent: { name: 'reviewer' }, agent_id: null, parent: id });
+        expect(row!.command.endsWith(REVIEWER.prompt)).toBe(true);
+        // A repeat answers the task that runs, also when the file is gone; the same key for another subagent does not.
+        served.subagents = [];
+        const again = await call(url, AWAITER, 'create_task', args);
+        expect(again.data).toEqual({ id: created.data.id, status: 'queued' });
+        const other = await call(url, AWAITER, 'create_task', { ...args, subagent: 'fixer' });
+        expect(other.data).toMatchObject({ outcome: 'refused', code: 'IDEMPOTENCY_KEY_REUSED' });
+    });
+
     it('a task starts a subagent of its own repository as a read-only subtask, once per key', async () => {
         const { url, id } = await repositoryTask(true, 'release');
         const args = { command: 'review my change', subagent: 'reviewer', idempotencyKey: 'subagent-key-0001' };
