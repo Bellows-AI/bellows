@@ -574,6 +574,199 @@ describe('the subtask lane phases', () => {
         });
     });
 
+    describe('the probe as a caller of several tasks, against a fake relay', () => {
+        const ID = '99999999-9999-4999-8999-999999999999';
+        const OTHER_ID = '88888888-8888-4888-8888-888888888888';
+        type Reply = { structuredContent?: Record<string, unknown>; isError?: boolean; text?: string } | 'rpc-error';
+        const probe = async (
+            argv: string[],
+            respond: (tool: string, args: Record<string, unknown>) => Reply,
+            before: (scratch: string) => void = () => {}
+        ) => {
+            const scratch = mkdtempSync(join(tmpdir(), 'lane-goal-'));
+            before(scratch);
+            const calls: { tool: string; args: Record<string, unknown> }[] = [];
+            const server = createServer((request, reply) => {
+                const chunks: Buffer[] = [];
+                request.on('data', (chunk: Buffer) => chunks.push(chunk));
+                request.on('end', () => {
+                    const call = JSON.parse(Buffer.concat(chunks).toString());
+                    const tool = call.params?.name ?? call.method;
+                    calls.push({ tool, args: call.params?.arguments ?? {} });
+                    const answer = respond(tool, call.params?.arguments ?? {});
+                    reply.writeHead(200, { 'content-type': 'application/json' });
+                    if (answer === 'rpc-error') {
+                        return void reply.end(
+                            JSON.stringify({ jsonrpc: '2.0', id: 1, error: { code: -32000, message: 'rpc said no' } })
+                        );
+                    }
+                    const content = answer.text === undefined ? undefined : [{ type: 'text', text: answer.text }];
+                    reply.end(JSON.stringify({ jsonrpc: '2.0', id: 1, result: { ...answer, content } }));
+                });
+            });
+            await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+            const { port } = server.address() as { port: number };
+            try {
+                const out = await new Promise<string>((resolve) => {
+                    const child = spawn('node', [join(ROOT, 'scripts/lane-subtask-probe.cjs'), ...argv], {
+                        env: {
+                            ...process.env,
+                            LANE_ST_SCRATCH: scratch,
+                            LANE_ST_HOLD_S: '1',
+                            LANE_BELLOWS_URL: `http://127.0.0.1:${port}/bellows/mcp`,
+                        },
+                        stdio: ['ignore', 'pipe', 'ignore'],
+                    });
+                    let text = '';
+                    child.stdout.on('data', (d: Buffer) => (text += d));
+                    child.on('exit', () => resolve(text));
+                });
+                return { out, calls, scratch };
+            } finally {
+                server.close();
+            }
+        };
+        const goalLine = (out: string) =>
+            JSON.parse(/goal probe: (.*)/.exec(out)?.[1] ?? 'null') as Record<string, unknown>;
+        const created = (tool: string, args: Record<string, unknown>): Reply =>
+            tool === 'create_task' ? { structuredContent: { id: args.repo === 'acme/api' ? OTHER_ID : ID } } : {};
+        const QUESTIONS = (status: string) => ({
+            structuredContent: { questions: [{ id: 'toolu_2', jobId: OTHER_ID, status, answerable: true }] },
+        });
+
+        it('the goal role starts two tasks and one wait, then answers, then reads, by what it finds', async () => {
+            const first = await probe(['goal', 'acme/web', 'acme/api'], (tool, args) =>
+                tool === 'await_children' ? { structuredContent: { result: 'waiting' } } : created(tool, args)
+            );
+            expect(first.calls.map((c) => c.tool)).toEqual(['create_task', 'create_task', 'await_children']);
+            expect(first.calls.map((c) => c.args.repo)).toEqual(['acme/api', 'acme/web', undefined]);
+            expect(first.calls[0]!.args.idempotencyKey).not.toBe(first.calls[1]!.args.idempotencyKey);
+            expect(first.calls[2]!.args).toMatchObject({ requestIds: [OTHER_ID, ID] });
+            expect(goalLine(first.out)).toMatchObject({ act: 'start' });
+            const goal = readFileSync(join(first.scratch, '.lane-goal'), 'utf8');
+            expect(goal).toContain(OTHER_ID);
+
+            const files = (dir: string) => writeFileSync(join(dir, '.lane-goal'), goal);
+            const answering = await probe(
+                ['goal', 'acme/web', 'acme/api'],
+                (tool) =>
+                    tool === 'list_questions'
+                        ? QUESTIONS('pending')
+                        : tool === 'answer_question'
+                          ? { structuredContent: { status: 'answered' } }
+                          : {},
+                files
+            );
+            const answer = answering.calls.find((c) => c.tool === 'answer_question');
+            expect(answer?.args).toEqual({ jobId: OTHER_ID, questionId: 'toolu_2', answers: ['Blue'] });
+            expect(answering.calls.map((c) => c.tool)).not.toContain('create_task');
+            expect(goalLine(answering.out)).toMatchObject({ act: 'answer' });
+
+            const reading = await probe(
+                ['goal', 'acme/web', 'acme/api'],
+                (tool) =>
+                    tool === 'list_questions'
+                        ? QUESTIONS('answered')
+                        : tool === 'read_result'
+                          ? { structuredContent: { status: 'succeeded', state: 'submitted' } }
+                          : {},
+                files
+            );
+            expect(reading.calls.filter((c) => c.tool === 'read_result').map((c) => c.args.requestId)).toEqual([
+                OTHER_ID,
+                ID,
+            ]);
+            expect(reading.calls.map((c) => c.tool)).not.toContain('answer_question');
+            expect(goalLine(reading.out)).toMatchObject({ act: 'read', results: ['succeeded', 'succeeded'] });
+        });
+
+        it('with one repository the goal role starts one task that names it, waits, then reads', async () => {
+            const first = await probe(['goal', 'acme/web'], (tool, args) =>
+                tool === 'await_children' ? { structuredContent: { result: 'waiting' } } : created(tool, args)
+            );
+            expect(first.calls.map((c) => c.tool)).toEqual(['create_task', 'await_children']);
+            expect(first.calls[0]!.args).toMatchObject({ repo: 'acme/web', executor: 'claude' });
+            expect(first.calls[1]!.args).toMatchObject({ requestIds: [ID] });
+            const goal = readFileSync(join(first.scratch, '.lane-goal'), 'utf8');
+            const reading = await probe(
+                ['goal', 'acme/web'],
+                (tool) =>
+                    tool === 'list_questions'
+                        ? { structuredContent: { questions: [] } }
+                        : { structuredContent: { status: 'succeeded' } },
+                (dir) => writeFileSync(join(dir, '.lane-goal'), goal)
+            );
+            expect(goalLine(reading.out)).toMatchObject({ act: 'read', results: ['succeeded'] });
+        });
+
+        it('the goal role says error when the questions could not be read, never "none"', async () => {
+            const goal = JSON.stringify({ ids: [ID] });
+            const lane = (dir: string) => writeFileSync(join(dir, '.lane-goal'), goal);
+            for (const reply of [
+                'rpc-error',
+                { isError: true, text: 'boom' },
+                { structuredContent: { questions: 'no' } },
+                {},
+            ] as Reply[]) {
+                const { out, calls } = await probe(['goal', 'acme/web'], () => reply, lane);
+                expect(goalLine(out), JSON.stringify(reply)).toMatchObject({ act: 'error' });
+                expect(calls.map((c) => c.tool)).not.toContain('read_result');
+            }
+            // A goal file that cannot be read is an error too, never the first run.
+            const unreadable = await probe(
+                ['goal', 'acme/web'],
+                () => ({}),
+                (dir) => writeFileSync(join(dir, '.lane-goal'), '{')
+            );
+            expect(goalLine(unreadable.out)).toMatchObject({ act: 'error' });
+            expect(unreadable.calls).toEqual([]);
+        });
+
+        it('a gated caller starts nothing before it is released', async () => {
+            const gated = await probe(
+                ['coordinator', '-', '-', 'look', 'gated'],
+                () => ({ structuredContent: { id: ID } }),
+                (dir) => writeFileSync(join(dir, '.lane-st-go-coord'), '')
+            );
+            // Never released within the hold: the file that says it is up is there, the subtask is not started.
+            expect(gated.calls.filter((c) => c.tool === 'start_subtask')).toEqual([]);
+            expect(readFileSync(join(gated.scratch, '.lane-st-up'), 'utf8')).toBe('up\n');
+            expect(readFileSync(join(gated.scratch, '.lane-st-parent'), 'utf8')).toBe('{}\n');
+            const released = await probe(
+                ['coordinator', '-', '-', 'look', 'gated'],
+                () => ({ structuredContent: { id: ID } }),
+                (dir) => writeFileSync(join(dir, '.lane-st-go-start'), '')
+            );
+            expect(released.calls.filter((c) => c.tool === 'start_subtask')).toHaveLength(1);
+        });
+
+        const refusalRun = (reply: (tool: string) => Reply) =>
+            probe(
+                ['coordinator', '-', '-', 'look', `refusals=${OTHER_ID},acme/api`],
+                (tool, args) => (tool === 'start_subtask' ? { structuredContent: { id: ID } } : reply(tool)),
+                (dir) => writeFileSync(join(dir, '.lane-st-go-coord'), '')
+            );
+
+        it('records the text of a refused create and of a refused sibling', async () => {
+            const { scratch, calls } = await refusalRun((tool) => ({
+                isError: true,
+                text: tool === 'get_task' ? 'FORBIDDEN: sibling' : 'FORBIDDEN: elsewhere',
+            }));
+            expect(calls.find((c) => c.tool === 'get_task')?.args).toEqual({ taskId: OTHER_ID });
+            expect(calls.find((c) => c.tool === 'create_task')?.args).toMatchObject({ repo: 'acme/api' });
+            expect(JSON.parse(readFileSync(join(scratch, '.lane-st-refused'), 'utf8'))).toEqual({
+                sibling: { error: true, text: 'FORBIDDEN: sibling' },
+                create: { error: true, text: 'FORBIDDEN: elsewhere' },
+            });
+        });
+
+        it('a refusal it could not read has an empty text', async () => {
+            const { scratch } = await refusalRun(() => ({}));
+            const refused = JSON.parse(readFileSync(join(scratch, '.lane-st-refused'), 'utf8'));
+            expect(refused).toEqual({ sibling: { error: false, text: '' }, create: { error: false, text: '' } });
+        });
+    });
+
     it('the parent-hold role of a docker case writes what its relay says without the key and what its own address answers, then holds until released', async () => {
         const scratch = mkdtempSync(join(tmpdir(), 'lane-st-hold-'));
         writeFileSync(join(scratch, '.lane-st-go-coord'), '');
@@ -661,6 +854,13 @@ describe('the subtask lane phases', () => {
             expect(lane).toContain('it reads the tracked file of the checkout');
         }
     );
+
+    it('the kind stub turns its gated and sibling markers into the two flags of the probe', () => {
+        const coordinator = /\*factory-stub-subtask-coordinator\*\).*?;;/s.exec(read('scripts/k8s-stub.sh'))?.[0] ?? '';
+        expect(coordinator).toMatch(/factory-stub-subtask-gated[^\n]*\n?[^\n]*subtask_flags="\$subtask_flags gated"/);
+        expect(coordinator).toContain('factory-stub-subtask-sibling');
+        expect(coordinator).toContain('refusals=$subtask_sibling');
+    });
 
     it('the kind stub gives a subtask that names a repository the checkout marker, so its reader looks at the checkout', () => {
         const stub = read('scripts/k8s-stub.sh');
