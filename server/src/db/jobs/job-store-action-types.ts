@@ -477,9 +477,10 @@ export type CancelWaitResult = { result: 'ok' } | 'missing' | 'no_wait' | 'forbi
 /**
  * What a user poke did: the parked round's wake transaction, run now.
  *
- * - `ok`        the poke ran; `woken` says whether a round was actually woken (`waitingForTasks`: not, because the task waits for tasks it started) — false is an
+ * - `ok`        the poke ran; `woken` says whether a round was actually woken — false is an
  *               honest answer for nothing parked, a round already woken, or an active member,
- *               and inserts nothing (a replay costs nothing and wakes nothing).
+ *               and inserts nothing (a replay costs nothing and wakes nothing). `waitingForTasks`:
+ *               not woken because the task waits for tasks it started.
  * - `missing`   no such job in this organization.
  * - `no_wait`   the thread has no OPEN wait — nothing to evaluate, the route says 409.
  * - `forbidden` the thread was queued by a different account.

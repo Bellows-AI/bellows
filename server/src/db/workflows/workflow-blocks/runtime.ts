@@ -134,6 +134,9 @@ export interface WakeActor {
     ownerId: string | null;
 }
 
+/** `wakeOneRound`'s answer for a thread that waits for tasks it started: nothing is woken, nothing folded is consumed. */
+export const WAITING_FOR_TASKS = 'waiting_for_tasks';
+
 /**
  * The wake transaction one parked round runs, shared by the claim preamble's sweep and issue
  * #328's user poke: takes the thread's per-root advisory lock — the same serialization point a
@@ -147,12 +150,10 @@ export interface WakeActor {
  * and replaces the zero-pending bail with an open-wait re-check under the lock, since a wait
  * cancelled or completed between the poke's unlocked pre-reads and this lock must not wake.
  *
- * Answers the inserted continuation's id, `WAITING_FOR_TASKS` when the thread has a pending wait for tasks, or null when
- * the round was not woken (an active member re-checked under the lock, the round already gone/woken, the wait terminal under the lock).
+ * Answers the inserted continuation's id, `WAITING_FOR_TASKS` when the thread has a pending wait for tasks, or null
+ * when the round was not woken (an active member re-checked under the lock, the round already gone/woken, the wait
+ * terminal under the lock).
  */
-/** `wakeOneRound`'s answer for a thread that waits for tasks it started: nothing is woken, nothing folded is consumed. */
-export const WAITING_FOR_TASKS = 'waiting_for_tasks';
-
 export async function wakeOneRound(
     ctx: { sql: Sql; orgId: string; prs: JobStorePrs; actor?: WakeActor | undefined },
     rootJobId: string,
