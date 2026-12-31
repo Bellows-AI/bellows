@@ -25,6 +25,7 @@ export interface PersonalExecutorEntry {
     type: string;
     config: Record<string, unknown>;
     gateFixRounds?: number;
+    description?: string;
     /** Omitted: the suspension the row the entry survives as already carried survives the rewrite. */
     suspended?: boolean;
     /**
@@ -180,6 +181,7 @@ export async function replacePersonalRows(
             config: tx.json(sealed[index]!.config as never),
             secret_refs: tx.json(sealed[index]!.secretRefs as never),
             gate_fix_rounds: executor.gateFixRounds ?? DEFAULT_GATE_FIX_ROUNDS,
+            description: executor.description ?? '',
             position: index,
             suspended: executor.suspended ?? row?.suspended ?? false,
             provider_connection_id: executor.providerConnectionId,

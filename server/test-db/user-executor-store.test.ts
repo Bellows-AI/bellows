@@ -121,6 +121,60 @@ describe.skipIf(!enabled)('the user executor store', () => {
         });
     });
 
+    it('stores a description on a personal profile, empty when none is given', async () => {
+        await store.replace(ALICE, [
+            { providerConnectionId: conn, name: 'main', type: 'claude-code', config: {} },
+            {
+                providerConnectionId: conn,
+                name: 'cheap',
+                type: 'claude-code',
+                config: {},
+                description: 'Fast and cheap',
+            },
+        ]);
+
+        const expected = [
+            expect.objectContaining({ name: 'main', description: '' }),
+            expect.objectContaining({ name: 'cheap', description: 'Fast and cheap' }),
+        ];
+        expect(await store.list(ALICE)).toEqual(expected);
+        expect(await store.listWithConfigs(ALICE)).toEqual(expected);
+    });
+
+    it('keeps an organization profile’s description through an edit and a scope change, and clears it on request', async () => {
+        const created = await store.createOrg({
+            providerConnectionId: conn,
+            name: 'shared',
+            type: 'claude-code',
+            config: {},
+            description: 'Good for reviews',
+            createdBy: ALICE,
+        });
+        expect(created.description).toBe('Good for reviews');
+
+        const renamed = await store.updateOrg(created.id, { name: 'shared-2' });
+        expect(renamed?.description).toBe('Good for reviews');
+
+        const personal = await store.changeScope(created.id, 'user', ALICE);
+        expect(personal?.description).toBe('Good for reviews');
+
+        const org = await store.changeScope(created.id, 'org', ALICE);
+        expect(org?.description).toBe('Good for reviews');
+        expect(await store.listOrg()).toEqual([expect.objectContaining({ description: 'Good for reviews' })]);
+        expect(await store.listOrgWithConfigs()).toEqual([expect.objectContaining({ description: 'Good for reviews' })]);
+
+        const cleared = await store.updateOrg(created.id, { description: '' });
+        expect(cleared?.description).toBe('');
+    });
+
+    it('refuses a description over the limit at the row', async () => {
+        await store.replace(ALICE, [{ providerConnectionId: conn, name: 'main', type: 'claude-code', config: {} }]);
+
+        await expect(
+            sql`update executor_profile set description = ${'x'.repeat(501)} where org_id = ${ORG} and user_id = ${ALICE}`
+        ).rejects.toThrow(/executor_profile_description_ck/);
+    });
+
     it('reads whether a pasted config overrides a connection from the stored markers, on every list read', async () => {
         await store.replace(ALICE, [
             {

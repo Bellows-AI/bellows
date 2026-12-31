@@ -156,6 +156,7 @@ export {
     executorMissingMessage,
     noExecutorMessage,
     executorSuspendedMessage,
+    EXECUTOR_DESCRIPTION_LIMIT,
     MAX_GATE_FIX_ROUNDS,
     OPENCODE,
     ORG_SCOPE,
