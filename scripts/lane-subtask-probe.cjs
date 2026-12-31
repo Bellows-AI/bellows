@@ -301,22 +301,26 @@ const refusal = (answer) => ({ error: answer.failed === true || answer.status ==
 /** The tasks of a goal, started once each (one idempotency key per call, kept across repeats), and one wait for all of them. */
 async function startGoal(leadRepo, otherRepo) {
     const ids = [];
+    // The words after the sentence are the markers the kind stub (scripts/k8s-stub.sh) acts on.
     const create = async (command, repo) => {
         const answer = await callTool('create_task', {
             command,
             repo,
             executor: 'claude',
-            executorScope: 'org',
             idempotencyKey: `lane-goal-${crypto.randomUUID()}`,
         });
         if (!UUID.test(answer.id ?? '')) throw new Error(`create_task: ${answer.text || answer.error || 'no id'}`.slice(0, 160));
         ids.push(answer.id);
     };
     if (otherRepo) {
-        await create('lane goal: the other repository', otherRepo);
-        await create('lane goal: the lead repository', leadRepo);
+        await create('lane goal: the other repository factory-stub-pinned-head factory-stub-ask-0', otherRepo);
+        const name = leadRepo.split('/').pop();
+        await create(
+            `lane goal: the lead repository factory-stub-subtask-coordinator factory-stub-subtask-gated factory-stub-subtask-sibling=${ids[0]},${otherRepo} factory-stub-subtask-wait factory-stub-subtask-reponame=${name}`,
+            leadRepo
+        );
     } else {
-        await create('lane goal: the change', leadRepo);
+        await create('lane goal: the change factory-stub-pinned-head', leadRepo);
     }
     const waited = await callTool('await_children', { requestIds: ids, timeoutSeconds: 1800 });
     if (waited.failed || waited.structured?.result !== 'waiting') {

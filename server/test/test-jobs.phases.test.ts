@@ -652,6 +652,11 @@ describe('the subtask lane phases', () => {
             expect(first.calls.map((c) => c.args.repo)).toEqual(['acme/api', 'acme/web', undefined]);
             expect(first.calls[0]!.args.idempotencyKey).not.toBe(first.calls[1]!.args.idempotencyKey);
             expect(first.calls[2]!.args).toMatchObject({ requestIds: [OTHER_ID, ID] });
+            // The commands carry the markers the kind stub acts on: the lead's names the sibling and its own repository.
+            expect(first.calls[0]!.args.command).toContain('factory-stub-pinned-head factory-stub-ask-0');
+            expect(first.calls[1]!.args.command).toContain(`factory-stub-subtask-sibling=${OTHER_ID},acme/api`);
+            expect(first.calls[1]!.args.command).toContain('factory-stub-subtask-reponame=web');
+            expect(first.calls[1]!.args.command).toContain('factory-stub-subtask-gated');
             expect(goalLine(first.out)).toMatchObject({ act: 'start' });
             const goal = readFileSync(join(first.scratch, '.lane-goal'), 'utf8');
             expect(goal).toContain(OTHER_ID);
@@ -696,6 +701,7 @@ describe('the subtask lane phases', () => {
             );
             expect(first.calls.map((c) => c.tool)).toEqual(['create_task', 'await_children']);
             expect(first.calls[0]!.args).toMatchObject({ repo: 'acme/web', executor: 'claude' });
+            expect(first.calls[0]!.args.command).toContain('factory-stub-pinned-head');
             expect(first.calls[1]!.args).toMatchObject({ requestIds: [ID] });
             const goal = readFileSync(join(first.scratch, '.lane-goal'), 'utf8');
             const reading = await probe(
@@ -1161,6 +1167,50 @@ describe('the subtask lane phases', () => {
             expect(end).toContain('st_drop_executors');
         });
 
+        it('both lanes check the same facts of both cases', () => {
+            const names = (file: string) =>
+                new Set(
+                    [...read(file).matchAll(/'(subtasks: (?:goal|own): [^']*)'/g)].map((match) => match[1] as string)
+                );
+            const docker = names(LANE);
+            const kind = names('scripts/lanes/k8s/subtasks.sh');
+            // What only one executor can say: docker reads the steps of its scripted model, kind the lines of the stub.
+            const dockerOnly = new Set<string>();
+            const kindOnly = new Set<string>();
+            expect([...docker].filter((name) => !kind.has(name) && !dockerOnly.has(name))).toEqual([]);
+            expect([...kind].filter((name) => !docker.has(name) && !kindOnly.has(name))).toEqual([]);
+            expect(docker.size).toBeGreaterThan(60);
+        });
+
+        it('the kind lane releases the task that asks only after the other one settled', () => {
+            const kindLane = read('scripts/lanes/k8s/subtasks.sh');
+            const goal = /^st_goal_case\(\) \{.*?^\}$/ms.exec(kindLane)?.[0] ?? '';
+            expect(goal).not.toBe('');
+            const settled = goal.indexOf("'subtasks: goal: lead settles'");
+            const released = goal.indexOf(
+                "touch /task/.lane-st-go-start >/dev/null; then\n        bad 'subtasks: goal: the second task ran its first step'"
+            );
+            expect(settled).toBeGreaterThan(0);
+            expect(released).toBeGreaterThan(settled);
+            // Lead is released first, by its own pod's file, and only the second task's pod after it.
+            expect(goal.indexOf('"$lead_pod" touch /task/.lane-st-go-start')).toBeLessThan(settled);
+        });
+
+        it('the kind lane judges a refusal only as an error that holds the sentence', () => {
+            const kindLane = read('scripts/lanes/k8s/subtasks.sh');
+            const helper = fn('st_check_refused', kindLane);
+            expect(helper).not.toBe('');
+            const judge = (json: string) =>
+                bash(
+                    `ok() { echo "ok $1"; }\nbad() { echo "bad $1"; }\n${helper}\nst_check_refused name '${json}' 'the sentence'`
+                ).stdout.trim();
+            expect(judge('{"error":true,"text":"FORBIDDEN: the sentence, more"}')).toBe('ok name');
+            expect(judge('{"error":false,"text":""}')).toMatch(/^bad name/);
+            expect(judge('{"error":true,"text":""}')).toMatch(/^bad name/);
+            expect(judge('{"error":true,"text":"another"}')).toMatch(/^bad name/);
+            expect(judge('unread')).toMatch(/^bad name/);
+        });
+
         it('the finish-gate and subtasks phases build the gh stand-in image with one helper', () => {
             const jobs = read('scripts/test-jobs.sh');
             expect(jobs).toContain('lane_gh_image() {');
@@ -1173,7 +1223,7 @@ describe('the subtask lane phases', () => {
 
         it('both lanes match the board’s own sentence for another repository', async () => {
             const { ownRepositoryMessage } = await import('../src/routes/jobs/job-handlers-subtask.js');
-            for (const file of [LANE]) {
+            for (const file of [LANE, 'scripts/lanes/k8s/subtasks.sh']) {
                 const text = read(file);
                 const out = bash(`${fn('st_own_repo_text', text)}\nst_own_repo_text factory-smoke/demo`).stdout;
                 expect(out, file).toBe(`FORBIDDEN: ${ownRepositoryMessage('factory-smoke/demo')}`);
