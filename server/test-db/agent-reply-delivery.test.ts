@@ -1827,6 +1827,48 @@ describe.skipIf(!enabled)('durable waits — database', () => {
             expect(await startedBy(p)).toHaveLength(1);
         });
 
+        it('a failure after the follow-up is created rolls back the follow-up and the mark, and the next pass tells once', async () => {
+            const p = await idle();
+            const { c } = await askingChild(p);
+            await sql.unsafe(`create or replace function question_poison() returns trigger language plpgsql as $$
+                begin raise exception 'poison' using errcode = 'XX000'; end; $$`);
+            await sql.unsafe(
+                `create trigger question_poison before update on job_question for each row when (old.parent_told_at is null and new.parent_told_at is not null) execute function question_poison()`
+            );
+            try {
+                await expect(pass().tell(25)).rejects.toThrow('poison');
+            } finally {
+                await sql`drop trigger question_poison on job_question`;
+            }
+            expect(await startedBy(p)).toEqual([]);
+            expect(await toldAt(c)).toBeNull();
+
+            await pass().tell(25);
+            await pass().tell(25);
+            expect(await startedBy(p)).toHaveLength(1);
+            expect(await toldAt(c)).not.toBeNull();
+        });
+
+        it('a parent that fails does not keep another parent from being told in the same pass', async () => {
+            const bad = await idle();
+            await askingChild(bad);
+            const good = await idle();
+            const { c } = await askingChild(good);
+            await sql.unsafe(`create or replace function question_poison() returns trigger language plpgsql as $$
+                begin raise exception 'poison' using errcode = 'XX000'; end; $$`);
+            await sql.unsafe(
+                `create trigger question_poison before insert on job for each row when (new.command like 'Factory: tasks you started%' and new.root_job_id = '${bad}'::uuid) execute function question_poison()`
+            );
+            try {
+                await expect(pass().tell(25)).rejects.toThrow('poison');
+            } finally {
+                await sql`drop trigger question_poison on job`;
+            }
+            expect(await startedBy(bad)).toEqual([]);
+            expect(await startedBy(good)).toHaveLength(1);
+            expect(await toldAt(c)).not.toBeNull();
+        });
+
         it('a failed read tells nobody and marks nothing as told', async () => {
             const p = await idle();
             const { c } = await askingChild(p);
