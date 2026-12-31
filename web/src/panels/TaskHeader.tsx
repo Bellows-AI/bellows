@@ -9,7 +9,7 @@ import { Icon } from '../components/Icon.js';
 import { PageHeader } from '../components/PageHeader.js';
 import { RelativeTime } from '../components/RelativeTime.js';
 import { TaskStatus } from '../components/TaskStatus.js';
-import { wallClock } from '../format.js';
+import { runDuration, wallClock } from '../format.js';
 import { taskTitleText } from '../task-title.js';
 import {
     type FollowUpEligibility,
@@ -81,12 +81,28 @@ function withFailedChecks(
     return { ...status, label: `${status.label} · ${list} failed` };
 }
 
+/**
+ * The clock beside the status. A task that waits for tasks shows how long it has waited, from the end of its last run;
+ * when the board does not know that, nothing is shown (no separator, no dash). Any other task shows its wall clock,
+ * a dash where nothing was banked.
+ */
+export function taskClock(latest: Job, now: Date = new Date()): { text: string; title: string } | null {
+    if (waitsForTasks(latest) && latest.doneAt === null) {
+        const waited = runDuration(latest.finishedAt, null, now);
+        return waited === '—' ? null : { text: waited, title: 'Waiting since its last run ended' };
+    }
+    return {
+        text: wallClock(latest.taskWallClockMs, latest.status === 'running' ? latest : null, now),
+        title: 'Wall clock',
+    };
+}
+
 /** The one primary action the matrix (plan §3.2) gives the newest run. */
 export type PrimaryAction = 'stop' | 'stopping' | 'ask' | 'mark-done' | 'none';
 
 /**
  * The action matrix as data: a live run is stopped (or is stopping, once this click or the
- * board's own stamp says so); a task that ended but waits for tasks is stopped too (Stop task: it ends the wait), unless
+ * board's own stamp says so); a task that ended but waits for tasks is stopped too (Stop task: it ends the wait and the board's cascade stops the tasks below it), unless
  * it is closed; a closed task has no primary; a failure — the run's own, or a
  * failed gate — asks for another pass when the viewer may send one and no review wait holds the
  * task; every other terminal task is marked done.
@@ -396,7 +412,7 @@ export function TaskControls({
     // The task's live summary — the newest run's activity line, while there is one.
     const summary = taskSummary(latestTask.id, jobs);
     const waiting = isWaitingForReview(latestTask);
-    const duration = wallClock(latestTask.taskWallClockMs, latestTask.status === 'running' ? latestTask : null);
+    const clock = taskClock(latestTask);
     // The board checks the same: the task's author or an org admin renames (the viewer's role comes from the session).
     const canRename = !viewer.loading && (viewer.admin || (viewer.id !== null && rootTask.author?.id === viewer.id));
     const marking = doneId === latestTask.id;
@@ -408,10 +424,14 @@ export function TaskControls({
             never run says so with a dash, not a zero. */}
             <p className="task-controls-state">
                 <ThreadStatus jobs={jobs} live />
-                <span aria-hidden="true"> · </span>
-                <span className="task-clock" title="Wall clock">
-                    {duration}
-                </span>
+                {clock === null ? null : (
+                    <>
+                        <span aria-hidden="true"> · </span>
+                        <span className="task-clock" title={clock.title}>
+                            {clock.text}
+                        </span>
+                    </>
+                )}
             </p>
             {summary !== null ? <p className="task-summary">{summary}</p> : null}
             {latestTask.providerHold != null ? <ProviderHoldNote hold={latestTask.providerHold} /> : null}

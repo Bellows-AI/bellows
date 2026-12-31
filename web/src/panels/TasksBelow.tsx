@@ -1,4 +1,4 @@
-import { type KeyboardEvent, useEffect, useId, useState } from 'react';
+import { type KeyboardEvent, useEffect, useId, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { TaskTree, TreeNode, TreeWait } from '../api/useTaskTree.js';
 import { ScrollRegion } from '../components/ScrollRegion.js';
@@ -63,17 +63,37 @@ function untilOf(deadlineAt: string, now: Date): string {
     return sameUtcDay(at, now) ? `${stamp.slice(-'HH:MM'.length)} UTC` : `${stamp} UTC`;
 }
 
+/** The tasks the list does not hold, said once and with a number, after the ones that can be named. */
+function unlistedWords(count: number, finished: number): string | null {
+    if (count === 0) return null;
+    const what = count === 1 ? NOT_LISTED : `${count} tasks that are not listed`;
+    return finished === 0 ? what : `${what} (${finished} finished)`;
+}
+
 /**
  * What a task waits for, in words: "Waiting for all of: A (finished), B. Until 18:40 UTC." A task is named by its title
  * from the list, else "a task that is not listed"; one the board no longer holds is "a removed task".
  */
 export function waitWords(wait: TreeWait, titles: ReadonlyMap<string, string>, now: Date = new Date()): string {
-    const names = wait.requests.map((request) => {
-        const name = request.taskId === null ? REMOVED_TASK : (titles.get(request.taskId) ?? NOT_LISTED);
-        return request.answered ? `${name} (finished)` : name;
-    });
-    return `Waiting for ${wait.mode} of: ${names.join(', ')}. Until ${untilOf(wait.deadlineAt, now)}.`;
+    const named: string[] = [];
+    const unlisted = { all: 0, finished: 0 };
+    for (const request of wait.requests) {
+        if (request.taskId !== null && !titles.has(request.taskId)) {
+            unlisted.all += 1;
+            if (request.answered) unlisted.finished += 1;
+            continue;
+        }
+        const name = request.taskId === null ? REMOVED_TASK : titles.get(request.taskId)!;
+        named.push(request.answered ? `${name} (finished)` : name);
+    }
+    const rest = unlistedWords(unlisted.all, unlisted.finished);
+    if (rest !== null) named.push(rest);
+    return `Waiting for ${wait.mode} of: ${named.join(', ')}. Until ${untilOf(wait.deadlineAt, now)}.`;
 }
+
+/** A wait's key: its mode and deadline and the tasks it names, so two waits of one task never collide. */
+const waitKey = (wait: TreeWait): string =>
+    `${wait.mode}:${wait.deadlineAt}:${wait.requests.map((request) => request.taskId ?? 'removed').join(',')}`;
 
 /** The titles of every listed task of a tree, by task id. */
 export const titlesOf = (tree: TaskTree): ReadonlyMap<string, string> =>
@@ -87,10 +107,7 @@ export function TaskWaits({ tree, now }: { tree: TaskTree | null; now?: Date | u
     return (
         <>
             {waits.map((wait) => (
-                <p
-                    key={`${wait.mode}:${wait.deadlineAt}:${wait.requests.map((r) => r.taskId).join(',')}`}
-                    className="muted task-wait"
-                >
+                <p key={waitKey(wait)} className="muted task-wait">
                     {waitWords(wait, titles, now)}
                 </p>
             ))}
@@ -182,7 +199,7 @@ function TaskRow({ node, context, below }: { node: TreeNode; context: RowContext
                 </p>
             ) : null}
             {node.waits.map((wait) => (
-                <p key={`${wait.mode}:${wait.deadlineAt}`} className="tasks-below-wait">
+                <p key={waitKey(wait)} className="tasks-below-wait">
                     {waitWords(wait, context.titles, context.now)}
                 </p>
             ))}
@@ -346,11 +363,22 @@ export function TasksBelow({
     const [selected, setSelected] = useState<TabKey>('open');
     const tabs = tree === null ? [] : visibleTabs(tree);
     const active = tabs.some((tab) => tab.key === selected) ? selected : 'open';
+    // Read before the commit that removes the selected tab: did the keyboard sit on it?
+    const focusOnSelected = useRef(false);
+    if (typeof document !== 'undefined') {
+        focusOnSelected.current =
+            document.activeElement !== null &&
+            document.activeElement === document.getElementById(`${uid}-tab-${selected}`);
+    }
     useEffect(() => {
-        if (active !== selected) setSelected(active);
-    }, [active, selected]);
+        if (active === selected) return;
+        // The tab that held the keyboard focus is gone: focus lands on Open, and is taken from nobody else.
+        if (focusOnSelected.current) document.getElementById(`${uid}-tab-${active}`)?.focus();
+        setSelected(active);
+    }, [active, selected, uid]);
 
-    if (tree === null) {
+    // An empty tree whose last read succeeded draws nothing; one whose later read failed says so, never hiding it.
+    if (tree === null || (tree.total === 0 && error !== null)) {
         if (error === null) return null;
         return (
             <TaskSection title="Tasks below" aside="Not read" defaultOpen>

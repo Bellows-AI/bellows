@@ -54,6 +54,13 @@ export interface TaskTree {
     questions: { total: number; items: TreeQuestion[] };
 }
 
+/** A question is told by the run that asked it and its own id: the key of its form, so a poll never replaces a draft. */
+export const treeQuestionKey = (item: TreeQuestion): string => `${item.jobId}:${item.question.id}`;
+
+/** The identity of what is listed: the total and each listed question, so a swap of one for another shows. */
+export const questionsBelowKey = (tree: TaskTree | null): string =>
+    tree === null ? '' : `${tree.questions.total}:${tree.questions.items.map(treeQuestionKey).join(',')}`;
+
 const STATUSES: readonly string[] = ['queued', 'running', 'succeeded', 'failed', 'dead', 'stopped'];
 const QUESTION_STATUSES: readonly string[] = ['pending', 'answered', 'expired', 'closed'];
 
@@ -237,5 +244,5 @@ export function useTreeOfThread({
         },
         [answerQuestion, id, refresh]
     );
-    return { tree, answerBelow, openBelow: tree.data?.questions.total ?? 0 };
+    return { tree, answerBelow, belowKey: questionsBelowKey(tree.data) };
 }

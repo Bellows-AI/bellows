@@ -43,7 +43,7 @@ function stubResizeObserver() {
 const ADMIN: FollowUpViewer = { loading: false, id: 'someone', admin: true };
 
 /** A draft store that actually holds the follow-up draft, so typing survives a re-render. */
-function HeldDraft({ jobs }: { jobs: readonly ThreadJob[] }) {
+function HeldDraft({ jobs, belowKey }: { jobs: readonly ThreadJob[]; belowKey: string }) {
     const [followUps, setFollowUps] = useState<ComposerDraftStore['followUps']>({});
     const store = inertDraftStore({
         followUps,
@@ -51,19 +51,28 @@ function HeldDraft({ jobs }: { jobs: readonly ThreadJob[] }) {
         updateFollowUp: (scope, update) =>
             setFollowUps((held) => ({ ...held, [scope]: update(held[scope] ?? { text: '', ...EMPTY_FILES }) })),
     });
-    return <TaskDetailUnder jobs={jobs} store={store} />;
+    return <TaskDetailUnder jobs={jobs} store={store} belowKey={belowKey} />;
 }
 
-function detail(jobs: readonly ThreadJob[]) {
-    return <HeldDraft jobs={jobs} />;
+function detail(jobs: readonly ThreadJob[], belowKey = '') {
+    return <HeldDraft jobs={jobs} belowKey={belowKey} />;
 }
 
-function TaskDetailUnder({ jobs, store }: { jobs: readonly ThreadJob[]; store: ComposerDraftStore }) {
+function TaskDetailUnder({
+    jobs,
+    store,
+    belowKey,
+}: {
+    jobs: readonly ThreadJob[];
+    store: ComposerDraftStore;
+    belowKey: string;
+}) {
     return (
         <MemoryRouter>
             <TaskDetail
                 header={null}
                 controls={null}
+                belowKey={belowKey}
                 jobs={[...jobs] as never}
                 viewer={ADMIN}
                 error={null}
@@ -136,6 +145,22 @@ describe('Task detail: the conversation scrolls on its own, the follow-up compos
         await user.click(jump);
         expect(box.scrollTop).toBe(2400);
         expect(screen.queryByRole('button', { name: 'Jump to latest' })).toBeNull();
+    });
+
+    it('offers Jump to latest when one question below is swapped for another, though their number is the same', async () => {
+        const user = userEvent.setup();
+        const view = render(detail(followUpThread, '1:run-a:q1'));
+        const conversation = screen.getByRole('region', { name: 'Conversation' });
+        const box = scrollBox(conversation, { clientHeight: 400, scrollHeight: 2000, scrollTop: 300 });
+        fireEvent.scroll(conversation);
+
+        box.scrollHeight = 2200;
+        view.rerender(detail(followUpThread, '1:run-a:q1'));
+        expect(screen.queryByRole('button', { name: 'Jump to latest' })).toBeNull();
+        // One answered and another opened between two polls: one open question before and after.
+        view.rerender(detail(followUpThread, '1:run-b:q2'));
+        await user.click(screen.getByRole('button', { name: 'Jump to latest' }));
+        expect(box.scrollTop).toBe(2200);
     });
 
     it('follows new output while the reader sits at the bottom', () => {

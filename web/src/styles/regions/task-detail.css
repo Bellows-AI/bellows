@@ -971,8 +971,12 @@
     /* Positioned, so the visually hidden text of every row (position: absolute) stays inside the clip instead of
        stretching the page by the height of the whole list. */
     .tasks-below-list {
+        /* A little room at the sides, taken back by the negative margin, so the focus ring and the clip edge do not
+           cut into the text while the text stays aligned with the rest of the tile. */
+        margin-inline: calc(var(--space-1) * -1);
         max-height: 420px;
         overflow: auto;
+        padding-inline: var(--space-1);
         position: relative;
     }
 
@@ -1009,12 +1013,26 @@
         min-width: 0;
     }
 
+    /* A title is the row's text, not a link colour: "Needs answer" is the one blue link of a row. Underlined on hover and focus. */
     .tasks-below-title {
+        color: var(--ink);
         flex: 1 1 auto;
+        font-weight: 500;
         min-width: 0;
         overflow: hidden;
+        text-decoration: none;
         text-overflow: ellipsis;
         white-space: nowrap;
+    }
+
+    .tasks-below-title:hover,
+    .tasks-below-title:focus-visible {
+        text-decoration: underline;
+    }
+
+    /* Nested rows keep the space above and below their line that top rows have. */
+    .tasks-below-list li > ul {
+        margin-top: var(--space-2);
     }
 
     .tasks-below-needs {
@@ -1063,6 +1081,11 @@
     .tasks-below-ask h3 {
         font-size: var(--text-sm);
         margin: 0;
+    }
+
+    .tasks-below-ask h3 a {
+        color: var(--ink);
+        text-decoration: underline;
     }
 
     /* The way back up, on a line of its own under the id line. */

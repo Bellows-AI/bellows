@@ -586,9 +586,10 @@ describe.skipIf(!enabled)('the tree of a task — database', () => {
             open: true,
             parentTaskId: top,
         });
-        const [untitled] = (await treeOf(top))!.tasks.filter((task) => task.taskId !== a && task.taskId !== top);
-        expect(untitled!.title).not.toBe('');
-        expect(untitled!.title).not.toContain(randomUUID());
+        // A task without a stored title shows the title derived from its command, never an empty one.
+        const untitled = (await treeOf(top))!.tasks.filter((task) => task.taskId !== a && task.taskId !== top);
+        expect(untitled.length).toBeGreaterThan(0);
+        expect(untitled.map((task) => task.title)).toEqual(untitled.map(() => 'do the work'));
     });
 
     it('names the path up, top first, and a task caller’s ends at its own thread', async () => {
@@ -713,24 +714,37 @@ describe.skipIf(!enabled)('the tree of a task — database', () => {
     it('past the listed maximum the total, the counts, the tokens and the questions still cover everything', async () => {
         const store = wide();
         const top = (await make(store)).id;
+        // 201 running tasks that each ask one question, in one statement. More than 200 sort ahead of the last one (a branch
+        // with a question comes first, then depth and creation), so it is NOT listed; its question is the oldest.
         await db.sql`
-            insert into job (org_id, command, status, orchestrator_root_job_id, id, root_job_id)
-            select ${ORG}, 'bulk', 'queued', ${top}, g, g from (select gen_random_uuid() as g from generate_series(1, 201)) s`;
-        const [first] = await db.sql<{ id: string }[]>`
-            select id from job where org_id = ${ORG} and orchestrator_root_job_id = ${top} order by id limit 1`;
-        await run(first!.id, 'running');
-        await asking(first!.id, 'Past the cut?');
+            with seeded as (
+                select gen_random_uuid() as id, gen_random_uuid() as lease, n from generate_series(1, 201) n
+            ), jobs as (
+                insert into job (org_id, id, root_job_id, command, status, attempts, orchestrator_root_job_id, lease_token,
+                                 lease_expires_at, started_at, created_at)
+                select ${ORG}, id, id, case when n = 201 then 'ask-last' else 'ask' end, 'running', 1, ${top}, lease,
+                       now() + interval '1 day', now(), now() + n * interval '1 millisecond'
+                from seeded
+            )
+            insert into job_question (org_id, job_id, question_id, attempt, claim_seq, lease_token, questions, state, asked_at)
+            select ${ORG}, id, 'q', 1, 1, lease, ${db.sql.json([{ question: 'Past the cut?' }])}, 'pending',
+                   now() - interval '1 hour' + case when n = 201 then interval '0' else n * interval '1 second' end
+            from seeded`;
+        const [last] = await db.sql<{ id: string }[]>`
+            select id from job where org_id = ${ORG} and orchestrator_root_job_id = ${top} and command = 'ask-last'`;
         await db.sql`insert into task_token_usage (org_id, root_job_id, tokens) select ${ORG}, id, 10 from job where orchestrator_root_job_id = ${top}`;
         await db.sql`insert into task_token_usage (org_id, root_job_id, tokens) values (${ORG}, ${top}, 5)`;
 
         const tree = (await treeOf(top))!;
         expect(tree.tasks).toHaveLength(201);
+        expect(tree.tasks.map((task) => task.taskId)).not.toContain(last!.id);
         expect(tree.total).toBe(201);
-        expect(tree.counts).toEqual({ open: 201, questions: 1, failed: 0, finished: 0 });
+        expect(tree.counts).toEqual({ open: 201, questions: 201, failed: 0, finished: 0 });
         expect(tree.tokens).toEqual({ used: 2015, reported: 202 });
-        expect(tree.questions.total).toBe(1);
-        expect(tree.questions.items[0]).toMatchObject({ taskId: first!.id, jobId: first!.id });
-        expect(tree.tasks.map((task) => task.taskId)).toContain(first!.id);
+        // The questions cover the whole tree, the unlisted task's included: it asked first, so it heads the list.
+        expect(tree.questions.total).toBe(201);
+        expect(tree.questions.items).toHaveLength(50);
+        expect(tree.questions.items[0]).toMatchObject({ taskId: last!.id, jobId: last!.id });
     });
 
     it('a thread without usage is null and not counted as reported, never zero', async () => {

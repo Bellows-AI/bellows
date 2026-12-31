@@ -196,7 +196,7 @@ test.describe('the tree of a task', () => {
     });
 
     test('a waiting coordinator says what it waits for; Stop task ends the wait', async ({ page }) => {
-        const { top, child } = await seedFamily();
+        const { top, child, grandchild } = await seedFamily();
         await page.goto(`/tasks/${top}`);
         const controls = page.locator('.task-controls');
         await expect(controls).toContainText('Waiting for tasks');
@@ -212,9 +212,17 @@ test.describe('the tree of a task', () => {
         const [wait] = await sql<{ state: string; reason: string | null }[]>`
             select state, cancel_reason as reason from task_wait where parent_root_job_id = ${top}`;
         expect(wait).toEqual({ state: 'cancelled', reason: 'stopped' });
-        // The awaited task is left alone: stopping the wait stops no work below it.
-        const [below] = await sql<{ status: string }[]>`select status from job where id = ${child}`;
-        expect(below!.status).toBe('running');
+        // The stop reaches the tasks below: the cascade asks the child's run to stop (its lease is live, so the run
+        // itself stays `running` until its runner confirms), and the grandchild with it, at any depth.
+        for (const task of [child, grandchild]) {
+            await expect
+                .poll(async () => {
+                    const [row] = await sql<{ status: string; requested: Date | null }[]>`
+                        select status, cancel_requested_at as requested from job where id = ${task}`;
+                    return row!.requested === null ? 'not asked to stop' : row!.status;
+                }, POLL_SETTLE)
+                .toBe('running');
+        }
     });
 
     test('an interrupted run: its question goes when the runner is lost and returns when the run is taken over', async ({

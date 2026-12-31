@@ -22,7 +22,7 @@ The status you see on a task is the state of its newest job, plus what you still
 | <span className="status status-stopping">Stopping</span> | You asked to stop. The run is winding down. |
 | <span className="status status-question">Needs answer</span> | The agent asked a question and waits for you. See [Run tasks](/guides/run-tasks). |
 | <span className="status status-review">Waiting for review</span> | The pull request is published and Bellows waits for review on it. |
-| <span className="status status-queued">Waiting for tasks</span> | The task's run ended and it waits for tasks it started (`await_children`). It is not finished and is listed as running; the page says what it waits for and offers **Stop task**. See [Run tasks](/guides/run-tasks#tasks-below-a-task). |
+| <span className="status status-queued">Waiting for tasks</span> | The task's run ended and it waits for tasks it started (`await_children`). It is not finished and is listed as running; the page says what it waits for and offers **Stop task**, which ends the wait and stops the unfinished tasks below it. See [Run tasks](/guides/run-tasks#tasks-below-a-task). |
 | <span className="status status-review">Succeeded</span> | The run finished and passed. You have not closed the task yet. The Tasks list shows a blue dot and no visible label; screen readers read **Succeeded**. The task header writes **Succeeded** in plain text. |
 | <span className="status status-failed">Failed</span> | The run failed. Read the reason on the run. |
 | <span className="status status-queued">Stopped</span> | The run was stopped before it finished. |

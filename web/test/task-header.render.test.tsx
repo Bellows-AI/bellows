@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import type { JobAgent } from '../src/api/useJobs.js';
 import { archiveDialogBody, archiveDialogTitle, archivePreviewSentence } from '../src/components/TaskArchiveDialog.js';
 import { taskTitleText } from '../src/task-title.js';
-import { needsAnotherPass, primaryAction, TaskHeader } from '../src/panels/TaskHeader.js';
+import { needsAnotherPass, primaryAction, TaskHeader, taskClock } from '../src/panels/TaskHeader.js';
 import { job, question, renderHeader } from './tasks-fixtures.js';
 import { expectNoPlaceholder } from './fixtures.js';
 
@@ -273,7 +273,26 @@ describe('a task that waits for tasks', () => {
         expect(primaryAction({ ...job({ status: 'failed' }), waitingFor: [WAIT] }, null, 'eligible')).toBe('stop');
     });
 
+    it('shows how long it has waited, from the end of its last run, and nothing when that is not known', () => {
+        const ended = { ...waiting(), finishedAt: '2026-09-01T12:00:00.000Z', taskWallClockMs: 60_000 };
+        const at = new Date('2026-09-01T13:12:00.000Z');
+        expect(taskClock(ended, at)).toEqual({ text: '1.2h', title: 'Waiting since its last run ended' });
+        expect(taskClock({ ...ended, finishedAt: null }, at)).toBeNull();
+        const html = renderHeader({ jobs: [{ ...ended, finishedAt: null }] });
+        expect(html).toContain('Waiting for tasks');
+        expect(html).not.toContain('task-clock');
+        expect(html).not.toContain('<span aria-hidden="true"> · </span>');
+    });
+
     // guards: pass before the change.
+    it('a task that does not wait keeps its wall clock, a dash where nothing was banked', () => {
+        expect(taskClock(job({ status: 'succeeded', taskWallClockMs: null }))).toEqual({
+            text: '—',
+            title: 'Wall clock',
+        });
+        expect(taskClock(job({ status: 'succeeded', taskWallClockMs: 1_800_000 }))?.text).toBe('30m');
+    });
+
     it('an ended task with no wait keeps its own primary', () => {
         expect(primaryAction(job({ status: 'succeeded', waitingFor: [] }), null, 'eligible')).toBe('mark-done');
         expect(primaryAction(job({ status: 'succeeded' }), null, 'eligible')).toBe('mark-done');

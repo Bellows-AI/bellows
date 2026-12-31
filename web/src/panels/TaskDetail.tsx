@@ -280,14 +280,14 @@ function FollowUp({
 }
 
 /** Changes exactly when the thread's content does — a poll that brings the same rows leaves it. */
-function threadContentKey(jobs: Job[] | null, openBelow: number): string {
+function threadContentKey(jobs: Job[] | null, belowKey: string): string {
     const runs = (jobs ?? [])
         .map(
             (j) => `${j.id}:${j.status}:${j.output?.length ?? 0}:${j.summary?.length ?? 0}:${j.questions?.length ?? 0}`
         )
         .join('|');
     // The questions of the tasks below stand at the end of the conversation: a new one counts as new content.
-    return `${runs}#${openBelow}`;
+    return `${runs}#${belowKey}`;
 }
 
 /** The output the live-following well tracks: the newest run's, only while it can still move. */
@@ -337,7 +337,7 @@ export function TaskDetail({
     controls,
     below = null,
     questionsBelow = null,
-    openBelow = 0,
+    belowKey = '',
     jobs,
     viewer,
     error,
@@ -361,8 +361,8 @@ export function TaskDetail({
     below?: ReactNode;
     /** The open questions of the tasks below, after the last run of the conversation; null when there are none. */
     questionsBelow?: ReactNode;
-    /** How many of those questions are open: a new one counts as new content, so a reader who scrolled up is offered Jump to latest. */
-    openBelow?: number;
+    /** The identity of the listed questions (and their total): a new one counts as new content, so a reader who scrolled up is offered Jump to latest. */
+    belowKey?: string;
     /** The task's whole chain, oldest first — null until the thread poll lands. */
     jobs: Job[] | null;
     /** Who is looking — only the task's author is offered the composer. */
@@ -404,7 +404,7 @@ export function TaskDetail({
     //: the conversation (with a Jump to latest when the reader is away), and the live
     // run's raw-output well. The log opened from its summary lands on the tail in `TaskRun`.
     // `jobs` changes identity with every poll; the hook judges height, not identity.
-    const conversation = useStickToBottom<HTMLElement>(threadContentKey(jobs, openBelow));
+    const conversation = useStickToBottom<HTMLElement>(threadContentKey(jobs, belowKey));
     const liveWell = useStickToBottom<HTMLPreElement>(liveOutputOf(latest));
 
     if (jobs === null || jobs.length === 0) {
