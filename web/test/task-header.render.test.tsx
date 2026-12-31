@@ -293,6 +293,22 @@ describe('a task that waits for tasks', () => {
         expect(taskClock(job({ status: 'succeeded', taskWallClockMs: 1_800_000 }))?.text).toBe('30m');
     });
 
+    it('a running task that already registered a wait says Running and keeps its running clock', () => {
+        const running = job({
+            status: 'running',
+            waitingFor: [WAIT],
+            startedAt: '2026-09-01T12:00:00.000Z',
+            finishedAt: null,
+            taskWallClockMs: null,
+        });
+        const now = new Date('2026-09-01T12:30:00.000Z');
+        expect(taskClock(running, now)).toEqual(taskClock({ ...running, waitingFor: [] }, now));
+        expect(taskClock(running, now)?.text).toBe('30m');
+        const html = renderHeader({ jobs: [running] });
+        expect(html).toContain('Running');
+        expect(html).not.toContain('Waiting for tasks');
+    });
+
     it('an ended task with no wait keeps its own primary', () => {
         expect(primaryAction(job({ status: 'succeeded', waitingFor: [] }), null, 'eligible')).toBe('mark-done');
         expect(primaryAction(job({ status: 'succeeded' }), null, 'eligible')).toBe('mark-done');

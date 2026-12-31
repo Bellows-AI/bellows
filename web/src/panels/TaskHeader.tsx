@@ -82,12 +82,12 @@ function withFailedChecks(
 }
 
 /**
- * The clock beside the status. A task that waits for tasks shows how long it has waited, from the end of its last run;
- * when the board does not know that, nothing is shown (no separator, no dash). Any other task shows its wall clock,
- * a dash where nothing was banked.
+ * The clock beside the status. A task whose runs ended and that waits for tasks shows how long it has waited, from the
+ * end of its last run; when the board does not know that, nothing is shown (no separator, no dash). Any other task, a
+ * running one with a registered wait included, shows its wall clock, a dash where nothing was banked.
  */
 export function taskClock(latest: Job, now: Date = new Date()): { text: string; title: string } | null {
-    if (waitsForTasks(latest) && latest.doneAt === null) {
+    if (isTerminal(latest.status) && waitsForTasks(latest) && latest.doneAt === null) {
         const waited = runDuration(latest.finishedAt, null, now);
         return waited === '—' ? null : { text: waited, title: 'Waiting since its last run ended' };
     }
