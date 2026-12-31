@@ -9,6 +9,9 @@ import {
 import { requiredProviders, selectedBy } from '@factory-ai/core/integrations';
 import type { FastifyBaseLogger, FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import { callerOf, orgOf } from '../../auth/plugin.js';
+import type { TaskPrincipal } from '../../auth/task-principal.js';
+import { sameRepo } from '../../identifiers.js';
+import { ownRepositoryMessage } from './job-handlers-subtask.js';
 import { BINDABLE_PROVIDERS, type Resolution, type ResolveRefusal } from '../../db/connection-bindings.js';
 import type { ConnectionView } from '../../db/connection-store.js';
 import { ConfiguredDefaultUnusableError, type UserExecutorStore } from '../../db/user-executor-store.js';
@@ -115,6 +118,39 @@ function selectionOf(reply: FastifyReply, raw: unknown): Selection | null {
 }
 
 type Runtime = NonNullable<Awaited<ReturnType<OrgRegistry['for']>>>;
+
+/**
+ * What a create by a task with a repository decides before anything else (R26): only its own repository, named. Null for
+ * a person or a coordinator; the root's spelling of the repository when it passes. A read that fails or finds nothing is `unverified`, never
+ * "another repository".
+ */
+async function ownRepoCheck(
+    log: FastifyBaseLogger,
+    repo: string | null,
+    rt: Runtime,
+    task: TaskPrincipal | undefined
+): Promise<Check | string | null> {
+    if (task?.kind !== 'task') return null;
+    const own = await attempt(log, 'the repository of the calling task', () =>
+        Promise.resolve(rt.jobs?.subtaskDefaultsOf(task.jobId) ?? null)
+    );
+    if (!own.ok || own.value === null || own.value.repo === null) {
+        return {
+            subject: 'repo',
+            name: repo,
+            status: 'unverified',
+            detail: 'the repository of the calling task could not be read',
+        };
+    }
+    if (repo !== null && sameRepo(repo, own.value.repo)) return own.value.repo;
+    return {
+        subject: 'repo',
+        name: repo,
+        status: 'blocked',
+        code: ERROR_CODES.FORBIDDEN,
+        detail: ownRepositoryMessage(own.value.repo),
+    };
+}
 
 async function repoCheck(log: FastifyBaseLogger, repo: string | null, rt: Runtime): Promise<Check> {
     if (repo === null) {
@@ -485,8 +521,11 @@ async function handlePreflight(orgs: OrgRegistry, request: FastifyRequest, reply
     if (!caller) return bad(reply, ERROR_CODES.UNAUTHENTICATED, 'Sign in required', HTTP_UNAUTHORIZED);
     const rt = await orgs.for(orgOf(request));
     if (!rt) return noBoard(reply);
-    const selection = selectionOf(reply, request.body);
-    if (!selection) return reply;
+    const requested = selectionOf(reply, request.body);
+    if (!requested) return reply;
+    const own = await ownRepoCheck(request.log, requested.repo, rt, caller.task);
+    // A task with a repository is judged on the root's spelling of it, which is the one a create stores.
+    const selection = typeof own === 'string' ? { ...requested, repo: own } : requested;
     const userId = caller.user.id;
     const { log } = request;
     const executor = await executorCheck(log, selection, userId, rt);
@@ -504,7 +543,7 @@ async function handlePreflight(orgs: OrgRegistry, request: FastifyRequest, reply
     const standing = await connectionStanding(log, selection, { userId, rt }, catalog);
     const model = await modelCheck(log, selection, userId, { rt, executor });
     const checks = [
-        await repoCheck(log, selection.repo, rt),
+        typeof own === 'object' && own !== null ? own : await repoCheck(log, selection.repo, rt),
         executor.check,
         ...(model ? [model] : []),
         ...skillChecks(selection, standing, catalog),

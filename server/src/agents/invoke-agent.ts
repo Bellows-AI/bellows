@@ -21,6 +21,7 @@ import { snapshotOf } from '../db/agents/agent-store.js';
 import type { WorkflowDefinition } from '../db/workflows/workflow-schema.js';
 import type { WorkflowStore } from '../db/workflows/workflow-store.js';
 import type { OrgRuntime } from '../orgs.js';
+import { sameRepo } from '../identifiers.js';
 
 /**
  * The validators the HTTP layer owns (`routes/`), passed in so this module imports nothing from it: the route and any
@@ -134,7 +135,6 @@ const refused = (status: 400 | 404 | 409 | 503, code: string, message: string): 
     kind: 'done',
     result: { kind: 'refused', status, code, message },
 });
-const sameRepo = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 const ACTION_RUN_URL =
     /^https:\/\/github\.com\/([A-Za-z0-9._-]+\/[A-Za-z0-9._-]+)\/actions\/runs\/[0-9]+(?:\/attempts\/[0-9]+)?$/;
 

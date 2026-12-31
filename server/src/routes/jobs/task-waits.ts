@@ -21,7 +21,7 @@ import { storeFor } from './job-context.js';
 import { HTTP_FORBIDDEN, noBoard } from './job-limits.js';
 
 /**
- * `POST /api/waits` (210, docs/orchestration.md): a running coordinator says "start me again when these requests are
+ * `POST /api/waits` (210, docs/orchestration.md): a running task says "start me again when these requests are
  * answered, when one is, or at this time". Under the claim its token was minted for, held by the writing transaction.
  * An answer already there is returned at once and nothing is stored (200); otherwise the wait is stored (201) and the
  * caller ends its turn.
@@ -30,7 +30,7 @@ import { HTTP_FORBIDDEN, noBoard } from './job-limits.js';
 const HTTP_CREATED = 201;
 const HTTP_NOT_FOUND = 404;
 const HTTP_CONFLICT = 409;
-const WAIT_CALLER_MESSAGE = 'Only a running coordinator waits for its requests.';
+const WAIT_CALLER_MESSAGE = 'Only a running task waits for requests it made; from outside a task use wait_task.';
 
 interface WaitFields {
     requestIds: string[];
@@ -81,8 +81,7 @@ async function handleRegister(orgs: OrgRegistry, request: FastifyRequest, reply:
     const store = await storeFor<keyof JobWaitStore>(orgs, request);
     if (!store) return noBoard(reply);
     const claim = callerClaimOf(request);
-    // Only a coordinator parks on a wait: a repository task's requests are subtasks, which it waits for within its run.
-    if (!claim || callerOf(request)?.task?.kind !== 'coordinator') {
+    if (!claim || callerOf(request)?.task === undefined) {
         return bad(reply, ERROR_CODES.FORBIDDEN, WAIT_CALLER_MESSAGE, HTTP_FORBIDDEN);
     }
     const parsed = parseWait(body(request.body));

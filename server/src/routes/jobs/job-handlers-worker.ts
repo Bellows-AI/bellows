@@ -57,7 +57,9 @@ import {
     runtimeVitals,
 } from './job-limits.js';
 import { callerClaimOf } from './job-handlers-follow-up.js';
-import { TASK_CREATE_MESSAGE } from './job-handlers-subtask.js';
+import { callerDefaultsOf, ownRepositoryMessage } from './job-handlers-subtask.js';
+import { sameRepo } from '../../identifiers.js';
+import type { SubtaskStore } from '../../db/jobs/job-store-subtasks.js';
 import type { JobActionStore } from '../../db/jobs/job-store-action-types.js';
 import type { JobAdmissionStore } from '../../db/jobs/job-store-admission.js';
 import type { JobClaimStore } from '../../db/jobs/job-store-claim.js';
@@ -115,19 +117,32 @@ function checkedFields(reply: FastifyReply, fields: Record<string, unknown>) {
     };
 }
 
-/** The create refusals of a task caller: a repository task starts subtasks, never tasks (R26); delegation off (R51). */
-async function refuseTaskCreate(request: FastifyRequest, reply: FastifyReply): Promise<boolean> {
-    if (callerOf(request)?.task?.kind === 'task') {
-        await bad(reply, ERROR_CODES.FORBIDDEN, TASK_CREATE_MESSAGE, HTTP_FORBIDDEN);
-        return true;
+/**
+ * The repository a create runs on. A person or a coordinator: the one named, or none. A task with a repository (R26):
+ * only its own, and it must be named, so the new task is never a coordinator that reaches any repository; the root's
+ * spelling is the one stored. Undefined once a refusal (403, or the 503 of an unconfirmed read) is on `reply`.
+ */
+async function ownRepositoryOf(
+    request: FastifyRequest,
+    reply: FastifyReply,
+    store: Pick<SubtaskStore, 'subtaskDefaultsOf'>,
+    named: string | null
+): Promise<string | null | undefined> {
+    const task = callerOf(request)?.task;
+    if (task?.kind !== 'task') return named;
+    const own = await callerDefaultsOf(request, reply, store, task);
+    if (own === null) return undefined;
+    if (named === null || !sameRepo(named, own.repo!)) {
+        await bad(reply, ERROR_CODES.FORBIDDEN, ownRepositoryMessage(own.repo!), HTTP_FORBIDDEN);
+        return undefined;
     }
-    return refuseDelegationOff(request, reply);
+    return own.repo;
 }
 
 export async function handleCreateJob(orgs: OrgRegistry, request: FastifyRequest, reply: FastifyReply) {
-    // A repository task starts subtasks, never tasks (R26): the tools hide `create_task`, and the route refuses it.
-    if (await refuseTaskCreate(request, reply)) return reply;
-    const store = await storeFor<keyof JobActionStore>(orgs, request);
+    // A task caller is judged by the delegation setting (R51); a repository task also by its own repository below (R26).
+    if (await refuseDelegationOff(request, reply)) return reply;
+    const store = await storeFor<keyof JobActionStore | keyof SubtaskStore>(orgs, request);
     if (!store) return noBoard(reply);
     const fields = body(request.body);
     const commandResult = validateCommandField(fields.command);
@@ -138,7 +153,9 @@ export async function handleCreateJob(orgs: OrgRegistry, request: FastifyRequest
 
     const simple = checkedFields(reply, fields);
     if (!simple) return reply;
-    const { title, repo } = simple;
+    const { title } = simple;
+    const repo = await ownRepositoryOf(request, reply, store, simple.repo);
+    if (repo === undefined) return reply;
     const skillsField = validateSkillsField(fields.skills);
     if (!skillsField.ok) return bad(reply, ERROR_CODES.BAD_SKILLS, skillsField.message);
     const skills = skillsField.value;

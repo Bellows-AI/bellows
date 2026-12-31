@@ -26,3 +26,6 @@ export const LOCAL_ORG_ID = 'default';
  * `driver/` keeps its own copy, deliberately: that package depends on nothing.
  */
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Whether two "owner/name" spellings name one repository: GitHub compares them case-insensitively. */
+export const sameRepo = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
