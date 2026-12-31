@@ -43,7 +43,14 @@
 // Read, Write, Skill — so a lane can drive the seam between the CLI's file tools and its Bash tool. `GET /steps`
 // returns every result that came back, `{results: [{id, isError, text}], skillBases: [dir, …]}` in step order, the second the
 // "Base directory for this skill" line of each skill the Skill tool loaded; like --kill-tools it
-// never raises a Stop.
+// never raises a Stop. `toldFolderOnly` says whether the model was told, in the result or beside it, that a refused write is
+// about one folder (docker/executor-common/read-only-note.cjs).
+//
+// A string `{{uuid:N}}` in a step's input is the first uuid in the result of step N (the id a tool of the board returned); a
+// result without one ends the turn saying so.
+//
+// A `ToolSearch` step whose query is `select:<name>,…` is passed over when the CLI offers no ToolSearch and already lists every
+// named tool: whether MCP tools load on demand is the CLI's choice. Results keep the id of their step (`toolu_<N>`).
 //
 // `--skill-sentinel TEXT[,TEXT…]` is the skill mode: whatever else the run does, `GET /skills-seen`
 // returns `{seen, seenSentinels, agentRequests}` — `seenSentinels` lists each TEXT that any agent request's body (system
@@ -269,6 +276,40 @@ const textOf = (content) =>
           ? content.map((block) => block.text).join('\n')
           : JSON.stringify(content ?? '');
 
+const UUID_IN_TEXT = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/;
+
+const toolNamed = (tools, name) => tools.find((entry) => entry.name.toLowerCase() === name.toLowerCase());
+
+/** Whether a step only loads tools the CLI, which has no ToolSearch, already lists. */
+function searchNotNeeded(step, tools) {
+    if (step?.tool !== 'ToolSearch' || toolNamed(tools, 'ToolSearch')) return false;
+    const names = /^select:(.+)$/.exec(step.input?.query ?? '')?.[1]?.split(',') ?? [];
+    return names.length > 0 && names.every((name) => toolNamed(tools, name));
+}
+
+/**
+ * A scripted step may name what an earlier tool answered: a string `{{uuid:N}}` becomes the first uuid in the result of step N
+ * (a task id the board's tool returned), wherever it stands in the input. A result that is not there yet, or has no uuid,
+ * answers with the sentence that ends the turn instead (a string): a step is never called with an empty id.
+ */
+function withEarlierIds(input, results) {
+    let missing = null;
+    const walk = (value) => {
+        if (typeof value === 'string') {
+            return value.replace(/\{\{uuid:(\d+)\}\}/g, (_, n) => {
+                const found = UUID_IN_TEXT.exec(results.get(`toolu_${n}`)?.text ?? '')?.[0];
+                if (found === undefined) missing ??= `no uuid in the result of step ${n}`;
+                return found ?? '';
+            });
+        }
+        if (Array.isArray(value)) return value.map(walk);
+        if (value !== null && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, walk(v)]));
+        return value;
+    };
+    const walked = walk(input);
+    return missing ?? walked;
+}
+
 export function createFakeModelEndpoint({ firstDelayMs = 0, toolSteps = 3, ask = false, askProse = false, killTools = false, probeFiles = [], steps = [], skillSentinels = [], finishGate = false, openai = false, holdFirstStreamMs = 0, allowOnly = null } = {}) {
     let agentRequests = 0;
     /** The distinct upstream credentials every request carried, in first-seen order. */
@@ -289,10 +330,13 @@ export function createFakeModelEndpoint({ firstDelayMs = 0, toolSteps = 3, ask =
     const reportedOk = new Set();
     /** The text of every tool result that carried TOOL_OK, by id. */
     const reportedText = new Map();
+    /** ToolSearch steps passed over so far: request N answers step N plus these. */
+    let passedOver = 0;
     /** Every tool result of the scripted steps, by tool call id: a resent history counts each once. */
     const stepResults = new Map();
     /** The base directory every loaded skill named, as the CLI printed it. */
     const skillBases = new Set();
+    let toldFolderOnly = false;
     let hookRequests = 0;
     let questionPosts = 0;
     const askRequests = [];
@@ -401,6 +445,7 @@ export function createFakeModelEndpoint({ firstDelayMs = 0, toolSteps = 3, ask =
         const step = ++agentRequests;
         if (ask || askProse) return askReply(step, tools, messages);
         if (finishGate) return finishReply(step, tools, messages);
+        toldFolderOnly ||= JSON.stringify(messages).includes('not about your whole run');
         for (const block of messages.flatMap((entry) => (Array.isArray(entry?.content) ? entry.content : []))) {
             if (block?.type === 'tool_result' && JSON.stringify(block.content ?? '').includes(TOOL_OK)) {
                 reportedOk.add(block.tool_use_id);
@@ -418,13 +463,17 @@ export function createFakeModelEndpoint({ firstDelayMs = 0, toolSteps = 3, ask =
             for (const match of JSON.stringify(messages).matchAll(/Base directory for this skill: ([^\\"]+)/g)) {
                 skillBases.add(match[1]);
             }
-            const wanted = steps[step - 1];
-            const tool = wanted && tools.find((entry) => entry.name.toLowerCase() === wanted.tool.toLowerCase());
+            while (searchNotNeeded(steps[step - 1 + passedOver], tools)) passedOver++;
+            const at = step + passedOver;
+            const wanted = steps[at - 1];
+            const tool = wanted && toolNamed(tools, wanted.tool);
             if (!wanted) return message(`msg_${step}`, [{ type: 'text', text: 'done' }], 'end_turn');
             if (!tool) {
                 return message(`msg_${step}`, [{ type: 'text', text: `missing tool ${wanted.tool}` }], 'end_turn');
             }
-            return message(`msg_${step}`, [{ type: 'tool_use', id: `toolu_${step}`, name: tool.name, input: wanted.input }], 'tool_use');
+            const input = withEarlierIds(wanted.input, stepResults);
+            if (typeof input === 'string') return message(`msg_${step}`, [{ type: 'text', text: input }], 'end_turn');
+            return message(`msg_${step}`, [{ type: 'tool_use', id: `toolu_${at}`, name: tool.name, input }], 'tool_use');
         }
         const bash = tools.find((tool) => BASH_TOOL.test(tool.name));
         if (step <= toolSteps && bash) {
@@ -518,7 +567,7 @@ export function createFakeModelEndpoint({ firstDelayMs = 0, toolSteps = 3, ask =
             if (url === STEPS_PATH) {
                 reply.setHeader('content-type', 'application/json');
                 const results = [...stepResults.values()].sort((a, b) => Number(a.id.split('_')[1]) - Number(b.id.split('_')[1]));
-                return reply.end(JSON.stringify({ results, agentRequests, skillBases: [...skillBases] }));
+                return reply.end(JSON.stringify({ results, agentRequests, skillBases: [...skillBases], toldFolderOnly }));
             }
             if (url === SKILLS_SEEN_PATH) {
                 reply.setHeader('content-type', 'application/json');

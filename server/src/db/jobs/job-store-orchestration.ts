@@ -290,17 +290,24 @@ export async function refuseOverBudget(
 /** How a task stands to a caller's thread: the thread itself, started by it at any depth, or neither. */
 export type SubtreeRelation = 'own' | 'subtree' | 'other';
 
+/** `relation`, and whether the task's thread reads another thread's volume (a subtask, `source_root_job_id`). */
+export interface TaskRelation {
+    relation: SubtreeRelation;
+    hasSource: boolean;
+}
+
 /**
  * How `jobId` stands to the thread `callerRootId`, by the parent link of its thread's root: any row of a
- * thread is judged as its root. Null when the organization has no such task; a read that fails throws.
+ * thread is judged as its root. Null when the organization has no such task; a read that fails throws, and so does an
+ * answer that is not a boolean for `hasSource`, which is never read as "no source".
  */
 export async function subtreeRelation(
     sql: Sql | TransactionSql,
     orgId: string,
     callerRootId: string,
     jobId: string
-): Promise<SubtreeRelation | null> {
-    const [row] = await sql<{ own: boolean; below: boolean }[]>`
+): Promise<TaskRelation | null> {
+    const [row] = await sql<{ own: boolean; below: boolean; has_source: boolean }[]>`
         with recursive chain (id) as (
             select root_job_id from job where org_id = ${orgId} and id = ${jobId}
             -- union, not union all: a link that led back would end the walk instead of repeating it.
@@ -310,12 +317,15 @@ export async function subtreeRelation(
             where j.orchestrator_root_job_id is not null
         )
         select t.root_job_id = ${callerRootId} as own,
-               exists (select 1 from chain where id = ${callerRootId}) as below
+               exists (select 1 from chain where id = ${callerRootId}) as below,
+               (select r.source_root_job_id is not null from job r
+                where r.org_id = ${orgId} and r.id = t.root_job_id) as has_source
         from job t where t.org_id = ${orgId} and t.id = ${jobId}
     `;
     if (!row) return null;
-    if (row.own) return 'own';
-    return row.below ? 'subtree' : 'other';
+    if (typeof row.has_source !== 'boolean') throw new Error('the thread of a task has no readable source flag');
+    const relation: SubtreeRelation = row.own ? 'own' : row.below ? 'subtree' : 'other';
+    return { relation, hasSource: row.has_source };
 }
 
 /** The roots `subtreeRelation` answers `subtree` for, as a query (one `id` column) a listing filters by. */

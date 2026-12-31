@@ -91,7 +91,7 @@ export function volumeExportCreateArgs(
         `${VOLUME_EXPORT_RUN_LABEL}=${run.id}`,
         ...reachDriverArgs(exporting.config),
         '--mount',
-        `type=volume,src=${target.volume},target=${TASK_MOUNT}`,
+        `type=volume,src=${target.volume},volume-nocopy,target=${TASK_MOUNT}`,
         '--env-file',
         run.envFile,
         ...volumeExportEnv(target.root, run.channel, run.clock.giveUpMs)

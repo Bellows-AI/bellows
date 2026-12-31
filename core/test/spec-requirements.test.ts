@@ -99,21 +99,25 @@ describe('specs/task-delegation/requirements.yaml', () => {
             {
                 'call.door': 'mcp',
                 'attempt.seen': 'live',
-                'org.delegation': 'on',
+                'org.delegation': ['on', 'off'],
                 'root.role': ['coordinator', 'task'],
                 'attempt.kind': ['turn', 'replay'],
             },
         ]);
     });
 
-    it('refuses a live coordinator or task for good while the organization has delegation off', () => {
-        expect(rowsThat('refuse_token')).toContainEqual({
-            'call.door': 'mcp',
-            'attempt.seen': 'live',
-            'org.delegation': 'off',
-            'root.role': ['coordinator', 'task'],
-            'attempt.kind': ['turn', 'replay'],
-        });
+    it('never refuses a live coordinator or task at the gate for the setting; the board refuses the calls it covers', () => {
+        expect(
+            rowsThat('refuse_token').filter(
+                (when) =>
+                    [when['org.delegation']].flat().includes('off') && [when['attempt.kind']].flat().includes('turn')
+            )
+        ).toEqual([]);
+        const refused = rowsThat('refuse_call').filter((when) => when['org.delegation'] === 'off');
+        expect(refused.map((when) => [when['caller.kind'], when['call.kind'], when['target.kind']])).toEqual([
+            ['coordinator', 'create', undefined],
+            ['coordinator', ['follow_up', 'retry'], 'task'],
+        ]);
     });
 
     const taskWrites = rowsThat('perform').filter(
@@ -121,10 +125,13 @@ describe('specs/task-delegation/requirements.yaml', () => {
     );
 
     it('performs a write only for a turn still live at commit, and steers only its own subtree', () => {
-        expect(taskWrites.map((when) => [when['call.kind'], when['call.target']])).toEqual([
-            ['create', undefined],
-            ['spawn', undefined],
-            [['follow_up', 'stop', 'retry'], 'subtree'],
+        expect(taskWrites.map((when) => [when['call.kind'], when['call.target'], when['target.kind']])).toEqual([
+            ['create', undefined, undefined],
+            ['spawn', undefined, undefined],
+            [['follow_up', 'stop', 'retry'], 'subtree', 'task'],
+            [['follow_up', 'stop', 'retry'], 'subtree', 'task'],
+            [['follow_up', 'stop', 'retry'], 'subtree', 'subtask'],
+            ['stop', 'subtree', 'task'],
         ]);
         for (const when of taskWrites)
             expect(when).toMatchObject({ 'attempt.kind': 'turn', 'attempt.at_commit': 'live' });

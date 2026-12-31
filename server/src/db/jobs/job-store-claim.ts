@@ -432,6 +432,10 @@ async function acquireCandidate(
                       (select r.access from job r where r.org_id = job.org_id and r.id = job.root_job_id) as access,
                       -- Whether another task asked for the run's request (205): the turn context says how to hand an answer over.
                       (select q.request_parent_root_job_id is not null from job q where q.org_id = job.org_id and q.id = coalesce(job.request_job_id, job.id)) as asked_by_task,
+                      -- Whether the run is offered the board's tools (the rule of db/board-access.ts: no review, no read-only
+                      -- thread, no saved agent, no subtask). A root that is not found makes it null, which fails the claim.
+                      (job.review_of is null and (select r.access = 'write' and r.agent_id is null and r.source_root_job_id is null
+                          from job r where r.org_id = job.org_id and r.id = job.root_job_id)) as board_tools,
                       case when asker_slot then asked_by_job_id end as asker_slot_of,
                       (select r.source_root_job_id from job r where r.org_id = job.org_id and r.id = job.root_job_id) as source_root_job_id,
                       (select r.source_identity from job r where r.org_id = job.org_id and r.id = job.root_job_id) as source_identity,

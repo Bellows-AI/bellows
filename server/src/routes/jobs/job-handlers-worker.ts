@@ -33,7 +33,7 @@ import { validateGates } from './job-gate-validation.js';
 import { bad, body } from '../helpers.js';
 import { validateVerdict } from './job-verdict-body.js';
 import { guard } from '../../error-handler.js';
-import { resolveLeasedRoute, resolveClaimRoute, resolveJobRoute } from '../route-guards.js';
+import { refuseDelegationOff, resolveLeasedRoute, resolveClaimRoute, resolveJobRoute } from '../route-guards.js';
 import { UUID } from '../../identifiers.js';
 import type { ClaimPollOutcome } from '../../metrics.js';
 import { markClaimed, markIdlePoll } from '../../board-span.js';
@@ -115,11 +115,18 @@ function checkedFields(reply: FastifyReply, fields: Record<string, unknown>) {
     };
 }
 
+/** The create refusals of a task caller: a repository task starts subtasks, never tasks (R26); delegation off (R51). */
+async function refuseTaskCreate(request: FastifyRequest, reply: FastifyReply): Promise<boolean> {
+    if (callerOf(request)?.task?.kind === 'task') {
+        await bad(reply, ERROR_CODES.FORBIDDEN, TASK_CREATE_MESSAGE, HTTP_FORBIDDEN);
+        return true;
+    }
+    return refuseDelegationOff(request, reply);
+}
+
 export async function handleCreateJob(orgs: OrgRegistry, request: FastifyRequest, reply: FastifyReply) {
     // A repository task starts subtasks, never tasks (R26): the tools hide `create_task`, and the route refuses it.
-    if (callerOf(request)?.task?.kind === 'task') {
-        return bad(reply, ERROR_CODES.FORBIDDEN, TASK_CREATE_MESSAGE, HTTP_FORBIDDEN);
-    }
+    if (await refuseTaskCreate(request, reply)) return reply;
     const store = await storeFor<keyof JobActionStore>(orgs, request);
     if (!store) return noBoard(reply);
     const fields = body(request.body);

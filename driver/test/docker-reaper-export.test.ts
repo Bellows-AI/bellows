@@ -101,7 +101,7 @@ describe('the docker arm: exporting a thread’s volume before its delete (#938)
                 NAME,
                 `factory.board=${BOARD}`,
                 `factory.volume-export=${ROOT}`,
-                `type=volume,src=factory-task-${ROOT}-2,target=/task`,
+                `type=volume,src=factory-task-${ROOT}-2,volume-nocopy,target=/task`,
                 '--entrypoint',
                 'node',
                 config.executorImages['claude-code'],

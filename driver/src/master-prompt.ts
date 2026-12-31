@@ -93,7 +93,15 @@ function withoutReservedAgent(value: unknown): Record<string, unknown> {
     return rest;
 }
 
-/** The bellows MCP server a repository-free claim names: the loopback relay (docker/executor-common/model-relay.cjs) on review-gateway.ts's RELAY_PORT. */
+/**
+ * Whether the run is given the `bellows` MCP server. The board decides (`boardTools` on every claim, from the rule of its
+ * `board-access.ts`); an older board sends none, and then the rule of before: no repository, not read-only, no source.
+ * A review never gets it (`reviewerPlan`).
+ */
+export const boardToolsOf = (job: Pick<BoardJob, 'boardTools' | 'repo' | 'access' | 'sourceVolume'>): boolean =>
+    job.boardTools ?? (!job.repo && job.access !== 'read' && job.sourceVolume === undefined);
+
+/** The bellows MCP server a run with the board's tools names: the loopback relay (docker/executor-common/model-relay.cjs) on review-gateway.ts's RELAY_PORT. */
 export const BELLOWS_MCP_URL = 'http://127.0.0.1:18788/bellows/mcp';
 
 /** The loopback form the board writes for a routed provider: the copy of review-gateway.ts's, which master-prompt.test.ts pins equal. */
@@ -171,7 +179,7 @@ export function opencodeConfigContent(job: BoardJob, existing?: string): string 
             [FACTORY_OPENCODE_AGENT]: { mode: 'primary', prompt, disable: false },
         },
     };
-    if (!job.repo) {
+    if (boardToolsOf(job)) {
         merged.mcp = {
             ...(isObject(rest.mcp) ? rest.mcp : {}),
             bellows: {

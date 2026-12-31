@@ -128,6 +128,14 @@ describe('opencodeConfigContent', () => {
         expect(backed.mcp?.bellows).toBeUndefined();
     });
 
+    it('follows the board’s decision when the claim carries one', () => {
+        const server = (over: Partial<ReturnType<typeof baseJob>>) =>
+            JSON.parse(opencodeConfigContent({ ...baseJob(PROMPT), ...over })).mcp?.bellows;
+        expect(server({ repo: 'acme/web', boardTools: true })).toBeDefined();
+        expect(server({ repo: null, boardTools: false })).toBeUndefined();
+        expect(server({ repo: null, access: 'read' })).toBeUndefined();
+    });
+
     it('gives every provider routed through the relay its key header, as a reference and for no other provider', () => {
         const config = JSON.stringify({
             provider: {

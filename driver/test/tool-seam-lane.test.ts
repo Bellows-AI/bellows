@@ -117,6 +117,7 @@ describe('the scripted-tools endpoint (--steps)', () => {
                 { id: 'toolu_2', isError: true, text: 'two' },
             ],
             skillBases: ['/etc/claude-code/.claude/skills/factory-jira'],
+            toldFolderOnly: false,
             agentRequests: 2,
         });
     });

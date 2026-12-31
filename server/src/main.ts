@@ -461,7 +461,7 @@ export async function start(options: StartOptions = {}): Promise<{ close(): Prom
         orgOfLease: createOrgOfLease(crossOrg),
         // The OTLP routes' runner credential: the job id + the ingest token its telemetry config carries.
         orgOfIngest: createOrgOfIngest(crossOrg),
-        // A repository-free task's gateway token on the MCP endpoint (auth/task-caller.ts).
+        // A task's gateway token on the MCP endpoint (auth/task-caller.ts).
         taskCallerOf: createTaskCaller(crossOrg, membership.store),
         orgOfJob: createOrgOfJob(crossOrg),
         orgOfReclaim: createOrgOfReclaim(crossOrg),

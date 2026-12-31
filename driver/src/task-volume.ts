@@ -166,7 +166,7 @@ export const taskMountArgs = (
     options: { readOnly?: boolean; subPath?: string; target?: string } = {}
 ): string[] => [
     '--mount',
-    `type=volume,src=${taskVolumeName(job)}` +
+    `type=volume,src=${taskVolumeName(job)},volume-nocopy` +
         `${options.subPath ? `,volume-subpath=${options.subPath}` : ''}` +
         `,target=${options.target ?? TASK_MOUNT}${options.readOnly ? ',readonly' : ''}`,
 ];
@@ -227,7 +227,7 @@ export function sourceVolumeNameOf(job: SourceVolumeJob): string | null {
 /** The `--mount` argv of a subtask's source volume for the agent's docker container: read-only, none for a run without one. */
 export function sourceMountArgs(job: SourceVolumeJob): string[] {
     const name = sourceVolumeNameOf(job);
-    return name === null ? [] : ['--mount', `type=volume,src=${name},target=${SOURCE_MOUNT},readonly`];
+    return name === null ? [] : ['--mount', `type=volume,src=${name},volume-nocopy,target=${SOURCE_MOUNT},readonly`];
 }
 
 /** The task volume's directory prepared before a subPath mount names it: see scripts/task-init.sh. */

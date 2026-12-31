@@ -35,11 +35,18 @@ case "$*" in
 *factory-stub-subtask-coordinator*)
     subtask_executor="$(stub_word factory-stub-subtask-executor "$*")"
     subtask_repo="$(stub_word factory-stub-subtask-repo "$*")"
+    # `factory-stub-subtask-reponame=<name>`: the caller is a task WITH a repository. It starts the subtask on its own repository
+    # (no executor, no repository named), whose files are its checkout, /source/<name>; it writes no file of its own.
+    caller_repo="$(stub_word factory-stub-subtask-reponame "$*")"
     cd /task || exit 1
-    echo v1 >/task/note.txt
+    if [ -z "$caller_repo" ]; then echo v1 >/task/note.txt; fi
     # The subtask's own prompt: a subtask that names a repository works in its read-only checkout, so its reader must look there.
     subtask_prompt='look at the files factory-stub-subtask-reader factory-stub-patient'
     if [ -n "$subtask_repo" ]; then subtask_prompt="$subtask_prompt factory-stub-subtask-checkout"; fi
+    if [ -n "$caller_repo" ]; then subtask_prompt="$subtask_prompt factory-stub-subtask-sourcedir=/source/$caller_repo"; fi
+    # `factory-stub-subtask-wait`: the caller waits for the subtask within its run and reads its result.
+    subtask_flags=''
+    if printf '%s' "$*" | grep -q factory-stub-subtask-wait; then subtask_flags=wait; fi
     # The relay refuses a call without its key (the image entrypoint makes a random one); the probes read it from the environment.
     BELLOWS_RELAY_KEY=lane-relay-key
     export BELLOWS_RELAY_KEY
@@ -52,7 +59,7 @@ case "$*" in
         LANE_ST_HOLD_S=900 node /usr/local/bin/lane-subtask-probe.cjs coordinator-two - - "$subtask_prompt"
     else
         LANE_ST_HOLD_S=900 node /usr/local/bin/lane-subtask-probe.cjs coordinator \
-            "${subtask_executor:--}" "${subtask_repo:--}" "$subtask_prompt"
+            "${subtask_executor:--}" "${subtask_repo:--}" "$subtask_prompt" $subtask_flags
     fi
     kill "$subtask_relay" 2>/dev/null
     wait "$subtask_relay" 2>/dev/null || true
@@ -65,6 +72,9 @@ case "$*" in
 *factory-stub-subtask-reader*)
     subtask_dir=/source
     case "$*" in *factory-stub-subtask-checkout*) subtask_dir="$WORKDIR" ;; esac
+    # A subtask of a task with a repository reads that task's checkout inside /source.
+    subtask_source="$(stub_word factory-stub-subtask-sourcedir "$*")"
+    if [ -n "$subtask_source" ]; then subtask_dir="$subtask_source"; fi
     LANE_ST_HOLD_S=900 node /usr/local/bin/lane-subtask-probe.cjs reader "$subtask_dir"
     ;;
 esac

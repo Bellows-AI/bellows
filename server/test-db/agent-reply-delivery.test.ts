@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { replyMarker } from '@factory-ai/core/contract';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
@@ -577,6 +578,73 @@ describe.skipIf(!enabled)('orchestration wakes — database', () => {
         await wakes.deliver(25);
         expect((await wakeRows(p))[0]!.state).toBe('delivered');
         expect(await followUpsOf(p)).toHaveLength(2);
+    });
+
+    /** A subtask's root, running, of `source`'s thread (rows written directly: the claim path is not under test). */
+    async function subtaskRow(source: string, extra: { root?: string } = {}): Promise<string> {
+        const id = randomUUID();
+        await sql`
+            insert into job (org_id, id, root_job_id, command, status, created_by, execution_user_id,
+                             orchestrator_root_job_id, source_root_job_id, asked_by_job_id)
+            values (${ORG}, ${id}, ${extra.root ?? id}, 'look', 'running', ${USER.id}, ${USER.id}, ${source}, ${source},
+                    ${source})
+        `;
+        return id;
+    }
+    const finish = (id: string, status: string) =>
+        sql`update job set status = ${status}, finished_at = now() where org_id = ${ORG} and id = ${id}`;
+    const wakeCount = async () =>
+        (await sql<{ n: number }[]>`select count(*)::int as n from orchestration_wake where org_id = ${ORG}`)[0]!.n;
+
+    it('a settled subtask of a coordinator records no wake, waited for or not, and one stopped because its asker ended records none', async () => {
+        const p = await create();
+        await settle(p, 'succeeded');
+        for (const status of ['succeeded', 'failed', 'dead', 'stopped']) {
+            await finish(await subtaskRow(p), status);
+        }
+        expect(await wakeCount()).toBe(0);
+        expect(await wakes.deliver(25)).toEqual({ delivered: 0, waiting: 0, dropped: 0 });
+    });
+
+    it('a repository task is not started again by its subtask', async () => {
+        const made = await jobs.create('change it', USER.id, { repo: REPO, executor: null });
+        if (typeof made === 'string') throw new Error(made);
+        await settle(made.id, 'succeeded');
+        await finish(await subtaskRow(made.id), 'succeeded');
+        expect(await wakes.deliver(25)).toEqual({ delivered: 0, waiting: 0, dropped: 0 });
+        expect(await followUpsOf(made.id)).toHaveLength(0);
+    });
+
+    it('a person’s follow-up on a subtask wakes nobody', async () => {
+        const p = await create();
+        await settle(p, 'succeeded');
+        const root = await subtaskRow(p);
+        await finish(root, 'succeeded');
+        const later = randomUUID();
+        await sql`
+            insert into job (org_id, id, root_job_id, command, status, created_by, execution_user_id)
+            values (${ORG}, ${later}, ${root}, 'again', 'running', ${USER.id}, ${USER.id})
+        `;
+        await finish(later, 'succeeded');
+        expect(await wakeCount()).toBe(0);
+    });
+
+    it('drops a wake of a subtask that an earlier release recorded, and keeps an ordinary task’s', async () => {
+        const { p, c } = await parentAndChild();
+        await settle(c, 'succeeded');
+        const root = await subtaskRow(p);
+        await sql`
+            insert into orchestration_wake (org_id, child_job_id, claim_seq, child_root_job_id, parent_root_job_id, status)
+            values (${ORG}, ${root}, 1, ${root}, ${p}, 'succeeded')
+        `;
+        const migration = readFileSync(new URL('../migrations/209_subtask_no_wake.sql', import.meta.url), 'utf8');
+        await sql.unsafe(migration.slice(migration.indexOf('update orchestration_wake')));
+        const states = await sql<{ child: string; state: string }[]>`
+            select child_job_id as child, state from orchestration_wake where org_id = ${ORG}`;
+        expect(Object.fromEntries(states.map((w) => [w.child, w.state]))).toEqual({
+            [c]: 'pending',
+            [root]: 'dropped',
+        });
     });
 
     it('a wake keeps the asker of the run it continues, and a person’s run has none', async () => {

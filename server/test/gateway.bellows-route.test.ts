@@ -27,7 +27,7 @@ describe('the bellows gateway route', () => {
         expect(answer.headers).toEqual({ authorization: 'Bearer gwt_A' });
     });
 
-    it('refuses other paths, repository-bound attempts and a missing board URL', async () => {
+    it('refuses other paths, agents, reviews, read-only runs, subtasks and a missing board URL', async () => {
         const refusalOf = async (
             request: GatewayRequest,
             attempt: GatewayAttempt = FREE,
@@ -40,7 +40,6 @@ describe('the bellows gateway route', () => {
         expect(await refusalOf(requestOf({ method: 'GET' }))).toEqual([404, 'NOT_FOUND']);
         expect(await refusalOf(requestOf({ path: '/mcp/x' }))).toEqual([404, 'NOT_FOUND']);
         expect(await refusalOf(requestOf({ query: 'x=1' }))).toEqual([404, 'NOT_FOUND']);
-        expect(await refusalOf(requestOf(), { ...FREE, rootRepo: 'acme/web' })).toEqual([403, 'FORBIDDEN']);
         expect(await refusalOf(requestOf(), { ...FREE, agent: true })).toEqual([403, 'FORBIDDEN']);
         expect(await refusalOf(requestOf(), { ...FREE, review: true })).toEqual([403, 'FORBIDDEN']);
         expect(await refusalOf(requestOf(), { ...FREE, readOnlyRun: true })).toEqual([403, 'FORBIDDEN']);
@@ -51,10 +50,14 @@ describe('the bellows gateway route', () => {
         expect(await refusalOf(requestOf(), FREE, null)).toEqual([409, 'NO_BOARD_URL']);
     });
 
-    it("refuses with the setting's code when the organization turned delegation off", async () => {
+    it('admits a task that has a repository, as one that starts subtasks', async () => {
+        const answer = await bellowsRoute.resolve(requestOf(), { ...FREE, rootRepo: 'acme/web' }, depsOf(BOARD));
+        expect(isRefusal(answer)).toBe(false);
+    });
+
+    it('off admits a coordinator: the setting is judged at the calls it covers', async () => {
         const answer = await bellowsRoute.resolve(requestOf(), { ...FREE, delegation: false }, depsOf(BOARD));
-        if (!isRefusal(answer)) throw new Error('expected a refusal');
-        expect([answer.status, answer.code]).toEqual([403, 'DELEGATION_DISABLED']);
+        expect(isRefusal(answer)).toBe(false);
     });
 
     it('lets the other refusals come first, with their own code', async () => {

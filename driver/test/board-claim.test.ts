@@ -76,6 +76,15 @@ describe('parseClaim', () => {
         expect(malformedOf({ ...WIRE, startRevision: 7 })).toEqual(['startRevision']);
     });
 
+    it('keeps the board’s decision on its tools, and a decision that is no boolean is malformed', () => {
+        for (const decided of [true, false]) {
+            const kept = parseClaim({ ...WIRE, boardTools: decided });
+            expect('claim' in kept && kept.claim.boardTools).toBe(decided);
+        }
+        expect(malformedOf({ ...WIRE, boardTools: 'yes' })).toEqual(['boardTools']);
+        expect(malformedOf({ ...WIRE, boardTools: null })).toEqual(['boardTools']);
+    });
+
     it('keeps the replay start revision, and refuses one that is not a string', () => {
         const kept = parseClaim({ ...WIRE, replayStartRevision: '1111111111111111111111111111111111111111' });
         expect('claim' in kept && kept.claim.replayStartRevision).toBe('1111111111111111111111111111111111111111');

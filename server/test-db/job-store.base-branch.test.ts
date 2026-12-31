@@ -425,7 +425,8 @@ describe.skipIf(!enabled)('a subtask counts as a child and not as a depth — da
 });
 
 describe.skipIf(!enabled)('the subtree of a task — database', () => {
-    const relation = (caller: string, target: string, org = ORG) => subtreeRelation(db.sql, org, caller, target);
+    const relation = async (caller: string, target: string, org = ORG) =>
+        (await subtreeRelation(db.sql, org, caller, target))?.relation ?? null;
     const subtreeOf = async (caller: string, org = ORG) =>
         (await db.sql<{ id: string }[]>`${subtreeRoots(db.sql, org, caller)}`).map((row) => row.id).sort();
 

@@ -9,6 +9,7 @@ import {
     type TaskWaitMode,
 } from '@factory-ai/core/contract';
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
+import { callerOf } from '../../auth/plugin.js';
 import { guard } from '../../error-handler.js';
 import type { JobWaitStore } from '../../db/jobs/job-store-waits.js';
 import { WaitRefusedError } from '../../db/task-wait-store.js';
@@ -29,7 +30,7 @@ import { HTTP_FORBIDDEN, noBoard } from './job-limits.js';
 const HTTP_CREATED = 201;
 const HTTP_NOT_FOUND = 404;
 const HTTP_CONFLICT = 409;
-const WAIT_CALLER_MESSAGE = 'Only a running task waits for its requests.';
+const WAIT_CALLER_MESSAGE = 'Only a running coordinator waits for its requests.';
 
 interface WaitFields {
     requestIds: string[];
@@ -80,7 +81,10 @@ async function handleRegister(orgs: OrgRegistry, request: FastifyRequest, reply:
     const store = await storeFor<keyof JobWaitStore>(orgs, request);
     if (!store) return noBoard(reply);
     const claim = callerClaimOf(request);
-    if (!claim) return bad(reply, ERROR_CODES.FORBIDDEN, WAIT_CALLER_MESSAGE, HTTP_FORBIDDEN);
+    // Only a coordinator parks on a wait: a repository task's requests are subtasks, which it waits for within its run.
+    if (!claim || callerOf(request)?.task?.kind !== 'coordinator') {
+        return bad(reply, ERROR_CODES.FORBIDDEN, WAIT_CALLER_MESSAGE, HTTP_FORBIDDEN);
+    }
     const parsed = parseWait(body(request.body));
     if (typeof parsed === 'string') return bad(reply, ERROR_CODES.BAD_WAIT, parsed);
     const registered = await guard(

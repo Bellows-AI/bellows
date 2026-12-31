@@ -520,7 +520,7 @@ async function refuseMcp(reply: FastifyReply, status: number, error: string, cha
  * Host check, in both modes and before any credential work. Then the credential: in github mode only an
  * audience-bound `mat_` (a cookie, `fat_` or `oat_` is refused, and no fall-through), under `none` the local caller.
  * A credential lookup that fails to answer throws, so the hook's `guard` makes it a 503, never a 401.
- * A repository-free task's gwt_ is resolved first, before the Origin and Host check: the gateway calls the board by its in-cluster name.
+ * A task's gwt_ is resolved first, before the Origin and Host check: the gateway calls the board by its in-cluster name.
  */
 async function enforceMcp(deps: McpAuthDeps, request: FastifyRequest, reply: FastifyReply): Promise<void> {
     const { config, oauth, resolveUser, taskCallerOf } = deps;

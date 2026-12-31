@@ -4,14 +4,29 @@
 // marker — never the control credential. Aborting is the chosen mechanism because throwing from
 // `tool.execute.before` shows the model a tool error and it keeps going. Fails open: any error
 // leaves the run going, and the driver's grace kill is the backstop.
+//
+// It also explains a write on a read-only mount (read-only-note.cjs), which OpenCode reports without a reason: a file tool
+// is refused before it runs, with that text as its error; a shell command gets it after its own output.
 import { existsSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 
 const DEFAULT_MARKER = '/tmp/factory-stop';
 const STEP_FINISH = 'step-finish';
 const PART_UPDATED = 'message.part.updated';
+const FILE_TOOLS = ['write', 'edit', 'apply_patch'];
+
+const loadNotes = () => {
+    try {
+        return createRequire(import.meta.url)(process.env.FACTORY_READ_ONLY_NOTE || '/usr/local/bin/read-only-note.cjs');
+    } catch (e) {
+        console.error(`factory-stop: no read-only notes: ${e?.message ?? e}`);
+        return null;
+    }
+};
 
 export const FactoryStopPlugin = async ({ client }) => {
     const aborted = new Set();
+    const notes = loadNotes();
     const stopIfRequested = async (sessionID) => {
         if (!sessionID || aborted.has(sessionID)) return;
         const marker = process.env.FACTORY_STOP_MARKER || DEFAULT_MARKER;
@@ -38,7 +53,13 @@ export const FactoryStopPlugin = async ({ client }) => {
             const part = event?.type === PART_UPDATED ? event.properties?.part : null;
             if (part?.type === STEP_FINISH) await stopIfRequested(part.sessionID);
         },
-        'tool.execute.after': async (input) => {
+        'tool.execute.before': async (input, output) => {
+            const note = notes && FILE_TOOLS.includes(input?.tool) ? notes.noteForFiles(output?.args) : null;
+            if (note) throw new Error(note);
+        },
+        'tool.execute.after': async (input, output) => {
+            const note = notes && input?.tool === 'bash' ? notes.noteForShell(output?.output) : null;
+            if (note) output.output = `${output.output}\n\n${note}`;
             await stopIfRequested(input?.sessionID);
         },
     };

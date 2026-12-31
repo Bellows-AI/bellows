@@ -54,6 +54,20 @@ describe('the review step gateway pair', () => {
         }
     });
 
+    it('a reviewer gets no bellows tools whatever its claim says, in either executor (guard)', () => {
+        const asked = { ...claude, boardTools: true } as unknown as ReviewClaim;
+        const step = reviewStepEnv({ config: config(GATEWAY) }, asked, SESSION);
+        expect(step?.argv).not.toContain('--mcp-config');
+        const open = {
+            ...asked,
+            executorType: 'opencode',
+            repo: 'example-org/example-repo',
+        } as unknown as ReviewClaim;
+        const oc = reviewStepEnv({ config: config(GATEWAY) }, open, { ...SESSION, resume: true });
+        expect(oc?.env.OPENCODE_CONFIG_CONTENT).toBeDefined();
+        expect(JSON.parse(oc!.env.OPENCODE_CONFIG_CONTENT!).mcp?.bellows).toBeUndefined();
+    });
+
     it('reserves both review gateway names against member env', () => {
         expect(RESERVED_ENV_NAMES).toEqual(
             expect.arrayContaining(['FACTORY_REVIEW_GATEWAY_URL', 'FACTORY_REVIEW_GATEWAY_TOKEN'])

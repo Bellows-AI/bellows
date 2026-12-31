@@ -33,7 +33,7 @@ export async function handleFollowUp(orgs: OrgRegistry, request: FastifyRequest,
     const route = await resolveJobRoute<keyof JobActionStore | 'relationToTask'>(orgs, request, reply);
     if (!route) return reply;
     const { store, id } = route;
-    if (await refuseOutsideSubtree(store, request, reply, { id, to: 'steer' })) return reply;
+    if (await refuseOutsideSubtree(store, request, reply, { id, to: 'steer', delegation: true })) return reply;
 
     const fields = body(request.body);
     const commandResult = validateCommandField(fields.command);

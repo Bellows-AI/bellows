@@ -2474,13 +2474,14 @@ LANE_REBIND_GRACE_S=$((2 * ${KUBELET_SYNC_S:-60} + 10))
 [ "$LANE_REBIND_GRACE_S" -ge 30 ] || LANE_REBIND_GRACE_S=30
 LANE_MARGIN_S=40
 # Fresh throwaway secrets per run; the driver credential is what the driver presents on every claim, and the
-# dashboard holds only its SHA-256, so a job that comes back succeeded proves it end to end. The origin is
-# the port-forward's below.
+# dashboard holds only its SHA-256, so a job that comes back succeeded proves it end to end. The public
+# origin is the port-forward's below, named https: the release serves the MCP endpoint, which the chart refuses over http.
+# The lane itself speaks plain http to the forwarded port.
 PORT=18080
 BASE="http://127.0.0.1:$PORT"
 secret_store_sets "$(openssl rand -base64 32)" "$(openssl rand -base64 32)" "$(openssl rand -base64 32)"
 CREDENTIAL="drv_$(openssl rand -hex 32)"
-auth_sets "$BASE" "$(openssl rand -hex 32)" "$CREDENTIAL"
+auth_sets "https://127.0.0.1:$PORT" "$(openssl rand -hex 32)" "$CREDENTIAL"
 REPLICA_SETS=()
 if [ "$PHASE" = replicas ]; then
     # A throwaway S3-compatible store for this run: one pod, its Service and the credentials Secret, all named for the release.

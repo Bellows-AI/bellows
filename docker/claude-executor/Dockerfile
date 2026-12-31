@@ -203,6 +203,8 @@ COPY claude-bridge.cjs /usr/local/bin/claude-bridge.cjs
 # stop marker, the PostToolUse hook in settings.json reads it. Absolute paths in /usr/local/bin for
 # the same reason as the branch reporter.
 COPY --from=common ctl-agent.cjs /usr/local/bin/ctl-agent.cjs
+# What an agent is told about a write on a read-only mount: that folder alone, where writing works, and to go on.
+COPY --from=common read-only-note.cjs /usr/local/bin/read-only-note.cjs
 COPY stop-hook.cjs /usr/local/bin/stop-hook.cjs
 # The claim's turn context (issue #509): settings.json's UserPromptSubmit hook answers it from
 # FACTORY_TURN_CONTEXT. Absolute path for the same reason as the branch reporter.

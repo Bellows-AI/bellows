@@ -388,6 +388,7 @@ async function reviewClaim(ctx: JobStoreContext, tx: TransactionSql, reviewId: s
             start_revision: null,
             // A review answers no request: it is told nothing of handing an answer over.
             asked_by_task: false,
+            board_tools: false,
             asker_slot_of: null,
             source_root_job_id: null,
             source_identity: null,

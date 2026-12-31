@@ -113,6 +113,26 @@ describe('the finish pass bounds', () => {
     });
 });
 
+describe('the board decides who gets the bellows server (kubernetes)', () => {
+    const argsOf = (over: Partial<BoardJob>) =>
+        runnerJobSpec(loadDriverConfig({ EXECUTOR: 'kubernetes' }), { ...job, ...over }, { id: SESSION, resume: false })
+            .spec.template.spec.containers[0]!.args;
+
+    it('a repository task gets the server', () => {
+        expect(argsOf({ repo: 'acme/web', boardTools: true })).toContain('--mcp-config');
+    });
+
+    it('a subtask, a saved agent’s run and a review get none, whatever the repository', () => {
+        expect(argsOf({ repo: null, boardTools: false })).not.toContain('--mcp-config');
+        expect(argsOf({ repo: 'acme/web', boardTools: false })).not.toContain('--mcp-config');
+    });
+
+    it('a claim without the field is as before', () => {
+        expect(argsOf({ repo: 'acme/web' })).not.toContain('--mcp-config');
+        expect(argsOf({ repo: null })).toContain('--mcp-config');
+    });
+});
+
 describe('the runner job spec', () => {
     it('is a batch/v1 Job named after the job id and lease token, within the label bound', () => {
         expect(spec().apiVersion).toBe('batch/v1');

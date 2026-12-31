@@ -100,7 +100,7 @@ export interface Caller {
      * access token, checked against the route class (route-class.ts) in the auth hook.
      */
     scopes: readonly Scope[] | 'all';
-    /** The attempt behind a task principal (a repository-free task's gwt_ on the MCP endpoint); absent for every other credential. */
+    /** The attempt behind a task principal (a coordinator's or a repository task's gwt_ on the MCP endpoint); absent for every other credential. */
     task?: TaskPrincipal | undefined;
     /** The OAuth grant family an MCP access token belongs to; absent for every other credential. */
     grantFamilyId?: string | undefined;

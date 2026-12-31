@@ -309,7 +309,8 @@ start_postgres() { # start_postgres <log>
     fi
     local ready=''
     for _ in $(seq 1 120); do
-        compose exec -T postgres pg_isready -U factory >/dev/null 2>&1 && { ready=1; break; }
+        # Over TCP: on a fresh volume the image first runs a temporary server on the socket alone, then restarts.
+        compose exec -T postgres pg_isready -h 127.0.0.1 -U factory >/dev/null 2>&1 && { ready=1; break; }
         sleep 1
     done
     [ -n "$ready" ] || { echo 'test-jobs: postgres never became ready'; exit 1; }
@@ -785,9 +786,11 @@ lane_vol_state() { # -> present, absent, or ? when docker did not answer
     case "$out" in '') printf absent ;; *) printf present ;; esac
 }
 
+# `nocopy`: a look at an empty volume must not change it. docker makes the working directory in the container first and
+# then copies it, mode included, over the root of an empty volume, so a poll undid the group write the driver had just set.
 lane_run() { # lane_run <sh script> [arg...] -> the script's own status; 124-127 mean docker or the timeout failed, not the script
     [ "$(lane_vol_state)" = present ] || return 125
-    timeout 30 docker run --rm -v "$LANE_VOL:$LANE_MNT" --user 1000 -e HOME=/tmp -w "$LANE_MNT" "$IMAGE_BASE" \
+    timeout 30 docker run --rm -v "$LANE_VOL:$LANE_MNT:nocopy" --user 1000 -e HOME=/tmp -w "$LANE_MNT" "$IMAGE_BASE" \
         sh -c "$1" sh "${@:2}"
 }
 
@@ -1039,9 +1042,9 @@ if compose exec -T postgres psql -U factory -d postgres -tAc \
     "select 1 from pg_database where datname = '$DB'" 2>/dev/null | grep 1 >/dev/null; then
     echo "reusing database $DB"
 else
-    compose exec -T postgres psql -U factory -d postgres -c "create database $DB" >/dev/null 2>&1 ||
+    created="$(compose exec -T postgres psql -U factory -d postgres -c "create database $DB" 2>&1)" ||
         {
-            echo "test-jobs: could not create $DB"
+            echo "test-jobs: could not create $DB: $created"
             exit 1
         }
     db_created=1
