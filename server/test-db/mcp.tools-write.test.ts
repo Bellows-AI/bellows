@@ -76,6 +76,17 @@ const SCOPES: Record<Who, McpCaller['scopes']> = {
 };
 const tokenOf = (who: Who) => `mat_dbwrite-${who}-token-0123456789`;
 
+/** What each board read of a repository's subagents asked for, emptied by each `boot`. */
+const subagentReads: { repo: string; branch: string | null }[] = [];
+const REVIEWER = {
+    name: 'reviewer',
+    description: 'Reviews',
+    model: 'acme/large',
+    permissions: 'edit: deny',
+    prompt: 'Look for bugs.',
+    path: '.opencode/agents/reviewer.md',
+};
+
 async function boot(
     taskCallers: (people: Record<Who, Caller>) => Map<string, Caller> = () => new Map(),
     boardJobs: JobStore = jobs
@@ -104,7 +115,17 @@ async function boot(
         mcp: { enabled: true, resource, trustedOrigins: [] },
     });
     const repos = staticRepoSource([{ owner: 'acme', name: 'web' }]);
-    const orgA = staticRegistry({ config, telemetry: stubTelemetryClient(), repos, jobs: boardJobs });
+    subagentReads.length = 0;
+    const orgA = staticRegistry({
+        config,
+        telemetry: stubTelemetryClient(),
+        repos,
+        jobs: boardJobs,
+        repoSubagents: async (repo, branch) => {
+            subagentReads.push({ repo, branch });
+            return { revision: 'c1', subagents: [REVIEWER], unreadable: [], complete: true };
+        },
+    });
     const orgB = staticRegistry({ config, telemetry: stubTelemetryClient(), repos, jobs: otherJobs });
     const orgs: OrgRegistry = { ...orgA, for: (id) => (id === OTHER_ORG ? orgB.for(id) : orgA.for(id)) };
     const auth = createAuthStore({ sql });
@@ -1885,14 +1906,14 @@ describe.skipIf(!enabled)('a task that has a repository starts subtasks (204)', 
     const AWAITER = 'gwt_AWAIT';
     const DRIVER = { readOnlyRuns: true, subtasks: true } as const;
 
-    async function repositoryTask(delegation = true) {
+    async function repositoryTask(delegation = true, baseBranch: string | null = null) {
         const callers = new Map<string, Caller>();
         let alice!: Caller;
         const { url, userOf } = await boot((people) => {
             alice = people.alice;
             return callers;
         });
-        const { id } = await jobs.create('change it', userOf('alice'), { repo: REPO, executor: null });
+        const { id } = await jobs.create('change it', userOf('alice'), { repo: REPO, executor: null, baseBranch });
         const run = await claimed(id);
         const task = { jobId: id, rootJobId: id, claimSeq: run.claimSeq, kind: 'task' as const, delegation };
         callers.set(TOKEN, { ...alice, scopes: ['factory:read', 'factory:write'], task });
@@ -1908,6 +1929,24 @@ describe.skipIf(!enabled)('a task that has a repository starts subtasks (204)', 
         sql<{ id: string; repo: string | null; source: string | null; asker: string | null }[]>`
             select id, repo, source_root_job_id as source, asked_by_job_id as asker from job
             where org_id = ${ORG} and orchestrator_root_job_id = ${id}`;
+
+    it('a task lists the subagents of its own repository at its base branch, and no other’s', async () => {
+        const { url } = await repositoryTask(true, 'release');
+        const listed = await call(url, TOKEN, 'list_subagents', {});
+        expect(listed.data).toMatchObject({ repo: REPO, branch: 'release', revision: 'c1', complete: true });
+        expect(listed.data.subagents).toHaveLength(1);
+        expect(listed.data.subagents[0]).not.toHaveProperty('prompt');
+        const other = await call(url, TOKEN, 'list_subagents', { repo: 'acme/other' });
+        expect(other.data).toMatchObject({ outcome: 'refused', code: 'FORBIDDEN', status: 403 });
+        expect(subagentReads).toEqual([{ repo: REPO, branch: 'release' }]);
+    });
+
+    it('a coordinator reads the prompt and model of a subagent in a repository it names', async () => {
+        const { url } = await repositoryTask();
+        const read = await call(url, AWAITER, 'list_subagents', { repo: REPO, name: 'reviewer' });
+        expect(read.data.subagents).toEqual([{ ...REVIEWER, source: 'repo', revision: 'c1' }]);
+        expect(subagentReads).toEqual([{ repo: REPO, branch: null }]);
+    });
 
     it('starts one on its own repository, read-only, asked by its run', async () => {
         const { url, id } = await repositoryTask();
