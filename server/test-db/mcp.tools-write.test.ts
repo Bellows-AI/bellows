@@ -2015,7 +2015,11 @@ describe.skipIf(!enabled)('a task that has a repository starts subtasks (204)', 
         `;
         expect(row).toEqual({ answered_by: null, answered_by_job_id: id });
         const again = await call(url, TOKEN, 'list_questions', { jobId: subtask });
-        expect(again.data.questions[0]).toMatchObject({ status: 'answered', answeredBy: null, answeredByTask: id });
+        expect(again.data.questions[0]).toMatchObject({
+            status: 'answered',
+            answeredBy: null,
+            answeredByTask: { taskId: id },
+        });
         // A second answer is told which came first.
         const second = await call(url, TOKEN, 'answer_question', {
             jobId: subtask,

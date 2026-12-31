@@ -404,7 +404,7 @@ export function renderConnections(connections: readonly ConnectionView[]): strin
 /** One question call: id, state, asked time, then each prompt with its options and any recorded answer. */
 export function renderQuestion(question: QuestionRecord): string {
     const answeredNote = question.answeredAt
-        ? `  answered ${question.answeredAt} by ${question.answeredBy?.login ?? (question.answeredByTask ? `task ${question.answeredByTask.taskId}` : DASH)}`
+        ? `  answered ${question.answeredAt} by ${question.answeredBy?.login ?? (question.answeredByTask ? `task ${question.answeredByTask.taskId ?? 'removed'}` : DASH)}`
         : '';
     const lines = [`${question.id}  ${question.status}  asked ${question.askedAt}${answeredNote}`];
     for (const [index, asked] of question.questions.entries()) {

@@ -86,7 +86,7 @@ const QuestionSchema = z.object({
     answerable: z.boolean(),
     answers: z.record(z.string(), z.string()).nullish(),
     answeredBy: UserRef,
-    answeredByTask: z.object({ taskId: z.string() }).nullish(),
+    answeredByTask: z.object({ taskId: z.string().nullable() }).nullish(),
     workAskedBy: z.enum(['task', 'person']),
     askedAt: z.string(),
     answeredAt: text,

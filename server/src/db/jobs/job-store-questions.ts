@@ -67,6 +67,7 @@ interface QuestionRow {
     answerer_name: string | null;
     answerer_avatar_url: string | null;
     answered_by_job_id: string | null;
+    answered_by_root_job_id: string | null;
     work_asked_by: 'task' | 'person' | null;
 }
 
@@ -92,12 +93,13 @@ const questionSelect = (sql: Sql | TransactionSql) => sql`
     select q.job_id, q.question_id, q.attempt, q.questions, q.state, q.answers, q.asked_at, q.answered_at,
            ${questionOpen(sql, 'q', 'j')} as answerable,
            au.id as answerer_id, au.github_login as answerer_login, au.display_name as answerer_name,
-           au.avatar_url as answerer_avatar_url, q.answered_by_job_id,
+           au.avatar_url as answerer_avatar_url, q.answered_by_job_id, ar.root_job_id as answered_by_root_job_id,
            case when f.id is null then null
                 when f.request_parent_root_job_id is not null then 'task' else 'person' end as work_asked_by
     from job_question q
     join job j on j.org_id = q.org_id and j.id = q.job_id
     left join job f on f.org_id = j.org_id and f.id = coalesce(j.request_job_id, j.id)
+    left join job ar on ar.org_id = q.org_id and ar.id = q.answered_by_job_id
     left join app_user au on au.id = q.answered_by
 `;
 
@@ -119,7 +121,7 @@ function toQuestion(row: QuestionRow): JobQuestion {
         answerable: row.answerable,
         answers: row.answers,
         answeredBy: answerer,
-        answeredByTask: row.answered_by_job_id === null ? null : { taskId: row.answered_by_job_id },
+        answeredByTask: row.answered_by_job_id === null ? null : { taskId: row.answered_by_root_job_id },
         workAskedBy: row.work_asked_by,
         askedAt: row.asked_at.toISOString(),
         answeredAt: row.answered_at ? row.answered_at.toISOString() : null,
@@ -316,8 +318,12 @@ export interface JobQuestion {
     /** Question text → the answer; null until answered. Member content — never logged. */
     answers: Record<string, string> | null;
     answeredBy: UserRef | null;
-    /** The task whose run answered, when no person did (`answered_by_job_id`, 211). */
-    answeredByTask: { taskId: string } | null;
+    /**
+     * The task whose run answered, when no person did (`answered_by_job_id`, 211): `taskId` is that run's thread root, the
+     * id every tool calls a task. The column has no foreign key, so the answering run's row may be gone (retention):
+     * `taskId` is then null. It is still a task's answer, never a person's, and the read does not fail.
+     */
+    answeredByTask: { taskId: string | null } | null;
     /** Who asked for the work of the asking run: another `task`, or a `person` (or the board). */
     workAskedBy: 'task' | 'person';
     askedAt: string;

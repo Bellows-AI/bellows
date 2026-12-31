@@ -61,7 +61,7 @@ const EXPECTED: string[] = [
     'list_executors | factory:read | TFTF | 71fc596a20f2 | ab04d282a099',
     'list_job_streams | factory:read | TFTF | 257f7ca675cd | 58c30158b2e8',
     'list_jobs | factory:read | TFTF | 267bfc48d597 | b02c45181251',
-    'list_questions | factory:read | TFTF | 8d0cb9539b48 | 422bcd411384',
+    'list_questions | factory:read | TFTF | 8d0cb9539b48 | 1a85b6c36a12',
     'list_repos | factory:read | TFTF | 95ab2351a7f7 | b128f3f3b1cd',
     'list_skills | factory:read | TFTF | d3e0132a38ab | 9e46eb968431',
     'list_tasks | factory:read | TFTF | 6caafd80cced | 6ffc48cd1332',

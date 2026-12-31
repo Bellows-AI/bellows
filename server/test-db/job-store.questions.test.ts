@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Sql } from 'postgres';
 import { QUESTIONS_PER_ATTEMPT, REPLAY_QUESTION_ANSWER, questionMethods } from '../src/db/jobs/job-store-questions.js';
@@ -446,6 +447,30 @@ describe.skipIf(!enabled)('a replay question — database', () => {
                 { questionId: 'toolu_1', answers: ANSWERS },
             ]);
             expect((await family.get(child.id))!.questions[0]).toMatchObject({ answeredByTask: { taskId: parent } });
+        });
+
+        it('an answer given by a follow-up run names the task’s root, and a task that is gone is still no person', async () => {
+            const { parent, parentRun, callerClaim, child } = await asking();
+            await family.complete(parent, parentRun.leaseToken, { status: 'succeeded', exitCode: 0, output: 'ok' });
+            const followUp = await family.createFollowUp(parent, 'answer them', null);
+            if (typeof followUp === 'string') throw new Error(followUp);
+            const second = (await family.claim('w-follow-up', LEASE_SECONDS)) as Claim;
+            expect(second.id).toBe(followUp.id);
+            expect(callerClaim.jobId).toBe(parent);
+
+            const answered = await family.answerQuestion(child.id, 'toolu_1', ANSWERS, {
+                jobId: second.id,
+                claimSeq: second.claimSeq,
+            });
+
+            expect(answered).toMatchObject({ result: 'ok', question: { answeredByTask: { taskId: parent } } });
+            expect((await family.get(child.id))!.questions[0]).toMatchObject({ answeredByTask: { taskId: parent } });
+            // The answering run's row may be gone: still a task's answer, no person's, and the read does not fail.
+            await sql`update job_question set answered_by_job_id = ${randomUUID()} where job_id = ${child.id}`;
+            expect((await family.get(child.id))!.questions[0]).toMatchObject({
+                answeredBy: null,
+                answeredByTask: { taskId: null },
+            });
         });
 
         it('a person and a task at once: one lands, the other is told which', async () => {
