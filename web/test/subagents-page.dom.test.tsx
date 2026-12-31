@@ -26,6 +26,8 @@ function mount(role: Role, options: Options = {}) {
     const routes: FetchHandler = ({ method, url, body }) => {
         if (!url.startsWith(URL)) return;
         if (method === 'GET' && url === URL) {
+            if (options.gone) held = held.filter(({ id }) => id !== options.gone);
+            if (options.reading) return options.reading.then(() => ({ subagents: held }));
             return options.failing ? { status: 503, body: { error: 'the board is down' } } : { subagents: held };
         }
         if (method === 'GET') return { versions: [{ version: 2, content: FILE }] };
@@ -46,6 +48,10 @@ interface Options {
     refuse?: { status: number; body: unknown };
     /** Read on every list, so a test can break a later one. */
     failing?: boolean;
+    /** The id of one that somebody else deletes before the next list. */
+    gone?: string;
+    /** Holds every list until it settles. */
+    reading?: Promise<void>;
     /** Holds every write until it settles. */
     saving?: Promise<void>;
 }
@@ -151,6 +157,44 @@ describe('the Subagents page', () => {
         await userEvent.click(screen.getByRole('button', { name: 'Create subagent' }));
         expect((await screen.findByRole('alert')).textContent).toContain('the board is down');
         expect(screen.queryByText('No subagents yet.')).toBeNull();
+    });
+
+    it('keeps an unsaved draft when its delete fails, and when somebody else deleted the subagent', async () => {
+        const planner = { ...REVIEWER, id: 'planner-id', name: 'planner' };
+        const options: Options = { rows: [REVIEWER, planner] };
+        mount(ADMIN_ROLE, options);
+        await userEvent.click(await opener());
+        await userEvent.type(await screen.findByLabelText('Agent file'), 'More.');
+        const draft = () => (screen.getByLabelText('Agent file') as HTMLTextAreaElement).value;
+        options.gone = REVIEWER.id;
+        await userEvent.click(screen.getByRole('switch', { name: 'Enable planner' }));
+        expect(await screen.findByText('Disabled “planner”.')).toBeTruthy();
+        expect(draft()).toBe(`${FILE}More.`);
+        cleanup();
+        mount(ADMIN_ROLE, { refuse: { status: 503, body: { error: 'the board is down' } } });
+        await userEvent.click(await opener());
+        await userEvent.type(await screen.findByLabelText('Agent file'), 'More.');
+        await userEvent.click(screen.getByRole('button', { name: 'Actions for reviewer' }));
+        await userEvent.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: 'Delete' }));
+        await userEvent.click(await screen.findByRole('button', { name: 'Delete subagent' }));
+        expect((await screen.findByRole('alert')).textContent).toContain('the board is down');
+        expect(draft()).toBe(`${FILE}More.`);
+    });
+
+    it('holds the switch until the list is read again, so a second click never repeats the first', async () => {
+        const options: Options = {};
+        mount(ADMIN_ROLE, options);
+        const flip = (await screen.findByRole('switch', { name: 'Enable reviewer' })) as HTMLInputElement;
+        let finish = () => {};
+        options.reading = new Promise<void>((resolve) => {
+            finish = resolve;
+        });
+        await userEvent.click(flip);
+        expect(await screen.findByText('Disabled “reviewer”.')).toBeTruthy();
+        expect(flip.disabled).toBe(true);
+        finish();
+        await waitFor(() => expect(flip.disabled).toBe(false));
+        expect(flip.checked).toBe(false);
     });
 
     it('switches one off and deletes it after a question', async () => {

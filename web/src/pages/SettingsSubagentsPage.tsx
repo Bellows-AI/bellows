@@ -109,7 +109,10 @@ function SubagentRow({
     );
 }
 
-/** The writes a row makes: one at a time, each with its status line or its refusal, then the list is read again. */
+/**
+ * The writes a row makes: one at a time, each with its status line or its refusal. The controls stay held until the list
+ * is read again, so no click acts on a value that was just changed. Answers whether the write went through.
+ */
 function useRowWrites(reload: () => Promise<void>) {
     const [busy, setBusy] = useState(false);
     const [status, setStatus] = useState('');
@@ -119,13 +122,18 @@ function useRowWrites(reload: () => Promise<void>) {
         setStatus('');
         setProblem(null);
         const result = await run();
-        setBusy(false);
         if (result.ok) setStatus(done);
         else setProblem(result.error);
         await reload();
+        setBusy(false);
+        return result.ok;
     };
     return { busy, setBusy, status, problem, setStatus, write };
 }
+
+/** The rows to show: an open one that somebody else deleted stays, with its draft, until its editor is closed. */
+const withOpen = (rows: OrgSubagent[] | null, open: OrgSubagent | null) =>
+    open && rows?.every(({ id }) => id !== open.id) ? [...rows, open] : rows;
 
 /** The organization's subagents: an admin edits them in place, a member reads them. */
 export function SettingsSubagentsPage() {
@@ -133,12 +141,14 @@ export function SettingsSubagentsPage() {
     const canWrite = session?.role === ADMIN_ROLE;
     const { rows, error, reload } = useOrgSubagents();
     const { busy, setBusy, status, problem, setStatus, write } = useRowWrites(reload);
-    const [open, setOpen] = useState<string | null>(null);
+    const [open, setOpen] = useState<OrgSubagent | typeof NEW | null>(null);
     const [deleting, setDeleting] = useState<OrgSubagent | null>(null);
     const guard = useUnsavedChanges();
+    const openRow = open === NEW ? null : open;
+    const shown = withOpen(rows, openRow);
 
     /** Opens one editor and closes the other; a draft that would be lost is asked about first. */
-    const show = async (next: string | null) => {
+    const show = async (next: typeof open) => {
         const draft = guard?.dirtyDraft(SUBAGENT_DRAFT_ID);
         if (draft && guard && !(await guard.confirmDiscard(draft))) return;
         setStatus('');
@@ -151,8 +161,8 @@ export function SettingsSubagentsPage() {
     };
     const remove = async (subagent: OrgSubagent) => {
         setDeleting(null);
-        if (open === subagent.id) setOpen(null);
-        await write(() => deleteOrgSubagent(subagent.id), `Deleted “${subagent.name}”.`);
+        const done = await write(() => deleteOrgSubagent(subagent.id), `Deleted “${subagent.name}”.`);
+        if (done && openRow?.id === subagent.id) setOpen(null);
     };
     const toggle = ({ id, name, enabled }: OrgSubagent) =>
         write(() => enableOrgSubagent(id, !enabled), `${enabled ? 'Disabled' : 'Enabled'} “${name}”.`);
@@ -183,8 +193,8 @@ export function SettingsSubagentsPage() {
                 {open === NEW ? editor(null) : null}
                 {rows === null && error === null ? <Skeleton shape="rows" label="Loading subagents…" /> : null}
                 {error ? <StateNote state="error">{error}</StateNote> : null}
-                {error === null && rows?.length === 0 ? <StateNote state="empty">No subagents yet.</StateNote> : null}
-                {rows && rows.length > 0 ? (
+                {error === null && shown?.length === 0 ? <StateNote state="empty">No subagents yet.</StateNote> : null}
+                {shown && shown.length > 0 ? (
                     <ScrollRegion className="table-wrap" aria-label="Organization subagents">
                         <table className="data data-compact table-cards">
                             <thead>
@@ -201,18 +211,18 @@ export function SettingsSubagentsPage() {
                                 </tr>
                             </thead>
                             <tbody>
-                                {rows.map((subagent) => (
+                                {shown.map((subagent) => (
                                     <Fragment key={subagent.id}>
                                         <SubagentRow
                                             subagent={subagent}
                                             canWrite={canWrite}
                                             busy={busy}
-                                            open={open === subagent.id}
-                                            onOpen={() => void show(open === subagent.id ? null : subagent.id)}
+                                            open={openRow?.id === subagent.id}
+                                            onOpen={() => void show(openRow?.id === subagent.id ? null : subagent)}
                                             onToggle={() => void toggle(subagent)}
                                             onDelete={() => setDeleting(subagent)}
                                         />
-                                        {open === subagent.id ? (
+                                        {openRow?.id === subagent.id ? (
                                             <tr>
                                                 <td colSpan={canWrite ? MEMBER_COLUMNS + 1 : MEMBER_COLUMNS}>
                                                     {editor(subagent)}
