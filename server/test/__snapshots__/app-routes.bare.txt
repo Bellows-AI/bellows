@@ -85,6 +85,12 @@
 │       /builtin/:name (HEAD)
 │       • (onRequest) ["anonymous()"]
 │       • (onSend) ["anonymous()","headRouteOnSendHandler()"]
+├── /api/subagents (GET)
+│   • (onRequest) ["anonymous()"]
+│   • (onSend) ["anonymous()"]
+│   /api/subagents (HEAD)
+│   • (onRequest) ["anonymous()"]
+│   • (onSend) ["anonymous()","headRouteOnSendHandler()"]
 ├── /api/stats (GET)
 │   • (onRequest) ["anonymous()"]
 │   • (onSend) ["anonymous()"]

@@ -163,6 +163,8 @@ export {
     RUNNER_MANAGED_KEYS,
     USER_SCOPE,
 } from '../executors.js';
+export type { ParsedSubagent, SubagentDefinition } from '../subagents.js';
+export { isSubagentName, MAX_SUBAGENT_NAME_CHARS, parseSubagent } from '../subagents.js';
 export { CONTENT_TYPE_HEADER, JSON_CONTENT_TYPE, JSON_HEADERS, OCTET_STREAM_CONTENT_TYPE } from '../http.js';
 export { COMMAND_LIMIT, ORCHESTRATION_ANCESTOR_LIMIT } from '../limits.js';
 export type { Role } from '../roles.js';

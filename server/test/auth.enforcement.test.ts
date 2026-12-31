@@ -399,6 +399,7 @@ const ROUTE_TABLE: readonly (readonly [string, string])[] = [
     ['/api/repos/:owner/:name/skills', 'user'],
     ['/api/skills', 'user'],
     ['/api/skills/builtin/:name', 'user'],
+    ['/api/subagents', 'user'],
     ['/api/agents', 'user'],
     ['/api/agents/:id', 'user'],
     ['/api/agents/:id/connections', 'user'],

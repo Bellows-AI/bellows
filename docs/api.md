@@ -1,7 +1,6 @@
 # API
 
-Every HTTP surface the board serves under `/api/*`. The route files are the contract — status
-codes, query parameters and error codes are read there, never restated here.
+Every HTTP surface the board serves under `/api/*`. The route files are the contract — status codes, query parameters and error codes are read there, never restated here.
 
 | Surface | Code | Test |
 | --- | --- | --- |
@@ -10,6 +9,7 @@ codes, query parameters and error codes are read there, never restated here.
 | Personal and org access tokens; `GET /api/audit?from&to` (admin, class `none`): the org's audit rows in `[from,to)` as NDJSON, `400 BAD_RANGE` unless both edges parse and `from < to`, streamed and ended on error, abort and premature close; each row carries `targetName` | `server/src/routes/tokens.ts`, `server/src/routes/audit.ts`, `server/src/db/audit-log.ts` | `server/test/auth.tokens.test.ts`, `server/test-db/audit-log.test.ts` |
 | Liveness and readiness probes; Release version (`/api/version`, open) | `server/src/routes/health.ts`, `server/src/routes/version.ts` | `server/test/routes.health.test.ts`, `server/test/routes.version.test.ts` |
 | Skill discovery: `GET /api/skills` (every entry carries `source`; never the instructions) and the repo slash-menu list `GET /api/repos/:owner/:name/skills` (an unconfirmed repo read is `repoError`) | `server/src/routes/skills.ts`, `server/src/skill-catalog.ts`, `server/src/github/skill-read.ts` | `server/test/skills.test.ts`, `server/test/routes.repo-skills.test.ts`, `server/test/github.skill-read.test.ts` |
+| Subagent discovery: `GET /api/subagents?repo&branch&name` (a task with a repository reads its own at its base branch; `name` adds the prompt; `BAD_REPO`, `UNKNOWN_REPO`, `BAD_BASE_BRANCH`, `BAD_SUBAGENT`, `UNKNOWN_SUBAGENT` 404, an unconfirmed read `503 UNAVAILABLE`) | `server/src/routes/subagents.ts`, `server/src/subagents.ts`, `server/src/github/subagent-read.ts` | `server/test/routes.subagents.test.ts`, `server/test/github.subagent-read.test.ts` |
 | Org and workspace skills (`/api/org/skills`, `/api/workspace/skills`): a JSON edit needs `baseVersionId` (409 `SKILL_VERSION_STALE`); an unconfirmed store read is 503 | `server/src/routes/skills-store.ts` | `server/test/routes.skills-store.test.ts` |
 | `baseBranch` and `title` on `POST /api/jobs` (`UNKNOWN_BASE_BRANCH` 422 only on a confirmed 404, an unconfirmed read accepts; `title` is part of the idempotency fingerprint), `PUT /api/jobs/:id/title` (`TITLE_STALE` 409) | `server/src/routes/jobs/job-handlers-worker.ts`, `server/src/routes/jobs/job-handlers-worker.ts`, `server/src/routes/jobs/job-handlers-title.ts`, `server/src/routes/jobs/job-idempotency.ts` | `server/test/routes.jobs-base-branch.test.ts`, `server/test/routes.jobs-title.test.ts`, `server/test/routes.job-title.test.ts` |
 | `hiddenSkills` (`[{name, reason}]`) on `GET /api/jobs/:id` only: the skills the run's CLI does not list, absent from lists and the thread read | `server/src/db/jobs/job-store-rows.ts` (`toJob`), `server/src/db/jobs/job-store-reads.ts` | `server/test-db/job-store.skill-hidden.test.ts` |

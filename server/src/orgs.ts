@@ -37,6 +37,7 @@ import { installationTokenProvider, type InstallationTokenProvider } from './git
 import { patTokenProvider } from './github/pat-token.js';
 import { createRepoSource, type RepoSource } from './github/repo-source.js';
 import type { RepoSkillReader } from './skill-catalog.js';
+import type { RepoSubagentReader } from './subagents.js';
 import { trackedRepos } from './db/tracked-repos.js';
 import type { CommerceStore } from './db/commerce-store.js';
 import type { WorkflowStore } from './db/workflows/workflow-store.js';
@@ -91,6 +92,8 @@ export interface OrgRuntime {
     listBranches?: GitHubAppClient['listBranches'] | undefined;
     /** The repository's own skills at a branch tip through the org's installation; rejects when unconfirmed; absent offline. */
     repoSkills?: RepoSkillReader | undefined;
+    /** The repository's own subagents at a branch tip; rejects when unconfirmed; absent offline. */
+    repoSubagents?: RepoSubagentReader | undefined;
     /** A branch's tip through the org's installation, null when it cannot be read; absent offline. */
     branchHead?: ((repo: string, branch: string) => Promise<string | null>) | undefined;
     /** A pull request's merge-base through the org's installation: null when GitHub says it is absent, rejects when unconfirmed; absent offline. */
@@ -256,6 +259,7 @@ export function createOrgRegistry(deps: OrgRegistryDeps): OrgRegistry {
                       prMergeBase: (repo: string, number: number) => client.readPrMergeBase(repo, number),
                       listBranches: (repo, request) => client.listBranches(repo, request),
                       repoSkills: (repo, branch, dirs, signal) => client.listRepoSkills(repo, branch, dirs, signal),
+                      repoSubagents: (repo, branch, signal) => client.listRepoSubagents(repo, branch, signal),
                   }
                 : {}),
             githubToken: tokens,

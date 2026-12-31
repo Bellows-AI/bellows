@@ -64,6 +64,7 @@ const EXPECTED: string[] = [
     'list_questions | factory:read | TFTF | 8d0cb9539b48 | 1a85b6c36a12',
     'list_repos | factory:read | TFTF | 95ab2351a7f7 | b128f3f3b1cd',
     'list_skills | factory:read | TFTF | d3e0132a38ab | 9e46eb968431',
+    'list_subagents | factory:read | TFTF | cb9a751aa7ef | a7b3855a9c1e',
     'list_tasks | factory:read | TFTF | 6caafd80cced | 6ffc48cd1332',
     'mark_task_done | factory:write | FFFF | 8d0cb9539b48 | 442cebec6897',
     'preflight_task | factory:read | TFTF | ba132642f57c | a869faf709e9',

@@ -150,6 +150,7 @@ export const ROUTE_CLASSES: readonly (readonly [
     ['GET', '/api/skills', 'read', MEMBER_ROLE],
     ['GET', '/api/skills/builtin/:name', 'read', MEMBER_ROLE],
     ['GET', '/api/stats', 'read', MEMBER_ROLE],
+    ['GET', '/api/subagents', 'read', MEMBER_ROLE],
     ['GET', '/api/tasks', 'read', MEMBER_ROLE],
     ['GET', '/api/tokens', 'none', MEMBER_ROLE],
     ['GET', '/api/tokens/org', 'none', ADMIN_ROLE],

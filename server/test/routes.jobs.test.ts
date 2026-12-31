@@ -699,7 +699,7 @@ function stubStore(
         },
         async subtaskDefaultsOf() {
             boom();
-            return { repo: null, executor: null, executorScope: null, agentModel: null };
+            return { repo: null, executor: null, executorScope: null, agentModel: null, baseBranch: null };
         },
         async recordSourceVolume() {
             boom();
@@ -1696,6 +1696,7 @@ describe('POST /api/jobs/claim', () => {
             executor: 'main',
             executorScope: 'user',
             agentModel: 'm1',
+            baseBranch: null,
         });
         jobs.createSubtask = async (_command, _by, target) => {
             made.push(target.agentModel);

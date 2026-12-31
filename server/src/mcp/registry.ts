@@ -17,6 +17,7 @@ import { preflightTask } from './tools/preflight.js';
 import { investigateJob, jobActivity, listQuestions } from './tools/runs.js';
 import { readResult, submitResult } from './tools/results.js';
 import { listSkills } from './tools/skills.js';
+import { listSubagents } from './tools/subagents.js';
 import { listJobs, listTasks } from './tools/tasks.js';
 import { getTask, getTaskResult } from './tools/task-detail.js';
 import { waitTask } from './tools/task-wait.js';
@@ -30,6 +31,7 @@ export const TOOLS: readonly Tool[] = [
     listRepos,
     listExecutors,
     listSkills,
+    listSubagents,
     listConnections,
     listAvailableIntegrations,
     preflightTask,
@@ -125,9 +127,11 @@ const openOutput = <S extends z.ZodType>(schema: S): S => {
     } as unknown as S;
 };
 
-/** The tools a task principal sees: discover repos, start, read, wait on, follow up, retry and stop tasks, list and answer the questions of the tasks below it, publish and read artifact versions, and submit the result of their own request (docs/mcp.md). */
+/** The tools a task principal sees: discover repos, executors and subagents (never saved agents), start, read, wait on, follow up, retry and stop tasks, list and answer the questions of the tasks below it, publish and read artifact versions, and submit the result of their own request (docs/mcp.md). */
 export const ORCHESTRATION_TOOL_NAMES: readonly string[] = [
     'list_repos',
+    'list_executors',
+    'list_subagents',
     'preflight_task',
     'create_task',
     'start_subtask',
