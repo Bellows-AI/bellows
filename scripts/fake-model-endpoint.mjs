@@ -43,7 +43,8 @@
 // Read, Write, Skill — so a lane can drive the seam between the CLI's file tools and its Bash tool. `GET /steps`
 // returns every result that came back, `{results: [{id, isError, text}], skillBases: [dir, …]}` in step order, the second the
 // "Base directory for this skill" line of each skill the Skill tool loaded; like --kill-tools it
-// never raises a Stop.
+// never raises a Stop. `toldFolderOnly` says whether the model was told, in the result or beside it, that a refused write is
+// about one folder (docker/executor-common/read-only-note.cjs).
 //
 // A string `{{uuid:N}}` in a step's input is the first uuid in the result of step N (the id a tool of the board returned); a
 // result without one ends the turn saying so.
@@ -335,6 +336,7 @@ export function createFakeModelEndpoint({ firstDelayMs = 0, toolSteps = 3, ask =
     const stepResults = new Map();
     /** The base directory every loaded skill named, as the CLI printed it. */
     const skillBases = new Set();
+    let toldFolderOnly = false;
     let hookRequests = 0;
     let questionPosts = 0;
     const askRequests = [];
@@ -443,6 +445,7 @@ export function createFakeModelEndpoint({ firstDelayMs = 0, toolSteps = 3, ask =
         const step = ++agentRequests;
         if (ask || askProse) return askReply(step, tools, messages);
         if (finishGate) return finishReply(step, tools, messages);
+        toldFolderOnly ||= JSON.stringify(messages).includes('not about your whole run');
         for (const block of messages.flatMap((entry) => (Array.isArray(entry?.content) ? entry.content : []))) {
             if (block?.type === 'tool_result' && JSON.stringify(block.content ?? '').includes(TOOL_OK)) {
                 reportedOk.add(block.tool_use_id);
@@ -564,7 +567,7 @@ export function createFakeModelEndpoint({ firstDelayMs = 0, toolSteps = 3, ask =
             if (url === STEPS_PATH) {
                 reply.setHeader('content-type', 'application/json');
                 const results = [...stepResults.values()].sort((a, b) => Number(a.id.split('_')[1]) - Number(b.id.split('_')[1]));
-                return reply.end(JSON.stringify({ results, agentRequests, skillBases: [...skillBases] }));
+                return reply.end(JSON.stringify({ results, agentRequests, skillBases: [...skillBases], toldFolderOnly }));
             }
             if (url === SKILLS_SEEN_PATH) {
                 reply.setHeader('content-type', 'application/json');

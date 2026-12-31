@@ -696,6 +696,16 @@ describe('a subtask', () => {
         ['of a repository task', ofRepositoryTask],
         ['of a coordinator', ofCoordinator],
         ['of a coordinator on a repository', ofCoordinatorOnRepo],
+    ])('%s is told that read-only is about the files, not about its work', (_, input) => {
+        const prompt = textOf(input);
+        expect(prompt).toContain('Read-only is about those files, not about your work');
+        expect(prompt).toContain('as a diff in your final message, instead of refusing');
+    });
+
+    it.each([
+        ['of a repository task', ofRepositoryTask],
+        ['of a coordinator', ofCoordinator],
+        ['of a coordinator on a repository', ofCoordinatorOnRepo],
     ])('the text %s stays below the limit', (_, input) => {
         expect(textOf(input).length).toBeLessThanOrEqual(MASTER_PROMPT_LIMIT);
         expect((resolveTurnContext(input) ?? '').length).toBeLessThanOrEqual(MASTER_PROMPT_LIMIT);

@@ -125,6 +125,7 @@ function subtaskRules({ sourceHasRepo, hasRepo }: SubtaskKind): string {
         '- Do not push, open, update, merge or close a pull request, comment on GitHub, or use a connection; the attempt is refused.',
         `- ${files} That task may go on editing, so they may change while you read them. A file that looks cut off or garbled is read again. When you need a stable view, copy what you need to /task while the files are not changing.`,
         '- /task is scratch: build and run tests there, on a copy of what you read. It is the only place you can write, and nothing in it leaves this run.',
+        '- Read-only is about those files, not about your work: when the task asks for a change to them, make and test it on a copy in /task and give it as a diff in your final message, instead of refusing.',
     ];
     if (sourceHasRepo && hasRepo) {
         lines.push(

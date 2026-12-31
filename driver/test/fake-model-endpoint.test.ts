@@ -931,6 +931,22 @@ describe('the scripted model endpoint as the recorder of a read-only run', () =>
         expect(steps).toContain('the output');
     });
 
+    it('reports whether the model was told that a refused write is about one folder, in or beside the result', async () => {
+        const { url } = await start({ openai: true, steps: [{ tool: 'bash', input: { command: 'pwd' } }] });
+        const tools = [{ type: 'function', name: 'bash' }];
+        const told = async () =>
+            ((await (await fetch(`${url}/steps`)).json()) as { toldFolderOnly: boolean }).toldFolderOnly;
+        const answer = (output: string) =>
+            post(`${url}/v1/responses`, {
+                tools,
+                input: [{ type: 'function_call_output', call_id: 'toolu_1', output }],
+            });
+        await answer('EROFS');
+        expect(await told()).toBe(false);
+        await answer('This is about /source only, not about your whole run');
+        expect(await told()).toBe(true);
+    });
+
     it('streams a Responses answer from response.created to response.completed', async () => {
         const { url } = await start({ openai: true, toolSteps: 1 });
         const request = { model: 'm', stream: true, tools: [{ type: 'function', name: 'bash' }], input: [] };

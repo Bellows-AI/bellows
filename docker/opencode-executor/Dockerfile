@@ -219,6 +219,8 @@ COPY otel-credential.cjs /usr/local/bin/otel-credential.cjs
 # boundary. Root-owned like the other baked plugins, so the agent cannot edit the plugin out of its
 # own run.
 COPY --from=common ctl-agent.cjs /usr/local/bin/ctl-agent.cjs
+# What an agent is told about a write on a read-only mount: that folder alone, where writing works, and to go on.
+COPY --from=common read-only-note.cjs /usr/local/bin/read-only-note.cjs
 # gh runs through gh-relay.cjs to the gateway (docs/connections.md); the real gh sits in /usr/local/libexec behind it.
 # Git itself goes through the credential gateway: git-gateway-credential.cjs is its credential helper (docs/gateway-github.md).
 COPY --from=common git-gateway-credential.cjs /usr/local/bin/git-gateway-credential.cjs

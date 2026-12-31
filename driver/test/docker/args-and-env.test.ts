@@ -122,7 +122,7 @@ describe('the docker run arguments', () => {
         // The mount is the thread's volume by name, with no subPath: one task = one volume, so the
         // container can reach nothing of any other task, whatever the WORKDIR points at.
         expect(args()).toEqual(expect.arrayContaining([...taskMountArgs(job), `WORKDIR=${TASK_MOUNT}`]));
-        expect(args().join(' ')).toContain(`type=volume,src=${taskVolumeName(job)},target=/task`);
+        expect(args().join(' ')).toContain(`type=volume,src=${taskVolumeName(job)},volume-nocopy,target=/task`);
         expect(args().join(' ')).not.toContain('volume-subpath');
     });
 

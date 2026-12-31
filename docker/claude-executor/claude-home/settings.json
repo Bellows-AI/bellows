@@ -12,6 +12,17 @@
                 ]
             }
         ],
+        "PostToolUseFailure": [
+            {
+                "hooks": [
+                    {
+                        "type": "command",
+                        "command": "node /usr/local/bin/read-only-note.cjs",
+                        "timeout": 10
+                    }
+                ]
+            }
+        ],
         "Stop": [
             {
                 "hooks": [
