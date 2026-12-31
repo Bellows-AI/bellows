@@ -1,4 +1,5 @@
 import { useId, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import type { AnswerOutcome } from '../api/answer-question.js';
 import type { AskedQuestion, JobQuestion } from '../api/useJobs.js';
 import { RelativeTime } from '../components/RelativeTime.js';
@@ -129,12 +130,30 @@ function AnsweredList({ question }: { question: JobQuestion }) {
     );
 }
 
+const SHORT_ID_LENGTH = 8;
+
+/** Who answered: a person by name, a task by a link as in "Started by task", a removed task by its words, else nobody. */
+function Answerer({ question }: { question: JobQuestion }) {
+    const by = question.answeredBy?.name ?? question.answeredBy?.login ?? null;
+    if (by !== null) return <>Answered by {by}</>;
+    const task = question.answeredByTask;
+    if (task === undefined || task === null) return <>Answered</>;
+    if (task.taskId === null) return <>Answered by a task that was removed</>;
+    return (
+        <>
+            Answered by task{' '}
+            <Link to={`/tasks/${task.taskId}`} title={task.taskId}>
+                #{task.taskId.slice(0, SHORT_ID_LENGTH)}
+            </Link>
+        </>
+    );
+}
+
 function StatusLine({ question, view, now }: { question: JobQuestion; view: QuestionView; now?: Date | undefined }) {
     if (view === 'answered') {
-        const by = question.answeredBy?.name ?? question.answeredBy?.login ?? null;
         return (
             <>
-                {by !== null ? `Answered by ${by}` : 'Answered'}
+                <Answerer question={question} />
                 {question.answeredAt !== null ? (
                     <>
                         {' · '}

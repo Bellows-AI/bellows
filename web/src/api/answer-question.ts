@@ -1,6 +1,6 @@
 import { ERROR_CODES } from '@factory-ai/core/contract';
 import { request } from './request.js';
-import type { AuthorRef } from './useJobs.js';
+import type { AuthorRef, JobQuestion } from './useJobs.js';
 
 /**
  * What one answer POST settled to. `answered` covers our own 200 and a 409 another member won —
@@ -8,7 +8,13 @@ import type { AuthorRef } from './useJobs.js';
  * until the thread refresh brings it in. `failed` keeps the form open for a retry.
  */
 export type AnswerOutcome =
-    | { state: 'answered'; answers: Record<string, string>; answeredBy: AuthorRef | null; answeredAt: string | null }
+    | {
+          state: 'answered';
+          answers: Record<string, string>;
+          answeredBy: AuthorRef | null;
+          answeredByTask: { taskId: string | null } | null;
+          answeredAt: string | null;
+      }
     | { state: 'expired' }
     | { state: 'closed' }
     | { state: 'failed'; error: string };
@@ -16,6 +22,7 @@ export type AnswerOutcome =
 interface AnsweredBody {
     answers: Record<string, string>;
     answeredBy: AuthorRef | null;
+    answeredByTask?: JobQuestion['answeredByTask'];
     answeredAt?: string | null;
 }
 
@@ -23,6 +30,7 @@ const answered = (body: AnsweredBody): AnswerOutcome => ({
     state: 'answered',
     answers: body.answers,
     answeredBy: body.answeredBy,
+    answeredByTask: body.answeredByTask ?? null,
     answeredAt: body.answeredAt ?? null,
 });
 
