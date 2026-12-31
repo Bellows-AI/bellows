@@ -102,12 +102,16 @@ export function parseSubagent(text: string, fallbackName: string): ParsedSubagen
     };
 }
 
+export type SubagentSource = 'repo' | 'org';
+
 /** The subagent a thread was started as, kept on its root. The instructions themselves are in the root's command. */
 export interface JobSubagent {
     readonly name: string;
-    readonly source: 'repo';
-    readonly path: string;
-    /** The commit it was read at. */
+    /** Where it was kept: in the run's repository, or by the organization. */
+    readonly source: SubagentSource;
+    /** Its path in the repository; null for one of the organization. */
+    readonly path: string | null;
+    /** The commit it was read at, or `v<n>`, the organization's version. */
     readonly revision: string;
     readonly description: string | null;
     readonly model: string | null;

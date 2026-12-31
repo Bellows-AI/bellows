@@ -8,6 +8,7 @@ import type { McpCaller, OAuthStore } from '../src/auth/oauth-store.js';
 import { hashToken } from '../src/auth/session.js';
 import { createAuthStore, type Caller } from '../src/auth/store.js';
 import type { TaskCallerOf } from '../src/auth/task-caller.js';
+import { createOrgSubagentStore } from '../src/db/org-subagent-store.js';
 import { publishArtifactVersion } from '../src/db/artifact-version-store.js';
 import { createOrgDelegation } from '../src/db/org-delegation.js';
 import { createJobStore } from '../src/db/jobs/job-store.js';
@@ -128,6 +129,7 @@ async function boot(
             subagentReads.push({ repo, branch });
             return { revision: 'c1', subagents: served.subagents, unreadable: [], complete: true };
         },
+        orgSubagents: createOrgSubagentStore({ sql, orgId: ORG }),
     });
     const orgB = staticRegistry({ config, telemetry: stubTelemetryClient(), repos, jobs: otherJobs });
     const orgs: OrgRegistry = { ...orgA, for: (id) => (id === OTHER_ORG ? orgB.for(id) : orgA.for(id)) };
@@ -2033,6 +2035,29 @@ describe.skipIf(!enabled)('a task that has a repository starts tasks and subtask
         const changed = await call(url, TOKEN, 'start_subtask', { ...args, command: 'another request' });
         expect(changed.data).toMatchObject({ outcome: 'refused', code: 'IDEMPOTENCY_KEY_REUSED' });
         expect(await subtasksOf(id)).toHaveLength(1);
+    });
+
+    it('a coordinator starts a subagent of the organization, whose text outlives an edit and a delete', async () => {
+        const { url } = await repositoryTask();
+        const store = createOrgSubagentStore({ sql, orgId: ORG });
+        const file = { name: 'planner', content: '---\nname: planner\n---\nPlan first.\n', by: null };
+        const made = await store.create(file);
+        if (typeof made === 'string') throw new Error(made);
+        const listed = await call(url, AWAITER, 'list_subagents', {});
+        expect(listed.data).toMatchObject({ repo: null, subagents: [{ name: 'planner', source: 'org' }] });
+        const started = await call(url, AWAITER, 'start_subtask', { command: 'plan it', subagent: 'planner' });
+        expect(started.isError, JSON.stringify(started.data)).toBeFalsy();
+        const kept = async () => {
+            const [row] = await sql`select repo, command, subagent from job where id = ${started.data.id}`;
+            const subagent = { name: 'planner', source: 'org', path: null, revision: 'v1' };
+            expect(row).toMatchObject({ repo: null, subagent });
+            expect(row!.command.endsWith('\nPlan first.')).toBe(true);
+        };
+        const edited = { ...file, content: '---\nname: planner\n---\nPlan last.\n', base: 1 };
+        expect(await store.save(made.id, edited)).toBe('ok');
+        await kept();
+        await store.remove(made.id);
+        await kept();
     });
 
     it('refuses another repository, and starts nothing', async () => {

@@ -22,13 +22,13 @@ export async function confirmedCatalog(
     rt: OrgRuntime | null,
     request: FastifyRequest,
     reply: FastifyReply,
-    target: { repo: string; branch: string | null }
+    target: { repo: string | null; branch: string | null }
 ): Promise<SubagentCatalog | null> {
     try {
-        return await subagentCatalog({ read: rt?.repoSubagents, ...target, signal: abortOnClose(reply) });
+        return await subagentCatalog({ runtime: rt, ...target, signal: abortOnClose(reply) });
     } catch (err) {
         request.log.warn({ err }, 'subagents read failed');
-        const message = `The subagents of ${target.repo} could not be read`;
+        const message = `The subagents of ${target.repo ?? 'the organization'} could not be read`;
         bad(reply, ERROR_CODES.UNAVAILABLE, message, HTTP_UNAVAILABLE);
         return null;
     }
@@ -57,10 +57,6 @@ export async function launchAsSubagent(
 ): Promise<SubagentLaunch | null> {
     const { name, command, repo, branch } = asked;
     if (name === null) return { command, subagent: null };
-    if (repo === null) {
-        bad(reply, ERROR_CODES.BAD_REPO, 'A subagent belongs to a repository: name one with repo');
-        return null;
-    }
     const catalog = await confirmedCatalog(await orgs.for(orgOf(request)), request, reply, { repo, branch });
     if (catalog === null) return null;
     const found = findSubagent(catalog, name);

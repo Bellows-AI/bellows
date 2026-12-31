@@ -54,7 +54,7 @@ const LaunchedSchema = QueuedSchema.extend({
         .object({
             name: z.string(),
             source: z.string(),
-            path: z.string(),
+            path: z.string().nullable(),
             revision: z.string(),
             description: z.string().nullable(),
             model: z.string().nullable(),
@@ -94,7 +94,7 @@ export const createTask = defineTool({
             .max(MAX_SUBAGENT_NAME_CHARS)
             .optional()
             .describe(
-                'For a running task: a subagent of `repo` (list_subagents) the new task works as; its instructions are added below your command. Its model is not applied: pick the executor and model yourself. Its permission rules are not enforced, and this task can write: for one that must not, use start_subtask.'
+                'For a running task: a subagent (list_subagents) the new task works as, of `repo` or the organization; its instructions are added below your command. Its model is not applied: pick the executor and model yourself. Its permission rules are not enforced, and this task can write: for one that must not, use start_subtask.'
             ),
         baseBranch: z.string().max(MAX_NAME_CHARS).optional().describe("Default: the repository's default branch."),
         executor: z
@@ -136,7 +136,7 @@ export const createTask = defineTool({
 
 export const startSubtask = defineTool({
     name: 'start_subtask',
-    description: `Start a read-only subtask on the board: a separate run, in its own container, that reads this task's files as they are at each moment, in /source, and can build and run tests in scratch space of its own. It cannot change your files, push or open a pull request, and it starts nothing. Write its prompt yourself: say what to check and what to answer. To have it work as a subagent of the repository, pass \`subagent\`; a subagent whose job is to change files can only propose the change here. A subtask ends when the run that started it ends, and nothing wakes you later: wait for it within this run (wait_task with taskIds, and again after a \`timeout\`) to get its result. The result of get_task_result says whether your files changed while it ran (\`sourceChanged\`: yes, no or unknown). Files you save while it runs can read cut off for about a second: tell it to read a file again when it looks cut off, and to copy files to its own space when it needs a stable view. Executor and model default to yours; if you name another executor and no model, it runs that executor's own default model, because yours may not exist there. ${KEY_NOTE} If its result starts with \`no_room:\`, or the board answers that a subtask cannot be served here because of the volume's access mode, do not start another: nothing will change, so do the check yourself. A subtask is not turned off by the organization's delegation setting. Returns the subtask's id.`,
+    description: `Start a read-only subtask on the board: a separate run, in its own container, that reads this task's files as they are at each moment, in /source, and can build and run tests in scratch space of its own. It cannot change your files, push or open a pull request, and it starts nothing. Write its prompt yourself: say what to check and what to answer. To have it work as a subagent, pass \`subagent\`; a subagent whose job is to change files can only propose the change here. A subtask ends when the run that started it ends, and nothing wakes you later: wait for it within this run (wait_task with taskIds, and again after a \`timeout\`) to get its result. The result of get_task_result says whether your files changed while it ran (\`sourceChanged\`: yes, no or unknown). Files you save while it runs can read cut off for about a second: tell it to read a file again when it looks cut off, and to copy files to its own space when it needs a stable view. Executor and model default to yours; if you name another executor and no model, it runs that executor's own default model, because yours may not exist there. ${KEY_NOTE} If its result starts with \`no_room:\`, or the board answers that a subtask cannot be served here because of the volume's access mode, do not start another: nothing will change, so do the check yourself. A subtask is not turned off by the organization's delegation setting. Returns the subtask's id.`,
     scope: 'factory:write',
     routes: [['POST', '/api/jobs/subtasks']],
     annotations: WRITES,
@@ -165,7 +165,7 @@ export const startSubtask = defineTool({
             .max(MAX_SUBAGENT_NAME_CHARS)
             .optional()
             .describe(
-                'A subagent of the repository (list_subagents) the subtask works as: its instructions are added below your command. Its model is not applied: pick the executor and model yourself. The subtask is read-only whatever its permission rules say.'
+                'A subagent (list_subagents) the subtask works as, of the repository or the organization: its instructions are added below your command. Its model is not applied: pick the executor and model yourself. The subtask is read-only whatever its permission rules say.'
             ),
         idempotencyKey,
     }),

@@ -52,6 +52,7 @@ import type {
 } from '../src/db/jobs/job-store-reviews.js';
 import type { ReclaimClaim, ReclaimRenewal } from '../src/db/jobs/job-store-reclaims.js';
 import type { OrgDemand } from '../src/db/jobs/job-store-admission.js';
+import type { OrgSubagentRecord, OrgSubagentStore } from '../src/db/org-subagent-store.js';
 import type { WorkflowRecord, WorkflowStore } from '../src/db/workflows/workflow-store.js';
 import type { WorkflowDefinition } from '../src/db/workflows/workflow-schema.js';
 import { buildJobsApp } from './harness-area.js';
@@ -1771,6 +1772,17 @@ describe('POST /api/jobs/claim', () => {
         expect(made).toEqual(['m1', null, 'm2']);
     });
 
+    /** A subagent of the organization. */
+    const PLANNER: OrgSubagentRecord = {
+        id: 'planner-id',
+        name: 'planner',
+        enabled: true,
+        version: 3,
+        content: '---\nname: planner\n---\nPlan first.\n',
+        updatedAt: '2026-01-02T00:00:00.000Z',
+        updatedBy: null,
+    };
+
     /** The board of a running coordinator whose repository `acme/web` has the subagent `reviewer`. */
     async function subagentBoard(read: { prompt?: string; fails?: boolean; recorded?: string } = {}) {
         const made: { command: string; target: unknown }[] = [];
@@ -1796,6 +1808,8 @@ describe('POST /api/jobs/claim', () => {
         const orgs = staticRegistry({
             config,
             jobs,
+            // Only `list` is read here.
+            orgSubagents: { list: async () => [PLANNER] } as unknown as OrgSubagentStore,
             workflows: stubWorkflows(),
             repos: staticRepoSource([{ owner: 'acme', name: 'web' }]),
             repoSubagents: async (repo, branch) => {
@@ -1843,10 +1857,25 @@ describe('POST /api/jobs/claim', () => {
         expect((made[0]!.target as { subagent: unknown }).subagent).toEqual(subagent);
     });
 
+    it('starts a subtask and a task as a subagent of the organization, with and without a repository', async () => {
+        const { ask, made, reads } = await subagentBoard();
+        const kept = { name: 'planner', source: 'org', path: null, revision: 'v3' };
+        const subtask = await ask({ command: 'plan it', subagent: 'planner' });
+        expect(subtask.statusCode, subtask.body).toBe(201);
+        expect(reads).toEqual([]);
+        const task = await ask({ command: 'plan it', repo: 'acme/web', subagent: 'planner' }, '/api/jobs');
+        expect(task.statusCode, task.body).toBe(201);
+        for (const { command, target } of made) {
+            expect(command.endsWith('\nPlan first.')).toBe(true);
+            expect(target).toMatchObject({ subagent: kept });
+        }
+        expect(made).toHaveLength(2);
+    });
+
     it('starts no subtask for a subagent it cannot confirm or fit', async () => {
         const named = { command: 'check it', repo: 'acme/web', subagent: 'reviewer' };
         for (const [board, payload, status, code] of [
-            [{}, { command: 'check it', subagent: 'reviewer' }, 400, 'BAD_REPO'],
+            [{}, { command: 'check it', subagent: 'reviewer' }, 404, 'UNKNOWN_SUBAGENT'],
             [{}, { ...named, subagent: 'no such' }, 400, 'BAD_SUBAGENT'],
             [{}, { ...named, subagent: 'ghost' }, 404, 'UNKNOWN_SUBAGENT'],
             [{ fails: true }, named, 503, 'UNAVAILABLE'],
@@ -1917,7 +1946,7 @@ describe('POST /api/jobs/claim', () => {
         expect(person.statusCode).toBe(403);
         expect(person.json()).toMatchObject({ code: 'FORBIDDEN', error: SUBAGENT_CALLER_MESSAGE });
         for (const [payload, status, code] of [
-            [{ command: 'fix it', subagent: 'reviewer' }, 400, 'BAD_REPO'],
+            [{ command: 'fix it', subagent: 'reviewer' }, 404, 'UNKNOWN_SUBAGENT'],
             [{ ...named, workflow: 'fix-issue' }, 400, 'BAD_SUBAGENT'],
             [{ ...named, subagent: 'ghost' }, 404, 'UNKNOWN_SUBAGENT'],
         ] as const) {
