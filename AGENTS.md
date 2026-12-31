@@ -35,6 +35,9 @@ endpoint (`driver/test/supervisor.test.ts`), the real store against a disposable
 (`server/test-db/`). A failure first seen in `scripts/test-jobs.sh` or `scripts/test-k8s.sh` gets
 such a test before the next lane run; a lane is rerun to confirm a fix, never to search for a cause.
 
+**Every UI change follows the `antislop` skill** (`.claude/skills/antislop/SKILL.md`): its ten checks apply to the
+plan or mockup and again to the finished screenshots, and the PR body reports them under `## Antislop`.
+
 **Touching the frontend means running the e2e suite.** A change under `web/src` — a component,
 panel, page, style, label or `aria-*` name — or to a payload a panel renders runs
 `npm run verify:ui` before it ships, and every failure is fixed in the same change: the app if it
