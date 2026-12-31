@@ -10,7 +10,7 @@ requirements contracts beside them: [requirements-contracts.md](requirements-con
 | OAuth refresh lineage: a spent token is never presented again, a working grant never revoked | `specs/grant-lineage/GrantLineage.tla` models `server/src/integrations/grant-lineage.ts`, `lineage-claims.ts`, `lineage-commit.ts`, `lineage-recovery.ts`, `lineage-destroy.ts`, `operation-fence.ts`, `server/src/db/connection-revocation.ts` | `core/test/tla-specs.test.ts` |
 | The task branch: a push never discards a commit its checkout never held | `specs/publish/Publish.tla` models `driver/src/publish/publish-pr.ts`, `publish-stale.ts`, `publish-reconcile.ts` | `core/test/tla-specs.test.ts` |
 | Takeover of a running group: one agent per checkout, no run swept unread, questions reach the new holder | `specs/takeover/Takeover.tla` models `driver/src/scripts/supervisor.cjs`, `driver/src/supervisor/supervisor-plan.ts`, `driver/src/loop/loop-adopt.ts`, `loop-conclusion.ts`, `driver/src/k8s/k8s-adopt.ts`, `k8s-reaper.ts`, `driver/src/reaper.ts` | `core/test/tla-specs.test.ts` |
-| Mutants of the task volume model: each must break a rule or lose a scenario of the contract, or be proved equivalent | `scripts/spec-mutants.mjs`, `specs/task-volume/mutants.yaml` | `core/test/spec-mutants.test.ts` |
+| Mutants of the task volume model: each must break a rule or lose a scenario of the contract, or be proved equivalent | `plugins/dev-toolkit/skills/spec-contract/scripts/spec-mutants.mjs`, `specs/task-volume/mutants.yaml` | `core/test/spec-mutants.test.ts` |
 | Spec registry: every `specs/<name>/` directory, its mutants and the code it models | `core/test/tla-specs.test.ts` (`SPECS`) | `core/test/tla-specs.test.ts` |
 
 ## Invariants
@@ -27,7 +27,7 @@ requirements contracts beside them: [requirements-contracts.md](requirements-con
   (AGENTS.md: integration tests first).
 - An expectation in `mutants.yaml` cites the contract and uses no definition of the model. A mutant that survives means
   a missing expectation or an equivalent edit, which the runner proves by comparing definitions; never fit an
-  expectation to a mutant — `scripts/spec-mutants.mjs`, `core/test/spec-mutants.test.ts`.
+  expectation to a mutant — `plugins/dev-toolkit/skills/spec-contract/scripts/spec-mutants.mjs`, `core/test/spec-mutants.test.ts`.
 - `tla` pulls `@typescript/typescript6`, whose `@typescript/old` alias would take `node_modules/.bin/tsc`; the
   root `overrides` pins it to the repo's TypeScript — `package.json`.
 - A passing check covers only the bounds in its config (`MaxT`, `MaxClaims`, two drivers): bigger bounds are a

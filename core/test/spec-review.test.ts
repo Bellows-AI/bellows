@@ -1,5 +1,5 @@
 /**
- * `scripts/spec-review.mjs`, the sheet an owner approves, and the hash in `scripts/spec-requirements.mjs` that binds
+ * `spec-review.mjs`, the sheet an owner approves, and the hash in `spec-requirements.mjs` that binds
  * the approval to it. The skill that drafts contracts is `.claude/skills/spec-contract/SKILL.md`.
  */
 import { spawnSync } from 'node:child_process';
@@ -10,19 +10,24 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 const load = async (script: string): Promise<unknown> =>
-    await import(/* @vite-ignore */ new URL(`../../scripts/${script}`, import.meta.url).href);
+    await import(
+        /* @vite-ignore */ new URL(`../../plugins/dev-toolkit/skills/spec-contract/scripts/${script}`, import.meta.url)
+            .href
+    );
 
 type Contract = { review: string; approval?: string } & Record<string, unknown>;
 type Command = (args: string[], print: (line: string) => void) => number;
 type Checked = { contract: Contract | null; spans: object; errors: { message: string }[] };
 
-const { approvalOf, checkContract, hashOf, readRepoFile, ...checker } = (await load('spec-requirements.mjs')) as {
+const { approvalOf, checkContract, hashOf, readerFor, ...checker } = (await load('spec-requirements.mjs')) as {
     approvalOf: (contract: Contract) => string;
     checkContract: (text: string, read: (path: string) => string | null) => Checked;
     hashOf: (contract: Contract) => string;
-    readRepoFile: (path: string) => string | null;
+    readerFor: (contractFile: string) => (path: string) => string | null;
     main: Command;
 };
+/** Reads what a contract of this repository cites. */
+const readRepoFile = readerFor(fileURLToPath(import.meta.url));
 const { sheetOf, ...reviewer } = (await load('spec-review.mjs')) as {
     sheetOf: (contract: Contract, spans: object, before?: Contract) => string;
     main: Command;
@@ -191,7 +196,7 @@ describe('an approval', () => {
     });
 });
 
-describe('scripts/spec-review.mjs', () => {
+describe('spec-review.mjs', () => {
     it('prints the shipped contract, alone and against a ref', () => {
         expect(run(reviewer.main, [VOLUME]).code).toBe(0);
         const head = spawnSync('git', ['rev-parse', '--verify', 'HEAD'], { cwd: pathOf('.') });

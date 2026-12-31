@@ -14,16 +14,21 @@ interface Contract {
     sources: { id: string; path: string }[];
     decisions: { by: string; when: Record<string, unknown>; then: string | string[] }[];
 }
-const { checkContract, main, readRepoFile } = (await import(
-    /* @vite-ignore */ new URL('../../scripts/spec-requirements.mjs', import.meta.url).href
+const { checkContract, main, readerFor } = (await import(
+    /* @vite-ignore */ new URL(
+        '../../plugins/dev-toolkit/skills/spec-contract/scripts/spec-requirements.mjs',
+        import.meta.url
+    ).href
 )) as {
     checkContract: (
         text: string,
         readSource: (path: string) => string | null
     ) => { errors: Finding[]; contract: Contract | null; spans: Record<string, unknown> };
     main: (files: string[], print: (line: string) => void) => number;
-    readRepoFile: (path: string) => string | null;
+    readerFor: (contractFile: string) => (path: string) => string | null;
 };
+/** Reads what a contract of this repository cites. */
+const readRepoFile = readerFor(fileURLToPath(import.meta.url));
 
 const pathOf = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 const FIXTURE = pathOf('./fixtures/spec-requirements/valid.yaml');

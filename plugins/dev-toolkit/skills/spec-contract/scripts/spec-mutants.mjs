@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Breaks a TLA+ model on purpose and asks whether the expectations taken from its contract notice.
-//   node scripts/spec-mutants.mjs [--write <dir>] <mutants.yaml>...
+//   sh contract.sh mutants [--write <dir>] <mutants.yaml>...
 // For the unchanged model and each mutant it prints every broken guarantee and unreachable scenario, with the steps
 // that lead there, and every guarantee that holds only because nothing exercises it. --write saves each model with one
 // config per expectation, for `npx tla <dir>/<mutant>/<Module>.tla -config <dir>/<mutant>/<expectation>.cfg`.
@@ -11,7 +11,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { check } from 'tla';
 import { parseDocument } from 'yaml';
-import { checkContract, hashOf, readRepoFile } from './spec-requirements.mjs';
+import { checkContract, hashOf, readerFor } from './spec-requirements.mjs';
 
 const FORMS = ['always', 'step', 'eventually'];
 const SCENARIO_FORMS = ['reach', 'take'];
@@ -297,7 +297,10 @@ export function readSuite(file, text = readFileSync(file, 'utf8')) {
     if (wrong.length > 0) return { problems: wrong };
     const beside = (name) => readFileSync(join(dirname(file), name), 'utf8');
     const source = beside(suite.module);
-    const { errors, contract } = checkContract(beside(suite.contract), readRepoFile);
+    const { errors, contract } = checkContract(
+        beside(suite.contract),
+        readerFor(join(dirname(file), suite.contract))
+    );
     if (contract === null) return { problems: errors.map((e) => `${suite.contract}: ${e.message}`) };
     const rules = [...contract.guarantees, ...contract.scenarios].map(({ id }) => id);
     const outdated = suite.content !== hashOf(contract);
@@ -319,7 +322,7 @@ export async function main(args, print = console.log) {
     const dir = writes ? args[1] : undefined;
     const files = writes ? args.slice(2) : args;
     if (files.length === 0 || files.some((file) => file.startsWith('-'))) {
-        print('usage: node scripts/spec-mutants.mjs [--write <dir>] <mutants.yaml>...');
+        print('usage: contract.sh mutants [--write <dir>] <mutants.yaml>...');
         return 2;
     }
     let found = false;

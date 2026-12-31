@@ -1,0 +1,11 @@
+{
+    "name": "dt-spec-contract",
+    "private": true,
+    "description": "What the contract tools run on. contract.sh installs it into a cache when no enclosing node_modules has these versions.",
+    "type": "module",
+    "dependencies": {
+        "tla": "0.0.24",
+        "yaml": "2.9.1",
+        "z3-solver": "5.5.0"
+    }
+}

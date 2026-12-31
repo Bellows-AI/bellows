@@ -81,7 +81,7 @@ an unkeyed create; check the task list instead.
 proved, bounded or unresolved first, and show it to the user. It is advice; every other task starts as before.
 
 ```bash
-node scripts/spec-evidence.mjs --brief <file> specs/<name>/requirements.yaml
+sh plugins/dev-toolkit/skills/spec-contract/contract.sh evidence --brief <file> specs/<name>/requirements.yaml
 ```
 
 Put the brief at the top of the task's command: it carries the approved revision and its content hash, and tells the

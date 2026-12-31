@@ -2,17 +2,17 @@
 // Prints a requirements contract as the sheet its owner approves: every rule beside the text it comes from, an allowed,
 // a forbidden and an undecided case per action, and what the draft assumes or leaves out. All that the approval hash
 // covers is on the sheet.
-//   node scripts/spec-review.mjs [--since <git ref>] <requirements.yaml>
+//   sh contract.sh sheet [--since <git ref>] <requirements.yaml>
 // --since adds what changed from the contract at that ref: name one where it was approved.
 // Exit: 0 printed, 1 the contract is invalid, 2 usage or a ref without a readable contract.
-// It judges nothing: scripts/spec-solve.mjs looks for gaps and conflicts, and only the owner approves.
+// It judges nothing: spec-solve.mjs looks for gaps and conflicts, and only the owner approves.
 import { spawnSync } from 'node:child_process';
 import { readFileSync, realpathSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { parse } from 'yaml';
-import { approvalOf, checkContract, hashOf, readRepoFile } from './spec-requirements.mjs';
+import { approvalOf, checkContract, hashOf, readerFor } from './spec-requirements.mjs';
 
 const list = (value) => (value === undefined ? [] : [value].flat());
 const same = isDeepStrictEqual;
@@ -281,7 +281,7 @@ export function main(args, print = console.log) {
     const since = args[0] === '--since' ? args[1] : undefined;
     const files = args[0] === '--since' ? args.slice(2) : args;
     if (files.length !== 1 || files[0].startsWith('-') || since === '') {
-        print('usage: node scripts/spec-review.mjs [--since <git ref>] <requirements.yaml>');
+        print('usage: contract.sh sheet [--since <git ref>] <requirements.yaml>');
         return 2;
     }
     let text;
@@ -291,7 +291,7 @@ export function main(args, print = console.log) {
         print(`${files[0]}: cannot be read: ${e instanceof Error ? e.message : e}`);
         return 2;
     }
-    const { errors, contract, spans } = checkContract(text, readRepoFile);
+    const { errors, contract, spans } = checkContract(text, readerFor(files[0]));
     if (contract === null) {
         for (const { line, col, message } of errors) print(`${files[0]}:${line}:${col}: error: ${message}`);
         return 1;
