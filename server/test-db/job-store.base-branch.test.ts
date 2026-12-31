@@ -639,10 +639,14 @@ describe.skipIf(!enabled)('the tree of a task — database', () => {
     it('open work comes first: a branch with a question, then other open branches, and a listed task has its parent listed', async () => {
         const store = wide();
         const top = (await make(store)).id;
-        const finished: string[] = [];
-        for (let i = 0; i < 205; i += 1) finished.push((await make(store, top)).id);
-        await db.sql`update job set status = 'running' where id = any(${finished}::uuid[])`;
-        await db.sql`update job set status = 'succeeded' where id = any(${finished}::uuid[])`;
+        // 205 finished children in one statement: only the parent link and the stamps matter to the read.
+        const finished = (
+            await db.sql<{ id: string }[]>`
+                insert into job (org_id, command, status, orchestrator_root_job_id, id, root_job_id, created_at, started_at, finished_at, exit_code)
+                select ${ORG}, 'bulk', 'succeeded', ${top}, g, g, now() + n * interval '1 millisecond', now(), now(), 0
+                from (select gen_random_uuid() as g, n from generate_series(1, 205) n) s
+                returning id`
+        ).map((row) => row.id);
         // A deep chain under the last finished task, a question at its bottom; and a deep open task without one.
         let tip = finished[204]!;
         for (let i = 0; i < 3; i += 1) tip = (await make(store, tip)).id;
