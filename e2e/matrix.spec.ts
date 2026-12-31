@@ -5,7 +5,15 @@ import { expect, test } from '@playwright/test';
 import type { Locator, Page, TestInfo } from '@playwright/test';
 import { mockExecutors } from './executor.js';
 import { routeLongTasks } from './fixtures/tasks.js';
-import { failedGateThread, longContentThread, publishedThread, runningThread } from './fixtures/threads.js';
+import {
+    coordinatorThread,
+    coordinatorTree,
+    failedGateThread,
+    longContentThread,
+    publishedThread,
+    routeTreeReads,
+    runningThread,
+} from './fixtures/threads.js';
 import {
     COMPOSER_SHOT,
     DASHBOARD_SHOT,
@@ -71,6 +79,19 @@ const SEEDED_DETAIL: Shot = {
     },
 };
 
+/** A coordinator that waits for its tasks: the "Tasks below" tile, a nested question and the wait in words. */
+const COORDINATOR_DETAIL: Shot = {
+    ...threadShot('coordinator', 'coordinatorThread', coordinatorThread),
+    fixture: 'coordinatorThread + coordinatorTree',
+    open: async (page) => {
+        await threadShot('coordinator', 'coordinatorThread', coordinatorThread).open(page);
+        await routeTreeReads(page, coordinatorTree);
+        await page.goto(`/tasks/${coordinatorThread[0]!.id}`);
+        await expect(page.getByRole('heading', { name: 'Tasks below' })).toBeVisible();
+        return page.locator('.task-layout');
+    },
+};
+
 const LONG_INBOX: Shot = {
     route: 'inbox',
     state: 'long-content',
@@ -92,6 +113,7 @@ const OPEN_BOARD: readonly Shot[] = [
     SEEDED_DETAIL,
     threadShot('failed-gate', 'failedGateThread', failedGateThread),
     threadShot('published', 'publishedThread', publishedThread),
+    COORDINATOR_DETAIL,
     threadShot('long-content', 'longContentThread', longContentThread),
     ...SETTINGS_SHOTS,
     { ...onOpenBoard('account', '/account', 'Account'), state: 'open-board' },
@@ -685,6 +707,11 @@ async function tabWalk(
                 // One stop per radio group: the checked member, when there is one.
                 const group = el.form?.elements.namedItem(el.name);
                 if (group instanceof RadioNodeList && group.value !== '') return [];
+                // With none checked, Tab enters the group once, at its first member; the arrow keys reach the rest.
+                const members = [...document.querySelectorAll<HTMLInputElement>('input[type=radio]')].filter(
+                    (radio) => radio.name === el.name && radio.form === el.form
+                );
+                if (members.some((radio) => w.__reached.has(radio))) return [];
             }
             return [`${el.tagName.toLowerCase()}.${el.className} "${(el.textContent ?? '').trim().slice(0, 40)}"`];
         });

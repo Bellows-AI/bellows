@@ -954,7 +954,10 @@
     }
 
     .tasks-below-tabs [role='tab'] {
+        align-items: center;
+        display: inline-flex;
         font-size: var(--text-xs);
+        gap: var(--space-1);
         min-height: 32px;
         /* 5px a side (1.25 of the 4px step), so the four labels with three-digit counts fit the 285px body. */
         padding: 0 calc(var(--space-1) * 1.25);
@@ -965,9 +968,12 @@
         font-variant-numeric: tabular-nums;
     }
 
+    /* Positioned, so the visually hidden text of every row (position: absolute) stays inside the clip instead of
+       stretching the page by the height of the whole list. */
     .tasks-below-list {
         max-height: 420px;
         overflow: auto;
+        position: relative;
     }
 
     .tasks-below-list ul {
