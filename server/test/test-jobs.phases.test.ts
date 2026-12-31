@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 /*
@@ -373,7 +373,7 @@ describe('the subtask lane phases', () => {
             'DELETE /api/provider-connections/c2',
             'DELETE /api/provider-connections/c3',
         ]);
-        expect(lane.match(/^ *st_drop_executors$/gm)).toHaveLength(7);
+        expect(lane.match(/^ *st_drop_executors$/gm)).toHaveLength(8);
     });
 
     it('the question case reads the board’s database as "unread" when it fails, and an unread count is never idle', () => {
@@ -457,6 +457,7 @@ describe('the subtask lane phases', () => {
             'st_steps_json',
             'st_step_result',
             'st_step_error',
+            'st_step_text',
             'st_step_uuid',
             'st_step_field',
             'st_step_code',
@@ -491,6 +492,15 @@ describe('the subtask lane phases', () => {
                 'echo "$(st_step_uuid $P 2) $(st_step_field $P 2 status) $(st_step_field $P 3 tasks.0.result) $(st_step_error $P 4) $(st_step_code $P 4) $(st_step_error $P 9) $(st_step_field $P 3 nope)"'
             );
             expect(out.trim()).toBe(`${ID} queued succeeded true DELEGATION_DISABLED unread unread`);
+        });
+
+        it('st_step_text gives the text of a refusal, and "unread" for a step that is not there', async () => {
+            const results = [
+                { id: 'toolu_1', isError: true, text: 'FORBIDDEN: A task may read only itself' },
+                { id: 'toolu_2', isError: false, text: '' },
+            ];
+            const out = await run(results, 'echo "$(st_step_text $P 1)|$(st_step_text $P 2)|$(st_step_text $P 9)"');
+            expect(out.trim()).toBe('FORBIDDEN: A task may read only itself||unread');
         });
 
         it('says "unread" for every read when nothing answers', async () => {
@@ -867,5 +877,308 @@ describe('the subtask lane phases', () => {
         const coordinator = /\*factory-stub-subtask-coordinator\*\).*?;;/s.exec(stub)?.[0] ?? '';
         expect(coordinator).toContain('factory-stub-subtask-checkout');
         expect(coordinator).toContain('LANE_ST_HOLD_S');
+    });
+
+    describe('the goal and own cases of the docker lane', () => {
+        const LANE = 'scripts/lanes/jobs/subtasks.sh';
+        const lane = read(LANE);
+        const fn = (name: string, text = lane) =>
+            new RegExp(`^${name}\\(\\) \\{.*?^\\}|^${name}\\(\\) \\{[^\\n]*\\}[^\\n]*$`, 'ms').exec(text)?.[0] ?? '';
+        const bash = (script: string, env: Record<string, string> = {}) =>
+            spawnSync('bash', ['-c', script], {
+                cwd: ROOT,
+                env: { PATH: process.env.PATH ?? '', ...env },
+                encoding: 'utf8',
+            });
+
+        it('st_revision and st_origin_ref are "unread" when nothing is recorded or the read fails', () => {
+            const helpers = ['st_is_sha', 'st_revision', 'st_origin_ref'].map((name) => fn(name)).join('\n');
+            expect(helpers).toContain('st_origin_ref()');
+            const SHA = 'a'.repeat(40);
+            const out = (stubs: string, call: string) => bash(`${stubs}\n${helpers}\n${call}`).stdout;
+            // Nothing recorded (the database answers "unread" for an empty value), and a read that fails.
+            expect(out('st_psql() { printf unread; }', 'st_revision job 1')).toBe('unread');
+            expect(out('st_psql() { printf "not-a-sha"; }', 'st_revision job 1')).toBe('unread');
+            expect(out(`st_psql() { printf ${SHA}; }`, 'st_revision job 1')).toBe(SHA);
+            const origin = (answer: string) => `lane_origin() { shift; ${answer}; }\nlane_run() { :; }`;
+            expect(out(origin('return 1'), 'st_origin_ref some/repo refs/heads/main')).toBe('unread');
+            expect(out(origin('printf ""'), 'st_origin_ref some/repo refs/heads/main')).toBe('unread');
+            expect(out(origin('printf "refs/heads/main\\n"'), 'st_origin_ref some/repo refs/heads/main')).toBe(
+                'unread'
+            );
+            expect(out(origin(`printf ${SHA}`), 'st_origin_ref some/repo refs/heads/main')).toBe(SHA);
+        });
+
+        it('the refused create passes only as an error with the sentence, and fails when the call came back or was not read', async () => {
+            const { ownRepositoryMessage } = await import('../src/routes/jobs/job-handlers-subtask.js');
+            const sentence = `FORBIDDEN: ${ownRepositoryMessage('factory-smoke/demo')}`;
+            const helpers = [
+                'st_steps_json',
+                'st_step_result',
+                'st_step_error',
+                'st_step_text',
+                'st_own_repo_text',
+                'st_check_refusal',
+            ]
+                .map((name) => fn(name))
+                .join('\n');
+            const judge = async (results: object[] | null, step = 5) => {
+                const server = createServer((_request, reply) => {
+                    if (results === null) return void reply.destroy();
+                    reply.end(JSON.stringify({ results }));
+                });
+                await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+                const { port } = server.address() as { port: number };
+                try {
+                    const script = `ok() { echo "ok $1"; }\nbad() { echo "bad $1"; }\nst_evidence() { :; }\n${helpers}\nst_check_refusal name ${port} ${step} "$(st_own_repo_text factory-smoke/demo)"`;
+                    // Asynchronous: the fake board answers from this process, which a synchronous spawn would block.
+                    return await new Promise<string>((resolve) => {
+                        const child = spawn('bash', ['-c', script], {
+                            env: { PATH: process.env.PATH ?? '' },
+                            stdio: ['ignore', 'pipe', 'ignore'],
+                        });
+                        let out = '';
+                        child.stdout.on('data', (d: Buffer) => (out += d));
+                        child.on('exit', () => resolve(out.trim()));
+                    });
+                } finally {
+                    server.close();
+                }
+            };
+            expect(await judge([{ id: 'toolu_5', isError: true, text: `Error: ${sentence} (more)` }])).toBe('ok name');
+            // The create came back: no refusal at all.
+            expect(await judge([{ id: 'toolu_5', isError: false, text: '{"id":"x"}' }])).toMatch(/^bad name/);
+            // An error with another sentence is another refusal.
+            expect(await judge([{ id: 'toolu_5', isError: true, text: 'FORBIDDEN: nope' }])).toMatch(/^bad name/);
+            expect(await judge([{ id: 'toolu_5', isError: true, text: 'DELEGATION_DISABLED: nope' }])).toMatch(
+                /^bad name/
+            );
+            // Not read: no step, no answer at all.
+            expect(await judge([])).toMatch(/^bad name/);
+            expect(await judge(null)).toMatch(/^bad name/);
+        });
+
+        it('the scripts of both cases, played against the scripted model, call the tools in this order', async () => {
+            const helpers = lane.slice(
+                lane.indexOf('st_json() {'),
+                lane.indexOf('if ! docker image inspect "$ST_IMAGE"')
+            );
+            const cases = ['st_own_case', 'st_goal_case']
+                .map((name) => new RegExp(`^    ${name}\\(\\) \\{.*?^    \\}$`, 'ms').exec(lane)?.[0] ?? '')
+                .join('\n');
+            const dir = mkdtempSync(join(tmpdir(), 'lane-scripts-'));
+            const script = [
+                'SMOKE_REPO=factory-smoke/demo; ST_REPO_NAME=demo; ST_NAME2=second; ST_TAG=t; work=' + dir,
+                helpers,
+                `st_model() { printf '%s' "$2" >"${dir}/$1.json"; st_fake_pid=0; st_fake_port=1; }`,
+                'st_executor() { :; }',
+                'st_coordinator() { :; }',
+                'st_task() { :; }',
+                'st_case_end() { :; }',
+                'st_origin_ref() { printf unread; }',
+                'lane_is_uuid() { return 1; }',
+                'bad() { :; }',
+                cases,
+                'st_own_case',
+                'st_goal_case',
+            ].join('\n');
+            const ran = bash(script);
+            expect(ran.status, ran.stderr).toBe(0);
+            const scripts = (label: string) =>
+                JSON.parse(readFileSync(join(dir, `${label}.json`), 'utf8')) as {
+                    tool: string;
+                    input: Record<string, unknown>;
+                }[];
+            const B = 'mcp__bellows__';
+            const SECOND = 'factory-smoke/second';
+            const expected: Record<string, { tools: string[]; refs: Record<number, number[]> }> = {
+                'coord-goal': {
+                    tools: [
+                        'ToolSearch',
+                        `${B}create_task`,
+                        `${B}create_task`,
+                        `${B}await_children`,
+                        'LaneEndTurn',
+                        `${B}list_questions`,
+                        `${B}answer_question`,
+                        'LaneEndTurn',
+                        `${B}read_result`,
+                        `${B}read_result`,
+                    ],
+                    refs: { 4: [2, 3], 6: [2], 7: [2], 9: [2], 10: [3] },
+                },
+                'lead-goal': {
+                    tools: [
+                        'ToolSearch',
+                        'Bash',
+                        `${B}start_subtask`,
+                        `${B}get_task`,
+                        `${B}create_task`,
+                        'Bash',
+                        `${B}wait_task`,
+                        `${B}get_task_result`,
+                    ],
+                    refs: { 4: [2], 7: [3], 8: [3] },
+                },
+                'other-goal': { tools: ['Bash', 'AskUserQuestion'], refs: {} },
+                'parent-own': {
+                    tools: [
+                        'Bash',
+                        'ToolSearch',
+                        `${B}create_task`,
+                        `${B}await_children`,
+                        'LaneEndTurn',
+                        'Bash',
+                        `${B}read_result`,
+                    ],
+                    refs: { 4: [3], 7: [3] },
+                },
+                'child-own': { tools: ['Bash'], refs: {} },
+                'reader-goal': { tools: ['Bash'], refs: {} },
+            };
+            for (const [label, want] of Object.entries(expected)) {
+                const steps = scripts(label);
+                expect(
+                    steps.map((step) => step.tool),
+                    label
+                ).toEqual(want.tools);
+                for (const [at, targets] of Object.entries(want.refs)) {
+                    const found = [...JSON.stringify(steps[Number(at) - 1]!.input).matchAll(/\{\{uuid:(\d+)\}\}/g)].map(
+                        (m) => Number(m[1])
+                    );
+                    expect(found, `${label} step ${at}`).toEqual(targets);
+                }
+            }
+            // What the references point at, and what the answer of the coordinator names.
+            const coordinator = scripts('coord-goal');
+            expect(coordinator[1]!.input).toMatchObject({ repo: SECOND });
+            expect(coordinator[2]!.input).toMatchObject({ repo: 'factory-smoke/demo' });
+            expect(coordinator[6]!.input).toMatchObject({ questionId: 'toolu_2', answers: ['Blue'] });
+            expect(scripts('other-goal')[1]!.input).toHaveProperty('questions');
+            expect(scripts('parent-own')[2]!.input).toMatchObject({ repo: 'factory-smoke/demo' });
+            expect(scripts('lead-goal')[4]!.input).toMatchObject({ repo: SECOND });
+
+            // Played against the endpoint: once with the tool search the CLI offers, once with every tool listed.
+            const { createFakeModelEndpoint } = (await import(
+                pathToFileURL(join(ROOT, 'scripts/fake-model-endpoint.mjs')).href
+            )) as {
+                createFakeModelEndpoint: (options: object) => {
+                    listen: (port: number, host: string) => Promise<number>;
+                    close: () => Promise<void>;
+                };
+            };
+            const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+            const play = async (steps: { tool: string; input: object }[], listed: string[]) => {
+                const endpoint = createFakeModelEndpoint({ steps });
+                const port = await endpoint.listen(0, '127.0.0.1');
+                const messages: unknown[] = [];
+                const calls: { id: string; name: string; input: unknown }[] = [];
+                try {
+                    for (let request = 1; request <= steps.length + 1; request++) {
+                        const answer = (await (
+                            await fetch(`http://127.0.0.1:${port}/v1/messages?beta=true`, {
+                                method: 'POST',
+                                body: JSON.stringify({
+                                    stream: false,
+                                    tools: listed.map((name) => ({ name })),
+                                    messages,
+                                }),
+                            })
+                        ).json()) as {
+                            stop_reason: string;
+                            content: { id?: string; name?: string; input?: unknown; text?: string }[];
+                        };
+                        const block = answer.content[0]!;
+                        if (answer.stop_reason !== 'tool_use') {
+                            expect(block.text === 'done' || block.text?.startsWith('missing tool LaneEndTurn')).toBe(
+                                true
+                            );
+                            if (block.text === 'done') break;
+                            continue;
+                        }
+                        calls.push({ id: block.id!, name: block.name!, input: block.input });
+                        const n = Number(block.id!.replace('toolu_', ''));
+                        messages.push({
+                            role: 'user',
+                            content: [
+                                {
+                                    type: 'tool_result',
+                                    tool_use_id: block.id,
+                                    content: [{ type: 'text', text: `ok ${uuid(n)}` }],
+                                },
+                            ],
+                        });
+                    }
+                } finally {
+                    await endpoint.close();
+                }
+                return calls;
+            };
+            for (const [label, want] of Object.entries(expected)) {
+                const steps = scripts(label);
+                const board = [...new Set(want.tools.filter((tool) => tool.startsWith(B)))];
+                for (const withSearch of [true, false]) {
+                    const calls = await play(steps, [
+                        'Bash',
+                        'AskUserQuestion',
+                        ...(withSearch ? ['ToolSearch'] : []),
+                        ...board,
+                    ]);
+                    const wantCalls = want.tools
+                        .map((tool, index) => ({ tool, id: `toolu_${index + 1}` }))
+                        .filter(({ tool }) => tool !== 'LaneEndTurn' && (withSearch || tool !== 'ToolSearch'));
+                    expect(
+                        calls.map((call) => [call.id, call.name]),
+                        `${label} ${withSearch ? 'with' : 'without'} a search`
+                    ).toEqual(wantCalls.map(({ id, tool }) => [id, tool]));
+                    for (const call of calls) {
+                        const step = steps[Number(call.id.replace('toolu_', '')) - 1]!;
+                        const resolved = JSON.stringify(step.input).replace(/\{\{uuid:(\d+)\}\}/g, (_m, n) =>
+                            uuid(Number(n))
+                        );
+                        expect(JSON.stringify(call.input), `${label} ${call.id}`).toBe(resolved);
+                    }
+                }
+            }
+        });
+
+        it('each case stops what it started on every way out', () => {
+            for (const name of ['st_own_case', 'st_goal_case']) {
+                const body = new RegExp(`^    ${name}\\(\\) \\{.*?^    \\}$`, 'ms').exec(lane)?.[0] ?? '';
+                expect(body, name).not.toBe('');
+                // Every `return` of a case is preceded by st_case_end on the same line or the line before it.
+                const lines = body.split('\n');
+                lines.forEach((line, index) => {
+                    if (!/\breturn\b/.test(line)) return;
+                    expect(`${lines[index - 1] ?? ''}\n${line}`, `${name}: ${line.trim()}`).toContain('st_case_end');
+                });
+                expect(body.trimEnd().split('\n').at(-2)).toContain('st_case_end');
+            }
+            const end = fn('st_case_end');
+            expect(end).toContain('"/api/jobs/$root/stop"');
+            expect(end).toContain('st_await_idle');
+            expect(end).toContain('lane_endpoint_stop');
+            expect(end).toContain('st_drop_executors');
+        });
+
+        it('the finish-gate and subtasks phases build the gh stand-in image with one helper', () => {
+            const jobs = read('scripts/test-jobs.sh');
+            expect(jobs).toContain('lane_gh_image() {');
+            expect(jobs.match(/docker build/g)?.length).toBeGreaterThan(0);
+            expect(read('scripts/lanes/jobs/finish-gate.sh')).toContain('lane_gh_image "$cli-executor" "$image"');
+            expect(read('scripts/lanes/jobs/finish-gate.sh')).not.toMatch(/fg_image|COPY lane-gh\.sh/);
+            expect(lane).toContain('lane_gh_image "$ST_IMAGE" "$IMAGE_FINISH-claude"');
+            expect(lane).not.toContain('COPY lane-gh.sh');
+        });
+
+        it('both lanes match the board’s own sentence for another repository', async () => {
+            const { ownRepositoryMessage } = await import('../src/routes/jobs/job-handlers-subtask.js');
+            for (const file of [LANE]) {
+                const text = read(file);
+                const out = bash(`${fn('st_own_repo_text', text)}\nst_own_repo_text factory-smoke/demo`).stdout;
+                expect(out, file).toBe(`FORBIDDEN: ${ownRepositoryMessage('factory-smoke/demo')}`);
+                expect(text, file).toContain("ST_SIBLING_TEXT='A task may read only itself and the tasks it started.'");
+            }
+        });
     });
 });

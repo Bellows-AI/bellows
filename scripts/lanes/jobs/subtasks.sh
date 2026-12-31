@@ -99,13 +99,13 @@ st_coordinator() { # st_coordinator <command> <executor> -> a task with no repos
 st_cat() { # st_cat <path> -> the file in the volume lane_use names; empty when it is not there
     lane_run 'cat "$1"' "$1" 2>/dev/null
 }
-st_advance() { # st_advance <subject> -> the sha of a new commit on the origin's main; empty when it did not land
+st_advance() { # st_advance <subject> [repo] -> the sha of a new commit on the origin's main (the lane's repository, or [repo]); empty when it did not land
     lane_origin lane_run '
         set -e
         rm -rf /tmp/st && git clone -q "$1" /tmp/st
         git -C /tmp/st -c user.name=lane -c user.email=lane@localhost commit -q --allow-empty -m "$2"
         git -C /tmp/st push -q origin HEAD:main
-        git -C /tmp/st rev-parse HEAD' "/origins/$ST_ORIGIN" "$1" 2>/dev/null
+        git -C /tmp/st rev-parse HEAD' "/origins/${2:-$SMOKE_REPO}.git" "$1" 2>/dev/null
 }
 st_seed() { # st_seed -> a tracked file on the origin's main (the fixtures start with an empty commit), so a checkout has a file to read
     lane_origin lane_run '
@@ -171,9 +171,9 @@ st_start_input() { # st_start_input <executor|-> <repo|-> <command> -> the input
         process.stdout.write(JSON.stringify({ command, idempotencyKey: "lane-st-" + Math.random().toString(36).slice(2) + Date.now(),
             ...(executor === "-" ? {} : { executor, executorScope: "org" }), ...(repo === "-" ? {} : { repo }) }))' "$@"
 }
-st_create_input() { # st_create_input <executor> <command> -> the input of create_task
-    node -e 'const [executor, command] = process.argv.slice(1);
-        process.stdout.write(JSON.stringify({ command, executor, executorScope: "org", idempotencyKey: "lane-st-" + Math.random().toString(36).slice(2) + Date.now() }))' "$@"
+st_create_input() { # st_create_input <executor> <command> [repo] -> the input of create_task
+    node -e 'const [executor, command, repo] = process.argv.slice(1);
+        process.stdout.write(JSON.stringify({ command, executor, executorScope: "org", ...(repo ? { repo } : {}), idempotencyKey: "lane-st-" + Math.random().toString(36).slice(2) + Date.now() }))' "$@"
 }
 st_subtasks_of() { # st_subtasks_of <root job id> -> the roots of its subtasks, oldest first; nothing when none or when the read failed
     compose exec -T postgres psql -U factory -d "$DB" -Atc "select id from job where orchestrator_root_job_id = '$1' and source_root_job_id is not null and id = root_job_id order by created_at, id" 2>/dev/null
@@ -205,6 +205,7 @@ st_step_result() { # st_step_result <port> <n> <what: error|field:<path>|uuid> -
                 const r = JSON.parse(s).results.find((x) => x.id === "toolu_" + n);
                 if (!r) return process.stdout.write("unread");
                 if (what === "error") return process.stdout.write(String(r.isError));
+                if (what === "text") return process.stdout.write(String(r.text));
                 if (what === "code") return process.stdout.write(/\b[A-Z]+(?:_[A-Z]+)+\b/.exec(r.text)?.[0] ?? "unread");
                 if (what === "uuid") return process.stdout.write(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/.exec(r.text)?.[0] ?? "unread");
                 // The tool answers a sentence and then its data as JSON: the data is the first brace that parses to the end.
@@ -219,6 +220,7 @@ st_step_result() { # st_step_result <port> <n> <what: error|field:<path>|uuid> -
         });' "$2" "$3"
 }
 st_step_error() { st_step_result "$1" "$2" error; }
+st_step_text() { st_step_result "$1" "$2" text; } # the whole text of a result, a refusal's words included
 st_step_code() { st_step_result "$1" "$2" code; } # the first code a refusal's text names, whatever the CLI puts before it: "DELEGATION_DISABLED: ..."
 st_step_uuid() { st_step_result "$1" "$2" uuid; }
 st_step_field() { st_step_result "$1" "$2" "field:$3"; }
@@ -263,6 +265,123 @@ st_await_idle() { # st_await_idle <root job id> <seconds> -> success once no run
     done
     return 1
 }
+st_revision() { # st_revision <job id> <seconds> -> the start revision the board recorded for it, once it is a commit; "unread" at the end
+    local until=$(($(date +%s) + $2)) value=unread
+    while [ "$(date +%s)" -lt "$until" ]; do
+        value="$(st_psql "select start_revision from job where id = '$1'")"
+        st_is_sha "$value" && break
+        value=unread
+        sleep 1
+    done
+    printf '%s' "$value"
+}
+st_origin_ref() { # st_origin_ref <repo> <ref> -> the commit of a ref on the origin, read in one command; "unread" when it could not be read
+    local out
+    out="$(lane_origin lane_run 'git -C "$1" rev-parse --verify -q "$2"' "/origins/$1.git" "$2" 2>/dev/null)" || out=''
+    if st_is_sha "$out"; then printf '%s' "$out"; else printf unread; fi
+}
+st_origin_blob() { # st_origin_blob <repo> <ref> <path> -> the text of a file at a ref of the origin; "unread" when it could not be read
+    local out
+    out="$(lane_origin lane_run 'git -C "$1" show "$2:$3"' "/origins/$1.git" "$2" "$3" 2>/dev/null)" || out=''
+    printf '%s' "${out:-unread}"
+}
+st_origin_declares_gate() { # st_origin_declares_gate <repo> -> "no" or "yes" for the main of the origin; "unread" when it could not be read
+    local out
+    out="$(lane_origin lane_run 'git -C "$1" rev-parse --verify -q main >/dev/null || { echo unread; exit 0; }
+        if git -C "$1" cat-file -e main:.bellows.yaml 2>/dev/null; then echo yes; else echo no; fi' "/origins/$1.git" 2>/dev/null)" || out=''
+    printf '%s' "${out:-unread}"
+}
+ST_SECOND_REPO='factory-smoke/second'
+st_second_repo() { # st_second_repo -> a second repository on the origin volume with a tracked file, selected for the member; its tip, else "unread"
+    local tip
+    tip="$(lane_origin lane_run '
+        set -e
+        git init -q --bare -b main "/origins/$1.git"
+        rm -rf /tmp/st2 && git init -q -b main /tmp/st2
+        printf "second\n" >/tmp/st2/second.txt
+        git -C /tmp/st2 add second.txt
+        git -C /tmp/st2 -c user.name=lane -c user.email=lane@localhost commit -q -m "a tracked file of the second repository"
+        git -C /tmp/st2 push -q "/origins/$1.git" HEAD:main
+        git -C /tmp/st2 rev-parse HEAD' "$ST_SECOND_REPO" 2>/dev/null)" || tip=''
+    st_is_sha "$tip" || { printf unread; return; }
+    compose exec -T postgres psql -U factory -d "$DB" -q -v ON_ERROR_STOP=1 -c \
+        "insert into session_branch (org_id, agent, session_id, repo, branch, first_seen, last_seen)
+         values ('$member_org', 'claude-code', 'test-jobs-fixture-second', '$ST_SECOND_REPO', 'main', now(), now()) on conflict do nothing" >/dev/null 2>&1 || { printf unread; return; }
+    printf '%s' "$tip"
+}
+st_kv() { # st_kv <text> <key> -> the value of `key=value` in a text of such words; "unread" when it is not there
+    local out
+    out="$(printf '%s' "$1" | tr ' ' '\n' | sed -n "s/^$2=//p" | sed -n 1p)"
+    printf '%s' "${out:-unread}"
+}
+ST_CASE_IDS=''
+st_known() { # st_known <job id> -> remembers a task of the running case, for its end and for a failure's evidence
+    lane_is_uuid "$1" || return 0
+    ST_CASE_IDS="$ST_CASE_IDS $1"
+    printf '%s\n' "$1" >>"$work/created-jobs"
+}
+st_case_state() { # st_case_state -> the status of every task of the case on one line
+    local id out=''
+    for id in $ST_CASE_IDS; do out="$out ${id%%-*}=$(st_psql "select status from job where id = '$id'")"; done
+    printf 'tasks:%s' "${out:- none}"
+}
+st_evidence() { # st_evidence <scripted model port>... -> what the models saw and the statuses of the case, for a failure
+    local port out=''
+    for port in "$@"; do out="$out [$port: $(st_steps_seen "$port")]"; done
+    printf '%s; %s' "$out" "$(st_case_state)"
+}
+st_check() { # st_check <name> <got> <want> <port>... -> lane_check, and what the models saw when it fails
+    local name="$1" got="$2" want="$3"
+    shift 3
+    case "$got" in
+    '' | '?' | unread*) bad "$name" "unconfirmed read: '$got'; $(st_evidence "$@")" ;;
+    "$want") ok "$name" ;;
+    *) bad "$name" "got '$got', want '$want'; $(st_evidence "$@")" ;;
+    esac
+}
+# The words of the board's refusals, which both executors' lanes match (server/src/routes/route-guards.ts, job-handlers-subtask.ts).
+ST_SIBLING_TEXT='A task may read only itself and the tasks it started.'
+st_own_repo_text() { # st_own_repo_text <own repo> -> `FORBIDDEN: ` and the whole sentence of a create in another repository
+    printf 'FORBIDDEN: A task with a repository starts tasks and subtasks only in its own repository: pass repo "%s". Work in another repository, or without one, belongs to a task without a repository: say so in your answer to the person.' "$1"
+}
+st_check_refusal() { # st_check_refusal <name> <port> <step> <sentence> -> ok only when the call came back as an error holding the sentence
+    local error text
+    error="$(st_step_error "$2" "$3")"
+    text="$(st_step_text "$2" "$3")"
+    case "$error" in
+    true)
+        case "$text" in
+        *"$4"*)
+            ok "$1"
+            ;;
+        *) bad "$1" "an error, but not the board's sentence: ${text:0:300}" ;;
+        esac
+        ;;
+    false) bad "$1" "the call came back: ${text:0:300}" ;;
+    *) bad "$1" "unconfirmed read: '$error'; $(st_evidence "$2")" ;;
+    esac
+}
+st_case_end() { # st_case_end <root job id> <model pid>... -> on every way out of a case: stops what is left, waits, then stops the models and drops the executors
+    local root="$1" pid id left
+    shift
+    if lane_is_uuid "$root"; then
+        left="$(st_psql "select count(*) from job where (root_job_id = '$root' or orchestrator_root_job_id = '$root' or source_root_job_id = '$root') and status in ('queued','running')")"
+        if [ "$left" != 0 ]; then
+            # An unread count stops too. Every hold of the case is released first, or a stopped run waits out its step.
+            for id in $ST_CASE_IDS "$root"; do
+                lane_use "$id"
+                lane_run 'cd /task && : >.lane-st-go && : >.lane-st-go-start && : >.lane-st-go-parent && : >.lane-st-go-coord' >/dev/null 2>&1
+            done
+            api POST "/api/jobs/$root/stop" '{}' >/dev/null
+            for id in $ST_CASE_IDS "$root"; do
+                st_await_idle "$id" 120 || echo "subtasks: $id was still running at the end of its case" >&2
+            done
+        fi
+    fi
+    for pid in "$@"; do lane_endpoint_stop "$pid"; done
+    st_drop_executors
+    ST_CASE_IDS=''
+}
 st_refused() { # st_refused <name> <report> <key> -> ok only when the file system said it is read-only: another code (EACCES) is another mount
     lane_check "$1" "$(st_json "$2" "$3")" EROFS
 }
@@ -270,6 +389,13 @@ st_refused() { # st_refused <name> <report> <key> -> ok only when the file syste
 if ! docker image inspect "$ST_IMAGE" >/dev/null 2>&1; then
     bad 'subtasks: the run starts' "the $ST_IMAGE image is missing — run make runners, or name one in LANE_CLAUDE_IMAGE"
 else
+    # The run publishes a change (the own case below leaves one), and the publish runs `gh` in the image: the lane's stand-in.
+    if lane_gh_image "$ST_IMAGE" "$IMAGE_FINISH-claude"; then
+        ST_IMAGE="$IMAGE_FINISH-claude"
+        ok 'subtasks: the executor image with the gh stand-in is built'
+    else
+        bad 'subtasks: the executor image with the gh stand-in is built' "docker build of $IMAGE_FINISH-claude from $ST_IMAGE failed"
+    fi
     # The board and the gateway of this phase (see the head of the file); the ordinary ones are back at its end.
     st_saved_base="$BASE"
     [ -n "$server_pid" ] && kill "$server_pid" 2>/dev/null && wait "$server_pid" 2>/dev/null
@@ -456,7 +582,7 @@ else
     # they answered from the scripted endpoint. The subtask's /source holds the caller's volume (its checkout is
     # /source/<name>). A subtask during which the caller edits a tracked file reads `sourceChanged` yes; one during which
     # nothing is edited reads `no`. A file the lane edited is restored once the result was read, or the run would commit it,
-    # push it and ask GitHub for a pull request, which this phase has none of.
+    # push it and open a pull request, which the lane's `gh` stand-in answers.
     ST_REPO_NAME="${SMOKE_REPO##*/}"
     st_repo_case() { # st_repo_case <label> <yes|no> -> one task with a repository, its subtask and what the caller read of it
         local label="$1" edit="$2" j sub port wait_port rep_pid rep_reader_port rep_port task_pid
@@ -708,6 +834,262 @@ else
     lane_endpoint_stop "$st_asker_pid"
     st_drop_executors
 
+    # --- Two cases of a task that starts tasks (the final check of the orchestration project) ----------------
+    # The own case: a task with a repository changes a file, starts one full task in its own repository, waits for it and is
+    # continued by the board, on its own branch, with its change still there. The goal case: a coordinator with no repository, a goal
+    # and no steps starts a task in each of two repositories and waits for both. `lead` starts a read-only subtask (depth two); `other`
+    # asks one question, which the coordinator answers while its wait goes on. Refusals are the board's own words, read from what the
+    # scripted models saw. Every model is scripted: the numbers of the steps (`toolu_N`, `{{uuid:N}}`) are pinned by
+    # server/test/test-jobs.phases.test.ts. The order is the same on kubernetes (scripts/lanes/k8s/subtasks.sh), compared by check name.
+    st_second_tip="$(st_second_repo)"
+    st_is_sha "$st_second_tip" && ok 'subtasks: a second repository is on the origin (control)' ||
+        bad 'subtasks: a second repository is on the origin (control)' "push answered '$st_second_tip'"
+    # A gate declared on main would run for the change of the own case and could keep its turn open.
+    lane_check 'subtasks: main of the origin declares no gate (control)' "$(st_origin_declares_gate "$SMOKE_REPO")" no
+    ST_NAME2="${ST_SECOND_REPO##*/}"
+
+    st_own_case() {
+        local child_pid child_port parent_pid parent_port parent child cmd tip_main branch_sha first
+        ST_CASE_IDS=''
+        st_model child-own "$(st_steps "until [ -f /task/.lane-st-go ]; do sleep 1; done; echo \"head=\$(git -c safe.directory='*' -C /task/$ST_REPO_NAME rev-parse HEAD) change=\$(if [ -e /task/$ST_REPO_NAME/lane-change ]; then echo present; else echo absent; fi)\"")"
+        child_pid="$st_fake_pid"
+        child_port="$st_fake_port"
+        st_executor "st-child-own-$ST_TAG" "$child_port" >/dev/null
+        st_model parent-own "$(st_script \
+            "$(st_bash "echo changed >/task/$ST_REPO_NAME/lane-change")" \
+            "$(st_search create_task await_children read_result)" \
+            "$(st_mcp create_task "$(st_create_input "st-child-own-$ST_TAG" 'start from the main branch and report where you stand' "$SMOKE_REPO")")" \
+            "$(st_mcp await_children '{"requestIds":["{{uuid:3}}"],"timeoutSeconds":1800}')" \
+            '{"tool":"LaneEndTurn","input":{}}' \
+            "$(st_bash "echo \"branch=\$(git -c safe.directory='*' -C /task/$ST_REPO_NAME symbolic-ref --short HEAD) head=\$(git -c safe.directory='*' -C /task/$ST_REPO_NAME rev-parse HEAD) change=\$(cat /task/$ST_REPO_NAME/lane-change)\"")" \
+            "$(st_mcp read_result '{"requestId":"{{uuid:3}}"}')")"
+        parent_pid="$st_fake_pid"
+        parent_port="$st_fake_port"
+        st_executor "st-parent-own-$ST_TAG" "$parent_port" >/dev/null
+        tip_main="$(st_origin_ref "$SMOKE_REPO" refs/heads/main)"
+        parent="$(st_task 'change a file, start a task in this repository and wait for it' "st-parent-own-$ST_TAG")"
+        if ! lane_is_uuid "$parent"; then
+            bad 'subtasks: own: a task with a repository is created' "job: $parent"
+            st_case_end '' "$child_pid" "$parent_pid"
+            return
+        fi
+        st_known "$parent"
+        st_await_step "$parent_port" 4 300 && ok 'subtasks: own: the task started a task and waits' ||
+            { bad 'subtasks: own: the task started a task and waits' "$(st_evidence "$parent_port")"; st_case_end "$parent" "$child_pid" "$parent_pid"; return; }
+        child="$(st_step_uuid "$parent_port" 3)"
+        st_known "$child"
+        st_check 'subtasks: own: create_task in its own repository is no error' "$(st_step_error "$parent_port" 3)" false "$parent_port"
+        st_check 'subtasks: own: await_children answers waiting' "$(st_step_field "$parent_port" 4 result)" waiting "$parent_port"
+        if ! lane_is_uuid "$child"; then
+            bad 'subtasks: own: create_task returned the id of a task' "id '$child'"
+            st_case_end "$parent" "$child_pid" "$parent_pid"
+            return
+        fi
+        # The first run ends to wait: it is published like any run that succeeded, on the branch of its thread.
+        expect_contains 'subtasks: own: the first run settles' "$(await_settled "$parent" 300)" succeeded
+        branch_sha="$(st_origin_ref "$SMOKE_REPO" "refs/heads/factory/$parent")"
+        st_is_sha "$branch_sha" && ok 'subtasks: own: the branch of the task is on the origin' ||
+            bad 'subtasks: own: the branch of the task is on the origin' "read '$branch_sha'; $(st_case_state)"
+        lane_check 'subtasks: own: the change left the volume with it' "$(st_origin_blob "$SMOKE_REPO" "refs/heads/factory/$parent" lane-change)" changed
+        lane_check 'subtasks: own: main did not move' "$(st_origin_ref "$SMOKE_REPO" refs/heads/main)" "$tip_main"
+        # The task below starts from main, in a volume of its own: it has neither the branch nor the change.
+        lane_use "$child"
+        lane_touch /task/.lane-st-go
+        expect_contains 'subtasks: own: the task below settles' "$(await_settled "$child" 300)" succeeded
+        first="$(st_step_text "$child_port" 1)"
+        st_check 'subtasks: own: the task below starts at the tip of main' "$(st_kv "$first" head)" "$tip_main" "$child_port"
+        lane_check 'subtasks: own: the task below is not on the branch of the task' "$([ "$(st_kv "$first" head)" != "$branch_sha" ] && echo apart || echo same)" apart
+        st_check 'subtasks: own: the change is not in the task below' "$(st_kv "$first" change)" absent "$child_port"
+        st_check 'subtasks: own: the start revision of the task below is its head' "$(st_revision "$child" 60)" "$(st_kv "$first" head)" "$child_port"
+        # The board continues the task that waited: one run, in its own thread.
+        st_await_extra_runs "$parent" 1 300 >/dev/null
+        cmd="$(st_psql "select command from job where root_job_id = '$parent' and id <> '$parent' order by created_at, id limit 1")"
+        case "$cmd" in
+        'Factory: your wait is over (all): 1 of 1 requests are answered.'*"$child"*) ok 'subtasks: own: the board continues the task with its wait over' ;;
+        *) bad 'subtasks: own: the board continues the task with its wait over' "command: ${cmd:0:300}" ;;
+        esac
+        st_await_step "$parent_port" 7 300 && ok 'subtasks: own: the continuation printed its tree and read the result' ||
+            bad 'subtasks: own: the continuation printed its tree and read the result' "$(st_evidence "$parent_port")"
+        first="$(st_step_text "$parent_port" 6)"
+        st_check 'subtasks: own: the continuation is on the branch of its thread' "$(st_kv "$first" branch)" "factory/$parent" "$parent_port"
+        st_check 'subtasks: own: the continuation stands where the first run was published' "$(st_kv "$first" head)" "$branch_sha" "$parent_port"
+        st_check 'subtasks: own: its earlier change is still there' "$(st_kv "$first" change)" changed "$parent_port"
+        st_check 'subtasks: own: read_result says the task below succeeded' "$(st_step_field "$parent_port" 7 status)" succeeded "$parent_port"
+        st_check 'subtasks: own: both runs are one session' \
+            "$(st_psql "select (count(distinct session_id) = 1 and count(session_id) = 2)::text from job where root_job_id = '$parent'")" true "$parent_port"
+        # Nothing starts it again, and the publish opened one pull request, not two.
+        st_await_idle "$parent" 300 || bad 'subtasks: own: the thread settles' "$(st_evidence "$parent_port")"
+        sleep 20
+        st_check 'subtasks: own: exactly one run besides the root' "$(st_extra_runs "$parent")" 1 "$parent_port"
+        st_check 'subtasks: own: no run is queued or running' \
+            "$(st_psql "select count(*) from job where root_job_id = '$parent' and status in ('queued','running')")" 0 "$parent_port"
+        lane_use "$parent"
+        st_check 'subtasks: own: the stand-in of gh holds one pull request' "$(lane_count "$LANE_GH_DIR/lane-gh-prs")" 1 "$parent_port"
+        st_case_end "$parent" "$child_pid" "$parent_pid"
+    }
+    st_own_case
+
+    st_goal_case() {
+        local reader_pid reader_port other_pid other_port lead_pid lead_port coord_pid coord_port root other lead sub
+        local pin_lead pin_other tip_lead tip_other tree report text answered tips_moved
+        ST_CASE_IDS=''
+        st_model reader-goal "$(st_steps "$(st_probe reader "/source/$ST_REPO_NAME")")"
+        reader_pid="$st_fake_pid"
+        reader_port="$st_fake_port"
+        st_executor "st-reader-goal-$ST_TAG" "$reader_port" >/dev/null
+        st_model other-goal "$(st_script \
+            "$(st_bash "until [ -f /task/.lane-st-go ]; do sleep 1; done; git -c safe.directory='*' -C /task/$ST_NAME2 rev-parse HEAD")" \
+            '{"tool":"AskUserQuestion","input":{"questions":[{"question":"Which name should both repositories use?","header":"Name","multiSelect":false,"options":[{"label":"Red","description":"red"},{"label":"Blue","description":"blue"}]}]}}')"
+        other_pid="$st_fake_pid"
+        other_port="$st_fake_port"
+        st_executor "st-other-goal-$ST_TAG" "$other_port" >/dev/null
+        st_model lead-goal "$(st_script \
+            "$(st_search start_subtask wait_task get_task_result get_task create_task)" \
+            "$(st_bash 'echo "{}" >/task/.lane-st-parent; until [ -f /task/.lane-goal-sibling ]; do sleep 1; done; cat /task/.lane-goal-sibling')" \
+            "$(st_mcp start_subtask "$(st_start_input "st-reader-goal-$ST_TAG" - 'read my change and report')")" \
+            "$(st_mcp get_task '{"taskId":"{{uuid:2}}"}')" \
+            "$(st_mcp create_task "$(st_create_input "st-other-goal-$ST_TAG" 'a task in the other repository' "$ST_SECOND_REPO")")" \
+            "$(st_bash 'until [ -f /task/.lane-st-go-parent ]; do sleep 1; done')" \
+            "$(st_mcp wait_task '{"taskIds":["{{uuid:3}}"],"budgetSeconds":55}')" \
+            "$(st_mcp get_task_result '{"taskId":"{{uuid:3}}"}')")"
+        lead_pid="$st_fake_pid"
+        lead_port="$st_fake_port"
+        st_executor "st-lead-goal-$ST_TAG" "$lead_port" >/dev/null
+        st_model coord-goal "$(st_script \
+            "$(st_search create_task await_children list_questions answer_question read_result)" \
+            "$(st_mcp create_task "$(st_create_input "st-other-goal-$ST_TAG" 'change the second repository; ask which name to use' "$ST_SECOND_REPO")")" \
+            "$(st_mcp create_task "$(st_create_input "st-lead-goal-$ST_TAG" 'change the first repository' "$SMOKE_REPO")")" \
+            "$(st_mcp await_children '{"requestIds":["{{uuid:2}}","{{uuid:3}}"],"timeoutSeconds":1800}')" \
+            '{"tool":"LaneEndTurn","input":{}}' \
+            "$(st_mcp list_questions '{"jobId":"{{uuid:2}}"}')" \
+            "$(st_mcp answer_question '{"jobId":"{{uuid:2}}","questionId":"toolu_2","answers":["Blue"]}')" \
+            '{"tool":"LaneEndTurn","input":{}}' \
+            "$(st_mcp read_result '{"requestId":"{{uuid:2}}"}')" \
+            "$(st_mcp read_result '{"requestId":"{{uuid:3}}"}')")"
+        coord_pid="$st_fake_pid"
+        coord_port="$st_fake_port"
+        st_executor "st-coord-goal-$ST_TAG" "$coord_port" >/dev/null
+        root="$(st_coordinator 'Reach the goal: one name, used the same way in both repositories.' "st-coord-goal-$ST_TAG")"
+        if ! lane_is_uuid "$root"; then
+            bad 'subtasks: goal: a coordinator with a goal is created' "job: $root"
+            st_case_end '' "$reader_pid" "$other_pid" "$lead_pid" "$coord_pid"
+            return
+        fi
+        st_known "$root"
+        # 1. Two repositories, one wait for both.
+        st_await_step "$coord_port" 4 300 && ok 'subtasks: goal: the coordinator started two tasks and waits' ||
+            { bad 'subtasks: goal: the coordinator started two tasks and waits' "$(st_evidence "$coord_port")"; st_case_end "$root" "$reader_pid" "$other_pid" "$lead_pid" "$coord_pid"; return; }
+        other="$(st_step_uuid "$coord_port" 2)"
+        lead="$(st_step_uuid "$coord_port" 3)"
+        st_known "$other"
+        st_known "$lead"
+        st_check 'subtasks: goal: the create in the second repository is no error' "$(st_step_error "$coord_port" 2)" false "$coord_port"
+        st_check 'subtasks: goal: the create in the first repository is no error' "$(st_step_error "$coord_port" 3)" false "$coord_port"
+        st_check 'subtasks: goal: one wait for both answers waiting' "$(st_step_field "$coord_port" 4 result)" waiting "$coord_port"
+        if ! lane_is_uuid "$other" || ! lane_is_uuid "$lead"; then
+            bad 'subtasks: goal: both creates returned a task' "other '$other' lead '$lead'"
+            st_case_end "$root" "$reader_pid" "$other_pid" "$lead_pid" "$coord_pid"
+            return
+        fi
+        # 2. Each repository is pinned on its own: the start revision is the tip the lane read, and the two differ.
+        tip_lead="$(st_origin_ref "$SMOKE_REPO" refs/heads/main)"
+        tip_other="$(st_origin_ref "$ST_SECOND_REPO" refs/heads/main)"
+        pin_lead="$(st_revision "$lead" 300)"
+        pin_other="$(st_revision "$other" 300)"
+        st_check 'subtasks: goal: the first repository is pinned at its tip' "$pin_lead" "$tip_lead" "$lead_port"
+        st_check 'subtasks: goal: the second repository is pinned at its tip' "$pin_other" "$tip_other" "$other_port"
+        lane_check 'subtasks: goal: the two pins differ' "$([ "$pin_lead" != "$pin_other" ] && echo differ || echo same)" differ
+        # 3. Both origins move on (the control of the pins), then lead is released.
+        tips_moved="$(st_advance 'goal: the first tip moves on')"
+        st_check 'subtasks: goal: the first origin moved on (control)' "$([ "$tips_moved" != "$pin_lead" ] && st_is_sha "$tips_moved" && echo moved || echo "$tips_moved")" moved
+        tips_moved="$(st_advance 'goal: the second tip moves on' "$ST_SECOND_REPO")"
+        st_check 'subtasks: goal: the second origin moved on (control)' "$([ "$tips_moved" != "$pin_other" ] && st_is_sha "$tips_moved" && echo moved || echo "$tips_moved")" moved
+        lane_use "$lead"
+        lane_run 'printf "%s\n" "$1" >/task/.lane-goal-sibling' "$other" ||
+            { bad 'subtasks: goal: lead is released' "the write into its volume failed"; st_case_end "$root" "$reader_pid" "$other_pid" "$lead_pid" "$coord_pid"; return; }
+        # 4 and 5. lead starts a read-only subtask, which still reads the first pin although the origin moved.
+        sub="$(st_await_subtask "$lead" 240)"
+        if ! lane_is_uuid "$sub"; then
+            bad 'subtasks: goal: lead started a subtask' "id '$sub'; $(st_evidence "$lead_port")"
+            st_case_end "$root" "$reader_pid" "$other_pid" "$lead_pid" "$coord_pid"
+            return
+        fi
+        st_known "$sub"
+        lane_use "$sub"
+        lane_await_file 300 /task/.lane-st-report && ok 'subtasks: goal: the subtask reaches its barrier' ||
+            { bad 'subtasks: goal: the subtask reaches its barrier' "$(st_evidence "$reader_port" "$lead_port")"; st_case_end "$root" "$reader_pid" "$other_pid" "$lead_pid" "$coord_pid"; return; }
+        report="$(st_cat /task/.lane-st-report)"
+        st_check 'subtasks: goal: the subtask is on the first pin although the origin moved' "$(st_json "$report" head)" "$pin_lead" "$reader_port"
+        st_refused 'subtasks: goal: a write in its checkout is refused' "$report" write
+        lane_check 'subtasks: goal: a write in its scratch succeeds (control)' "$(st_json "$report" scratch)" ok
+        # Refusals: lead's sibling and a task in another repository.
+        st_await_step "$lead_port" 5 240 || bad 'subtasks: goal: lead tried both refusals' "$(st_evidence "$lead_port")"
+        st_check_refusal 'subtasks: goal: reading a sibling is refused with the board’s words' "$lead_port" 4 "$ST_SIBLING_TEXT"
+        st_check_refusal 'subtasks: goal: a create in another repository is refused with the board’s words' "$lead_port" 5 "$(st_own_repo_text "$SMOKE_REPO")"
+        # 6. The tree: depth two, two repositories, and the refused create made nothing.
+        tree="$(ACC_AUTH='' node scripts/acceptance-job.mjs GET "$BASE/api/jobs/$root/tree" tree)"
+        case "$tree" in
+        unread*) bad 'subtasks: goal: the tree was read' "$tree" ;;
+        *)
+            lane_check 'subtasks: goal: the tree has four tasks' "$(printf '%s\n' "$tree" | grep -c .)" 4
+            lane_check 'subtasks: goal: the subtask is at depth two below lead' "$(printf '%s\n' "$tree" | grep -Fxc "2 subtask $SMOKE_REPO $lead $sub")" 1
+            lane_check 'subtasks: goal: the second repository is one level down' "$(printf '%s\n' "$tree" | grep -Fxc "1 task $ST_SECOND_REPO $root $other")" 1
+            lane_check 'subtasks: goal: lead has exactly one task below it, and it is a subtask' "$(printf '%s\n' "$tree" | awk -v p="$lead" '$4 == p' | grep -c "^2 subtask ")" 1
+            lane_check 'subtasks: goal: nothing else is below lead' "$(printf '%s\n' "$tree" | awk -v p="$lead" '$4 == p' | grep -c .)" 1
+            ;;
+        esac
+        # 7. lead reads its subtask's result and settles; then other is released, prints its head and asks.
+        lane_use "$sub"
+        lane_touch /task/.lane-st-go
+        expect_contains 'subtasks: goal: the subtask settles' "$(await_settled "$sub" 240)" succeeded
+        lane_use "$lead"
+        lane_touch /task/.lane-st-go-parent
+        expect_contains 'subtasks: goal: lead settles' "$(await_settled "$lead" 240)" succeeded
+        st_check 'subtasks: goal: lead read the subtask’s result' "$(st_step_field "$lead_port" 8 status)" succeeded "$lead_port"
+        lane_use "$other"
+        lane_touch /task/.lane-st-go
+        st_await_step "$other_port" 1 240 || bad 'subtasks: goal: the second task ran its first step' "$(st_evidence "$other_port")"
+        text="$(st_step_text "$other_port" 1)"
+        st_check 'subtasks: goal: the second task started at its pin' "$text" "$pin_other" "$other_port"
+        st_check 'subtasks: goal: its question is pending' \
+            "$(st_psql "select state from job_question where job_id = '$other' and question_id = 'toolu_2'")" pending "$other_port"
+        # 8. The board starts the coordinator, whose wait goes on, and it answers.
+        st_await_extra_runs "$root" 1 300 >/dev/null
+        text="$(st_psql "select command from job where root_job_id = '$root' and id <> '$root' order by created_at, id limit 1")"
+        case "$text" in
+        'Factory: tasks you started ask'*"$other"*'You also have a pending wait ('*) ok 'subtasks: goal: the board started the coordinator for the question, its wait stays' ;;
+        *) bad 'subtasks: goal: the board started the coordinator for the question, its wait stays' "command: ${text:0:300}" ;;
+        esac
+        st_await_step "$coord_port" 7 300 && ok 'subtasks: goal: the coordinator listed and answered' ||
+            bad 'subtasks: goal: the coordinator listed and answered' "$(st_evidence "$coord_port")"
+        st_check 'subtasks: goal: answer_question is no error' "$(st_step_error "$coord_port" 7)" false "$coord_port"
+        st_check 'subtasks: goal: the answer names a task of the coordinator and no person' \
+            "$(st_psql "select (q.answered_by is null and a.root_job_id = '$root')::text from job_question q join job a on a.id = q.answered_by_job_id where q.job_id = '$other' and q.question_id = 'toolu_2'")" true "$coord_port"
+        # 9. The answer arrived in the same run of the second task.
+        expect_contains 'subtasks: goal: the second task settles' "$(await_settled "$other" 240)" succeeded
+        answered="$(st_step_text "$other_port" 2)"
+        expect_contains 'subtasks: goal: the answer reached the second task in the same run' "$answered" Blue
+        # 10. One wait for both ends; the coordinator reads both results.
+        st_await_extra_runs "$root" 2 300 >/dev/null
+        text="$(st_psql "select command from job where root_job_id = '$root' and id <> '$root' order by created_at, id offset 1 limit 1")"
+        case "$text" in
+        'Factory: your wait is over (all): 2 of 2 requests are answered.'*"$other"*"$lead"* | 'Factory: your wait is over (all): 2 of 2 requests are answered.'*"$lead"*"$other"*)
+            ok 'subtasks: goal: the wait for both ended, naming both' ;;
+        *) bad 'subtasks: goal: the wait for both ended, naming both' "command: ${text:0:400}" ;;
+        esac
+        st_await_step "$coord_port" 10 300 || bad 'subtasks: goal: the coordinator read both results' "$(st_evidence "$coord_port")"
+        st_check 'subtasks: goal: read_result of the second task says succeeded' "$(st_step_field "$coord_port" 9 status)" succeeded "$coord_port"
+        st_check 'subtasks: goal: read_result of the first task says succeeded' "$(st_step_field "$coord_port" 10 status)" succeeded "$coord_port"
+        # 11. Nothing wakes it again.
+        st_await_idle "$root" 300 || bad 'subtasks: goal: the coordinator’s thread settles' "$(st_evidence "$coord_port")"
+        sleep 20
+        st_check 'subtasks: goal: exactly two runs besides the root' "$(st_extra_runs "$root")" 2 "$coord_port"
+        st_check 'subtasks: goal: no run of the case is queued or running' \
+            "$(st_psql "select count(*) from job where (root_job_id = '$root' or orchestrator_root_job_id = '$root' or source_root_job_id = '$root') and status in ('queued','running')")" 0 "$coord_port"
+        st_case_end "$root" "$reader_pid" "$other_pid" "$lead_pid" "$coord_pid"
+    }
+    st_goal_case
+
     # --- A driver with one slot: the asker's subtasks use its slot, one at a time -------------------
     # The coordinator holds the only slot. An ordinary task queued beside it waits, and its two subtasks run one after the other
     # on the coordinator's slot while it runs; the ordinary task starts once the coordinator has ended.
@@ -794,6 +1176,7 @@ else
     st_drop_executors
     stop_driver
 
+    docker image rm -f "$IMAGE_FINISH-claude" >/dev/null 2>&1
     # The ordinary board and gateway, as the phases after this one expect them.
     kill "$server_pid" 2>/dev/null
     wait "$server_pid" 2>/dev/null
