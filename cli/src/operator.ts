@@ -136,12 +136,19 @@ async function rotateCredential(args: readonly string[], board: () => BoardClien
     );
 }
 
+async function invite(args: readonly string[], board: () => BoardClient): Promise<CommandResult> {
+    noArguments(args, 'operator invite');
+    const created = await board().createInvite();
+    return ok(created, `one-time sign-up link, valid until ${created.expiresAt}:\n${created.url}`);
+}
+
 export function operatorCommands<Io>(boardFor: (io: Io) => BoardClient) {
     const commands: Record<string, (args: readonly string[], io: Io) => Promise<CommandResult>> = {
         'operator list': (args, io) => list(args, () => boardFor(io)),
     };
     for (const action of ACTIONS) commands[`operator ${action}`] = (args, io) => act(action, args, () => boardFor(io));
     commands['operator delete'] = (args, io) => remove(args, () => boardFor(io));
+    commands['operator invite'] = (args, io) => invite(args, () => boardFor(io));
     commands['operator credentials'] = (args, io) => credentials(args, () => boardFor(io));
     commands['operator issue-credential'] = (args, io) => issueCredential(args, () => boardFor(io));
     commands['operator revoke-credential'] = (args, io) => revokeCredential(args, () => boardFor(io));

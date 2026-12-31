@@ -237,3 +237,13 @@ describe('bellows operator rotate-credential', () => {
         expect(err.join('')).toContain('[DRIVER_CREDENTIAL_INACTIVE]');
     });
 });
+
+describe('bellows operator invite', () => {
+    it('POSTs an invite and prints the link', async () => {
+        const url = 'https://board.example/api/auth/github?invite=inv_x';
+        const { out, sent, io } = recordingBoard(() => json({ url, expiresAt: '2030-01-01T00:00:00.000Z' }));
+        expect(await run(['operator', 'invite'], io)).toBe(0);
+        expect(sent.map((s) => [s.method, s.path])).toEqual([['POST', '/api/operator/invites']]);
+        expect(out.join('')).toBe(`one-time sign-up link, valid until 2030-01-01T00:00:00.000Z:\n${url}\n`);
+    });
+});

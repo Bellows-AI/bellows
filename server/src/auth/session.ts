@@ -10,6 +10,9 @@ export const OAUTH_COOKIE = 'factory_oauth';
  */
 export const PENDING_COOKIE = 'factory_pending';
 
+/** Carries a one-time sign-up invite across the OAuth round trip, so it never reaches GitHub in the state. */
+export const INVITE_COOKIE = 'factory_invite';
+
 /** How long the OAuth round trip is allowed to take. Long enough to read a consent screen. */
 export const OAUTH_TTL_SECONDS = 600;
 

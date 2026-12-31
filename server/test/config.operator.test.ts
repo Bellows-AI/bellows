@@ -39,3 +39,20 @@ describe('the operator principal (OPERATOR_GITHUB_IDS)', () => {
         );
     });
 });
+
+describe('invite-only sign-up (INVITE_REQUEST_URL)', () => {
+    const URL_SET = 'https://example.com/#invite';
+
+    it('is open when unset or empty, and carries the URL when set', () => {
+        expect(loadConfig(CLOUD, NONE).inviteRequestUrl).toBeNull();
+        expect(loadConfig({ ...CLOUD, INVITE_REQUEST_URL: '' }, NONE).inviteRequestUrl).toBeNull();
+        expect(loadConfig({ ...CLOUD, INVITE_REQUEST_URL: URL_SET }, NONE).inviteRequestUrl).toBe(URL_SET);
+    });
+
+    it('refuses to boot on anything but an http(s) URL, or on a self-hosted board', () => {
+        for (const raw of ['bellows', 'javascript:alert(1)', 'https://']) {
+            expect(() => loadConfig({ ...CLOUD, INVITE_REQUEST_URL: raw }, NONE)).toThrow(/must be an http\(s\) URL/);
+        }
+        expect(() => loadConfig({ ...BASE, INVITE_REQUEST_URL: URL_SET }, NONE)).toThrow(/needs DEPLOYMENT_MODE=cloud/);
+    });
+});

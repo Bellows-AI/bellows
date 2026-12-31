@@ -165,6 +165,9 @@ spec:
                       # The board operator's GitHub user ids (cloud only); empty is nobody.
                       - name: OPERATOR_GITHUB_IDS
                         value: {{ .Values.dashboard.operatorGithubIds | quote }}
+                      # Invite-only sign-up (cloud only): where to ask for an invite; empty is open sign-up.
+                      - name: INVITE_REQUEST_URL
+                        value: {{ .Values.dashboard.inviteRequestUrl | quote }}
                       # The cloud orgs that may use a Claude subscription token; empty is none.
                       - name: CLOUD_SUBSCRIPTION_ORG_IDS
                         value: {{ .Values.dashboard.cloudSubscriptionOrgIds | quote }}

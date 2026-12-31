@@ -11,6 +11,7 @@ import { buildOrgStatusMethods, type OrgStatusStore } from '../db/org-status.js'
 import type { MembershipSetup, MembershipSetupStore, SetupRow } from './setup-store.js';
 import { buildSetupMethods, toSetup } from './setup-store.js';
 import { buildCallerMethods } from './caller-methods.js';
+import { buildInviteMethods, type InviteStore } from './invite-store.js';
 import { buildAgentTokenMethods, type AgentTokenStore, type Gate } from './agent-token-store.js';
 import { replaceTrackedRepos as replaceTrackedRepoRows, trackedRepos as trackedRepoRows } from '../db/tracked-repos.js';
 
@@ -132,7 +133,7 @@ export interface OrgTokenIdentity {
     label: string;
 }
 
-export interface AuthStore extends OrgStatusStore, MembershipSetupStore, AgentTokenStore {
+export interface AuthStore extends OrgStatusStore, MembershipSetupStore, AgentTokenStore, InviteStore {
     /**
      * Binds a GitHub identity to an account and materializes the SELECTION: every
      * installation the caller passes becomes an organization row (id = the installation id, name
@@ -959,6 +960,7 @@ export function createAuthStore({ sql, ready }: { sql: Sql; ready?: Promise<unkn
         ...buildAgentTokenMethods(sql, gate),
         ...buildOrgStatusMethods(sql, gate),
         ...buildSetupMethods(sql, gate),
+        ...buildInviteMethods(sql, gate),
         async *auditEvents(orgId, range) {
             await gate();
             yield* readAuditEvents(sql, orgId, range);

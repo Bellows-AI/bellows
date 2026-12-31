@@ -41,6 +41,7 @@ export const USAGE = `usage: bellows job create (<command...> | --file <path> | 
        bellows operator refuse <org-id> [--json]     no new tasks; only an activate lifts it
        bellows operator activate <org-id> [--json]
        bellows operator delete <org-id> --yes [--json]  purge a suspended or refused organization; cannot be undone
+       bellows operator invite [--json]              a one-time sign-up link for a new account, valid for 30 days
        bellows operator credentials [--json]         every driver credential, its organizations or the pool, and its state
        bellows operator issue-credential --label <name> (--org <org-id>... | --pool) [--json]
                                                      a driver credential; its token is printed only this once
