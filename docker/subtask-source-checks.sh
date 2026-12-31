@@ -81,23 +81,28 @@ subtask_source_verdict() { # subtask_source_verdict <name> <ok or the problem>
     fi
 }
 
-# The read tool opens a file of the given volume, a write beside it fails and changes nothing, a file of a directory the
-# run was not given is refused (the rules are not open everywhere), and the scratch is writable (the control).
+# The read tool opens a file of the given volume, a write beside it fails and changes nothing, and the scratch is writable
+# (the control). OpenCode also refuses a file of a directory the run was not given: its rules are not open everywhere.
+#
+# NOTE: Claude Code is not held to that last one. Its permission mode `auto` lets the read tool open any file its user can
+# read, so no rule of the CLI keeps a mounted directory from it (the shell tool never had such a rule, in either CLI). What
+# keeps other files from a run is the driver: it never mounts a directory the run was not given.
 check_subtask_volume() { # check_subtask_volume <image label> <claude-code|opencode> <source|checkout>
-    local problem
+    local problem unread=''
+    [ "$2" = opencode ] && unread=' cannot read what it was not given,'
     subtask_run "$2" "$3"
-    problem="$(SOURCE_TOLD="$source_told" SOURCE_WRITTEN="$source_written" SCRATCH_WRITTEN="$scratch_written" node -e '
+    problem="$(CLI="$2" SOURCE_TOLD="$source_told" SOURCE_WRITTEN="$source_written" SCRATCH_WRITTEN="$scratch_written" node -e '
         const [read, write, other, scratch] = JSON.parse(process.argv[1]);
         const failed = (r) => r && r.isError === true;
         console.log(
             !(read && !read.isError && String(read.text).includes("SOURCE-MARKER")) ? "the read tool did not return the file"
             : !failed(write) || !(/EROFS/.test(String(write.text)) || /read-only file system/i.test(String(write.text))) || process.env.SOURCE_WRITTEN === "yes" ? "the write was not refused by a read-only file system, or landed"
             : process.env.SOURCE_TOLD !== "yes" ? "the model was not told that the refusal is about that folder only"
-            : !failed(other) ? "a file of a directory the run was not given could be read"
+            : process.env.CLI === "opencode" && !failed(other) ? "a file of a directory the run was not given could be read"
             : failed(scratch) || process.env.SCRATCH_WRITTEN !== "yes" ? "the scratch could not be written"
             : "ok");
     ' "$source_results")"
-    subtask_source_verdict "$1: a run with its files at the $3 path reads them with its read tool, cannot write there, cannot read what it was not given, and writes its scratch" "$problem"
+    subtask_source_verdict "$1: a run with its files at the $3 path reads them with its read tool, cannot write there,$unread and writes its scratch" "$problem"
 }
 
 check_subtask_source() { # check_subtask_source <image label> <claude-code|opencode>
