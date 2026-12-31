@@ -3275,44 +3275,52 @@ kubectl wait --for=delete job/factory-orphan-reaper-probe -n "$NAMESPACE" --time
     bad 'the reaper removes the orphan Job' 'the Job survived the reaper'
 
 # The driver's own transport, from the running driver container, against the real apiserver: a DELETE body that never
-# arrives leaves the delete unconditional, which no fake apiserver shows. Neither object carries a label the reaper scans by.
+# arrives leaves the delete unconditional, which no fake apiserver shows. The lane seeds both objects,
+# labelled as the admission policies ask of what the driver deletes, but for no board or release, so no reaper round
+# takes them.
+probe_root='44444444-4444-4444-8444-444444444444'
+probe_pvc="factory-task-$probe_root-1"
+probe_run=factory-delete-options-probe
+cat <<EOF | kubectl create -n "$NAMESPACE" -f - >"$work/delete-options-seed" 2>&1
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+    name: $probe_pvc
+    labels: {factory.task-root: "$probe_root", factory.task-generation: "1"}
+spec: {accessModes: [ReadWriteOnce], resources: {requests: {storage: 1Mi}}}
+---
+apiVersion: batch/v1
+kind: Job
+metadata: {name: $probe_run, labels: {factory.job: "$probe_root"}}
+spec:
+    suspend: true
+    template: {spec: {restartPolicy: Never, automountServiceAccountToken: false, containers: [{name: probe, image: $STUB_REF}]}}
+EOF
+probe_claim="$(kubectl get "pvc/$probe_pvc" -n "$NAMESPACE" -o jsonpath='{.metadata.uid} {.metadata.resourceVersion}' 2>&1)"
+probe_job="$(kubectl get "job/$probe_run" -n "$NAMESPACE" -o jsonpath='{.metadata.uid}' 2>&1)"
+kubectl annotate "pvc/$probe_pvc" -n "$NAMESPACE" adopted=yes >>"$work/delete-options-seed" 2>&1
+# shellcheck disable=SC2086 # two words: the claim's uid and the resourceVersion it was listed with
 bounded 60 kubectl exec -i "deploy/$RELEASE-factory-driver" -c driver -n "$NAMESPACE" --request-timeout=50s -- \
-    node --input-type=module - >"$work/delete-options" 2>&1 <<'EOF'
+    node --input-type=module - "$probe_pvc" $probe_claim "$probe_run" "$probe_job" >"$work/delete-options" 2>&1 <<'EOF'
 import { inClusterRequest } from './driver/dist/k8s/k8s-transport.js';
+const [claimName, claimUid, resourceVersion, jobName, jobUid] = process.argv.slice(2);
 const request = inClusterRequest({ log: () => {} });
 const ns = process.env.K8S_NAMESPACE;
-const claims = `/api/v1/namespaces/${ns}/persistentvolumeclaims`;
-const jobs = `/apis/batch/v1/namespaces/${ns}/jobs`;
-const name = 'factory-delete-options-probe';
 const options = (preconditions) => ({ apiVersion: 'v1', kind: 'DeleteOptions', preconditions });
-const created = async (path, body) => {
-    const answer = await request('POST', path, { ...body, metadata: { name } });
-    if (answer.status !== 201) throw new Error(`creating ${path} answered ${answer.status} ${answer.body}`);
-    return JSON.parse(answer.body).metadata;
-};
-const claim = await created(claims, {
-    apiVersion: 'v1',
-    kind: 'PersistentVolumeClaim',
-    spec: { accessModes: ['ReadWriteOnce'], resources: { requests: { storage: '1Mi' } } },
-});
-await request('PATCH', `${claims}/${name}`, { metadata: { annotations: { adopted: 'yes' } } });
-const stale = await request('DELETE', `${claims}/${name}`, options({ uid: claim.uid, resourceVersion: claim.resourceVersion }));
+const claim = `/api/v1/namespaces/${ns}/persistentvolumeclaims/${claimName}`;
+const stale = await request('DELETE', claim, options({ uid: claimUid, resourceVersion }));
 console.log(`stale-claim-delete=${stale.status}`);
-await request('DELETE', `${claims}/${name}`);
-const job = await created(jobs, {
-    apiVersion: 'batch/v1',
-    kind: 'Job',
-    spec: { suspend: true, template: { spec: { restartPolicy: 'Never', containers: [{ name: 'probe', image: 'probe' }] } } },
-});
-const ended = await request('DELETE', `${jobs}/${name}?propagationPolicy=Foreground`, options({ uid: job.uid }));
+const job = `/apis/batch/v1/namespaces/${ns}/jobs/${jobName}?propagationPolicy=Foreground`;
+const ended = await request('DELETE', job, options({ uid: jobUid }));
 console.log(`job-delete=${ended.status} finalizers=${JSON.parse(ended.body).metadata?.finalizers}`);
 EOF
 grep -qx 'stale-claim-delete=409' "$work/delete-options" &&
     ok "a delete under a volume claim's old resourceVersion is refused" ||
-    bad "a delete under a volume claim's old resourceVersion is refused" "$(tail -c 400 "$work/delete-options")"
+    bad "a delete under a volume claim's old resourceVersion is refused" "$(tail -c 400 "$work/delete-options-seed" "$work/delete-options")"
 grep -qx 'job-delete=200 finalizers=foregroundDeletion' "$work/delete-options" &&
     ok 'a preconditioned Foreground delete of a Job is not an orphaning one' ||
     bad 'a preconditioned Foreground delete of a Job is not an orphaning one' "$(tail -c 400 "$work/delete-options")"
+kubectl delete "pvc/$probe_pvc" "job/$probe_run" -n "$NAMESPACE" --ignore-not-found --wait=false >/dev/null 2>&1
 save_logs "app.kubernetes.io/instance=$RELEASE,app.kubernetes.io/component=driver" "$DRIVER_LOG"
 if [ -n "${runner_log_pid:-}" ]; then
     kill "$runner_log_pid" 2>/dev/null
