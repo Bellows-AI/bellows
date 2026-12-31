@@ -139,6 +139,19 @@ async function ownRepositoryOf(
     return own.repo;
 }
 
+/** The create's checked fields, with the repository a task caller is held to; null once a refusal is on `reply`. */
+async function createFields(
+    request: FastifyRequest,
+    reply: FastifyReply,
+    store: Pick<SubtaskStore, 'subtaskDefaultsOf'>,
+    fields: Record<string, unknown>
+) {
+    const simple = checkedFields(reply, fields);
+    if (!simple) return null;
+    const repo = await ownRepositoryOf(request, reply, store, simple.repo);
+    return repo === undefined ? null : { ...simple, repo };
+}
+
 export async function handleCreateJob(orgs: OrgRegistry, request: FastifyRequest, reply: FastifyReply) {
     // A task caller is judged by the delegation setting (R51); a repository task also by its own repository below (R26).
     if (await refuseDelegationOff(request, reply)) return reply;
@@ -151,11 +164,9 @@ export async function handleCreateJob(orgs: OrgRegistry, request: FastifyRequest
     // interpolated ENTRY prompt built below.
     let command = commandResult.value;
 
-    const simple = checkedFields(reply, fields);
+    const simple = await createFields(request, reply, store, fields);
     if (!simple) return reply;
-    const { title } = simple;
-    const repo = await ownRepositoryOf(request, reply, store, simple.repo);
-    if (repo === undefined) return reply;
+    const { title, repo } = simple;
     const skillsField = validateSkillsField(fields.skills);
     if (!skillsField.ok) return bad(reply, ERROR_CODES.BAD_SKILLS, skillsField.message);
     const skills = skillsField.value;

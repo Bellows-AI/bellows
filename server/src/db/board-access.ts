@@ -3,7 +3,7 @@ import type { GatewayAttempt } from './attempt-of-gateway-token.js';
 
 /**
  * What a thread is for, fixed by its root: `coordinator` has no repository and orchestrates other tasks, `task` has one
- * and may start subtasks only, `subtask` reads another thread's volume and starts nothing.
+ * and starts tasks and subtasks in that repository only, `subtask` reads another thread's volume and starts nothing.
  */
 export type ThreadRole = 'coordinator' | 'task' | 'subtask' | 'agent';
 

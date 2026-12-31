@@ -5,7 +5,7 @@ import { requestIdFragment } from '../db/jobs/job-store-sql-fragments.js';
  * The one rule that keeps a wake pending (210, docs/orchestration.md): *a wake is used up only by a run that was told of
  * it.* A wake of `wake` (the alias of an `orchestration_wake` row) is held while either holds:
  *   - a pending wait of the parent names the request of the wake's run: the wait will tell the parent, or hand it back;
- *   - the request of the wake's run waits itself: the child is a coordinator that registered a wait and ended its run, it
+ *   - the request of the wake's run waits itself: the child is a task that registered a wait and ended its run, it
  *     has not finished.
  * The wake rows keep being written by the trigger of 189; `deliverParent` and the list of parents it works on both read
  * this fragment, so a held wake holds neither a place in a pass nor a follow-up.

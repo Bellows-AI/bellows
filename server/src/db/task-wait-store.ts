@@ -4,7 +4,7 @@ import { lockThreadInTx } from './connection-bindings.js';
 import { holdCallerClaim, type TaskClaim } from './jobs/caller-claim.js';
 
 /**
- * Durable waits (210, docs/orchestration.md): the registration of a wait by a running coordinator, and the reads and
+ * Durable waits (210, docs/orchestration.md): the registration of a wait by a running task, and the reads and
  * writes the pass that resolves it shares. Only a `request_result` row is an answer; no row, a failed read and a malformed
  * row are all "not yet". Every change of a wait has `where state = 'pending'`.
  */

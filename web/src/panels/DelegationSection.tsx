@@ -14,7 +14,7 @@ export const DELEGATION_NOTE =
     'A change applies to the next call: one already admitted may still finish, and tasks already running go on.';
 
 /**
- * Whether a repository-free task may start and steer other tasks (never its read-only subtasks), under Settings → Organization → Variables
+ * Whether a task may start and steer other tasks (never its read-only subtasks), under Settings → Organization → Variables
  * (docs/orchestration.md). Every member reads the value; only an administrator has the switch. A failed read is an
  * error line, never "on" or "off".
  */
