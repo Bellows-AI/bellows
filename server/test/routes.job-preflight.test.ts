@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { noExecutorMessage, PROVIDER_CANT_RUN_MESSAGE } from '@factory-ai/core/contract';
 import type { ProviderConnectionMeta } from '@factory-ai/core/contract';
+import { bridgedRequestClass } from '../src/bridge-binding.js';
 import { buildJobFamilyApp } from './harness-job-family.js';
 import type { OrgRuntime } from '../src/orgs.js';
 import type { ConnectionStore, ConnectionView } from '../src/db/connection-store.js';
@@ -80,6 +81,8 @@ interface Scenario {
     connection?: { id: string };
     /** The `main` profile's config; absent is empty. */
     config?: Record<string, unknown>;
+    /** What the board's `subtaskDefaultsOf` answers for a calling task; absent is no job store. */
+    callerRepo?: string | null | Error;
 }
 
 async function boot(scenario: Scenario = {}) {
@@ -150,6 +153,23 @@ async function boot(scenario: Scenario = {}) {
             repoSkills: scenario.repoSkills,
             skills: scenario.skills,
             providerConnections: scenario.providerConnections,
+            ...(scenario.callerRepo === undefined
+                ? {}
+                : {
+                      jobs: {
+                          async subtaskDefaultsOf() {
+                              if (scenario.callerRepo instanceof Error) throw scenario.callerRepo;
+                              if (scenario.callerRepo === 'missing') return null;
+                              return {
+                                  repo: scenario.callerRepo,
+                                  executor: null,
+                                  executorScope: null,
+                                  agentModel: null,
+                                  baseBranch: null,
+                              };
+                          },
+                      } as unknown as NonNullable<OrgRuntime['jobs']>,
+                  }),
         }),
         auth,
     });
@@ -346,6 +366,52 @@ describe('POST /api/jobs/preflight repo', () => {
             'repo'
         );
         expect(check).toMatchObject({ status: 'unverified' });
+    });
+});
+
+describe('POST /api/jobs/preflight as a task with a repository', () => {
+    const asTask = async (scenario: Scenario, payload: object) => {
+        const booted = await boot(scenario);
+        const caller = {
+            ...booted.member,
+            scopes: ['factory:read', 'factory:write'],
+            task: { jobId: ID, rootJobId: ID, claimSeq: 1, kind: 'task' as const, delegation: true },
+        };
+        const response = await booted.app.inject({
+            Request: bridgedRequestClass(caller as never),
+            method: 'POST',
+            url: '/api/jobs/preflight',
+            payload,
+        });
+        expect(response.statusCode).toBe(HTTP_OK);
+        return (
+            response.json() as {
+                ready: boolean;
+                checks: { subject: string; status: string; code?: string; detail: string }[];
+            }
+        ).checks.find((c) => c.subject === 'repo')!;
+    };
+    const ID = '11111111-1111-4111-8111-111111111111';
+
+    it('passes its own repository, in any case, and blocks another one or none with the way out', async () => {
+        expect(await asTask({ callerRepo: 'acme/web' }, { repo: 'Acme/Web', executor: 'main' })).toMatchObject({
+            status: 'ok',
+        });
+        const other = await asTask({ callerRepo: 'acme/web' }, { repo: 'acme/other', executor: 'main' });
+        expect(other).toMatchObject({ status: 'blocked', code: 'FORBIDDEN' });
+        expect(other.detail).toContain('pass repo "acme/web"');
+        expect(await asTask({ callerRepo: 'acme/web' }, { executor: 'main' })).toMatchObject({
+            status: 'blocked',
+            code: 'FORBIDDEN',
+        });
+    });
+
+    it('is unverified, never blocked, when its repository cannot be read', async () => {
+        for (const callerRepo of [new Error('down'), null, 'missing']) {
+            expect(await asTask({ callerRepo }, { repo: 'acme/other', executor: 'main' })).toMatchObject({
+                status: 'unverified',
+            });
+        }
     });
 });
 

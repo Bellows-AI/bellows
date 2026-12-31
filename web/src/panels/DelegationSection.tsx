@@ -14,7 +14,7 @@ export const DELEGATION_NOTE =
     'A change applies to the next call: one already admitted may still finish, and tasks already running go on.';
 
 /**
- * Whether a repository-free task may start and steer other tasks (never its read-only subtasks), under Settings → Organization → Variables
+ * Whether a task may start and steer other tasks (never its read-only subtasks), under Settings → Organization → Variables
  * (docs/orchestration.md). Every member reads the value; only an administrator has the switch. A failed read is an
  * error line, never "on" or "off".
  */
@@ -99,13 +99,13 @@ export function DelegationSection({ session }: { session: Session | null }) {
                                 disabled={busy}
                                 onChange={() => void change(!enabled)}
                             />
-                            Repository-free tasks may start and steer other tasks
+                            Tasks may start and steer other tasks
                         </label>
                     ) : (
                         <p>
                             {enabled
-                                ? 'Repository-free tasks may start and steer other tasks.'
-                                : 'Repository-free tasks may not start or steer other tasks.'}
+                                ? 'Tasks may start and steer other tasks.'
+                                : 'Tasks may not start or steer other tasks.'}
                         </p>
                     )}
                     <p className="muted">{SUBTASKS_NOTE}</p>

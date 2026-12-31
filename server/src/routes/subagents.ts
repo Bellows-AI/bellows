@@ -4,6 +4,7 @@ import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import { callerOf, orgOf } from '../auth/plugin.js';
 import { guard } from '../error-handler.js';
 import type { OrgRegistry, OrgRuntime } from '../orgs.js';
+import { sameRepo } from '../identifiers.js';
 import { findSubagent } from '../subagents.js';
 import { bad, checkReposVisible } from './helpers.js';
 import { validateRepoField } from './jobs/job-field-validation.js';
@@ -35,7 +36,7 @@ async function ownTarget(
         }
     );
     if (!own.ok) return null;
-    if (asked.repo !== null && asked.repo !== own.value.repo) {
+    if (asked.repo !== null && !sameRepo(asked.repo, own.value.repo)) {
         const message = 'A task lists the subagents of its own repository only';
         bad(reply, ERROR_CODES.FORBIDDEN, message, HTTP_FORBIDDEN);
         return null;

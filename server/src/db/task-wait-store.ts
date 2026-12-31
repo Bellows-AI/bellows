@@ -4,7 +4,7 @@ import { lockThreadInTx } from './connection-bindings.js';
 import { holdCallerClaim, type TaskClaim } from './jobs/caller-claim.js';
 
 /**
- * Durable waits (210, docs/orchestration.md): the registration of a wait by a running coordinator, and the reads and
+ * Durable waits (210, docs/orchestration.md): the registration of a wait by a running task, and the reads and
  * writes the pass that resolves it shares. Only a `request_result` row is an answer; no row, a failed read and a malformed
  * row are all "not yet". Every change of a wait has `where state = 'pending'`.
  */
@@ -232,16 +232,7 @@ export async function cancelWaitsInTx(
     return cancelled.length;
 }
 
-/** Whether a thread has a pending wait: it is waiting, not finished. */
-export async function hasPendingWait(tx: TransactionSql, orgId: string, rootId: string): Promise<boolean> {
-    const [row] = await tx<{ waiting: boolean }[]>`
-        select exists (
-            select 1 from task_wait where org_id = ${orgId} and parent_root_job_id = ${rootId} and state = 'pending'
-        ) as waiting
-    `;
-    if (typeof row?.waiting !== 'boolean') throw new Error('the pending wait read returned no answer');
-    return row.waiting;
-}
+export { hasPendingWait } from './jobs/caller-claim.js';
 
 /**
  * True for a request (the column or expression `request`) one of whose waits was cancelled as `stopped`: the task was

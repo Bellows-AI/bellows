@@ -111,7 +111,7 @@ export interface OrgRuntime {
     orgExport?: OrgExport | undefined;
     /** The org's retention window and any pending lower one (`GET /api/org/retention`). */
     retention?: (() => Promise<RetentionView>) | undefined;
-    /** Whether repository-free tasks may start other tasks (`GET`/`PUT /api/org/delegation`). */
+    /** Whether tasks may start other tasks (`GET`/`PUT /api/org/delegation`). */
     delegation?: OrgDelegation | undefined;
     /** The managed connector connections (054) a task may select; present with the other stores. */
     connections?: ConnectionStore | undefined;

@@ -6,7 +6,7 @@ import type { OrgRegistry } from '../orgs.js';
 import { bad } from './helpers.js';
 
 /**
- * `GET /api/org/delegation`: whether repository-free tasks of the caller's organization may start other tasks (any
+ * `GET /api/org/delegation`: whether tasks of the caller's organization may start other tasks (any
  * member reads it); `PUT` sets it (class `none`, role `admin`, like the other writes under `/api/org`: an administrator's session, personal token or full-access API token reaches it, a scoped grant or a task token does not: `route-class.ts`). A failed read is a 503,
  * never a value.
  */

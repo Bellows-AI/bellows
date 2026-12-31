@@ -127,13 +127,13 @@ export async function resolveLeasedRoute<K extends keyof JobStore = keyof JobSto
     return leaseToken === null ? null : { ...route, fields, leaseToken };
 }
 
-/** Whether a repository-free task caller was admitted while delegation was off: a person and a repository task never are. */
+/** Whether a task caller was admitted while delegation was off: a person never is. */
 export const delegationOffFor = (request: FastifyRequest): boolean => {
     const task = callerOf(request)?.task;
-    return task !== undefined && task.kind === 'coordinator' && !task.delegation;
+    return task !== undefined && !task.delegation;
 };
 
-/** The 403 every call that starts or steers a task answers a coordinator with while delegation is off; true once sent. */
+/** The 403 every call that starts or steers a task answers a task with while delegation is off; true once sent. */
 export async function refuseDelegationOff(request: FastifyRequest, reply: FastifyReply): Promise<boolean> {
     if (!delegationOffFor(request)) return false;
     await bad(reply, ERROR_CODES.DELEGATION_DISABLED, DELEGATION_OFF, HTTP_FORBIDDEN);
@@ -145,7 +145,7 @@ export async function refuseDelegationOff(request: FastifyRequest, reply: Fastif
  * sent. `read` reaches its own thread and its subtree; `steer` (follow-up, stop, retry, answer) its subtree alone, and answers
  * the same for every other task, so a refusal tells nothing of the task's state. A person (no `task` on the caller) is never judged and costs no query. A task of another organization or none
  * is a 404, one outside the caller's thread and subtree a 403, and a lookup that fails is the `guard`'s retryable 503 —
- * never a refusal, never a 404. `delegation` (follow-up, retry and answer): a coordinator admitted while delegation is off is
+ * never a refusal, never a 404. `delegation` (follow-up, retry and answer): a task admitted while delegation is off is
  * refused for a task below it and allowed for a subtask below it, judged after the check on the caller's tree so a
  * stranger's task is refused as before and nothing is told of it.
  */

@@ -59,7 +59,7 @@ import type { UserExecutorStore } from '../src/db/user-executor-store.js';
 import { memoryAuthStore } from './helpers-auth-store-credentials.js';
 import { bridgedRequestClass } from '../src/bridge-binding.js';
 import type { Caller } from '../src/auth/store.js';
-import { SUBTASK_CALLER_MESSAGE, TASK_CREATE_MESSAGE } from '../src/routes/jobs/job-handlers-subtask.js';
+import { SUBTASK_CALLER_MESSAGE, ownRepositoryMessage } from '../src/routes/jobs/job-handlers-subtask.js';
 import { SUBAGENT_CALLER_MESSAGE } from '../src/routes/jobs/job-subagent.js';
 import { makeClaim } from './helpers-claim.js';
 import { githubAuth, testConfig, TEST_DRIVER_CREDENTIAL, testDriverCredentials } from './helpers-config.js';
@@ -1619,30 +1619,72 @@ describe('POST /api/jobs/claim', () => {
         expect(claimed).toEqual([]);
     });
 
-    it('refuses a create by a task that has a repository, and answers a subtask create only for a running task', async () => {
-        const caller = (kind: 'coordinator' | 'task'): Caller => ({
+    it('lets a task with a repository start a task in its own repository only, and a subtask in the same way', async () => {
+        const caller = (kind: 'coordinator' | 'task', delegation = true): Caller => ({
             ...memoryAuthStore().seedMember('org-a', 'octocat', 'member'),
             scopes: ['factory:read', 'factory:write'],
-            task: { jobId: ID, rootJobId: ID, claimSeq: 1, kind, delegation: true },
+            task: { jobId: ID, rootJobId: ID, claimSeq: 1, kind, delegation },
         });
         const config = testConfig({ auth: githubAuth() });
+        const created: { repo: string | null }[] = [];
+        const subtasks: { repo: string | null }[] = [];
+        let own: { repo: string | null } | null | Error = { repo: 'acme/web' };
+        const jobs = stubStore({});
+        jobs.subtaskDefaultsOf = async () => {
+            if (own instanceof Error) throw own;
+            return own && { ...own, executor: null, executorScope: null, agentModel: null, baseBranch: null };
+        };
+        jobs.create = (async (_command: string, _by: string | null, target: { repo: string | null }) => {
+            created.push(target);
+            return { id: OTHER_ID, status: 'queued' };
+        }) as never;
+        jobs.createSubtask = (async (_command: string, _by: string | null, target: { repo: string | null }) => {
+            subtasks.push(target);
+            return { id: OTHER_ID, status: 'queued' };
+        }) as never;
         const instance = track(
             await buildJobsApp({
                 config,
                 auth: memoryAuthStore(),
-                orgs: staticRegistry({ config, jobs: stubStore({}) }),
+                orgs: staticRegistry({ config, jobs, repos: staticRepoSource([TRACKED]) }),
             })
         );
-        const as = (who: Caller, url: string) =>
+        const as = (who: Caller, url: string, payload: object = {}) =>
             instance.inject({
                 Request: bridgedRequestClass(who as never),
                 method: 'POST',
                 url,
-                payload: { command: 'do it' },
+                payload: { command: 'do it', ...payload },
             });
-        const refused = await as(caller('task'), '/api/jobs');
-        expect(refused.statusCode).toBe(403);
-        expect(refused.json()).toMatchObject({ code: 'FORBIDDEN', error: TASK_CREATE_MESSAGE });
+        const message = ownRepositoryMessage('acme/web');
+        // Its own repository: the root's spelling reaches the store, whatever case the caller used.
+        expect((await as(caller('task'), '/api/jobs', { repo: 'acme/web' })).statusCode).toBe(201);
+        expect((await as(caller('task'), '/api/jobs', { repo: 'ACME/Web' })).statusCode).toBe(201);
+        expect(created.map((t) => t.repo)).toEqual(['acme/web', 'acme/web']);
+        // Another repository or none: refused with what is allowed, and nothing is created.
+        for (const payload of [{ repo: 'acme/other' }, {}, { repo: null }]) {
+            const refused = await as(caller('task'), '/api/jobs', payload);
+            expect(refused.statusCode).toBe(403);
+            expect(refused.json()).toMatchObject({ code: 'FORBIDDEN', error: message });
+        }
+        expect(created).toHaveLength(2);
+        // An unconfirmed read of its repository starts nothing.
+        for (own of [Object.assign(new Error('down'), { code: 'ECONNREFUSED' }), null, { repo: null }]) {
+            expect((await as(caller('task'), '/api/jobs', { repo: 'acme/web' })).statusCode).toBe(503);
+        }
+        expect(created).toHaveLength(2);
+        own = { repo: 'acme/web' };
+        // Delegation off covers a repository task; a subtask is not turned off by it.
+        const off = await as(caller('task', false), '/api/jobs', { repo: 'acme/web' });
+        expect(off.statusCode).toBe(403);
+        expect(off.json()).toMatchObject({ code: 'DELEGATION_DISABLED' });
+        expect((await as(caller('task', false), '/api/jobs/subtasks')).statusCode).toBe(201);
+        // A subtask: the other case passes and is stored as the root spells it; another repository is refused alike.
+        expect((await as(caller('task'), '/api/jobs/subtasks', { repo: 'ACME/web' })).statusCode).toBe(201);
+        expect(subtasks.map((t) => t.repo)).toEqual(['acme/web', 'acme/web']);
+        const other = await as(caller('task'), '/api/jobs/subtasks', { repo: 'acme/other' });
+        expect(other.statusCode).toBe(403);
+        expect(other.json()).toMatchObject({ error: message });
         // A person has no volume for a subtask to read.
         const person = await as({ ...caller('task'), task: undefined }, '/api/jobs/subtasks');
         expect(person.statusCode).toBe(403);
@@ -1677,11 +1719,11 @@ describe('POST /api/jobs/claim', () => {
         const person = await as({ ...coordinator, task: undefined }, { requestIds: [ID] });
         expect(person.statusCode).toBe(403);
         expect(asked).toEqual([]);
-        // A repository task waits with wait_task within its run: the route refuses it, whatever it names.
+        // A task with a repository registers a wait as a coordinator does.
         const repositoryTask = { ...coordinator, task: { ...coordinator.task!, kind: 'task' as const } };
-        const refusedTask = await as(repositoryTask, { requestIds: [ID] });
-        expect(refusedTask.statusCode).toBe(403);
-        expect(asked).toEqual([]);
+        expect((await as(repositoryTask, { requestIds: [ID] })).statusCode).toBe(201);
+        expect(asked).toHaveLength(1);
+        asked.length = 0;
         expect((await as(coordinator, { requestIds: [] })).statusCode).toBe(400);
         expect((await as(coordinator, { requestIds: [ID, ID] })).statusCode).toBe(400);
         expect((await as(coordinator, { requestIds: [ID], timeoutSeconds: 5 })).statusCode).toBe(400);
@@ -1739,6 +1781,13 @@ describe('POST /api/jobs/claim', () => {
             return { id: 'subtask-id' };
         };
         jobs.recordedCreateOf = async () => read.recorded ?? null;
+        jobs.subtaskDefaultsOf = async () => ({
+            repo: 'acme/web',
+            executor: null,
+            executorScope: null,
+            agentModel: null,
+            baseBranch: null,
+        });
         jobs.create = async (command, _by, target) => {
             made.push({ command, target });
             return { id: 'task-id' };
@@ -1846,6 +1895,19 @@ describe('POST /api/jobs/claim', () => {
         expect(made[0]!.command.startsWith('fix it\n')).toBe(true);
         expect(made[0]!.command.endsWith('\nLook for bugs.')).toBe(true);
         expect(made[0]!.target).toMatchObject({ subagent: { name: 'reviewer', revision: 'c1' } });
+    });
+
+    it('lets a task with a repository create one as a subagent of its own repository, and reads no other', async () => {
+        const { ask, made, reads, caller } = await subagentBoard();
+        const own: Caller = { ...caller, task: { ...caller.task!, kind: 'task' } };
+        const named = { command: 'fix it', repo: 'acme/web', subagent: 'reviewer' };
+        const refused = await ask({ ...named, repo: 'acme/other' }, '/api/jobs', own);
+        expect(refused.statusCode, refused.body).toBe(403);
+        expect([reads, made]).toEqual([[], []]);
+        const created = await ask(named, '/api/jobs', own);
+        expect(created.statusCode, created.body).toBe(201);
+        expect(reads).toEqual([['acme/web', null]]);
+        expect(made[0]!.target).toMatchObject({ subagent: { name: 'reviewer' } });
     });
 
     it('creates no task as a subagent for a person, without a repository, beside a workflow or by an unknown name', async () => {

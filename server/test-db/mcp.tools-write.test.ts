@@ -1904,7 +1904,7 @@ describe.skipIf(!enabled)('published artifact versions — database', () => {
     });
 });
 
-describe.skipIf(!enabled)('a task that has a repository starts subtasks (204)', () => {
+describe.skipIf(!enabled)('a task that has a repository starts tasks and subtasks (204)', () => {
     const TOKEN = 'gwt_TASK';
     const AWAITER = 'gwt_AWAIT';
     const DRIVER = { readOnlyRuns: true, subtasks: true } as const;
@@ -1926,7 +1926,17 @@ describe.skipIf(!enabled)('a task that has a repository starts subtasks (204)', 
             scopes: ['factory:read', 'factory:write'],
             task: { ...task, kind: 'coordinator' as const },
         });
-        return { url, id, run };
+        /** Holds `token` as the running task `jobId`, a task of its own with a repository. */
+        const adopt = async (token: string, jobId: string) => {
+            const claim = await claimed(jobId);
+            callers.set(token, {
+                ...alice,
+                scopes: ['factory:read', 'factory:write'],
+                task: { jobId, rootJobId: jobId, claimSeq: claim.claimSeq, kind: 'task', delegation },
+            });
+            return claim;
+        };
+        return { url, id, run, adopt };
     }
     const subtasksOf = (id: string) =>
         sql<{ id: string; repo: string | null; source: string | null; asker: string | null }[]>`
@@ -1947,6 +1957,20 @@ describe.skipIf(!enabled)('a task that has a repository starts subtasks (204)', 
     it('a coordinator reads the prompt and model of a subagent in a repository it names', async () => {
         const { url } = await repositoryTask();
         const read = await call(url, AWAITER, 'list_subagents', { repo: REPO, name: 'reviewer' });
+        expect(read.data.subagents).toEqual([{ ...REVIEWER, source: 'repo', revision: 'c1' }]);
+        expect(subagentReads).toEqual([{ repo: REPO, branch: null }]);
+    });
+
+    it('a task names its own repository in any case, and the catalog is read as the root spells it', async () => {
+        const { url } = await repositoryTask();
+        const read = await call(url, TOKEN, 'list_subagents', { repo: 'ACME/Web', name: 'reviewer' });
+        expect(read.isError, JSON.stringify(read.data)).toBeFalsy();
+        expect(subagentReads).toEqual([{ repo: REPO, branch: null }]);
+    });
+
+    it('a task reads the prompt and model of a subagent of its own repository by name', async () => {
+        const { url } = await repositoryTask();
+        const read = await call(url, TOKEN, 'list_subagents', { repo: REPO, name: 'reviewer' });
         expect(read.data.subagents).toEqual([{ ...REVIEWER, source: 'repo', revision: 'c1' }]);
         expect(subagentReads).toEqual([{ repo: REPO, branch: null }]);
     });
@@ -2062,10 +2086,154 @@ describe.skipIf(!enabled)('a task that has a repository starts subtasks (204)', 
             const stopped = await call(url, TOKEN, 'stop_task', { jobId: followed.data.id, confirm: true });
             expect(stopped.isError, JSON.stringify(stopped.data)).toBeFalsy();
             expect(await subtasksOf(id)).toHaveLength(1);
-            // A repository task is offered no create_task, with delegation on or off (the route refuses one too: routes.jobs).
-            await expect(call(url, TOKEN, 'create_task', { command: 'x' })).rejects.toThrow(/create_task/);
+            // The setting covers a task that starts tasks, never its subtasks.
+            const made = await call(url, TOKEN, 'create_task', { command: 'x', repo: REPO });
+            if (delegation) expect(made.isError, JSON.stringify(made.data)).toBeFalsy();
+            else expect(made.data).toMatchObject({ outcome: 'refused', code: 'DELEGATION_DISABLED', status: 403 });
         }
     );
+
+    it('starts a task in its own repository, waits, reads, follows up, retries and stops it', async () => {
+        const { url, id } = await repositoryTask();
+        const started = await call(url, TOKEN, 'create_task', { command: 'split this', repo: REPO });
+        expect(started.isError, JSON.stringify(started.data)).toBeFalsy();
+        const child = started.data.id as string;
+        const [row] = await sql`
+            select repo, orchestrator_root_job_id as parent, source_root_job_id as source from job where id = ${child}`;
+        expect(row).toEqual({ repo: REPO, parent: id, source: null });
+        await claimed(child);
+        await settle(child, 'succeeded');
+
+        const waited = await call(url, TOKEN, 'wait_task', { taskIds: [child], budgetSeconds: 5 });
+        expect(waited.data).toMatchObject({ result: 'done', tasks: [{ result: 'succeeded' }] });
+        expect((await call(url, TOKEN, 'get_task_result', { taskId: child })).isError).toBeFalsy();
+        const followed = await call(url, TOKEN, 'follow_up_task', { jobId: child, command: 'and the tests?' });
+        expect(followed.isError, JSON.stringify(followed.data)).toBeFalsy();
+        const stopped = await call(url, TOKEN, 'stop_task', { jobId: followed.data.id, confirm: true });
+        expect(stopped.isError, JSON.stringify(stopped.data)).toBeFalsy();
+
+        const broken = (await call(url, TOKEN, 'create_task', { command: 'fails', repo: REPO })).data.id as string;
+        await claimed(broken);
+        await settle(broken, 'failed');
+        const retried = await call(url, TOKEN, 'retry_task', { jobId: broken });
+        expect(retried.isError, JSON.stringify(retried.data)).toBeFalsy();
+        // It also waits for a request of its own, as a coordinator does.
+        const pending = (await call(url, TOKEN, 'create_task', { command: 'later', repo: REPO })).data.id as string;
+        const waiting = await call(url, TOKEN, 'await_children', { requestIds: [pending] });
+        expect(waiting.data).toMatchObject({ result: 'waiting' });
+    });
+
+    it('refuses another repository, or none, with the way out and never as not found', async () => {
+        const { url, id } = await repositoryTask();
+        const before = await countJobs();
+        for (const args of [{ repo: 'acme/other' }, {}]) {
+            const refused = await call(url, TOKEN, 'create_task', { command: 'elsewhere', ...args });
+            expect(refused.data).toMatchObject({ outcome: 'refused', code: 'FORBIDDEN', status: 403 });
+            expect(refused.data.message).toContain(`pass repo "${REPO}"`);
+            expect(refused.data.message).toContain('task without a repository');
+        }
+        expect(await countJobs()).toBe(before);
+        expect(await subtasksOf(id)).toEqual([]);
+    });
+
+    it('a task it started reaches neither its sibling nor the task above', async () => {
+        const { url, id, adopt } = await repositoryTask();
+        const [a, b] = [
+            (await call(url, TOKEN, 'create_task', { command: 'a', repo: REPO })).data.id as string,
+            (await call(url, TOKEN, 'create_task', { command: 'b', repo: REPO })).data.id as string,
+        ];
+        await adopt('gwt_CHILD', a);
+        for (const target of [b, id]) {
+            for (const [tool, args] of [
+                ['get_task', { taskId: target }],
+                ['follow_up_task', { jobId: target, command: 'x' }],
+                ['stop_task', { jobId: target, confirm: true }],
+            ] as const) {
+                const refused = await call(url, 'gwt_CHILD', tool, args);
+                expect(refused.data, `${tool} of ${target}`).toMatchObject({ outcome: 'refused', code: 'FORBIDDEN' });
+            }
+        }
+    });
+
+    it('at the default depth the third level is refused with the way out, and a subtask still starts', async () => {
+        const { url, adopt } = await repositoryTask();
+        const one = (await call(url, TOKEN, 'create_task', { command: 'one', repo: REPO })).data.id as string;
+        await adopt('gwt_ONE', one);
+        const two = (await call(url, 'gwt_ONE', 'create_task', { command: 'two', repo: REPO })).data.id as string;
+        await adopt('gwt_TWO', two);
+        const three = await call(url, 'gwt_TWO', 'create_task', { command: 'three', repo: REPO });
+        expect(three.data).toMatchObject({ outcome: 'refused', code: 'ORCHESTRATION_DEPTH', status: 409 });
+        expect(three.data.message).toContain('start_subtask');
+        const subtask = await call(url, 'gwt_TWO', 'start_subtask', { command: 'look' });
+        expect(subtask.isError, JSON.stringify(subtask.data)).toBeFalsy();
+    });
+
+    it('with delegation off, a task it started is neither followed up nor retried, and is still stopped', async () => {
+        const { url, id } = await repositoryTask(false);
+        const user = (await sql<{ created_by: string }[]>`select created_by from job where id = ${id}`)[0]!.created_by;
+        const child = async (state: 'queued' | 'succeeded' | 'failed') => {
+            const made = await jobs.create(`child ${randomUUID()}`, user, {
+                repo: REPO,
+                executor: null,
+                orchestratorRootJobId: id,
+            });
+            if (state !== 'queued') {
+                await claimed(made.id);
+                await settle(made.id, state);
+            }
+            return made.id;
+        };
+        const done = await child('succeeded');
+        const broken = await child('failed');
+        const queued = await child('queued');
+        const REFUSED = { outcome: 'refused', code: 'DELEGATION_DISABLED', status: 403 };
+        expect((await call(url, TOKEN, 'follow_up_task', { jobId: done, command: 'more' })).data).toMatchObject(
+            REFUSED
+        );
+        expect((await call(url, TOKEN, 'retry_task', { jobId: broken })).data).toMatchObject(REFUSED);
+        expect((await call(url, TOKEN, 'stop_task', { jobId: queued, confirm: true })).isError).toBeFalsy();
+    });
+
+    it('with delegation off, a task does not answer a question of a full task below it, and does one of a subtask', async () => {
+        const { url, id } = await repositoryTask(false);
+        const user = (await sql<{ created_by: string }[]>`select created_by from job where id = ${id}`)[0]!.created_by;
+        const made = await jobs.create('child', user, { repo: REPO, executor: null, orchestratorRootJobId: id });
+        const child = made.id;
+        const run = await claimed(child);
+        await jobs.askQuestion(child, run.leaseToken, {
+            questionId: 'toolu_off1',
+            questions: [{ question: 'Which db?', header: 'Pick', multiSelect: false, options: [{ label: 'pg' }] }],
+        });
+        const refused = await call(url, TOKEN, 'answer_question', {
+            jobId: child,
+            questionId: 'toolu_off1',
+            answers: ['pg'],
+        });
+        expect(refused.data).toMatchObject({ outcome: 'refused', code: 'DELEGATION_DISABLED', status: 403 });
+        const [row] = await sql`select state from job_question where job_id = ${child}`;
+        expect(row).toEqual({ state: 'pending' });
+        const { subtask, claim } = await askingSubtask(url);
+        const answered = await call(url, TOKEN, 'answer_question', {
+            jobId: subtask,
+            questionId: 'toolu_s1',
+            answers: ['pg'],
+        });
+        expect(answered.isError, JSON.stringify(answered.data)).toBeFalsy();
+        expect(claim.id).toBe(subtask);
+    });
+
+    it('a lost claim or a stop writes nothing, for create_task and await_children', async () => {
+        const { url, id } = await repositoryTask();
+        const child = (await call(url, TOKEN, 'create_task', { command: 'first', repo: REPO })).data.id as string;
+        await jobs.stop(id, null);
+        const before = await countJobs();
+        const created = await call(url, TOKEN, 'create_task', { command: 'late', repo: REPO });
+        expect(created.data).toMatchObject({ outcome: 'refused', code: 'FORBIDDEN', status: 403 });
+        const awaited = await call(url, TOKEN, 'await_children', { requestIds: [child] });
+        expect(awaited.data).toMatchObject({ outcome: 'refused', code: 'FORBIDDEN', status: 403 });
+        expect(await countJobs()).toBe(before);
+        expect(await sql`select 1 from task_wait where org_id = ${ORG}`).toHaveLength(0);
+    });
 
     /** The repository task's subtask, claimed and holding one question. */
     async function askingSubtask(url: URL) {
@@ -2196,7 +2364,7 @@ describe.skipIf(!enabled)('a task that has a repository starts subtasks (204)', 
 
         it('is not waited for with await_children: it ends with this run, wait_task is for it', async () => {
             const { url, subtask } = await startedWithResult();
-            const refused = await call(url, AWAITER, 'await_children', { requestIds: [subtask] });
+            const refused = await call(url, TOKEN, 'await_children', { requestIds: [subtask] });
             expect(refused.data).toMatchObject({ outcome: 'refused', code: 'WAIT_REQUEST_SUBTASK', status: 409 });
             expect(refused.data.message).toMatch(/wait_task/);
             expect(await sql`select 1 from task_wait where org_id = ${ORG}`).toHaveLength(0);
