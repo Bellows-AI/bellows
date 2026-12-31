@@ -4021,6 +4021,7 @@ describe('GET /api/jobs', () => {
         actingFor: null,
         agent: null,
         orchestratorRootJobId: null,
+        subagent: null,
     };
 
     const author = {
@@ -4258,6 +4259,7 @@ describe('GET /api/jobs/:id?waitFor=terminal — the settle long-poll (issue #32
         actingFor: null,
         agent: null,
         orchestratorRootJobId: null,
+        subagent: null,
     };
 
     const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -4496,6 +4498,7 @@ describe('GET /api/jobs/:id/activity — the run-activity read (issue #339)', ()
         actingFor: null,
         agent: null,
         orchestratorRootJobId: null,
+        subagent: null,
     };
 
     const jobOf = (id: string, rootJobId: string, over: Partial<Job> = {}): Job => ({

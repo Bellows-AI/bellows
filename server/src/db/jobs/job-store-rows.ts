@@ -11,6 +11,7 @@ import {
     WORKFLOW_MODE,
     type ExecutorScope,
     type JobMode,
+    type JobSubagent,
     type TaskTitleOrigin,
     type UserRef,
 } from '@factory-ai/core/contract';
@@ -318,6 +319,7 @@ export function toJob(orgId: string, row: JobRow): Job {
         actingFor: null,
         agent: null,
         orchestratorRootJobId: null,
+        subagent: null,
     };
 }
 
