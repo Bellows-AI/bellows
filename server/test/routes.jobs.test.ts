@@ -725,6 +725,19 @@ function stubStore(
                 page: { items: [], nextCursor: null },
             };
         },
+        async listTaskTrees() {
+            boom();
+            return {
+                navigation: {
+                    counts: { running: 0, review: 0, past: 0, archived: 0 },
+                    running: [],
+                    review: [],
+                    open: null,
+                },
+                asking: { total: 0, items: [] },
+                page: { items: [], nextCursor: null },
+            };
+        },
         async closeMergedPr() {
             boom();
             return { outcome: 'applied', closedRoots: 0 };

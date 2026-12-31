@@ -37,6 +37,7 @@ import {
     taskStateWhere,
 } from './job-store-task-set.js';
 import { subtreeRelation, treeBudgetOf, type TaskRelation } from './job-store-orchestration.js';
+import { listTaskTreesOf, type TaskTreeFilters, type TaskTreeListResponse } from './job-store-task-trees.js';
 import { treeOf, type TaskTree } from './job-store-tree.js';
 import type { ExecutorScope, TaskTitleOrigin, UserRef } from '@factory-ai/core/contract';
 import type { JobStatus } from './job-store-job-types.js';
@@ -169,6 +170,8 @@ export interface JobReadStore {
      * the handed filters throws rather than answering a page of a different question.
      */
     listTasks(filters: TaskListFilters): Promise<TaskListResponse>;
+    /** The same list as trees: the tasks below a task inside its row (`GET /api/tasks?view=tree`). */
+    listTaskTrees(filters: TaskTreeFilters): Promise<TaskTreeListResponse>;
 }
 
 export async function threadOf(ctx: JobStoreContext, id: string): Promise<Job[] | null> {
@@ -715,7 +718,7 @@ export async function listTasksOf(ctx: JobStoreContext, filters: TaskListFilters
             page: TaskRow[] | null;
         }[]
     >`
-        with ${taskSetFragment(sql, orgId, filters.within)}
+        with ${taskSetFragment(sql, orgId, filters.within, undefined)}
         select
             (
                 select json_build_object(
@@ -938,6 +941,10 @@ export function readMethods(ctx: JobStoreContext): Omit<JobReadStore, 'taskJobId
 
         async listTasks(filters) {
             return listTasksOf(ctx, filters);
+        },
+
+        async listTaskTrees(filters) {
+            return listTaskTreesOf(ctx, filters);
         },
     };
 }

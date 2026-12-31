@@ -10,8 +10,13 @@ import { threadWaitsFragment } from './job-store-thread-state.js';
 import type { TaskCursor } from '../task-summary.js';
 import type { TaskListFilters } from './job-store-reads.js';
 
-/** The CTEs `head` and `task`, to follow a `with` (or `with recursive`); `within` limits the set to a task caller's thread and subtree. */
-export function taskSetFragment(sql: Sql, orgId: string, within: string | undefined): Fragment {
+/** The CTEs `head` and `task`, to follow a `with` (or `with recursive`); `within` limits the set to a task caller's thread and subtree, `onlyIn` (a select of root ids) to those threads. */
+export function taskSetFragment(
+    sql: Sql,
+    orgId: string,
+    within: string | undefined,
+    onlyIn: Fragment | undefined
+): Fragment {
     return sql`
         head as (
             select distinct on (root_job_id)
@@ -29,6 +34,7 @@ export function taskSetFragment(sql: Sql, orgId: string, within: string | undefi
                       : sql`and (root_job_id = ${within}
                                  or root_job_id in (${subtreeRoots(sql, orgId, within)}))`
 }
+              ${onlyIn === undefined ? sql`` : sql`and root_job_id in (${onlyIn})`}
             order by root_job_id, created_at desc, id desc
         ),
         task as (
