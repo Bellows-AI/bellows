@@ -17,7 +17,8 @@ page shows, and nothing ships until Playwright has verified the fix in a real br
   which range or control, what renders now, what should render instead. If the symptom cannot be
   made checkable ("looks off"), ask and stop.
 - Read AGENTS.md and the `docs/` file for the area before editing: `docs/design-system.md` for
-  anything under `web/src` (tokens and primitives — `web/test/styles.test.ts` enforces both),
+  anything under `web/src` (tokens and primitives — `web/test/styles.test.ts` enforces both) with the
+  `antislop` skill (`.claude/skills/antislop/SKILL.md`), whose checks the fix must pass,
   `docs/date-range.md` for the range selector and charts, `docs/api.md` if a payload shape is
   involved.
 - A UI symptom is not a UI root cause. Expect the fault to land in `web/src`, in `core` aggregation

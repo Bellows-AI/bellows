@@ -50,6 +50,7 @@ are written next to them and open with
 
 A UI change passes only when each holds; the matrix is `e2e/state-matrix.spec.ts` and `e2e/org-states.spec.ts` (DOM assertions, no screenshots).
 
+- The ten checks of the `antislop` skill (`.claude/skills/antislop/SKILL.md`) hold on the screenshots, or the PR says why not.
 - Surface tier is deliberate: flat (`panel-flat`), soft (resting `panel`) or raised (dialogs, popovers, composer).
 - One primary call to action per view; the rest are `tertiary` or `icon-button`.
 - Mono (`.mono`) only for identifiers: SHAs, ids, tokens, branch names.
