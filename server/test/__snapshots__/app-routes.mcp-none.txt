@@ -322,6 +322,12 @@
 │       /builtin/:name (HEAD)
 │       • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()"]
 │       • (onSend) ["anonymous()","fastifyCookieOnSendHandler()","headRouteOnSendHandler()"]
+├── /api/subagents (GET)
+│   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()"]
+│   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
+│   /api/subagents (HEAD)
+│   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()"]
+│   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()","headRouteOnSendHandler()"]
 ├── /api/stats (GET)
 │   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()"]
 │   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]

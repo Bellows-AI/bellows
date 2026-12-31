@@ -65,6 +65,7 @@ export function staticRegistry(
         listBranches?: OrgRuntime['listBranches'];
         /** Present when the org's board reads repo skills through an installation. */
         repoSkills?: OrgRuntime['repoSkills'];
+        repoSubagents?: OrgRuntime['repoSubagents'];
         connections?: OrgRuntime['connections'];
         /** Present when the org's board lists provider connections. */
         providerConnections?: OrgRuntime['providerConnections'];
@@ -100,6 +101,7 @@ export function staticRegistry(
         branchHead: parts.branchHead,
         listBranches: parts.listBranches,
         repoSkills: parts.repoSkills,
+        repoSubagents: parts.repoSubagents,
         connections: parts.connections,
         providerConnections: parts.providerConnections,
         githubToken: parts.githubToken,

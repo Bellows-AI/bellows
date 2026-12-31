@@ -17,6 +17,8 @@ export interface SubtaskDefaults {
     executor: string | null;
     executorScope: ExecutorScope | null;
     agentModel: string | null;
+    /** The base branch of its thread; null is the repository's default. */
+    baseBranch: string | null;
 }
 
 export interface SubtaskTarget {
@@ -51,9 +53,10 @@ export function subtaskMethods(ctx: JobStoreContext): SubtaskStore {
                     executor: string | null;
                     executor_scope: string | null;
                     agent_model: string | null;
+                    base_branch: string | null;
                 }[]
             >`
-                select r.repo, j.executor, j.executor_scope, j.agent_model
+                select r.repo, j.executor, j.executor_scope, j.agent_model, r.base_branch
                 from job j join job r on r.org_id = j.org_id and r.id = j.root_job_id
                 where j.org_id = ${orgId} and j.id = ${runId}
             `;
@@ -63,6 +66,7 @@ export function subtaskMethods(ctx: JobStoreContext): SubtaskStore {
                 executor: row.executor,
                 executorScope: row.executor_scope as ExecutorScope | null,
                 agentModel: row.agent_model,
+                baseBranch: row.base_branch,
             };
         },
 
