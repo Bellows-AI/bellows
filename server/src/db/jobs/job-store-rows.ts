@@ -158,6 +158,7 @@ export interface TaskRow {
     waiting_since: Date | string | null;
     wait_terminal_reason: string | null;
     needs_answer: boolean;
+    waits_for_tasks: boolean;
     title: string | null;
     title_origin: TaskTitleOrigin | null;
     title_revision: number;
@@ -345,6 +346,7 @@ export function toTask(row: TaskRow): TaskSummary {
         waitingSince: stampOf(row.waiting_since),
         waitTerminalReason: row.wait_terminal_reason,
         needsAnswer: row.needs_answer,
+        waitsForTasks: row.waits_for_tasks,
         // Both are NOT NULL in the schema — created_at by the column, activity_at through
         // greatest() with created_at in it.
         createdAt: stampOf(row.created_at)!,
@@ -618,6 +620,6 @@ export function taskPreviewColumnsFragment(sql: Sql): Fragment {
     return sql`
         id, head_id, command, repo, executor, executor_scope, created_at, status, done_at, archived_at, cancel_requested_at,
         summary, runtime, activity_at, creator_id, creator_login, creator_name, creator_avatar_url,
-        wait_reason, waiting_since, wait_terminal_reason, needs_answer, title, title_origin, title_revision
+        wait_reason, waiting_since, wait_terminal_reason, needs_answer, waits_for_tasks, title, title_origin, title_revision
     `;
 }

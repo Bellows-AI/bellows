@@ -752,6 +752,7 @@ export async function listTasksOf(ctx: JobStoreContext, filters: TaskListFilters
                    -- here — the status/done rule alone decides, same as a thread that never waited.
                    ((${terminalFragment(sql, 'h.status')} or (wl.wait_reason is not null and wl.wait_terminal_reason is null))
                        and not ${threadWaitsFragment(sql, orgId, 'h.root_job_id')}) as terminal,
+                   ${threadWaitsFragment(sql, orgId, 'h.root_job_id')} as waits_for_tasks,
                    cu.id as creator_id, cu.github_login as creator_login,
                    cu.display_name as creator_name, cu.avatar_url as creator_avatar_url,
                    wl.wait_reason, wl.waiting_since, wl.wait_terminal_reason,
@@ -941,6 +942,8 @@ export interface TaskSummary {
     waitTerminalReason: string | null;
     /** True when any run of the thread has an `answerable` question (050): a member is wanted. */
     needsAnswer: boolean;
+    /** True while the thread has a pending wait for other tasks (210): it waits, whatever its last run's status says. */
+    waitsForTasks: boolean;
     /** The root's creation: when the conversation started. */
     createdAt: string;
     /** The head run's newest of created/started/finished/done — the task's sort key. */

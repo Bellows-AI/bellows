@@ -54,6 +54,41 @@ describe('thread poll after a failed tick', () => {
     });
 });
 
+describe('an ended thread that waits for tasks', () => {
+    const WAIT = {
+        waitId: 'w1',
+        requestId: 'r1',
+        answered: 0,
+        expected: 1,
+        mode: 'all' as const,
+        deadlineAt: '2026-09-01T13:00:00.000Z',
+    };
+    const ended = publishedThread.map((job) => ({ ...job, status: 'succeeded' as const, doneAt: null }));
+    const withWait = ended.map((job, index) => (index === ended.length - 1 ? { ...job, waitingFor: [WAIT] } : job));
+
+    it('is read again, and its menu holds Mark done while Stop task is the primary', async () => {
+        let reads = 0;
+        stubFetch((call) => {
+            if (call.url === '/api/auth/me') return OPEN_BOARD_SESSION;
+            if (/\/api\/jobs\/[^/]+\/activity/.test(call.url)) return mockedActivityOf(publishedThread);
+            if (/\/api\/jobs\/[^/]+\/thread/.test(call.url)) {
+                reads += 1;
+                return { jobs: reads < 3 ? withWait : ended };
+            }
+        });
+        renderPageAt(`/tasks/${TASK}`);
+        const stop = await screen.findByRole('button', { name: 'Stop task' });
+        expect(stop).toBeTruthy();
+        await userEvent.click(screen.getByRole('button', { name: 'More task actions' }));
+        expect(await screen.findByRole('menuitem', { name: 'Mark done' })).toBeTruthy();
+        await userEvent.keyboard('{Escape}');
+        // The wait ends on the board: a later read, started by the page's own timer, brings Mark done forward.
+        expect(await screen.findByRole('button', { name: 'Mark done' })).toBeTruthy();
+        expect(reads).toBeGreaterThanOrEqual(3);
+        expect(screen.queryByRole('button', { name: 'Stop task' })).toBeNull();
+    });
+});
+
 describe('route errorElement', () => {
     it('renders an alert and a reload action when a route throws while rendering', () => {
         const Boom = () => {

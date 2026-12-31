@@ -61,6 +61,7 @@ function TaskRow({ task, onNavigate }: { task: TaskSummary; onNavigate?: (() => 
         waitReason: task.waitReason,
         waitTerminalReason: task.waitTerminalReason,
         needsAnswer: task.needsAnswer,
+        waitsForTasks: task.waitsForTasks === true,
     });
     const name = taskTitleText(task);
     const live = task.status === 'running' && task.activity !== null && task.activity.trim() !== '';

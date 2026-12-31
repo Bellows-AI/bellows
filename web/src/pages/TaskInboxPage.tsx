@@ -441,6 +441,7 @@ function Row({ task }: { task: TaskSummary }) {
         waitReason: task.waitReason,
         waitTerminalReason: task.waitTerminalReason,
         needsAnswer: task.needsAnswer,
+        waitsForTasks: task.waitsForTasks === true,
     };
     const tone = taskTone(status);
     const summary = rowSummary(task);

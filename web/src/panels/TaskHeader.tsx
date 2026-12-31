@@ -2,7 +2,7 @@ import { Menu, MenuButton, MenuItem, MenuItems } from '@headlessui/react';
 import { Link } from 'react-router-dom';
 import { useDownwardAnchor } from '../anchor.js';
 import { AGENT_SOURCE_LABELS, agentSourceUrlOf } from '../api/agent-ops.js';
-import { isTerminal, type Job, type JobAgent } from '../api/useJobs.js';
+import { isTerminal, type Job, type JobAgent, waitsForTasks } from '../api/useJobs.js';
 import { PRODUCT_NAME } from '../brand.js';
 import { Icon } from '../components/Icon.js';
 import { PageHeader } from '../components/PageHeader.js';
@@ -29,10 +29,12 @@ export const focusFollowUp = (): void => document.getElementById(FOLLOW_UP_INPUT
 
 /**
  * A failure the member can answer with another pass — the run's own, or a failed gate — on a task
- * nobody has closed and no review wait holds (an open wait is the workflow's to settle).
+ * nobody has closed and no wait holds (an open wait is the workflow's, or the tasks', to settle).
  */
 export function needsAnotherPass(latest: Job): boolean {
-    if (!isTerminal(latest.status) || latest.doneAt !== null || isWaitingForReview(latest)) return false;
+    if (!isTerminal(latest.status) || latest.doneAt !== null || isWaitingForReview(latest) || waitsForTasks(latest)) {
+        return false;
+    }
     return latest.status === 'failed' || latest.status === 'dead' || gateCounts(latest.gates).failed > 0;
 }
 
@@ -47,7 +49,8 @@ export const notAuthorMessage = (latest: Job): string =>
  * text announces nothing, and a second live copy would announce every change twice.
  */
 export function ThreadStatus({ jobs, live = false }: { jobs: Job[]; live?: boolean }) {
-    const job = { ...jobs[jobs.length - 1]!, needsAnswer: threadNeedsAnswer(jobs) };
+    const latest = jobs[jobs.length - 1]!;
+    const job = { ...latest, needsAnswer: threadNeedsAnswer(jobs), waitsForTasks: waitsForTasks(latest) };
     // Always the word: the page has no list around it to explain a bare dot, and "· 30m" would follow nothing.
     const { label, tone } = withFailedChecks(
         { label: taskStatusLabel(job), tone: taskTone(job) },
@@ -82,7 +85,8 @@ export type PrimaryAction = 'stop' | 'stopping' | 'ask' | 'mark-done' | 'none';
 
 /**
  * The action matrix as data: a live run is stopped (or is stopping, once this click or the
- * board's own stamp says so); a closed task has no primary; a failure — the run's own, or a
+ * board's own stamp says so); a task that ended but waits for tasks is stopped too (Stop task: it ends the wait), unless
+ * it is closed; a closed task has no primary; a failure — the run's own, or a
  * failed gate — asks for another pass when the viewer may send one and no review wait holds the
  * task; every other terminal task is marked done.
  */
@@ -91,6 +95,7 @@ export function primaryAction(latest: Job, stoppingId: string | null, eligibilit
         return stoppingId === latest.id || latest.cancelRequestedAt !== null ? 'stopping' : 'stop';
     }
     if (latest.doneAt !== null) return 'none';
+    if (waitsForTasks(latest)) return stoppingId === latest.id ? 'stopping' : 'stop';
     return needsAnotherPass(latest) && eligibility === 'eligible' ? 'ask' : 'mark-done';
 }
 
@@ -122,7 +127,7 @@ function PrimaryControl({
         case 'stop':
             return (
                 <button type="button" className="chat-resume chat-stop" onClick={() => void onStop(latest.id)}>
-                    Stop run
+                    {isTerminal(latest.status) ? 'Stop task' : 'Stop run'}
                 </button>
             );
         case 'stopping':
@@ -151,7 +156,7 @@ function PrimaryControl({
 }
 
 /**
- * The **More task actions** overflow: Mark done while the primary is Ask for another pass, Rename
+ * The **More task actions** overflow: Mark done while the primary is Ask for another pass or Stop task, Rename
  * task for its author or an admin, and Archive task (Unarchive task once archived). Archive stops a
  * running task first, so the page asks before it; Unarchive undoes it and asks nothing. Never null: every
  * task can be archived or unarchived.
@@ -406,7 +411,7 @@ export function TaskControls({
                     onDone={onDone}
                 />
                 <MoreMenu
-                    markDone={primary === 'ask'}
+                    markDone={primary === 'ask' || (latestTask.doneAt === null && waitsForTasks(latestTask))}
                     marking={marking}
                     archived={archived}
                     onDone={() => void onDone(latestTask.id)}

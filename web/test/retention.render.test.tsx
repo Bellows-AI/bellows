@@ -6,6 +6,15 @@ import { RetentionText } from '../src/panels/RetentionSection.js';
 import { job } from './tasks-fixtures.js';
 
 /** The retention window as Settings → Organization shows it, and the day a finished task is deleted (docs/retention.md). */
+const WAIT = {
+    waitId: 'w1',
+    requestId: 'r1',
+    answered: 0,
+    expected: 1,
+    mode: 'all' as const,
+    deadlineAt: '2026-09-01T13:00:00.000Z',
+};
+
 describe('the retention window', () => {
     it('names the window, and a shorter one with the day it applies', () => {
         const html = renderToStaticMarkup(
@@ -36,5 +45,12 @@ describe('the deletion day of a task', () => {
     it('has none while a run is going, or under an unlimited window', () => {
         expect(threadSettledAt([job({ status: 'running', finishedAt: null })])).toBeNull();
         expect(deletionDay('2026-11-03T10:00:00.000Z', null)).toBeNull();
+    });
+
+    it('a waiting task names no deletion day', () => {
+        // Every run has ended, but the task waits for others: it does not expire, so no date may be shown.
+        const waiting = job({ status: 'succeeded', waitingFor: [WAIT] });
+        expect(threadSettledAt([waiting])).toBeNull();
+        expect(threadSettledAt([job({ status: 'succeeded', waitingFor: [] })])).not.toBeNull();
     });
 });

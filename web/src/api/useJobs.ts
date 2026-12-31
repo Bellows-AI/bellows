@@ -168,6 +168,16 @@ export interface JobQuestion {
     answeredAt: string | null;
 }
 
+/** One pending wait of a thread for other tasks (210), copied from the board's `JobWaitingFor`. */
+export interface JobWaitingFor {
+    waitId: string;
+    requestId: string;
+    answered: number;
+    expected: number;
+    mode: 'all' | 'any';
+    deadlineAt: string;
+}
+
 /** One attempt the infrastructure interrupted — copied from the server's `JobInterruption`. */
 export interface JobInterruption {
     at: string;
@@ -329,6 +339,8 @@ export interface Job {
     executionUser: AuthorRef | null;
     /** The thread owner this row was queued on behalf of: set when an admin acted on another member's task, else null. */
     actingFor: AuthorRef | null;
+    /** The pending waits of the thread for other tasks (210), oldest first; absent from an older board and from hand-built fixtures. */
+    waitingFor?: JobWaitingFor[];
     /** The thread root's agent; null on a task no agent started. Absent only on hand-built test fixtures. */
     agent?: JobAgent | null;
     /** The root of the task that started this thread (188); null on a task a person or an agent started. Absent only on hand-built test fixtures. */
@@ -359,6 +371,9 @@ export interface JobIntegrationRequirement {
     target: string | null;
     createdAt: string;
 }
+
+/** Whether the thread waits for other tasks (210): an absent list, as from an older board, is no wait. */
+export const waitsForTasks = (job: Pick<Job, 'waitingFor'>): boolean => (job.waitingFor ?? []).length > 0;
 
 /**
  * Pure, and exported, so the offline suite can pin what stops the polls without fake timers: a
@@ -398,8 +413,8 @@ const threadPollDelay = (hidden: boolean) => (hidden ? HIDDEN_THREAD_POLL_MS : V
  * swap) heals by itself — the next good tick clears the error. What it must never do is go quiet
  * or give up: a transcript that silently stops growing reads as a finished run.
  *
- * The poll stops when EVERY member is terminal: a finished thread can still grow, but only by the
- * member's own follow-up, and `refresh` re-arms for exactly that.
+ * The poll stops when EVERY member is terminal and none waits for tasks: a finished thread can still grow, but only by
+ * the member's own follow-up, and `refresh` re-arms for exactly that; a wait ends by the board (a wake, a result, a stop).
  */
 export function useThread(id: string | null): { jobs: Job[] | null; error: string | null; refresh: () => void } {
     // Every id change is a different question: `usePoll` keys the answer to the URL, so the previous
@@ -407,7 +422,7 @@ export function useThread(id: string | null): { jobs: Job[] | null; error: strin
     const polled = usePoll<{ jobs: Job[] }>(id === null ? null : `/api/jobs/${id}/thread`, {
         refetchOnVisible: true,
         next: (outcome, hidden) =>
-            outcome.kind === 'ok' && outcome.value.jobs.every((task) => isTerminal(task.status))
+            outcome.kind === 'ok' && outcome.value.jobs.every((task) => isTerminal(task.status) && !waitsForTasks(task))
                 ? null
                 : threadPollDelay(hidden),
     });

@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import type { JobAgent } from '../src/api/useJobs.js';
 import { archiveDialogBody, archiveDialogTitle, archivePreviewSentence } from '../src/components/TaskArchiveDialog.js';
 import { taskTitleText } from '../src/task-title.js';
+import { needsAnotherPass, primaryAction } from '../src/panels/TaskHeader.js';
 import { job, question, renderHeader } from './tasks-fixtures.js';
 import { expectNoPlaceholder } from './fixtures.js';
 
@@ -211,6 +212,41 @@ describe('the task page header', () => {
         const LOOKBEHIND_CHARS = 300;
         const stop = html.slice(html.indexOf('Stopping…') - LOOKBEHIND_CHARS, html.indexOf('Stopping…'));
         expect(stop).toContain('disabled');
+    });
+});
+
+describe('a task that waits for tasks', () => {
+    const WAIT = {
+        waitId: 'w1',
+        requestId: 'r1',
+        answered: 0,
+        expected: 2,
+        mode: 'all' as const,
+        deadlineAt: '2026-09-01T13:00:00.000Z',
+    };
+    const waiting = () => job({ status: 'succeeded', waitingFor: [WAIT] });
+
+    it('offers Stop task as its primary, not Mark done, and says Waiting for tasks', () => {
+        const html = renderHeader({ jobs: [waiting()] });
+        expect(html).toContain('>Stop task<');
+        expect(html).toContain('chat-stop');
+        expect(html).toContain('Waiting for tasks');
+        expect(html).not.toContain('>Stop run<');
+        expect(html).not.toContain('>Mark done<');
+        expect(html).not.toContain('Ask for another pass');
+        expect(renderHeader({ jobs: [waiting()], stoppingId: waiting().id })).toContain('Stopping…');
+    });
+
+    it('needs no other pass, whatever its last run says', () => {
+        expect(needsAnotherPass({ ...job({ status: 'failed' }), waitingFor: [WAIT] })).toBe(false);
+        expect(primaryAction({ ...job({ status: 'failed' }), waitingFor: [WAIT] }, null, 'eligible')).toBe('stop');
+    });
+
+    // guards: pass before the change.
+    it('an ended task with no wait keeps its own primary', () => {
+        expect(primaryAction(job({ status: 'succeeded', waitingFor: [] }), null, 'eligible')).toBe('mark-done');
+        expect(primaryAction(job({ status: 'succeeded' }), null, 'eligible')).toBe('mark-done');
+        expect(primaryAction({ ...waiting(), doneAt: '2026-09-01T13:00:00.000Z' }, null, 'eligible')).toBe('none');
     });
 });
 

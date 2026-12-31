@@ -37,6 +37,7 @@ const summary = (n: number, status: TaskSummary['status']): TaskSummary => ({
     cancelRequestedAt: null,
     doneAt: null,
     archivedAt: null,
+    waitsForTasks: false,
     repo: null,
     executor: null,
     executorScope: 'user',

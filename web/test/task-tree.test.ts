@@ -46,6 +46,7 @@ const status = (over: Partial<TaskStatus>): TaskStatus => ({
     waitReason: over.waitReason ?? null,
     waitTerminalReason: over.waitTerminalReason ?? null,
     needsAnswer: over.needsAnswer ?? false,
+    ...(over.waitsForTasks === undefined ? {} : { waitsForTasks: over.waitsForTasks }),
 });
 
 const DONE_AT = '2026-09-01T13:00:00.000Z';
@@ -104,6 +105,32 @@ describe('taskStatusLabel', () => {
         expect(
             taskStatusLabel(status({ status: 'failed', waitReason: 'review', waitTerminalReason: 'cancelled' }))
         ).toBe('Failed · cancelled');
+    });
+});
+
+describe('a task that waits for tasks', () => {
+    it('says Waiting for tasks, as a review wait says Waiting for review', () => {
+        expect(taskStatusLabel(status({ status: 'succeeded', waitsForTasks: true }))).toBe('Waiting for tasks');
+        expect(taskStatusLabel(status({ status: 'succeeded', waitReason: 'review', waitsForTasks: true }))).toBe(
+            'Waiting for review'
+        );
+    });
+
+    it('a queued run of a waiting task is Queued', () => {
+        expect(taskStatusLabel(status({ status: 'queued', waitsForTasks: true }))).toBe('Queued');
+    });
+
+    it('done outranks the wait', () => {
+        expect(taskStatusLabel(status({ status: 'succeeded', waitsForTasks: true, doneAt: DONE_AT }))).toBe('Done');
+    });
+
+    it('a failed last run of a waiting task is not Failed', () => {
+        expect(taskStatusLabel(status({ status: 'failed', waitsForTasks: true }))).toBe('Waiting for tasks');
+        expect(taskStatusLabel(status({ status: 'dead', waitsForTasks: true }))).toBe('Waiting for tasks');
+    });
+
+    it('a task whose wait is absent reads as it did', () => {
+        expect(taskStatusLabel(status({ status: 'failed' }))).toBe('Failed');
     });
 });
 
@@ -171,6 +198,14 @@ describe('taskTone', () => {
         [{ status: 'running', needsAnswer: true }, 'answer'],
         [{ status: 'running', cancelRequestedAt: '2026-09-01T12:00:00.000Z', needsAnswer: true }, 'answer'],
         [{ status: 'running', needsAnswer: false }, 'running'],
+        // The wait for tasks (210): the last run's verdict is not the task's present tense.
+        [{ status: 'succeeded', waitsForTasks: true }, 'waiting'],
+        [{ status: 'failed', waitsForTasks: true }, 'waiting'],
+        [{ status: 'queued', waitsForTasks: true }, 'queued'],
+        [{ status: 'running', waitsForTasks: true }, 'running'],
+        [{ status: 'succeeded', waitsForTasks: true, doneAt: DONE_AT }, 'done'],
+        [{ status: 'succeeded', waitsForTasks: true, needsAnswer: true }, 'answer'],
+        [{ status: 'succeeded', waitsForTasks: false }, 'review'],
     ];
 
     it.each(cases)('answers the label precedence as a tone: %o → %s', (over, tone) => {
