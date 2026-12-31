@@ -713,6 +713,10 @@ function stubStore(
             boom();
             return { id: 'subtask-id' };
         },
+        async recordedCreateOf() {
+            boom();
+            return null;
+        },
         async list(filter) {
             boom();
             stub.listed.push(filter);
@@ -1725,7 +1729,7 @@ describe('POST /api/jobs/claim', () => {
     });
 
     /** The board of a running coordinator whose repository `acme/web` has the subagent `reviewer`. */
-    async function subagentBoard(read: { prompt?: string; fails?: boolean } = {}) {
+    async function subagentBoard(read: { prompt?: string; fails?: boolean; recorded?: string } = {}) {
         const made: { command: string; target: unknown }[] = [];
         const reads: unknown[] = [];
         const jobs = stubStore({});
@@ -1733,6 +1737,7 @@ describe('POST /api/jobs/claim', () => {
             made.push({ command, target });
             return { id: 'subtask-id' };
         };
+        jobs.recordedCreateOf = async () => read.recorded ?? null;
         const config = testConfig({ auth: githubAuth() });
         const orgs = staticRegistry({
             config,
@@ -1753,11 +1758,12 @@ describe('POST /api/jobs/claim', () => {
             scopes: ['factory:read', 'factory:write'],
             task: { jobId: ID, rootJobId: ID, claimSeq: 1, kind: 'coordinator', delegation: true },
         };
-        const ask = (payload: object) =>
+        const ask = (payload: object, headers: Record<string, string> = {}) =>
             instance.inject({
                 Request: bridgedRequestClass(caller as never),
                 method: 'POST',
                 url: '/api/jobs/subtasks',
+                headers,
                 payload,
             });
         return { ask, made, reads };
@@ -1799,6 +1805,19 @@ describe('POST /api/jobs/claim', () => {
             expect(refused.json()).toMatchObject({ code });
             expect(made, code).toEqual([]);
         }
+    });
+
+    it('answers the first subtask of a repeated key although the subagent can no longer be read', async () => {
+        const { ask, made, reads } = await subagentBoard({ fails: true, recorded: 'first-subtask' });
+        const repeated = await ask(
+            { command: 'check it', repo: 'acme/web', subagent: 'reviewer' },
+            { 'idempotency-key': 'subagent-key-0001' }
+        );
+        expect(repeated.statusCode, repeated.body).toBe(201);
+        expect(repeated.json()).toEqual({ id: 'first-subtask', status: 'queued' });
+        expect(repeated.headers['idempotency-replayed']).toBe('true');
+        expect(reads).toEqual([]);
+        expect(made).toEqual([]);
     });
 
     it('accepts a subtask command above 4 KiB', async () => {

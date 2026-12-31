@@ -6,7 +6,7 @@
 import type { ExecutorScope, JobSubagent } from '@factory-ai/core/contract';
 import { beginRetrying, CallerClaimError, callerRootOf, holdCallerClaim, type TaskClaim } from './caller-claim.js';
 import type { CreatedRef } from './job-store-action-types.js';
-import type { IdempotencyInput } from './job-store-idempotency.js';
+import { type IdempotencyInput, keyOfCaller, replayOf } from './job-store-idempotency.js';
 import type { JobStoreContext } from './job-store-context.js';
 import { insertJobInTx } from './job-store-thread-actions.js';
 import { planLimits } from '../plan-limits.js';
@@ -43,6 +43,12 @@ export interface SubtaskStore {
      * the caller's thread and not toward the depth cap (R12). Throws `CallerClaimError` when the caller's claim is not live.
      */
     createSubtask(command: string, createdBy: string | null, target: SubtaskTarget): Promise<CreatedRef>;
+    /**
+     * The id of the subtask a recorded request with this key made, or null. The route reads a subagent's file before
+     * `createSubtask`, and a repeat must answer the first subtask even when that read now fails or the file is gone:
+     * this asks the same question `createSubtask` asks first, in the caller's claim, and creates nothing.
+     */
+    recordedCreateOf(createdBy: string | null, claim: TaskClaim, idempotency: IdempotencyInput): Promise<string | null>;
 }
 
 export function subtaskMethods(ctx: JobStoreContext): SubtaskStore {
@@ -70,6 +76,15 @@ export function subtaskMethods(ctx: JobStoreContext): SubtaskStore {
                 agentModel: row.agent_model,
                 baseBranch: row.base_branch,
             };
+        },
+
+        async recordedCreateOf(createdBy, claim, idempotency) {
+            return beginRetrying(sql, async (tx) => {
+                await holdCallerClaim(tx, orgId, claim);
+                const root = await callerRootOf(tx, orgId, claim);
+                if (root === null) throw new CallerClaimError(true);
+                return replayOf(tx, orgId, createdBy, keyOfCaller(idempotency, root));
+            });
         },
 
         async createSubtask(command, createdBy, target) {

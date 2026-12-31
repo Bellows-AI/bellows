@@ -7,12 +7,29 @@ import {
 } from '@factory-ai/core/contract';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { orgOf } from '../../auth/plugin.js';
-import type { OrgRegistry } from '../../orgs.js';
-import { findSubagent } from '../../subagents.js';
+import type { OrgRegistry, OrgRuntime } from '../../orgs.js';
+import { abortOnClose } from '../../skill-catalog.js';
+import { findSubagent, type SubagentCatalog, subagentCatalog } from '../../subagents.js';
 import { bad } from '../helpers.js';
-import { confirmedCatalog } from '../subagents.js';
 import { sendQueued } from './job-idempotency.js';
-import { HTTP_CREATED } from './job-limits.js';
+import { HTTP_CREATED, HTTP_UNAVAILABLE } from './job-limits.js';
+
+/** The subagents of `target`, or null once the 503 of a read that did not confirm is on `reply`. */
+export async function confirmedCatalog(
+    rt: OrgRuntime | null,
+    request: FastifyRequest,
+    reply: FastifyReply,
+    target: { repo: string; branch: string | null }
+): Promise<SubagentCatalog | null> {
+    try {
+        return await subagentCatalog({ read: rt?.repoSubagents, ...target, signal: abortOnClose(reply) });
+    } catch (err) {
+        request.log.warn({ err }, 'subagents read failed');
+        const message = `The subagents of ${target.repo} could not be read`;
+        bad(reply, ERROR_CODES.UNAVAILABLE, message, HTTP_UNAVAILABLE);
+        return null;
+    }
+}
 
 /** What the run is given: the composed command, and the subagent its thread keeps (null when none was named). */
 export interface SubagentLaunch {
