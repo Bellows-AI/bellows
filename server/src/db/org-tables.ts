@@ -59,6 +59,8 @@ export const ORG_TABLES = [
     'org_plan',
     'org_purge',
     'org_retention',
+    'org_subagent',
+    'org_subagent_version',
     'org_token_usage',
     'pr_follow',
     'pr_merge',
