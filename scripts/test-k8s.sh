@@ -3273,6 +3273,46 @@ kubectl get job/factory-orphan-reaper-probe -n "$NAMESPACE" >/dev/null 2>&1 &&
 kubectl wait --for=delete job/factory-orphan-reaper-probe -n "$NAMESPACE" --timeout=60s >/dev/null 2>&1 &&
     ok 'the reaper removes the orphan Job' ||
     bad 'the reaper removes the orphan Job' 'the Job survived the reaper'
+
+# The driver's own transport, from the running driver container, against the real apiserver: a DELETE body that never
+# arrives leaves the delete unconditional, which no fake apiserver shows. Neither object carries a label the reaper scans by.
+bounded 60 kubectl exec -i "deploy/$RELEASE-factory-driver" -c driver -n "$NAMESPACE" --request-timeout=50s -- \
+    node --input-type=module - >"$work/delete-options" 2>&1 <<'EOF'
+import { inClusterRequest } from './driver/dist/k8s/k8s-transport.js';
+const request = inClusterRequest({ log: () => {} });
+const ns = process.env.K8S_NAMESPACE;
+const claims = `/api/v1/namespaces/${ns}/persistentvolumeclaims`;
+const jobs = `/apis/batch/v1/namespaces/${ns}/jobs`;
+const name = 'factory-delete-options-probe';
+const options = (preconditions) => ({ apiVersion: 'v1', kind: 'DeleteOptions', preconditions });
+const created = async (path, body) => {
+    const answer = await request('POST', path, { ...body, metadata: { name } });
+    if (answer.status !== 201) throw new Error(`creating ${path} answered ${answer.status} ${answer.body}`);
+    return JSON.parse(answer.body).metadata;
+};
+const claim = await created(claims, {
+    apiVersion: 'v1',
+    kind: 'PersistentVolumeClaim',
+    spec: { accessModes: ['ReadWriteOnce'], resources: { requests: { storage: '1Mi' } } },
+});
+await request('PATCH', `${claims}/${name}`, { metadata: { annotations: { adopted: 'yes' } } });
+const stale = await request('DELETE', `${claims}/${name}`, options({ uid: claim.uid, resourceVersion: claim.resourceVersion }));
+console.log(`stale-claim-delete=${stale.status}`);
+await request('DELETE', `${claims}/${name}`);
+const job = await created(jobs, {
+    apiVersion: 'batch/v1',
+    kind: 'Job',
+    spec: { suspend: true, template: { spec: { restartPolicy: 'Never', containers: [{ name: 'probe', image: 'probe' }] } } },
+});
+const ended = await request('DELETE', `${jobs}/${name}?propagationPolicy=Foreground`, options({ uid: job.uid }));
+console.log(`job-delete=${ended.status} finalizers=${JSON.parse(ended.body).metadata?.finalizers}`);
+EOF
+grep -qx 'stale-claim-delete=409' "$work/delete-options" &&
+    ok "a delete under a volume claim's old resourceVersion is refused" ||
+    bad "a delete under a volume claim's old resourceVersion is refused" "$(tail -c 400 "$work/delete-options")"
+grep -qx 'job-delete=200 finalizers=foregroundDeletion' "$work/delete-options" &&
+    ok 'a preconditioned Foreground delete of a Job is not an orphaning one' ||
+    bad 'a preconditioned Foreground delete of a Job is not an orphaning one' "$(tail -c 400 "$work/delete-options")"
 save_logs "app.kubernetes.io/instance=$RELEASE,app.kubernetes.io/component=driver" "$DRIVER_LOG"
 if [ -n "${runner_log_pid:-}" ]; then
     kill "$runner_log_pid" 2>/dev/null

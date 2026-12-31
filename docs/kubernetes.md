@@ -49,6 +49,9 @@ The primary executor â€” runners are Jobs the driver reconciles itself, no CRD â
   `driver/src/k8s/k8s-shapes.ts`, `driver/test/k8s-transport.test.ts`.
 - **A collection 404 is inconclusive**: a list (`readTypedList`, `podsOf`) has no `absent`, so a missing namespace holds
   the claim, skips the reaper round and never frees the fence. `driver/src/k8s/k8s-transport.ts` (`listOnly`), `driver/test/k8s-read-faults.test.ts`.
+- **A delete's options travel in its body**: `inClusterRequest` states the body's length, which Node leaves out for a
+  DELETE, and copies the path's `propagationPolicy` into it, which the API server ignores beside a body.
+  `driver/src/k8s/k8s-transport.ts` (`payloadOf`, `headersOf`), `driver/test/k8s-transport.test.ts`, `scripts/test-k8s.sh`.
 - **Credentials go by reference, never by value**, **runner pods hold no ServiceAccount token**
   (`automountServiceAccountToken: false`; pinned in `driver/test/k8s/`), and **the driver never reads a Secret back**: the Role grants no `get`/`list`.
   A credentials-Secret name the claim also carries is not referenced: the per-attempt Secret's value, empty included, wins (`credentialsSecretEnv`; `driver/test/k8s/pod-spec.test.ts`). The runner credentials Secret holds no model key: `runner.env` refuses model names, and the chart renders the Secret only when `runner.env` names something (`scripts/test-k8s.sh`).

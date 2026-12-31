@@ -429,6 +429,28 @@ function collectBody(
     });
 }
 
+/**
+ * One call's body as sent. The API server reads a delete's options from its body alone once there is one, so the
+ * path's `propagationPolicy` goes in too: left out, a preconditioned Job delete orphans the Job's pod.
+ */
+function payloadOf(method: K8sMethod, path: string, body: unknown): string | undefined {
+    if (body === undefined) return undefined;
+    const query = path.indexOf('?');
+    const propagationPolicy =
+        method === 'DELETE' && query >= 0 ? new URLSearchParams(path.slice(query)).get('propagationPolicy') : null;
+    return JSON.stringify(propagationPolicy !== null && isRecord(body) ? { ...body, propagationPolicy } : body);
+}
+
+/**
+ * One call's headers. The length is explicit because Node frames no DELETE body by itself: the API server never
+ * sees an unframed one, and the delete succeeds without its preconditions.
+ */
+const headersOf = (token: string, contentType: string, payload: string | undefined) => ({
+    authorization: `Bearer ${token}`,
+    [CONTENT_TYPE_HEADER]: contentType,
+    ...(payload === undefined ? {} : { 'content-length': Buffer.byteLength(payload) }),
+});
+
 interface InClusterRequestDeps {
     env?: NodeJS.ProcessEnv;
     readFile?: typeof readFileSync;
@@ -497,6 +519,7 @@ export function inClusterRequest(deps: InClusterRequestDeps = {}): K8sRequest {
                 settle(() => reject(error));
                 req.destroy(error);
             };
+            const payload = payloadOf(method, path, body);
             const req = request(
                 {
                     host,
@@ -507,12 +530,12 @@ export function inClusterRequest(deps: InClusterRequestDeps = {}): K8sRequest {
                     agent,
                     timeout: timeoutMs,
                     ...(signal ? { signal } : {}),
-                    headers: {
-                        // Read per call: a rotated ServiceAccount token must not be remembered.
-                        authorization: `Bearer ${readFile(`${serviceAccountDir}/token`, 'utf8').trim()}`,
-                        [CONTENT_TYPE_HEADER]:
-                            contentType ?? (method === 'PATCH' ? MERGE_PATCH_CONTENT_TYPE : JSON_CONTENT_TYPE),
-                    },
+                    // Read per call: a rotated ServiceAccount token must not be remembered.
+                    headers: headersOf(
+                        readFile(`${serviceAccountDir}/token`, 'utf8').trim(),
+                        contentType ?? (method === 'PATCH' ? MERGE_PATCH_CONTENT_TYPE : JSON_CONTENT_TYPE),
+                        payload
+                    ),
                 },
                 (res) =>
                     collectBody(
@@ -535,7 +558,7 @@ export function inClusterRequest(deps: InClusterRequestDeps = {}): K8sRequest {
             // renew the lease around a runner nobody can observe or finish.
             req.on('timeout', () => fail(deadline()));
             req.on('error', fail);
-            if (body !== undefined) req.write(JSON.stringify(body));
+            if (payload !== undefined) req.write(payload);
             req.end();
         });
 }
