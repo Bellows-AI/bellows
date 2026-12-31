@@ -7,6 +7,7 @@ import type { Caller } from '../../auth/store.js';
 import type { GitIdentity } from '../../github/git-identity.js';
 import type { OrgRegistry } from '../../orgs.js';
 import { launchableSelection } from './launch-checks.js';
+import { launchTaskAsSubagent, sendLaunched } from './job-subagent.js';
 import {
     type BoardScanner,
     type FairBoardScanner,
@@ -17,7 +18,7 @@ import {
 } from './job-context.js';
 import { taskRefsOf } from './job-task-refs.js';
 import { resolveLaunchWorkflow } from './job-workflow-resolution.js';
-import { createIdempotencyOf, guardKeyed, sendQueued } from './job-idempotency.js';
+import { createIdempotencyOf, guardKeyed } from './job-idempotency.js';
 import {
     type ResolvedWorkflow,
     validateBaseBranchField,
@@ -124,10 +125,20 @@ async function refuseTaskCreate(request: FastifyRequest, reply: FastifyReply): P
     return refuseDelegationOff(request, reply);
 }
 
+/**
+ * Parameters are workflow-bound: sent beside an objective-mode task they are a client bug — refused, never silently
+ * dropped. A named workflow already validated `workflowParams` against its own definition's declarations.
+ */
+function refuseOrphanParams(reply: FastifyReply, params: unknown, workflow: ResolvedWorkflow | null): boolean {
+    if (workflow !== null || params === undefined || params === null) return false;
+    bad(reply, ERROR_CODES.BAD_WORKFLOW_PARAMS, 'workflowParams requires a resolved workflow');
+    return true;
+}
+
 export async function handleCreateJob(orgs: OrgRegistry, request: FastifyRequest, reply: FastifyReply) {
     // A repository task starts subtasks, never tasks (R26): the tools hide `create_task`, and the route refuses it.
     if (await refuseTaskCreate(request, reply)) return reply;
-    const store = await storeFor<keyof JobActionStore>(orgs, request);
+    const store = await storeFor<keyof JobActionStore | 'recordedCreateOf'>(orgs, request);
     if (!store) return noBoard(reply);
     const fields = body(request.body);
     const commandResult = validateCommandField(fields.command);
@@ -182,12 +193,17 @@ export async function handleCreateJob(orgs: OrgRegistry, request: FastifyRequest
     if (resolved.handled) return reply;
     const workflow: ResolvedWorkflow | null = resolved.workflow;
     command = resolved.command;
-    // Parameters are workflow-bound: sent beside an objective-mode task they are a client bug —
-    // refused, never silently dropped. A named workflow already validated `workflowParams`
-    // against its own definition's declarations before returning here.
-    if (fields.workflowParams !== undefined && fields.workflowParams !== null && workflow === null) {
-        return bad(reply, ERROR_CODES.BAD_WORKFLOW_PARAMS, 'workflowParams requires a resolved workflow');
-    }
+    if (refuseOrphanParams(reply, fields.workflowParams, workflow)) return reply;
+
+    const launch = await launchTaskAsSubagent(orgs, request, reply, {
+        value: fields.subagent,
+        command,
+        repo,
+        branch: baseBranch,
+        workflow: workflow !== null,
+        keyed: { store, claim: callerClaimOf(request), idempotency: idempotency.value },
+    });
+    if (!launch) return reply;
 
     const refs = taskRefsOf(reply, fields);
     if (!refs) return reply;
@@ -196,7 +212,7 @@ export async function handleCreateJob(orgs: OrgRegistry, request: FastifyRequest
         reply,
         (e) => request.log.error({ err: e }, 'job create failed'),
         () =>
-            store.create(command, createdBy, {
+            store.create(launch.command, createdBy, {
                 repo,
                 executor,
                 executorScope,
@@ -206,6 +222,7 @@ export async function handleCreateJob(orgs: OrgRegistry, request: FastifyRequest
                 baseBranch,
                 title,
                 ...refs,
+                subagent: launch.subagent ?? undefined,
                 ...(workflow ? { workflow } : {}),
                 idempotency: idempotency.value,
                 ...(orchestratorRootJobId !== null ? { orchestratorRootJobId } : {}),
@@ -213,7 +230,7 @@ export async function handleCreateJob(orgs: OrgRegistry, request: FastifyRequest
             })
     );
     if (!created.ok) return reply;
-    return sendQueued(reply, created.value);
+    return sendLaunched(reply, created.value, launch.subagent);
 }
 
 export async function handleClaimJob(
