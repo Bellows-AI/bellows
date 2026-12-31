@@ -33,7 +33,13 @@ describe('parseSubagent', () => {
     });
 
     it('does not offer a primary, hidden or disabled agent', () => {
-        for (const head of ['mode: primary', 'hidden: true', 'disabled: true', 'disable: true']) {
+        for (const head of [
+            'mode: primary',
+            'mode: "primary" # the main one',
+            'hidden: true',
+            'disabled: true',
+            'disable: true',
+        ]) {
             expect(parseSubagent(withHead(head), 'a'), head).toEqual({ ok: false, reason: 'not_offered' });
         }
         for (const head of ['mode: all', 'mode: subagent', 'description: no mode']) {

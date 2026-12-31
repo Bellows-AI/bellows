@@ -59,7 +59,7 @@ function textOf(entry: Entry | undefined): string | null {
                 .trim()
         );
     }
-    const quoted = /^(["'])(.*)\1$/.exec(entry.value);
+    const quoted = /^(["'])(.*?)\1(?:\s+#.*)?$/.exec(entry.value);
     return orNull(quoted ? (quoted[2] as string) : entry.value.replace(/\s+#.*$/, '').trim());
 }
 
