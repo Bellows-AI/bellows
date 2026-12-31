@@ -29,7 +29,7 @@ import type { JobStatus } from './job-store-job-types.js';
 import type { JobStore } from './job-store-types.js';
 import type { JobStoreContext } from './job-store-context.js';
 import { markExecutionsRemoved } from './job-store-provenance.js';
-import { wakeOneRound } from '../workflows/workflow-blocks/runtime.js';
+import { pokeRounds } from '../workflows/workflow-blocks/runtime.js';
 import {
     authorOwnsFragment,
     terminalFragment,
@@ -883,18 +883,15 @@ export async function pokeThreadWait(
     `;
     if (parked.length === 0) return { result: 'ok', woken: false };
 
-    let woken = false;
-    for (const round of parked) {
-        // An admin's poke is an admin's turn on the owner's thread: the actor rides into the wake transaction, which
-        // stamps the continuation row with it. The slice-2 notification joins that same transaction.
-        const actor =
-            pokedBy !== null && pokedBy !== resolved.ownerId
-                ? { userId: pokedBy, ownerId: resolved.ownerId }
-                : undefined;
-        const jobId = await wakeOneRound({ sql, orgId, prs, actor }, root, round.workflow_node, false);
-        woken = woken || jobId !== null;
-    }
-    return { result: 'ok', woken };
+    // An admin's poke is an admin's turn on the owner's thread: the actor rides into the wake transaction, which stamps
+    // the continuation row with it. The slice-2 notification joins that same transaction.
+    const actor =
+        pokedBy !== null && pokedBy !== resolved.ownerId ? { userId: pokedBy, ownerId: resolved.ownerId } : undefined;
+    return pokeRounds(
+        { sql, orgId, prs, actor },
+        root,
+        parked.map((round) => round.workflow_node)
+    );
 }
 
 /**

@@ -65,7 +65,8 @@ const GIVE_MORE_WORK = 'Give more work to a task you already started with follow
 
 function limitMessage(limit: OrchestrationLimit, max: number, used?: number): string {
     if (limit === 'depth') {
-        const at = used === undefined ? '' : ` and this task is at level ${used}`;
+        // The walk stops at the cap, so `used` is a lower bound: a chain deeper than the cap (after it was lowered) reads the same.
+        const at = used === undefined ? '' : ` and this task is at level ${used} or deeper`;
         return `orchestration depth limit reached: tasks started by tasks may nest ${max} level(s) deep${at}. It can still start read-only subtasks (start_subtask); do the rest of the work itself.`;
     }
     if (limit === 'children') {

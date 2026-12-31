@@ -99,13 +99,13 @@ export function DelegationSection({ session }: { session: Session | null }) {
                                 disabled={busy}
                                 onChange={() => void change(!enabled)}
                             />
-                            Repository-free tasks may start and steer other tasks
+                            Tasks may start and steer other tasks
                         </label>
                     ) : (
                         <p>
                             {enabled
-                                ? 'Repository-free tasks may start and steer other tasks.'
-                                : 'Repository-free tasks may not start or steer other tasks.'}
+                                ? 'Tasks may start and steer other tasks.'
+                                : 'Tasks may not start or steer other tasks.'}
                         </p>
                     )}
                     <p className="muted">{SUBTASKS_NOTE}</p>

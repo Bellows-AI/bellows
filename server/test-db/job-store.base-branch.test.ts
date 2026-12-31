@@ -207,9 +207,21 @@ describe.skipIf(!enabled)('orchestration — database', () => {
             name: 'OrchestrationLimitError',
             limit: 'depth',
             max: 2,
-            message: expect.stringContaining('may nest 2 level(s) deep and this task is at level 2'),
+            message: expect.stringContaining('may nest 2 level(s) deep and this task is at level 2 or deeper'),
         });
         await expect(make(store, g)).rejects.toThrow(/start_subtask/);
+    });
+
+    it('after the cap was lowered, a task deeper than it hears the cap as a lower bound, never an exact level', async () => {
+        const deep = storeWith(5, 10);
+        const p = (await make(deep)).id;
+        const c = (await make(deep, p)).id;
+        const g = (await make(deep, c)).id;
+        const lowered = storeWith(1, 10);
+        await expect(make(lowered, g)).rejects.toMatchObject({
+            limit: 'depth',
+            message: expect.stringContaining('this task is at level 1 or deeper'),
+        });
     });
 
     it('allows a grandchild when the depth cap is two', async () => {

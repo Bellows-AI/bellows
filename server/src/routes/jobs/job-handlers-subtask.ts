@@ -56,8 +56,9 @@ function subtaskFields(reply: FastifyReply, fields: Record<string, unknown>) {
 type Fields = NonNullable<ReturnType<typeof subtaskFields>>;
 
 /**
- * The caller run's defaults, read once. A failed or missing row is the retryable 503, never "no defaults"; a task with a
- * repository whose root names none is a broken read too, never "no repository". Null once a refusal is on `reply`.
+ * The caller run's defaults, read once. A missing row, or a task whose root names no repository, is a retryable 503, never
+ * "no defaults" or "no repository"; a read that throws answers as every failed store call does (503 for an outage, 500
+ * for an error not recognised as one), never a refusal. Null once a refusal is on `reply`.
  */
 export async function callerDefaultsOf(
     request: FastifyRequest,
@@ -81,7 +82,7 @@ export async function callerDefaultsOf(
 }
 
 /**
- * What the subtask runs as: the caller's defaults (a failed read is the retryable 503, never "no defaults"), the
+ * What the subtask runs as: the caller's defaults (an unconfirmed read is never "no defaults"), the
  * repository it may name (R28), and an executor and model the user may use. Null once a refusal is on `reply`.
  */
 async function resolveSubtask(

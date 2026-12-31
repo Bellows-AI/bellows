@@ -53,7 +53,7 @@ export const bodyOf = (fields: Record<string, unknown>): Record<string, unknown>
 const queuedSummary = (verb: string) => (data: z.infer<typeof QueuedSchema>) => `${verb} ${data.id} (${data.status})`;
 
 const LIMIT_NOTE =
-    ' When a task of yours is refused with ORCHESTRATION_TREE_TOKENS, ORCHESTRATION_DESCENDANTS or ORCHESTRATION_CHILDREN, the budget is used up: do not retry, finish with what is there and tell the person which limit was reached (the refusal names it, and the branch of yours that used most). At ORCHESTRATION_DEPTH do the work yourself or start a subtask (start_subtask).';
+    ' When a task of yours is refused with ORCHESTRATION_TREE_TOKENS, the budget is used up: do not retry, finish with what is there and tell the person that limit was reached (the refusal names it, and the branch of yours that used most). At ORCHESTRATION_CHILDREN or ORCHESTRATION_DESCENDANTS do not start another task: give more work to a task you already started with follow_up_task, or do it yourself, and tell the person which limit was reached. At ORCHESTRATION_DEPTH do the work yourself or start a subtask (start_subtask).';
 
 export const createTask = defineTool({
     name: 'create_task',

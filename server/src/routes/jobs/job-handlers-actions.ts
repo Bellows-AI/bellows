@@ -279,7 +279,11 @@ export async function handleWaitPoke(orgs: OrgRegistry, request: FastifyRequest,
     );
     if (!result.ok) return reply;
     if (typeof result.value === 'string') return waitControlRefusal(reply, result.value);
-    return reply.code(HTTP_OK).send({ id, woken: result.value.woken });
+    return reply.code(HTTP_OK).send({
+        id,
+        woken: result.value.woken,
+        ...(result.value.waitingForTasks ? { waitingForTasks: true } : {}),
+    });
 }
 
 // The user's reopening of a done task: done's inverse. Person-gated like done/remove

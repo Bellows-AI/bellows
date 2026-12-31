@@ -1903,6 +1903,7 @@ describe.skipIf(!enabled)('published artifact versions — database', () => {
 
 describe.skipIf(!enabled)('a task that has a repository starts tasks and subtasks (204)', () => {
     const TOKEN = 'gwt_TASK';
+    const AWAITER = 'gwt_AWAIT';
     const DRIVER = { readOnlyRuns: true, subtasks: true } as const;
 
     async function repositoryTask(delegation = true, baseBranch: string | null = null) {
@@ -1916,6 +1917,12 @@ describe.skipIf(!enabled)('a task that has a repository starts tasks and subtask
         const run = await claimed(id);
         const task = { jobId: id, rootJobId: id, claimSeq: run.claimSeq, kind: 'task' as const, delegation };
         callers.set(TOKEN, { ...alice, scopes: ['factory:read', 'factory:write'], task });
+        // The same thread read as a coordinator's run: the board judges a wait on the request, not on the tool list.
+        callers.set(AWAITER, {
+            ...alice,
+            scopes: ['factory:read', 'factory:write'],
+            task: { ...task, kind: 'coordinator' as const },
+        });
         /** Holds `token` as the running task `jobId`, a task of its own with a repository. */
         const adopt = async (token: string, jobId: string) => {
             const claim = await claimed(jobId);
@@ -1942,6 +1949,20 @@ describe.skipIf(!enabled)('a task that has a repository starts tasks and subtask
         const other = await call(url, TOKEN, 'list_subagents', { repo: 'acme/other' });
         expect(other.data).toMatchObject({ outcome: 'refused', code: 'FORBIDDEN', status: 403 });
         expect(subagentReads).toEqual([{ repo: REPO, branch: 'release' }]);
+    });
+
+    it('a coordinator reads the prompt and model of a subagent in a repository it names', async () => {
+        const { url } = await repositoryTask();
+        const read = await call(url, AWAITER, 'list_subagents', { repo: REPO, name: 'reviewer' });
+        expect(read.data.subagents).toEqual([{ ...REVIEWER, source: 'repo', revision: 'c1' }]);
+        expect(subagentReads).toEqual([{ repo: REPO, branch: null }]);
+    });
+
+    it('a task names its own repository in any case, and the catalog is read as the root spells it', async () => {
+        const { url } = await repositoryTask();
+        const read = await call(url, TOKEN, 'list_subagents', { repo: 'ACME/Web', name: 'reviewer' });
+        expect(read.isError, JSON.stringify(read.data)).toBeFalsy();
+        expect(subagentReads).toEqual([{ repo: REPO, branch: null }]);
     });
 
     it('a task reads the prompt and model of a subagent of its own repository by name', async () => {
@@ -2117,6 +2138,34 @@ describe.skipIf(!enabled)('a task that has a repository starts tasks and subtask
         );
         expect((await call(url, TOKEN, 'retry_task', { jobId: broken })).data).toMatchObject(REFUSED);
         expect((await call(url, TOKEN, 'stop_task', { jobId: queued, confirm: true })).isError).toBeFalsy();
+    });
+
+    it('with delegation off, a task does not answer a question of a full task below it, and does one of a subtask', async () => {
+        const { url, id } = await repositoryTask(false);
+        const user = (await sql<{ created_by: string }[]>`select created_by from job where id = ${id}`)[0]!.created_by;
+        const made = await jobs.create('child', user, { repo: REPO, executor: null, orchestratorRootJobId: id });
+        const child = made.id;
+        const run = await claimed(child);
+        await jobs.askQuestion(child, run.leaseToken, {
+            questionId: 'toolu_off1',
+            questions: [{ question: 'Which db?', header: 'Pick', multiSelect: false, options: [{ label: 'pg' }] }],
+        });
+        const refused = await call(url, TOKEN, 'answer_question', {
+            jobId: child,
+            questionId: 'toolu_off1',
+            answers: ['pg'],
+        });
+        expect(refused.data).toMatchObject({ outcome: 'refused', code: 'DELEGATION_DISABLED', status: 403 });
+        const [row] = await sql`select state from job_question where job_id = ${child}`;
+        expect(row).toEqual({ state: 'pending' });
+        const { subtask, claim } = await askingSubtask(url);
+        const answered = await call(url, TOKEN, 'answer_question', {
+            jobId: subtask,
+            questionId: 'toolu_s1',
+            answers: ['pg'],
+        });
+        expect(answered.isError, JSON.stringify(answered.data)).toBeFalsy();
+        expect(claim.id).toBe(subtask);
     });
 
     it('a lost claim or a stop writes nothing, for create_task and await_children', async () => {
