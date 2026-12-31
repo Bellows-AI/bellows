@@ -124,6 +124,9 @@ export const getTask = defineTool({
             .describe(
                 'The waits for several requests this task registered with await_children and has not ended: what each waits for, how many are answered, and its deadline. Empty when none.'
             ),
+        hasTasksBelow: z
+            .boolean()
+            .describe('Whether any task was started below this task. The tasks themselves are read with list_tasks.'),
         runs: z.array(
             z.object({
                 id: z.string(),
@@ -178,6 +181,7 @@ export const getTask = defineTool({
             openQuestions: (head.questions ?? []).filter((q) => q.status === 'pending' && q.answerable).length,
             integrationRequirements: requirementsOf(own),
             waitingFor: head.waitingFor ?? [],
+            hasTasksBelow: head.hasTasksBelow ?? false,
             runs: jobs.map((run) => ({
                 id: run.id,
                 followUpTo: run.followUpTo,

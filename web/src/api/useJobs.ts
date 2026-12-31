@@ -341,6 +341,8 @@ export interface Job {
     actingFor: AuthorRef | null;
     /** The pending waits of the thread for other tasks (210), oldest first; absent from an older board and from hand-built fixtures. */
     waitingFor?: JobWaitingFor[];
+    /** Whether any task was started below the thread; absent from an older board and from hand-built fixtures, as false. */
+    hasTasksBelow?: boolean;
     /** The thread root's agent; null on a task no agent started. Absent only on hand-built test fixtures. */
     agent?: JobAgent | null;
     /** The root of the task that started this thread (188); null on a task a person or an agent started. Absent only on hand-built test fixtures. */

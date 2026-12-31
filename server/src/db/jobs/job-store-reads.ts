@@ -18,7 +18,13 @@ import {
     workspacePathFor,
 } from './job-store-rows.js';
 import type { Job, JobArtifactScope, SettleOutcome } from './job-store-job-types.js';
-import { readStatusFragment, requestWaitsFragment, threadFactsOf, waitingForOf } from './job-store-thread-state.js';
+import {
+    hasTasksBelowOf,
+    readStatusFragment,
+    requestWaitsFragment,
+    threadFactsOf,
+    waitingForOf,
+} from './job-store-thread-state.js';
 import type { JobStore } from './job-store-types.js';
 import type { JobStoreContext } from './job-store-context.js';
 import type { RestoreScopeResult } from '../restore-types.js';
@@ -224,11 +230,13 @@ export async function threadOf(ctx: JobStoreContext, id: string): Promise<Job[] 
     const integrations = await integrationsOf(ctx, first.root_job_id);
     const attachments = await attachmentsOfThread(sql, orgId, first.root_job_id);
     const waitingFor = await waitingForOf(ctx, first.root_job_id);
+    const hasTasksBelow = await hasTasksBelowOf(ctx, first.root_job_id);
     return rows.map((row) => ({
         ...toJobRow(ctx, row),
         questions: questions.get(row.id) ?? [],
         requestId: row.request_id ?? null,
         waitingFor,
+        hasTasksBelow,
         attachments: attachments.get(row.id) ?? [],
         ...ownedBy(ctx.orgId, row.created_by, integrations),
     }));
@@ -339,6 +347,7 @@ export async function getJob(ctx: JobStoreContext, id: string): Promise<Job | nu
         questions: questions.get(row.id) ?? [],
         requestId: row.request_id ?? null,
         waitingFor: await waitingForOf(ctx, row.root_job_id),
+        hasTasksBelow: await hasTasksBelowOf(ctx, row.root_job_id),
         ...ownedBy(ctx.orgId, row.created_by, integrations),
     };
 }

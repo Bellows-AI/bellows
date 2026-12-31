@@ -466,6 +466,11 @@ export interface Job {
      */
     waitingFor: JobWaitingFor[];
     /**
+     * Whether any task was started below this thread (188): one `exists` through `job_orchestrator_idx`. Carried on every
+     * member alike, served by `get()` and `thread()`, false everywhere else. The task page holds the place of "Tasks below".
+     */
+    hasTasksBelow: boolean;
+    /**
      * The questions the agent asked during THIS run (050), oldest first. Served by
      * `get()` and `thread()`; the per-run lists answer an empty array.
      */
