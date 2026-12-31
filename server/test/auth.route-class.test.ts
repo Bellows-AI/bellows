@@ -124,6 +124,7 @@ describe('the route classes (what a scoped caller may do)', () => {
                 'DELETE /api/org/executors/default',
                 'DELETE /api/org/notification-subscriptions/:id',
                 'DELETE /api/org/skills/:id',
+                'DELETE /api/org/subagents/:id',
                 'DELETE /api/org/members/:userId',
                 'DELETE /api/org/members/removed/:userId',
                 'GET /api/audit',
@@ -143,6 +144,7 @@ describe('the route classes (what a scoped caller may do)', () => {
                 'POST /api/org/notification-subscriptions/:id/test',
                 'POST /api/org/skills',
                 'POST /api/org/skills/:id/versions',
+                'POST /api/org/subagents',
                 'POST /api/agents/:id/tokens',
                 'POST /api/agents/:id/tokens/:tokenId/revoke',
                 'POST /api/tokens/org',
@@ -158,6 +160,8 @@ describe('the route classes (what a scoped caller may do)', () => {
                 'PUT /api/org/notification-subscriptions/:id',
                 'PUT /api/org/skills/:id/enabled',
                 'PUT /api/org/skills/builtin/:name/enabled',
+                'PUT /api/org/subagents/:id',
+                'PUT /api/org/subagents/:id/enabled',
             ].sort()
         );
     });

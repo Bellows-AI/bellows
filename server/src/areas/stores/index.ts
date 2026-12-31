@@ -14,6 +14,7 @@ import { notificationStores } from './notifications.js';
 import { orgDelegationStores, orgExportStores } from './org.js';
 import { providerSetupStores } from './provider-setup.js';
 import { skillStores } from './skills.js';
+import { subagentStores } from './subagents.js';
 import { workflowStores } from './workflows.js';
 import { createAgentStore } from '../../db/agents/agent-store.js';
 import { createAgentTriggerStore } from '../../db/agents/agent-trigger-store.js';
@@ -51,6 +52,7 @@ export function buildOrgStores(
     | 'modelRequired'
     | 'prFollower'
     | 'workflows'
+    | 'orgSubagents'
     | 'agents'
     | 'agentTriggers'
     | 'agentTriggerGitHub'
@@ -81,6 +83,7 @@ export function buildOrgStores(
         modelRequired,
         ...prFollowerStores(ctx, { jobs, prs }),
         ...workflowStores(ctx),
+        ...subagentStores(ctx),
         agents: createAgentStore(ctx),
         agentTriggers: createAgentTriggerStore({ sql: ctx.sql, orgId: ctx.orgId, ready: ctx.ready }),
         agentTriggerGitHub:
