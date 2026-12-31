@@ -161,7 +161,9 @@ describe.skipIf(!enabled)('the user executor store', () => {
         const org = await store.changeScope(created.id, 'org', ALICE);
         expect(org?.description).toBe('Good for reviews');
         expect(await store.listOrg()).toEqual([expect.objectContaining({ description: 'Good for reviews' })]);
-        expect(await store.listOrgWithConfigs()).toEqual([expect.objectContaining({ description: 'Good for reviews' })]);
+        expect(await store.listOrgWithConfigs()).toEqual([
+            expect.objectContaining({ description: 'Good for reviews' }),
+        ]);
 
         const cleared = await store.updateOrg(created.id, { description: '' });
         expect(cleared?.description).toBe('');

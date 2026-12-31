@@ -146,9 +146,7 @@ export const listExecutors = defineTool({
                 scope: z.enum(['user', 'org']),
                 name: z.string(),
                 type: z.string(),
-                description: z
-                    .string()
-                    .describe('What it is good for, as its owner wrote it; empty when nobody said.'),
+                description: z.string().describe('What it is good for, as its owner wrote it; empty when nobody said.'),
                 model: z
                     .string()
                     .nullable()
