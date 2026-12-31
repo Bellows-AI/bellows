@@ -702,7 +702,14 @@ describe('the stylesheet — sizing and motion (#189)', () => {
     it('ships tertiary, icon-button and tabs variants whose focus falls to the global ring', () => {
         const css = stripComments(shippedCss());
         const all = rules(css);
-        const body = (selector: string) => all.find(([prelude]) => prelude.trim() === selector)?.[1] ?? '';
+        // A rule may carry a selector list (`.chat-stop, .chat-remove`): each of its selectors owns the body.
+        const body = (selector: string) =>
+            all.find(([prelude]) =>
+                prelude
+                    .split(',')
+                    .map((part) => part.trim())
+                    .includes(selector)
+            )?.[1] ?? '';
         expect(body('button.tertiary')).toMatch(/background\s*:\s*transparent/);
         expect(body('button.icon-button')).toMatch(/min-width\s*:\s*36px/);
         const selected = all.find(([prelude]) => prelude.includes(".tabs [role='tab'][aria-selected='true']"));

@@ -1,10 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
 import type { JobAgent } from '../src/api/useJobs.js';
 import { archiveDialogBody, archiveDialogTitle, archivePreviewSentence } from '../src/components/TaskArchiveDialog.js';
 import { taskTitleText } from '../src/task-title.js';
-import { needsAnotherPass, primaryAction } from '../src/panels/TaskHeader.js';
+import { needsAnotherPass, primaryAction, TaskHeader } from '../src/panels/TaskHeader.js';
 import { job, question, renderHeader } from './tasks-fixtures.js';
 import { expectNoPlaceholder } from './fixtures.js';
 
@@ -212,6 +214,35 @@ describe('the task page header', () => {
         const LOOKBEHIND_CHARS = 300;
         const stop = html.slice(html.indexOf('Stopping…') - LOOKBEHIND_CHARS, html.indexOf('Stopping…'));
         expect(stop).toContain('disabled');
+    });
+});
+
+describe('the path up', () => {
+    const below = () => job({ orchestratorRootJobId: '22222222-2222-4222-8222-222222222222' });
+    const render = (above: { taskId: string; title: string }[] | undefined) =>
+        renderToStaticMarkup(
+            <MemoryRouter>
+                <TaskHeader jobs={[below()]} above={above} />
+            </MemoryRouter>
+        );
+
+    it('links every task above, top first; without the tree the parent’s link stays', () => {
+        const html = render([
+            { taskId: '33333333-3333-4333-8333-333333333333', title: 'Top task' },
+            { taskId: '22222222-2222-4222-8222-222222222222', title: 'Middle task' },
+        ]);
+        expect(html).toMatch(
+            /<nav class="task-path" aria-label="Started by">Started by <span><a [^>]*href="\/tasks\/3333[^"]*"[^>]*>Top task<\/a><\/span><span><span aria-hidden="true"> › <\/span><a [^>]*href="\/tasks\/2222[^"]*"[^>]*>Middle task<\/a><\/span><\/nav>/
+        );
+        // The way up is one line of its own, not part of the id line.
+        expect(html).not.toContain('Started by task');
+        // Guard: loading and failed reads keep today's link, so there is always a way up.
+        for (const without of [undefined, []]) {
+            const plain = render(without);
+            expect(plain).toContain('Started by task');
+            expect(plain).toContain('href="/tasks/22222222-2222-4222-8222-222222222222"');
+            expect(plain).not.toContain('aria-label="Started by"');
+        }
     });
 });
 

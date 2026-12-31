@@ -4,7 +4,7 @@ import type { ReactNode } from 'react';
 import { createMemoryRouter, RouterProvider, useLocation } from 'react-router-dom';
 import type { RouteObject } from 'react-router-dom';
 import { afterEach, expect, vi } from 'vitest';
-import { LOCAL_AUTHOR } from '../../e2e/fixtures/threads.js';
+import { LOCAL_AUTHOR, loneTreeOf } from '../../e2e/fixtures/threads.js';
 import type { Session } from '../src/api/useSession.js';
 import { AppShell } from '../src/components/AppShell.js';
 import { SetupRedirect } from '../src/onboarding/SetupRedirect.js';
@@ -84,6 +84,17 @@ function toResponse(reply: unknown): Response {
     return new Response(JSON.stringify(reply), { status: 200, headers: { 'content-type': 'application/json' } });
 }
 
+const TREE_READ = /^\/api\/jobs\/([^/?]+)\/tree$/;
+
+/**
+ * What a read the handler left unanswered gets instead of a 404: the tasks below a task, as a lone task, so a page that
+ * reads them next to its own subject shows no error tile. A suite that is about the tree answers it itself.
+ */
+function defaultReply(call: FetchCall): unknown {
+    const id = call.method === 'GET' ? TREE_READ.exec(call.url)?.[1] : undefined;
+    return id === undefined ? undefined : loneTreeOf(id);
+}
+
 /**
  * Replaces `fetch` with `handler`, recording every call. A handler returning `undefined` answers
  * 404, so an unexpected request is visible in `calls` rather than hanging the page.
@@ -102,7 +113,7 @@ export function stubFetch(handler: FetchHandler): FetchCall[] {
             ),
         };
         calls.push(call);
-        const reply = await handler(call);
+        const reply = (await handler(call)) ?? defaultReply(call);
         return reply === undefined ? new Response(null, { status: 404 }) : toResponse(reply);
     });
     return calls;

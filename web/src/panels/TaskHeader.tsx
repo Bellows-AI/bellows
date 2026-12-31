@@ -1,4 +1,5 @@
 import { Menu, MenuButton, MenuItem, MenuItems } from '@headlessui/react';
+import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { useDownwardAnchor } from '../anchor.js';
 import { AGENT_SOURCE_LABELS, agentSourceUrlOf } from '../api/agent-ops.js';
@@ -243,6 +244,8 @@ function AgentProvenance({ agent }: { agent: JobAgent }) {
     );
 }
 
+const NOTHING_ABOVE: readonly { taskId: string; title: string }[] = [];
+
 /** A task id is a uuid; the head names it by its first block, with the whole id on hover. */
 const SHORT_ID_LENGTH = 8;
 
@@ -254,8 +257,11 @@ const SHORT_ID_LENGTH = 8;
  */
 export function TaskHeader({
     jobs,
+    above = NOTHING_ABOVE,
 }: {
     /** The task's whole chain, oldest first — null until the thread poll lands. */ jobs: Job[] | null;
+    /** The tasks above this one, top first, from the tree read; empty while it is loading, failed or this is a top task. */
+    above?: readonly { taskId: string; title: string }[] | undefined;
 }) {
     if (jobs === null || jobs.length === 0) {
         // No task yet, so there is nothing to name — the detail poll has not landed.
@@ -264,40 +270,60 @@ export function TaskHeader({
     const rootTask = jobs[0]!;
     const displayName = taskTitleText(rootTask);
     return (
-        <PageHeader
-            title={displayName}
-            titleClassName="task-heading"
-            titleTooltip={displayName}
-            description={
-                <span className="task-meta-line">
-                    <span title={rootTask.id}>#{rootTask.id.slice(0, SHORT_ID_LENGTH)}</span>
-                    <span aria-hidden="true">·</span>
-                    <span>
-                        Opened <RelativeTime at={rootTask.createdAt} />
+        <>
+            <PageHeader
+                title={displayName}
+                titleClassName="task-heading"
+                titleTooltip={displayName}
+                description={
+                    <span className="task-meta-line">
+                        <span title={rootTask.id}>#{rootTask.id.slice(0, SHORT_ID_LENGTH)}</span>
+                        <span aria-hidden="true">·</span>
+                        <span>
+                            Opened <RelativeTime at={rootTask.createdAt} />
+                        </span>
+                        {rootTask.agent ? (
+                            <>
+                                <span aria-hidden="true">·</span>
+                                <AgentProvenance agent={rootTask.agent} />
+                            </>
+                        ) : null}
+                        {rootTask.orchestratorRootJobId && above.length === 0 ? (
+                            <>
+                                <span aria-hidden="true">·</span>
+                                <span>
+                                    Started by task{' '}
+                                    <Link
+                                        to={`/tasks/${rootTask.orchestratorRootJobId}`}
+                                        title={rootTask.orchestratorRootJobId}
+                                    >
+                                        #{rootTask.orchestratorRootJobId.slice(0, SHORT_ID_LENGTH)}
+                                    </Link>
+                                </span>
+                            </>
+                        ) : null}
                     </span>
-                    {rootTask.agent ? (
-                        <>
-                            <span aria-hidden="true">·</span>
-                            <AgentProvenance agent={rootTask.agent} />
-                        </>
-                    ) : null}
-                    {rootTask.orchestratorRootJobId ? (
-                        <>
-                            <span aria-hidden="true">·</span>
-                            <span>
-                                Started by task{' '}
-                                <Link
-                                    to={`/tasks/${rootTask.orchestratorRootJobId}`}
-                                    title={rootTask.orchestratorRootJobId}
-                                >
-                                    #{rootTask.orchestratorRootJobId.slice(0, SHORT_ID_LENGTH)}
-                                </Link>
-                            </span>
-                        </>
-                    ) : null}
+                }
+            />
+            {above.length > 0 ? <StartedBy above={above} /> : null}
+        </>
+    );
+}
+
+/** The way back up: every task above this one by its title, top first, on a line of its own under the id line. */
+function StartedBy({ above }: { above: readonly { taskId: string; title: string }[] }) {
+    return (
+        <nav className="task-path" aria-label="Started by">
+            Started by{' '}
+            {above.map((step, index) => (
+                <span key={step.taskId}>
+                    {index > 0 ? <span aria-hidden="true"> › </span> : null}
+                    <Link to={`/tasks/${step.taskId}`} title={step.title}>
+                        {step.title}
+                    </Link>
                 </span>
-            }
-        />
+            ))}
+        </nav>
     );
 }
 
@@ -341,7 +367,10 @@ export function TaskControls({
     onArchiveRequest,
     onUnarchive,
     onRenameRequest,
+    waits = null,
 }: {
+    /** What the task waits for, in words, from the tree read; null while it is not read or waits for nothing. */
+    waits?: ReactNode;
     /** The task's whole chain, oldest first; non-empty. */
     jobs: Job[];
     /** Who is looking — decides whether a failure asks for another pass or offers Mark done. */
@@ -386,6 +415,7 @@ export function TaskControls({
             </p>
             {summary !== null ? <p className="task-summary">{summary}</p> : null}
             {latestTask.providerHold != null ? <ProviderHoldNote hold={latestTask.providerHold} /> : null}
+            {waits}
             {waiting ? (
                 <p className="muted task-wait">
                     {PRODUCT_NAME} is waiting for review — no executor is occupied while it waits. Waiting since{' '}

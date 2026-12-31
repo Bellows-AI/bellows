@@ -1,0 +1,475 @@
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it } from 'vitest';
+import {
+    COORDINATOR_TASKS as TASKS,
+    coordinatorThread,
+    coordinatorTree,
+    loneTreeOf,
+    mockedActivityOf,
+    type ThreadJob,
+    treeNode,
+    treeOf,
+    type TreeFixture,
+} from '../../e2e/fixtures/threads.js';
+import { TaskDetailPage } from '../src/pages/TaskDetailPage.js';
+import { type FetchCall, inShell, inTasks, OPEN_BOARD_SESSION, renderPage, stubFetch } from './dom.js';
+
+const renderPageAt = (path: string) =>
+    renderPage(path, [inShell(inTasks({ path: ':id', element: <TaskDetailPage /> }))]);
+
+const MENU_ANSWER_URL = `/api/jobs/${TASKS.menu}/questions/toolu_menu_1/answer`;
+const threadOf = (id: string): ThreadJob[] =>
+    id === TASKS.coordinator
+        ? [...coordinatorThread]
+        : [
+              {
+                  ...coordinatorThread[0]!,
+                  id,
+                  rootJobId: id,
+                  waitingFor: [],
+                  title: null,
+                  command: `task ${id.slice(0, 4)}`,
+              },
+          ];
+
+/** The board as the page reads it: the session, any thread, and `tree` for the tasks below (a status number is a failure). */
+function board(tree: () => unknown, extra: (call: FetchCall) => unknown = () => undefined) {
+    return stubFetch((call) => {
+        const own = extra(call);
+        if (own !== undefined) return own;
+        if (call.url === '/api/auth/me') return OPEN_BOARD_SESSION;
+        const [, id, what] = /^\/api\/jobs\/([^/]+)\/(thread|activity|tree)/.exec(call.url) ?? [];
+        if (what === 'thread') return { jobs: threadOf(id!) };
+        if (what === 'activity') return mockedActivityOf(threadOf(id!));
+        if (what === 'tree') {
+            const body = tree();
+            return typeof body === 'number' ? { status: body, body: { error: 'board unavailable' } } : body;
+        }
+    });
+}
+
+/** The tree poll asks again at once, as a tab that comes back to the front does. */
+const pollNow = () => act(async () => void document.dispatchEvent(new Event('visibilitychange')));
+
+const tileOf = async () => {
+    const heading = await screen.findByRole('heading', { name: 'Tasks below' });
+    return within(heading.closest('details')!);
+};
+
+const treeCalls = (calls: FetchCall[]) => calls.filter((call) => /\/tree$/.test(call.url));
+
+/** top → a (finished) → b (running); the finished task stays because something below it is open. */
+const nested = (): TreeFixture =>
+    treeOf([
+        treeNode({ taskId: TASKS.coordinator, title: 'Top', status: 'succeeded', open: false }),
+        treeNode({ taskId: TASKS.api, parentTaskId: TASKS.coordinator, title: 'Finished parent', status: 'succeeded' }),
+        treeNode({ taskId: TASKS.menu, parentTaskId: TASKS.api, title: 'Running child' }),
+    ]);
+
+/** jsdom lays nothing out: gives `el` a scroll box the test drives, like a browser would. */
+function scrollBox(el: HTMLElement, box: { clientHeight: number; scrollHeight: number; scrollTop: number }) {
+    const state = { ...box };
+    Object.defineProperty(el, 'clientHeight', { configurable: true, get: () => state.clientHeight });
+    Object.defineProperty(el, 'scrollHeight', { configurable: true, get: () => state.scrollHeight });
+    Object.defineProperty(el, 'scrollTop', {
+        configurable: true,
+        get: () => state.scrollTop,
+        set: (value: number) => {
+            state.scrollTop = value;
+        },
+    });
+    return state;
+}
+
+const rowOf = (list: HTMLElement, title: string) => within(list).getByRole('link', { name: title }).closest('li')!;
+
+describe('the tasks below a task', () => {
+    it('Open shows unfinished and failed tasks, nested, with agent, repository, status and tokens; finished ones are on their own tab', async () => {
+        const user = userEvent.setup();
+        board(() => coordinatorTree);
+        renderPageAt(`/tasks/${TASKS.coordinator}`);
+        const tile = await tileOf();
+        expect(tile.getByRole('tab', { name: 'Open 4', selected: true })).toBeTruthy();
+        expect(screen.getByText('6 tasks · 1 question')).toBeTruthy();
+
+        const list = tile.getByRole('region', { name: 'Open tasks below' });
+        const menu = rowOf(list, 'Build the filter menu');
+        expect(menu.textContent).toContain('ui-builder · web-app');
+        expect(within(menu).getByRole('link', { name: 'Needs answer' })).toBeTruthy();
+        expect(within(menu).getByText('87k')).toBeTruthy();
+        const api = rowOf(list, 'Add saved filters to the orders API');
+        expect(api.textContent).toContain('Claude Code · web-api');
+        expect(api.textContent).toContain('Running');
+        // The failed subtask is nested under its parent, and says it is a subtask.
+        const measure = rowOf(api, 'Measure the orders query with five filters');
+        expect(measure.textContent).toContain('subtask');
+        expect(measure.textContent).toContain('Failed');
+        expect(measure.parentElement!.parentElement).toBe(api);
+        expect(rowOf(list, 'Write the user guide for saved filters').textContent).toContain('Queued');
+        expect(within(list).queryByText('Update the release notes')).toBeNull();
+
+        await user.click(tile.getByRole('tab', { name: 'Finished 2' }));
+        const finished = tile.getByRole('region', { name: 'Finished tasks below' });
+        expect(within(finished).getByText('Update the release notes')).toBeTruthy();
+        expect(within(finished).getByText('Fix the date filter offset')).toBeTruthy();
+    });
+
+    it('a finished task stays while something below it is open', async () => {
+        board(() => nested());
+        renderPageAt(`/tasks/${TASKS.coordinator}`);
+        const tile = await tileOf();
+        const list = tile.getByRole('region', { name: 'Open tasks below' });
+        const parent = rowOf(list, 'Finished parent');
+        expect(parent.textContent).toContain('Succeeded');
+        expect(within(parent).getByRole('link', { name: 'Running child' })).toBeTruthy();
+        expect(tile.getByRole('tab', { name: 'Finished 1' })).toBeTruthy();
+    });
+
+    it('a branch with a question comes first', async () => {
+        board(() =>
+            treeOf(
+                [
+                    treeNode({ taskId: TASKS.coordinator, title: 'Top', status: 'succeeded', open: false }),
+                    treeNode({ taskId: TASKS.api, parentTaskId: TASKS.coordinator, title: 'Quiet branch' }),
+                    treeNode({ taskId: TASKS.menu, parentTaskId: TASKS.coordinator, title: 'Branch with a question' }),
+                    treeNode({
+                        taskId: TASKS.guide,
+                        parentTaskId: TASKS.menu,
+                        title: 'Asking leaf',
+                        needsAnswer: true,
+                    }),
+                ],
+                { questions: [] }
+            )
+        );
+        renderPageAt(`/tasks/${TASKS.coordinator}`);
+        const tile = await tileOf();
+        const titles = within(tile.getByRole('region', { name: 'Open tasks below' }))
+            .getAllByRole('link', { name: /branch|leaf/i })
+            .map((link) => link.textContent);
+        expect(titles).toEqual(['Branch with a question', 'Asking leaf', 'Quiet branch']);
+    });
+
+    it('a tab without tasks is not shown, and an emptied one falls back to Open', async () => {
+        const user = userEvent.setup();
+        let current: TreeFixture = coordinatorTree;
+        board(() => current);
+        renderPageAt(`/tasks/${TASKS.coordinator}`);
+        const tile = await tileOf();
+        await user.click(tile.getByRole('tab', { name: 'Failed 1' }));
+        expect(tile.getByRole('tab', { name: 'Failed 1', selected: true })).toBeTruthy();
+
+        current = treeOf(
+            coordinatorTree.tasks.map((node) =>
+                node.taskId === TASKS.measure ? { ...node, status: 'stopped' as const, open: false } : node
+            ),
+            { questions: coordinatorTree.questions.items }
+        );
+        await pollNow();
+        await waitFor(() => expect(tile.queryByRole('tab', { name: /^Failed/ })).toBeNull());
+        expect(tile.getByRole('tab', { name: /^Open/, selected: true })).toBeTruthy();
+    });
+
+    it('the arrow keys move between the tabs; a poll keeps the chosen tab', async () => {
+        const user = userEvent.setup();
+        board(() => coordinatorTree);
+        renderPageAt(`/tasks/${TASKS.coordinator}`);
+        const tile = await tileOf();
+        tile.getByRole('tab', { name: 'Open 4' }).focus();
+        await user.keyboard('{ArrowRight}');
+        expect(document.activeElement).toBe(tile.getByRole('tab', { name: 'Questions 1', selected: true }));
+        await user.keyboard('{ArrowRight}{ArrowRight}');
+        expect(tile.getByRole('tab', { name: 'Finished 2', selected: true })).toBeTruthy();
+        await user.keyboard('{ArrowRight}');
+        expect(tile.getByRole('tab', { name: 'Open 4', selected: true })).toBeTruthy();
+        await user.keyboard('{End}');
+        await pollNow();
+        expect(tile.getByRole('tab', { name: 'Finished 2', selected: true })).toBeTruthy();
+        // One tab stop: only the selected tab is tabbable.
+        expect(tile.getAllByRole('tab').filter((tab) => tab.tabIndex === 0)).toHaveLength(1);
+    });
+
+    it('Needs answer moves focus to that question in the conversation', async () => {
+        const user = userEvent.setup();
+        board(() => coordinatorTree);
+        renderPageAt(`/tasks/${TASKS.coordinator}`);
+        const tile = await tileOf();
+        await user.click(tile.getByRole('link', { name: 'Needs answer' }));
+        const form = await screen.findByRole('heading', { name: 'Build the filter menu asks' });
+        const ask = form.closest('.tasks-below-ask')!;
+        expect(ask.contains(document.activeElement)).toBe(true);
+        expect((document.activeElement as HTMLInputElement).type).toBe('radio');
+    });
+
+    it('a new question below offers Jump to latest to a reader who scrolled up', async () => {
+        let current: TreeFixture = loneTreeOf(TASKS.coordinator);
+        const withTasks = treeOf([coordinatorTree.tasks[0]!, ...coordinatorTree.tasks.slice(1, 3)], { questions: [] });
+        current = withTasks;
+        board(() => current);
+        renderPageAt(`/tasks/${TASKS.coordinator}`);
+        const conversation = await screen.findByRole('region', { name: 'Conversation' });
+        const box = scrollBox(conversation, { clientHeight: 400, scrollHeight: 2000, scrollTop: 300 });
+        fireEvent.scroll(conversation);
+        expect(screen.queryByRole('button', { name: 'Jump to latest' })).toBeNull();
+
+        box.scrollHeight = 2400;
+        current = coordinatorTree;
+        await pollNow();
+        expect(await screen.findByRole('button', { name: 'Jump to latest' })).toBeTruthy();
+        expect(box.scrollTop).toBe(300);
+        // One polite line says only how many are open.
+        expect(screen.getByText('1 open question from tasks below')).toBeTruthy();
+    });
+
+    it('a waiting task names what it waits for, and which have answered', async () => {
+        const answered = treeOf(
+            coordinatorTree.tasks.map((node) =>
+                node.taskId === TASKS.coordinator
+                    ? {
+                          ...node,
+                          waits: [
+                              {
+                                  mode: 'any' as const,
+                                  deadlineAt: '2026-09-01T18:40:00.000Z',
+                                  requests: [
+                                      { taskId: TASKS.notes, answered: true },
+                                      { taskId: TASKS.guide, answered: false },
+                                      { taskId: null, answered: true },
+                                      { taskId: '99999999-0000-4000-8000-000000000000', answered: false },
+                                  ],
+                              },
+                          ],
+                      }
+                    : node
+            ),
+            { questions: coordinatorTree.questions.items }
+        );
+        board(() => answered);
+        renderPageAt(`/tasks/${TASKS.coordinator}`);
+        const controls = await screen.findByRole('region', { name: 'Task controls' });
+        await waitFor(() =>
+            expect(controls.textContent).toContain(
+                'Waiting for any of: Update the release notes (finished), Write the user guide for saved filters, ' +
+                    'a removed task (finished), a task that is not listed. Until 2026-09-01 18:40 UTC.'
+            )
+        );
+        expect(within(controls).getByText('Waiting for tasks')).toBeTruthy();
+    });
+
+    it('answers a nested question from the top task on the asking run’s route, and keeps who answered', async () => {
+        const user = userEvent.setup();
+        let answeredNow = false;
+        const calls = board(
+            () =>
+                answeredNow
+                    ? treeOf(coordinatorTree.tasks.map((n) => ({ ...n, needsAnswer: false })))
+                    : coordinatorTree,
+            (call) => {
+                if (call.method === 'POST' && call.url === MENU_ANSWER_URL) {
+                    answeredNow = true;
+                    return {
+                        ...coordinatorTree.questions.items[0]!.question,
+                        status: 'answered',
+                        answerable: false,
+                        answers: { 'Who should see a saved filter?': 'Only its author' },
+                        answeredByTask: { taskId: TASKS.coordinator },
+                        answeredAt: '2026-09-01T18:30:00.000Z',
+                    };
+                }
+            }
+        );
+        renderPageAt(`/tasks/${TASKS.coordinator}`);
+        await user.click(await screen.findByRole('radio', { name: /Only its author/ }));
+        await user.click(screen.getByRole('button', { name: 'Submit' }));
+
+        const posted = calls.filter((call) => call.method === 'POST');
+        expect(posted).toHaveLength(1);
+        expect(posted[0]!.url).toBe(MENU_ANSWER_URL);
+        expect(posted[0]!.body).toEqual({ answers: { 'Who should see a saved filter?': 'Only its author' } });
+        // The read no longer lists the question; the conversation keeps it, with who answered.
+        const status = await screen.findByText(/Answered by task/);
+        expect(within(status.closest('p')!).getByRole('link', { name: '#5c1e07ab' })).toBeTruthy();
+        await pollNow();
+        expect(screen.getByText(/Answered by task/)).toBeTruthy();
+        expect(screen.getByRole('heading', { name: 'Build the filter menu asks' })).toBeTruthy();
+    });
+
+    it('a poll keeps a half-written answer', async () => {
+        const user = userEvent.setup();
+        board(() => coordinatorTree);
+        renderPageAt(`/tasks/${TASKS.coordinator}`);
+        const radio = await screen.findByRole('radio', { name: /Everyone in the workspace/ });
+        await user.click(radio);
+        await pollNow();
+        await pollNow();
+        expect((screen.getByRole('radio', { name: /Everyone in the workspace/ }) as HTMLInputElement).checked).toBe(
+            true
+        );
+    });
+
+    it('a question answered elsewhere leaves the list', async () => {
+        let current: TreeFixture = coordinatorTree;
+        board(() => current);
+        renderPageAt(`/tasks/${TASKS.coordinator}`);
+        await screen.findByRole('heading', { name: 'Build the filter menu asks' });
+        current = treeOf(
+            coordinatorTree.tasks.map((node) => ({ ...node, needsAnswer: false })),
+            { questions: [] }
+        );
+        await pollNow();
+        await waitFor(() => expect(screen.queryByRole('heading', { name: 'Build the filter menu asks' })).toBeNull());
+        const tile = await tileOf();
+        expect(tile.queryByRole('link', { name: 'Needs answer' })).toBeNull();
+    });
+
+    it('a first read that fails is an error with Retry, never "no tasks"; the next good read clears it', async () => {
+        const user = userEvent.setup();
+        let reply: unknown = 503;
+        board(() => reply);
+        renderPageAt(`/tasks/${TASKS.coordinator}`);
+        const tile = await tileOf();
+        expect(tile.getByText('Not read')).toBeTruthy();
+        expect(tile.getByRole('alert').textContent).toContain('board unavailable');
+        expect(screen.queryByText(/no tasks/i)).toBeNull();
+        reply = coordinatorTree;
+        await user.click(tile.getByRole('button', { name: 'Retry' }));
+        await waitFor(() => expect(tile.queryByRole('alert')).toBeNull());
+        expect(tile.getByRole('tab', { name: 'Open 4' })).toBeTruthy();
+    });
+
+    it('a later failure keeps the rows and says they may have changed', async () => {
+        let reply: unknown = coordinatorTree;
+        board(() => reply);
+        renderPageAt(`/tasks/${TASKS.coordinator}`);
+        const tile = await tileOf();
+        reply = 503;
+        await pollNow();
+        expect(await tile.findByText('This could not be read again. What follows may have changed.')).toBeTruthy();
+        expect(tile.getByText('Build the filter menu')).toBeTruthy();
+        reply = coordinatorTree;
+        await pollNow();
+        await waitFor(() => expect(tile.queryByRole('alert')).toBeNull());
+    });
+
+    it.each([
+        [
+            'a count that is not a number',
+            (tree: TreeFixture) => ({ ...tree, counts: { ...tree.counts, open: 'four' } }),
+        ],
+        [
+            'a task of an unknown status',
+            (tree: TreeFixture) => ({
+                ...tree,
+                tasks: tree.tasks.map((node, index) => (index === 1 ? { ...node, status: 'paused' } : node)),
+            }),
+        ],
+        ['no tasks at all', (tree: TreeFixture) => ({ ...tree, tasks: [] })],
+        [
+            'a question without its form',
+            (tree: TreeFixture) => ({
+                ...tree,
+                questions: { total: 1, items: [{ ...tree.questions.items[0]!, question: { id: 'x' } }] },
+            }),
+        ],
+    ])('a malformed body is a failed read: %s', async (_name, break_) => {
+        board(() => break_(coordinatorTree));
+        renderPageAt(`/tasks/${TASKS.coordinator}`);
+        const tile = await tileOf();
+        expect(tile.getByText('Not read')).toBeTruthy();
+        expect(tile.getByRole('alert').textContent).toContain('could not be read');
+        expect(screen.queryByText('Build the filter menu')).toBeNull();
+    });
+
+    it('a task with nothing below shows no tile', async () => {
+        board(() => loneTreeOf(TASKS.coordinator));
+        renderPageAt(`/tasks/${TASKS.coordinator}`);
+        await screen.findByRole('region', { name: 'Task controls' });
+        await waitFor(() => expect(screen.queryByRole('heading', { name: 'Tasks below' })).toBeNull());
+        // (The sidebar's own list read is unanswered here: its alert is not this tile's.)
+        expect(screen.queryByText(/could not be read/)).toBeNull();
+    });
+
+    it('a cut list says how many are not shown', async () => {
+        board(() =>
+            treeOf(coordinatorTree.tasks.slice(0, 3), {
+                total: 300,
+                counts: { open: 300, finished: 0, questions: 0, failed: 0 },
+                questionsTotal: 52,
+                questions: coordinatorTree.questions.items,
+            })
+        );
+        renderPageAt(`/tasks/${TASKS.coordinator}`);
+        const tile = await tileOf();
+        expect(tile.getByText('Showing 2 of 300. Open a task to see what is below it.')).toBeTruthy();
+        expect(await screen.findByText('51 more questions are open. Open the task that asks.')).toBeTruthy();
+    });
+
+    it('tokens nobody reported are a dash', async () => {
+        board(() => coordinatorTree);
+        renderPageAt(`/tasks/${TASKS.coordinator}`);
+        const tile = await tileOf();
+        const guide = rowOf(
+            tile.getByRole('region', { name: 'Open tasks below' }),
+            'Write the user guide for saved filters'
+        );
+        expect(within(guide).getByText('—')).toBeTruthy();
+        expect(within(guide).getByText('No tokens reported yet')).toBeTruthy();
+        expect(tile.getByText(/1 of them reported none yet/)).toBeTruthy();
+        expect(tile.getByText('317,871')).toBeTruthy();
+    });
+
+    it('a new run of the coordinator refreshes the thread', async () => {
+        let head = TASKS.coordinator as string;
+        const calls = board(() => ({
+            ...coordinatorTree,
+            tasks: coordinatorTree.tasks.map((node, index) => (index === 0 ? { ...node, headRunId: head } : node)),
+        }));
+        renderPageAt(`/tasks/${TASKS.coordinator}`);
+        await tileOf();
+        const reads = () => calls.filter((call) => /\/thread/.test(call.url)).length;
+        const before = reads();
+        head = 'eeeeeeee-0000-4000-8000-000000000999';
+        await pollNow();
+        await waitFor(() => expect(reads()).toBeGreaterThan(before));
+        const settled = reads();
+        await pollNow();
+        // Hung on the two ids only: the same id again asks nothing more of the thread beyond its own poll.
+        expect(reads() - settled).toBeLessThanOrEqual(1);
+    });
+
+    it('an answer that lands after navigating away changes nothing on the new page', async () => {
+        const user = userEvent.setup();
+        let release!: (reply: unknown) => void;
+        const held = new Promise<unknown>((resolve) => {
+            release = resolve;
+        });
+        const calls = board(
+            () => coordinatorTree,
+            (call) => {
+                if (call.method === 'POST' && call.url === MENU_ANSWER_URL) return held;
+                // The task navigated to has nothing below it.
+                if (call.url === `/api/jobs/${TASKS.api}/tree`) return loneTreeOf(TASKS.api);
+            }
+        );
+        renderPageAt(`/tasks/${TASKS.coordinator}`);
+        await user.click(await screen.findByRole('radio', { name: /Only its author/ }));
+        await user.click(screen.getByRole('button', { name: 'Submit' }));
+        const tile = await tileOf();
+        await user.click(tile.getByRole('link', { name: 'Add saved filters to the orders API' }));
+        await waitFor(() => expect(screen.queryByRole('heading', { name: 'Build the filter menu asks' })).toBeNull());
+        const before = treeCalls(calls).length;
+        await act(async () => {
+            release({
+                ...coordinatorTree.questions.items[0]!.question,
+                status: 'answered',
+                answerable: false,
+                answers: { 'Who should see a saved filter?': 'Only its author' },
+                answeredByTask: { taskId: TASKS.coordinator },
+            });
+            await held;
+        });
+        expect(treeCalls(calls)).toHaveLength(before);
+        expect(screen.queryByText(/Answered by/)).toBeNull();
+    });
+});

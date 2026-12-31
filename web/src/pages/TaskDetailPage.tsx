@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import type { NavigateFunction } from 'react-router-dom';
 import { useThread } from '../api/useJobs.js';
+import { useTreeOfThread } from '../api/useTaskTree.js';
 import type { Job } from '../api/useJobs.js';
 import type { WorkspacePayload } from '../api/useWorkspace.js';
 import { type ChipConnection, chipConnectionOf } from '../workspace/model-catalog.js';
@@ -18,6 +19,8 @@ import { TaskRenameDialog } from '../components/TaskRenameDialog.js';
 import { TaskControls, TaskHeader } from '../panels/TaskHeader.js';
 import { taskTitleText } from '../task-title.js';
 import { TaskDetail } from '../panels/TaskDetail.js';
+import { QuestionsBelow } from '../panels/QuestionsBelow.js';
+import { TasksBelow, TaskWaits } from '../panels/TasksBelow.js';
 import type { OnAnswer } from '../panels/TaskRun.js';
 import { useTasksPage } from './TasksLayout.js';
 import { StateNote } from '../components/StateNote.js';
@@ -353,6 +356,12 @@ export function TaskDetailPage() {
         unarchiveTask,
     } = useTaskArchive({ id, tasks, latest, navigate, refresh: detail.refresh });
     const rename = useTaskRename(id, tasks, detail.jobs?.[0] ?? null, detail.refresh);
+    const { tree, answerBelow, openBelow } = useTreeOfThread({
+        id,
+        jobs: detail.jobs,
+        refreshThread: detail.refresh,
+        answerQuestion: tasks.actions.answerQuestion,
+    });
     // A settled answer — ours, or the 409 that says what the board already holds — re-arms the
     // thread poll, so the stored answer, its author and its time replace the local overlay.
     const answerQuestion: OnAnswer = async (jobId, questionId, answers) => {
@@ -368,7 +377,7 @@ export function TaskDetailPage() {
                 key={id ?? 'none'}
                 header={
                     <>
-                        <TaskHeader jobs={detail.jobs} />
+                        <TaskHeader jobs={detail.jobs} above={tree.data?.above} />
                         <TaskBudgetNote jobs={detail.jobs} />
                         <TaskDeletionNote jobs={detail.jobs} />
                     </>
@@ -385,9 +394,13 @@ export function TaskDetailPage() {
                             onArchiveRequest={openArchive}
                             onUnarchive={() => void unarchiveTask()}
                             onRenameRequest={rename.openRename}
+                            waits={<TaskWaits tree={tree.data} />}
                         />
                     ) : null
                 }
+                below={<TasksBelow tree={tree.data} error={tree.error} onRetry={tree.refresh} />}
+                questionsBelow={<QuestionsBelow tree={tree.data} onAnswer={answerBelow} />}
+                openBelow={openBelow}
                 jobs={detail.jobs}
                 viewer={viewer}
                 error={detail.error}

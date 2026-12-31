@@ -25,7 +25,7 @@ export function reachedBudgets(budget: TreeBudget): { text: string; branch: Budg
 /**
  * One line per reached tree limit under the header of the top task, with a link to the branch that used most. Asked
  * only for a task no task started; nothing renders while both budgets have room or the read fails (never "within
- * budget"). The full tree view is a separate page.
+ * budget"). The tasks themselves are the "Tasks below" tile (`TasksBelow`).
  */
 export function TaskBudgetNote({ jobs }: { jobs: readonly Job[] | null }) {
     const first = jobs?.[0] ?? null;

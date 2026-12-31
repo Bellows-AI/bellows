@@ -280,12 +280,14 @@ function FollowUp({
 }
 
 /** Changes exactly when the thread's content does — a poll that brings the same rows leaves it. */
-function threadContentKey(jobs: Job[] | null): string {
-    return (jobs ?? [])
+function threadContentKey(jobs: Job[] | null, openBelow: number): string {
+    const runs = (jobs ?? [])
         .map(
             (j) => `${j.id}:${j.status}:${j.output?.length ?? 0}:${j.summary?.length ?? 0}:${j.questions?.length ?? 0}`
         )
         .join('|');
+    // The questions of the tasks below stand at the end of the conversation: a new one counts as new content.
+    return `${runs}#${openBelow}`;
 }
 
 /** The output the live-following well tracks: the newest run's, only while it can still move. */
@@ -320,7 +322,7 @@ function JumpToLatest({ show, onJump }: { show: boolean; onJump: () => void }) {
 
 /**
  * One task, whole: the page's `header`, the right column (`task-rail`) — the caller's `controls`
- * tile, then the outcome, verification, task activity and services tiles — and the main column:
+ * tile, the tasks `below`, then the outcome, verification, task activity and services tiles — and the main column:
  * the conversation (every run's request and response, the root first) and the follow-up. DOM
  * order is header, rail, main, so a narrow screen reads the title, the controls and the tiles
  * before the conversation; from 1024px the rail is a full-height right column beside both.
@@ -333,6 +335,9 @@ function JumpToLatest({ show, onJump }: { show: boolean; onJump: () => void }) {
 export function TaskDetail({
     header,
     controls,
+    below = null,
+    questionsBelow = null,
+    openBelow = 0,
     jobs,
     viewer,
     error,
@@ -352,6 +357,12 @@ export function TaskDetail({
     header: ReactNode;
     /** The right column's first tile (the page's `TaskControls`); null until the thread lands. */
     controls: ReactNode;
+    /** The right column's "Tasks below" tile, directly after the controls; null while there is none. */
+    below?: ReactNode;
+    /** The open questions of the tasks below, after the last run of the conversation; null when there are none. */
+    questionsBelow?: ReactNode;
+    /** How many of those questions are open: a new one counts as new content, so a reader who scrolled up is offered Jump to latest. */
+    openBelow?: number;
     /** The task's whole chain, oldest first — null until the thread poll lands. */
     jobs: Job[] | null;
     /** Who is looking — only the task's author is offered the composer. */
@@ -393,7 +404,7 @@ export function TaskDetail({
     //: the conversation (with a Jump to latest when the reader is away), and the live
     // run's raw-output well. The log opened from its summary lands on the tail in `TaskRun`.
     // `jobs` changes identity with every poll; the hook judges height, not identity.
-    const conversation = useStickToBottom<HTMLElement>(threadContentKey(jobs));
+    const conversation = useStickToBottom<HTMLElement>(threadContentKey(jobs, openBelow));
     const liveWell = useStickToBottom<HTMLPreElement>(liveOutputOf(latest));
 
     if (jobs === null || jobs.length === 0) {
@@ -427,6 +438,7 @@ export function TaskDetail({
             </div>
             <aside className="task-rail" aria-label="Task details">
                 {controls}
+                {below}
                 <TaskOutcome jobs={jobs} />
                 {gates !== null && gates.length > 0 ? (
                     <Verification gates={gates} terminal={isTerminal(latestTask.status)} />
@@ -460,6 +472,7 @@ export function TaskDetail({
                                 }
                             />
                         ))}
+                        {questionsBelow}
                     </section>
                     <JumpToLatest show={conversation.hasUnseen} onJump={conversation.jumpToLatest} />
                 </div>
