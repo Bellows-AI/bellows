@@ -43,6 +43,7 @@ import { applyMergeClosureIfMerged, mergeClosureMarkerSet, prLockKey, settleIfMe
 import type { WorkflowDefinition, ParamValues } from '../workflows/workflow-schema.js';
 import type { RecordedEvidence } from '../evidence-policy.js';
 import { terminalFragment, doneFragment } from './job-store-sql-fragments.js';
+import { hasPendingWait } from '../task-wait-store.js';
 
 /** The lease-fenced writes a running attempt reports: heartbeat, session, progress, gates, completion. */
 export interface JobWorkerStore {
@@ -783,6 +784,9 @@ export async function runWorkflowTransition(tx: TransactionSql, input: WorkflowT
     if (await mergeClosureMarkerSet(tx, orgId, rootJobId)) return;
     // An archived thread walks no further either, nor a run a stop above covers (`threadRests`).
     if (await threadRests(tx, { orgId, rootJobId, completedId })) return;
+    // A run that ended to wait for tasks it started has not finished the work: the next step comes after the wait, from the
+    // continuation's verdict (an off-graph run, as after a person's follow-up). Thread-wide, read under the lock held above.
+    if (await hasPendingWait(tx, orgId, rootJobId)) return;
 
     // The whole thread, oldest first — the audit trail the decision derives from: loop counts
     // are row counts per node (dead rows included), the halted node is the newest carried node,

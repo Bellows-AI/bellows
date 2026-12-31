@@ -143,7 +143,11 @@ async function stopRun(
         // of its own, which a cancel made after the commit would take with it.
         if (stopped[0] && settledNow && prs) await prs.cancelWaitsForRoot(stopped[0].root_job_id, 'task stopped', tx);
         const waiting = await endWaitsOfStop(tx, { orgId, id, stoppedBy, below, stopped: stopped[0] });
-        if (waiting) return { rows: [waiting], tally };
+        if (waiting) {
+            // The thread only waited: its pull request wait would start the stopped task again at a review event.
+            if (prs) await prs.cancelWaitsForRoot(waiting.root_job_id, 'task stopped', tx);
+            return { rows: [waiting], tally };
+        }
         return { rows: stopped, tally };
     });
     tally.report(ctx.metrics);
