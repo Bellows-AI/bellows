@@ -9,6 +9,7 @@ import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
 import { claimMethods } from '../src/db/jobs/job-store-claim.js';
 import { readMethods } from '../src/db/jobs/job-store-reads.js';
 import { runControlMethods } from '../src/db/jobs/job-store-run-control.js';
+import { questionMethods } from '../src/db/jobs/job-store-questions.js';
 import { followUpInTx, threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js';
 import { titleMethods } from '../src/db/jobs/job-store-title.js';
 import { waitMethods } from '../src/db/jobs/job-store-waits.js';
@@ -19,6 +20,7 @@ import { createTaskWaitStore } from '../src/orchestration/wait-pass.js';
 import { createRequestResultStore } from '../src/orchestration/result-pass.js';
 import { readRequestResult } from '../src/db/request-result-store.js';
 import { createStopCascadeStore } from '../src/orchestration/stop-cascade.js';
+import { createQuestionPassStore } from '../src/orchestration/question-pass.js';
 import { createOrchestrationWakeStore } from '../src/orchestration/wake-store.js';
 import { createIssueCommentClient, type IssueCommentClient } from '../src/github/issue-comment.js';
 import type { ServerMetrics } from '../src/metrics.js';
@@ -28,7 +30,7 @@ import { captureLogs } from '../test/helpers-log.js';
 import { startFakeGitHub, type FakeGitHub } from '../test/fake-github-comments.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
 import { insertAgent, insertInvocation } from './fixtures-agent-replies.js';
-import { craftJob } from './fixtures-jobs.js';
+import { craftJob, expireLease, withoutTransitionGuard } from './fixtures-jobs.js';
 import { archiveAct, linkBelow, stopFence, uncommittedStop } from './fixtures-stop.js';
 import { jobSlices } from './job-slices.js';
 import { useTestDb } from './harness.js';
@@ -43,6 +45,7 @@ const jobStoreOf = (deps: CreateJobStoreDeps) =>
     jobSlices(
         deps,
         claimMethods,
+        questionMethods,
         readMethods,
         runControlMethods,
         threadActionMethods,
@@ -1539,6 +1542,254 @@ describe.skipIf(!enabled)('durable waits — database', () => {
             await sql`drop trigger wait_poison on job`;
         }
         expect(bad).toHaveLength(30);
+    });
+
+    describe('questions of the tasks below (962)', () => {
+        let delegation = true;
+        beforeEach(() => {
+            delegation = true;
+        });
+        const pass = (over: { enabled?: () => Promise<unknown> } = {}) =>
+            createQuestionPassStore({
+                sql,
+                orgId: ORG,
+                githubApp: false,
+                delegation: { enabled: (over.enabled ?? (async () => delegation)) as () => Promise<boolean> },
+            });
+        const PROMPT = [{ question: 'Which db?', header: 'Pick', multiSelect: false, options: [{ label: 'pg' }] }];
+        /** A parent whose run ended. */
+        const idle = async () => {
+            const p = await create();
+            await settle(p, 'succeeded');
+            return p;
+        };
+        /** A task `p` asked for: running, with one question open. `by`: the run of `p` that asked for it. */
+        async function askingChild(p: string, by: string | null = null, questionId = 'toolu_1') {
+            const c = await asked(p);
+            // The asker of a run is written once: a test that names one sets it as a fixture, outside the guard.
+            if (by !== null) {
+                await withoutTransitionGuard(
+                    sql,
+                    (tx) => tx`update job set asked_by_job_id = ${by} where org_id = ${ORG} and id = ${c}`
+                );
+            }
+            const claim = await running(c);
+            await jobs.askQuestion(c, claim.leaseToken, { questionId, questions: PROMPT });
+            return { c, claim };
+        }
+        const toldAt = async (c: string) =>
+            (
+                await sql<{ told: Date | null }[]>`
+                    select parent_told_at as told from job_question where org_id = ${ORG} and job_id = ${c}`
+            )[0]!.told;
+        const startedBy = async (p: string) => (await followUps(p)).filter((j) => j.id !== p);
+
+        it('an idle parent is started once per question, however many passes and replicas', async () => {
+            const p = await idle();
+            const { c } = await askingChild(p);
+
+            await Promise.all([pass().tell(25), pass().tell(25), pass().tell(25)]);
+            await pass().tell(25);
+
+            const started = await startedBy(p);
+            expect(started).toHaveLength(1);
+            expect(await commandOf(started[0]!.id)).toContain(c);
+            expect(await commandOf(started[0]!.id)).toContain('toolu_1');
+            expect(await commandOf(started[0]!.id)).not.toContain('Which db?');
+            expect(await toldAt(c)).not.toBeNull();
+        });
+
+        it('two questions of two tasks make one follow-up', async () => {
+            const p = await idle();
+            const a = await askingChild(p);
+            const b = await askingChild(p);
+
+            await pass().tell(25);
+
+            const started = await startedBy(p);
+            expect(started).toHaveLength(1);
+            const command = await commandOf(started[0]!.id);
+            expect(command).toContain(a.c);
+            expect(command).toContain(b.c);
+            expect(await toldAt(a.c)).not.toBeNull();
+            expect(await toldAt(b.c)).not.toBeNull();
+        });
+
+        it('answered, closed or stopped before the pass: nobody is started', async () => {
+            const p = await idle();
+            const answered = await askingChild(p);
+            const closed = await askingChild(p);
+            const stopped = await askingChild(p);
+            expect(await jobs.answerQuestion(answered.c, 'toolu_1', { 'Which db?': 'pg' }, USER.id)).toMatchObject({
+                result: 'ok',
+            });
+            await jobs.complete(closed.c, closed.claim.leaseToken, succeeded);
+            await jobs.stop(stopped.c, null);
+
+            await pass().tell(25);
+
+            expect(await startedBy(p)).toEqual([]);
+        });
+
+        it('a parent that runs is told after its run ended, if the question is still open', async () => {
+            const p = await create();
+            const run = await running(p);
+            const { c } = await askingChild(p);
+
+            await pass().tell(25);
+            expect(await startedBy(p)).toEqual([]);
+            expect(await toldAt(c)).toBeNull();
+
+            await jobs.complete(p, run.leaseToken, succeeded);
+            await pass().tell(25);
+            expect(await startedBy(p)).toHaveLength(1);
+        });
+
+        it('a waiting parent is started, its wait stays pending and resolves afterwards', async () => {
+            const co = await coordinator();
+            const c1 = await asked(co.p);
+            expect((await register(co, [c1])).result).toBe('waiting');
+            await co.end();
+            const claim = await running(c1);
+            await jobs.askQuestion(c1, claim.leaseToken, { questionId: 'toolu_1', questions: PROMPT });
+
+            await pass().tell(25);
+
+            const [started] = await startedBy(co.p);
+            expect(started).toBeDefined();
+            expect(await commandOf(started!.id)).toContain('wait');
+            expect(await pendingOf(co.p)).toHaveLength(1);
+            // The parent answers, ends its turn; the task finishes; the wait resolves with its own follow-up.
+            await jobs.answerQuestion(c1, 'toolu_1', { 'Which db?': 'pg' }, USER.id);
+            await finish(started!.id);
+            await jobs.complete(c1, claim.leaseToken, succeeded);
+            await taskWaits().resolve(25);
+            expect(await waitRows(co.p)).toEqual([expect.objectContaining({ state: 'resolved' })]);
+        });
+
+        it('with two requests of the parent, the follow-up continues the one that asked for the work', async () => {
+            const p = await idle();
+            const second = await jobs.createFollowUp(p, 'the other thing', USER.id);
+            if (typeof second === 'string') throw new Error(second);
+            await settle(second.id, 'succeeded');
+            const a = await askingChild(p, p);
+            const b = await askingChild(p, second.id);
+
+            await pass().tell(25);
+            const first = (await startedBy(p)).filter((j) => j.id !== second.id);
+            expect(first).toHaveLength(1);
+            expect(await requestOf(first[0]!.id)).toBe(p);
+            expect(await toldAt(a.c)).not.toBeNull();
+            expect(await toldAt(b.c)).toBeNull();
+
+            // The other request takes its turn once the parent is idle again.
+            await finish(first[0]!.id);
+            await pass().tell(25);
+            const both = (await startedBy(p)).filter((j) => j.id !== second.id && j.id !== first[0]!.id);
+            expect(both).toHaveLength(1);
+            expect(await requestOf(both[0]!.id)).toBe(second.id);
+            expect(await toldAt(b.c)).not.toBeNull();
+        });
+
+        // A guard: nobody is told before the change either.
+        it('a question in a person’s follow-up of a child starts nobody', async () => {
+            const p = await idle();
+            const { c, claim } = await askingChild(p);
+            await jobs.complete(c, claim.leaseToken, succeeded);
+            await pass().tell(25);
+            const followed = await jobs.createFollowUp(c, 'again', USER.id);
+            if (typeof followed === 'string') throw new Error(followed);
+            const again = await running(followed.id);
+            await jobs.askQuestion(followed.id, again.leaseToken, { questionId: 'toolu_2', questions: PROMPT });
+
+            await pass().tell(25);
+
+            expect((await startedBy(p)).map((j) => j.id)).not.toContain(followed.id);
+            expect(await startedBy(p)).toEqual([]);
+        });
+
+        // A guard: nobody is told before the change either.
+        it('a subtask’s question starts nobody', async () => {
+            const p = await idle();
+            const sub = randomUUID();
+            const lease = randomUUID();
+            await sql`
+                insert into job (org_id, id, root_job_id, command, status, created_by, execution_user_id,
+                                 orchestrator_root_job_id, source_root_job_id, asked_by_job_id,
+                                 request_parent_root_job_id, lease_token, lease_expires_at)
+                values (${ORG}, ${sub}, ${sub}, 'look', 'running', ${USER.id}, ${USER.id}, ${p}, ${p}, ${p}, ${p},
+                        ${lease}, now() + interval '5 minutes')
+            `;
+            await jobs.askQuestion(sub, lease, { questionId: 'toolu_1', questions: PROMPT });
+
+            await pass().tell(25);
+
+            expect(await startedBy(p)).toEqual([]);
+            expect(await toldAt(sub)).toBeNull();
+        });
+
+        it('a question that a takeover opens again is told again', async () => {
+            const p = await idle();
+            const { c, claim } = await askingChild(p);
+            await pass().tell(25);
+            const [first] = await startedBy(p);
+            await finish(first!.id);
+
+            await expireLease(sql, c);
+            const second = (await jobs.claim('w-takeover', 300))!;
+            expect(second.id).toBe(c);
+            await jobs.askQuestion(c, second.leaseToken, { questionId: 'toolu_1', questions: PROMPT });
+            expect(await toldAt(c)).toBeNull();
+            expect(second.leaseToken).not.toBe(claim.leaseToken);
+
+            await pass().tell(25);
+            expect(await startedBy(p)).toHaveLength(2);
+        });
+
+        it('a stopped parent is not started', async () => {
+            const p = await idle();
+            const { c } = await askingChild(p);
+            await stopFence(sql, ORG, p);
+
+            await pass().tell(25);
+
+            expect(await startedBy(p)).toEqual([]);
+            expect(await toldAt(c)).toBeNull();
+        });
+
+        it('delegation off starts nobody, and turning it on tells the question that is still open', async () => {
+            const p = await idle();
+            const { c } = await askingChild(p);
+            delegation = false;
+
+            await pass().tell(25);
+            expect(await startedBy(p)).toEqual([]);
+            expect(await toldAt(c)).toBeNull();
+
+            delegation = true;
+            await pass().tell(25);
+            expect(await startedBy(p)).toHaveLength(1);
+        });
+
+        it('a failed read tells nobody and marks nothing as told', async () => {
+            const p = await idle();
+            const { c } = await askingChild(p);
+
+            await expect(
+                pass({
+                    enabled: async () => {
+                        throw new Error('connection lost');
+                    },
+                }).tell(25)
+            ).rejects.toThrow('connection lost');
+            await expect(pass({ enabled: async () => 'yes' }).tell(25)).rejects.toThrow();
+
+            expect(await startedBy(p)).toEqual([]);
+            expect(await toldAt(c)).toBeNull();
+            const [row] = await sql<{ tried: Date | null }[]>`
+                select parent_tried_at as tried from job_question where org_id = ${ORG} and job_id = ${c}`;
+            expect(row!.tried).toBeNull();
+        });
     });
 });
 

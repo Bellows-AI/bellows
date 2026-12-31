@@ -41,6 +41,7 @@ export function buildOrgStores(
     | 'agentReplyComments'
     | 'orchestrationWakes'
     | 'taskWaits'
+    | 'questionPass'
     | 'requestResults'
     | 'stopCascade'
     | 'archiveCascade'
@@ -60,6 +61,7 @@ export function buildOrgStores(
     const { userExecutors } = executorStores(ctx);
     const connections = connectionStores(ctx);
     const { prs } = prStores(ctx);
+    const delegation = orgDelegationStores(ctx);
     const { jobs, modelRequired } = jobStores(ctx, {
         envVars,
         userExecutors,
@@ -73,7 +75,7 @@ export function buildOrgStores(
         ...providerSetupStores(ctx),
         ...notificationStores(ctx),
         ...agentReplyStores(ctx),
-        ...orchestrationStores(ctx, { jobs }),
+        ...orchestrationStores(ctx, { jobs, delegation }),
         prs,
         jobs,
         modelRequired,
@@ -86,7 +88,7 @@ export function buildOrgStores(
                 ? createCommentTriggerClient({ apiUrl: ctx.config.github.apiUrl, tokens: ctx.tokens })
                 : undefined,
         ...commerceStores(ctx),
-        delegation: orgDelegationStores(ctx),
+        delegation,
     };
 }
 

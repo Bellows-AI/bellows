@@ -124,6 +124,26 @@ describe('the orchestration pass', () => {
         expect(deliver).toHaveBeenCalledOnce();
     });
 
+    it('a failing question pass holds back nothing', async () => {
+        const calls: string[] = [];
+        const finalize = vi.fn(async () => void calls.push('results'));
+        const pass = createOrchestrationWaker({
+            orgs: orgsOf({
+                orchestrationWakes: { deliver: async () => void calls.push('wakes') },
+                questionPass: {
+                    tell: async (max: number) => {
+                        calls.push(`questions ${max}`);
+                        throw new Error('the read failed');
+                    },
+                },
+                requestResults: { finalizeLeftovers: finalize },
+            }),
+        });
+        await expect(pass()).resolves.toBeUndefined();
+        // After the wakes, and before the leftovers, which a failure of it does not hold back.
+        expect(calls).toEqual(['wakes', 'questions 25', 'results']);
+    });
+
     it('a failing wake delivery does not stop the results of the same organization, nor its other wakes', async () => {
         const calls: string[] = [];
         const orgs = {

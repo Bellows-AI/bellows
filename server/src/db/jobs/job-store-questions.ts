@@ -4,7 +4,7 @@
  * content: nothing here logs them.
  */
 
-import type { Sql, TransactionSql } from 'postgres';
+import type { Fragment, Sql, TransactionSql } from 'postgres';
 import { exists, userRef } from './job-store-rows.js';
 import type { JobStoreContext } from './job-store-context.js';
 import type { UserRef } from '@factory-ai/core/contract';
@@ -68,6 +68,17 @@ interface QuestionRow {
     work_asked_by: 'task' | 'person' | null;
 }
 
+/**
+ * Whether a question is open: pending, its job running under the lease the question was asked under, no stop
+ * requested. The one condition of the answer's update, of `answerable` on every read, and of the pass that tells the
+ * task above. `q` is the `job_question` alias in the caller's FROM and `j` its `job` row.
+ */
+export const questionOpen = (sql: Sql | TransactionSql, q: string, j: string): Fragment => {
+    const [question, job] = [sql(q), sql(j)];
+    return sql`(${question}.state = 'pending' and ${job}.status = 'running' and ${job}.lease_token = ${question}.lease_token
+        and ${job}.cancel_requested_at is null)`;
+};
+
 // `answerable` is the answer UPDATE's own condition, written once more as a read: the pending row
 // whose attempt still holds the job's running lease with no stop requested. A pending row that
 // fails it reads `closed` — computed here, never written.
@@ -77,8 +88,7 @@ interface QuestionRow {
 // fails the read in `toQuestion`: it is never "a person".
 const questionSelect = (sql: Sql | TransactionSql) => sql`
     select q.job_id, q.question_id, q.attempt, q.questions, q.state, q.answers, q.asked_at, q.answered_at,
-           (q.state = 'pending' and j.status = 'running' and j.lease_token = q.lease_token
-               and j.cancel_requested_at is null) as answerable,
+           ${questionOpen(sql, 'q', 'j')} as answerable,
            au.id as answerer_id, au.github_login as answerer_login, au.display_name as answerer_name,
            au.avatar_url as answerer_avatar_url, q.answered_by_job_id,
            case when f.id is null then null
@@ -214,9 +224,11 @@ export async function askQuestionReport(
         if (stored) {
             // The supervisor re-posts its pending questions to the claim that took the run over. A
             // pending row of this attempt still bound to the replaced lease moves to the caller's
-            // pair, so it is answerable again and the new claim's heartbeat delivers the answer.
+            // pair, so it is answerable again and the new claim's heartbeat delivers the answer. The task above may
+            // have found it closed in between, so it is told again (`parent_told_at`, 211).
             const rebound = await tx`
-                update job_question set lease_token = ${leaseToken}, claim_seq = ${job.claim_seq}
+                update job_question set lease_token = ${leaseToken}, claim_seq = ${job.claim_seq},
+                    parent_told_at = null
                 where org_id = ${orgId} and job_id = ${id} and question_id = ${ask.questionId}
                   and state = 'pending' and attempt = ${job.attempts} and lease_token <> ${leaseToken}
             `;
@@ -272,8 +284,7 @@ export async function answerQuestionBy(
             from job j
             where q.org_id = ${orgId} and q.job_id = ${id} and q.question_id = ${questionId}
               and j.org_id = q.org_id and j.id = q.job_id
-              and q.state = 'pending' and j.status = 'running' and j.lease_token = q.lease_token
-              and j.cancel_requested_at is null
+              and ${questionOpen(tx, 'q', 'j')}
             returning q.question_id
         `;
         const question = await readQuestion(tx, orgId, id, questionId);
