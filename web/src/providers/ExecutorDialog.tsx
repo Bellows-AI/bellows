@@ -294,8 +294,8 @@ function ExecutorDescriptionField({
                 onChange={(event) => onChange(event.target.value)}
             />
             <p id={`${ids}-description-help`} className="picker-help">
-                Optional. What it is good for, such as “Fast and cheap, good for reviews”. Everyone who can use the
-                executor sees it, and tasks read it to choose one.
+                Optional. What it is good for, such as “Fast and cheap, good for reviews”. Tasks read it to choose an
+                executor.
             </p>
         </div>
     );
