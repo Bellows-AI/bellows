@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { SideNav } from '../src/components/SideNav.js';
 import type { TaskTreeItem } from '../src/api/task-trees.js';
 import type { TaskNavigation } from '../src/api/useTasks.js';
-import { taskTree } from './fixtures.js';
+import { taskLine, taskTree } from './fixtures.js';
 import { Icon } from '../src/components/Icon.js';
 import { NAV_ICON_SIZE } from '../src/components/NavItems.js';
 
@@ -62,8 +62,9 @@ const navigation = (
         past: 0,
         archived: 0,
     },
-    running: runningTasks,
-    review: reviewTasks,
+    // The previews are trees by state: what a list holds is what its state says.
+    running: runningTasks.map((task) => ({ ...task, state: 'running' as const })),
+    review: reviewTasks.map((task) => ({ ...task, state: 'review' as const })),
     open: null,
 });
 
@@ -342,6 +343,44 @@ describe('SideNav task preview', () => {
         const active = html.match(/is-active/g) ?? [];
         expect(active).toHaveLength(2);
         expect(html.indexOf('sidenav-link is-active')).toBeLessThan(html.indexOf('sidenav-task is-active'));
+    });
+
+    it('the open nested task stands below its top task and is the current page', () => {
+        const top = summary({ status: 'running', command: 'the top task' });
+        const line = taskLine({
+            id: '55555555-5555-4555-8555-555555555555',
+            parentTaskId: top.id,
+            title: 'the nested task',
+            status: 'running',
+            finished: false,
+        });
+        const nav = { ...navigation([top], []), open: { tree: { ...top, state: 'running' as const }, line } };
+        const html = render(`/tasks/${line.id}`, nav);
+        const child = anchorWith(html, 'the nested task');
+        expect(child).toContain('class="sidenav-task sidenav-child is-active"');
+        expect(child).toContain(`href="/tasks/${line.id}"`);
+        expect(child).toContain('aria-current="page"');
+        expect(html.indexOf('the top task')).toBeLessThan(html.indexOf('the nested task'));
+        // The only current page of the two, besides the Tasks item.
+        expect(html.match(/aria-current="page"/g)).toHaveLength(2);
+        expect(anchorWith(html, 'the top task')).not.toContain('aria-current');
+    });
+
+    it("an asking tree wears the question's dot", () => {
+        const asking = summary({ status: 'running', asks: true, command: 'asks somewhere below' });
+        const quiet = summary({ status: 'running', command: 'quiet tree' });
+        const html = render('/tasks', navigation([asking, quiet], []));
+        expect(anchorWith(html, 'asks somewhere below')).toContain('sidenav-dot sidenav-dot-review');
+        expect(anchorWith(html, 'quiet tree')).toContain('sidenav-dot sidenav-dot-running');
+    });
+
+    it('a past tree is not listed, nested open task or not', () => {
+        const past = summary({ command: 'a past tree', state: 'past' });
+        const line = taskLine({ parentTaskId: past.id, title: 'a nested past task' });
+        const nav = { ...navigation([], []), open: { tree: past, line } };
+        const html = render(`/tasks/${line.id}`, nav);
+        expect(html).not.toContain('a past tree');
+        expect(html).not.toContain('a nested past task');
     });
 
     it('shows no preview until there is one to show', () => {

@@ -137,6 +137,30 @@ describe('the task inbox poll', () => {
     });
 });
 
+describe('the task poll names the open task page', () => {
+    it('opening a task sends open; going back shows the rows at once', async () => {
+        const user = userEvent.setup();
+        const calls = stubFetch((call) => {
+            if (call.url === '/api/auth/me') return OPEN_BOARD_SESSION;
+            if (/\/api\/jobs\/[^/]+\/(thread|activity)/.test(call.url)) return { jobs: publishedThread };
+            return inboxPages(call.url);
+        });
+        const { container, router } = renderApp('/tasks');
+        const rows = () => container.querySelectorAll('.inbox-row');
+        await waitFor(() => expect(rows()).toHaveLength(PAGE_SIZE));
+        const taskReads = () => calls.filter((call) => call.url.startsWith('/api/tasks?view=tree'));
+        expect(taskReads().every((call) => !call.url.includes('open='))).toBe(true);
+
+        const id = `aaaaaaaa-0000-4000-8000-${String(1).padStart(12, '0')}`;
+        await user.click(container.querySelector<HTMLAnchorElement>(`.inbox-row a[href="/tasks/${id}"]`)!);
+        await waitFor(() => expect(taskReads().some((call) => call.url.includes(`open=${id}`))).toBe(true));
+        // Leaving the inbox cleared nothing: the rows come back with no skeleton in between.
+        await act(() => router.navigate(-1));
+        expect(container.querySelector('.skeleton')).toBeNull();
+        expect(rows()).toHaveLength(PAGE_SIZE);
+    });
+});
+
 describe('the drawer and the desktop column', () => {
     it('list the same primary items, in the same order, with the same hrefs', async () => {
         board();

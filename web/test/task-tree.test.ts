@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { Job } from '../src/api/useJobs.js';
 import type { TaskTreeItem } from '../src/api/task-trees.js';
 import type { TaskNavigation } from '../src/api/useTasks.js';
-import { taskTree } from './fixtures.js';
+import { taskLine, taskTree } from './fixtures.js';
 import {
     sidenavPreview,
     taskDotClass,
@@ -304,7 +304,11 @@ describe('sidenavPreview', () => {
     const running = (i: number) =>
         summary({ id: `00000000-0000-4000-8000-${String(i).padStart(UUID_SUFFIX_WIDTH, '0')}`, status: 'running' });
     const review = (i: number) =>
-        summary({ id: `10000000-0000-4000-8000-${String(i).padStart(UUID_SUFFIX_WIDTH, '0')}`, status: 'failed' });
+        summary({
+            id: `10000000-0000-4000-8000-${String(i).padStart(UUID_SUFFIX_WIDTH, '0')}`,
+            status: 'failed',
+            state: 'review',
+        });
 
     const THIRD = 3;
     const FOURTH = 4;
@@ -375,8 +379,40 @@ describe('sidenavPreview', () => {
         expect(sidenavPreview(nav, unknown).rows).toHaveLength(EXPECTED_ROW_COUNT);
     });
 
+    it('injects the tree of the open task, nested or not, and names the nested task as the child', () => {
+        const nav = navigation({
+            running: [running(1), running(2), running(THIRD)],
+            review: [review(1), review(2)],
+            counts: { running: 3, review: 3, past: 0, archived: 0 },
+        });
+        const hidden = review(FOURTH);
+        const line = taskLine({ id: '20000000-0000-4000-8000-000000000001', parentTaskId: hidden.id });
+        const preview = sidenavPreview({ ...nav, open: { tree: hidden, line } }, line.id);
+        expect(preview.rows.map((task) => task.id)).toEqual([
+            running(1).id,
+            running(2).id,
+            running(THIRD).id,
+            review(1).id,
+            hidden.id,
+        ]);
+        expect(preview.child).toBe(line);
+        // Counted by id and state: the injected review tree is shown, so two of the three are hidden no longer.
+        expect(preview.moreReview).toBe(1);
+        // The open task itself being the top task names no child.
+        expect(sidenavPreview({ ...nav, open: { tree: hidden, line: null } }, hidden.id).child).toBeNull();
+    });
+
+    it('does not list a past or archived tree, and names no child for it', () => {
+        const nav = navigation({ running: [running(1)], review: [review(1)] });
+        const past = summary({ id: '30000000-0000-4000-8000-000000000001', state: 'past' });
+        const line = taskLine({ parentTaskId: past.id });
+        const preview = sidenavPreview({ ...nav, open: { tree: past, line } }, line.id);
+        expect(preview.rows.map((task) => task.id)).toEqual([running(1).id, review(1).id]);
+        expect(preview.child).toBeNull();
+    });
+
     it('answers an empty preview for a null navigation and a quiet board', () => {
-        expect(sidenavPreview(null, null)).toEqual({ rows: [], moreReview: 0 });
-        expect(sidenavPreview(navigation({}), null)).toEqual({ rows: [], moreReview: 0 });
+        expect(sidenavPreview(null, null)).toEqual({ rows: [], moreReview: 0, child: null });
+        expect(sidenavPreview(navigation({}), null)).toEqual({ rows: [], moreReview: 0, child: null });
     });
 });
