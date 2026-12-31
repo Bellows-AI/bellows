@@ -119,6 +119,7 @@ type ExecutorEntry = {
     type: string;
     config: Record<string, unknown>;
     gateFixRounds: number;
+    description: string;
     suspended?: boolean;
     providerConnectionId: string | null;
 };
@@ -143,6 +144,7 @@ function personalRow(row: ExecutorProfile, visible?: ReadonlyMap<string, Provide
         type: row.type,
         createdAt: row.createdAt,
         gateFixRounds: row.gateFixRounds,
+        description: row.description,
         suspended: row.suspended,
         suspendedReason: row.suspendedReason,
         model: row.model ?? null,
@@ -297,6 +299,7 @@ async function handleGetWorkspace(deps: WorkspaceDeps, request: FastifyRequest, 
             suspendedReason: row.suspendedReason,
             model: row.model ?? null,
             runnerClass: row.runnerClass,
+            description: row.description,
             // Whether the organization's configured default names this row: the admin's Clear action reads it.
             orgDefault: orgDefault?.executorId === row.id,
             providerConnectionId: row.providerConnectionId,
