@@ -717,4 +717,87 @@ describe('the tasks below a task', () => {
             .find((radio) => !(radio as HTMLInputElement).disabled)!;
         expect(document.activeElement).toBe(open);
     });
+
+    it('a row opens its task through the title link stretched over it; Needs answer and the parent link keep their own', async () => {
+        board(() => coordinatorTree);
+        renderPageAt(`/tasks/${TASKS.coordinator}`);
+        const tile = await tileOf();
+        const list = tile.getByRole('region', { name: 'Open tasks below' });
+        const row = rowOf(list, 'Build the filter menu').querySelector('.row-link')!;
+        expect(row).toBeTruthy();
+        const targets = [...row.querySelectorAll('.row-link-target')];
+        expect(targets.map((target) => target.textContent)).toEqual(['Build the filter menu']);
+        // One focusable link for the title, one for "Needs answer": a click on the row is the title's.
+        expect(
+            within(row as HTMLElement)
+                .getAllByRole('link')
+                .map((link) => link.textContent)
+        ).toEqual(['Build the filter menu', 'Needs answer']);
+        expect(
+            within(row as HTMLElement)
+                .getByRole('link', { name: 'Needs answer' })
+                .classList.contains('row-link-target')
+        ).toBe(false);
+        // A nested row is its own row: the parent's stretched link does not cover it.
+        const api = rowOf(list, 'Add saved filters to the orders API');
+        expect(api.querySelectorAll(':scope > .row-link')).toHaveLength(1);
+        expect(api.querySelector(':scope > .row-link')!.querySelector('ul')).toBeNull();
+    });
+
+    it('holds the place of the tile while the first read runs when the thread says tasks are below, and nothing otherwise', async () => {
+        let release!: (reply: unknown) => void;
+        const held = new Promise<unknown>((resolve) => {
+            release = resolve;
+        });
+        board(
+            () => held,
+            () => undefined
+        );
+        renderPageAt(`/tasks/${TASKS.coordinator}`);
+        // The coordinator waits for tasks: the thread knows. A skeleton, not the tile and not an error.
+        expect(await screen.findByText('Loading the tasks below…')).toBeTruthy();
+        expect(screen.queryByRole('heading', { name: 'Tasks below' })).toBeNull();
+        expect(screen.queryByText(/could not be read/)).toBeNull();
+        await act(async () => {
+            release(coordinatorTree);
+            await held;
+        });
+        await tileOf();
+        expect(screen.queryByText('Loading the tasks below…')).toBeNull();
+    });
+
+    it('a task the thread says nothing about draws nothing while the first read runs', async () => {
+        const hold = new Promise<unknown>(() => undefined);
+        stubFetch((call) => {
+            if (call.url === '/api/auth/me') return OPEN_BOARD_SESSION;
+            if (/\/thread/.test(call.url)) return { jobs: threadOf(TASKS.api) };
+            if (/\/activity/.test(call.url)) return mockedActivityOf(threadOf(TASKS.api));
+            if (/\/tree$/.test(call.url)) return hold;
+        });
+        renderPageAt(`/tasks/${TASKS.api}`);
+        await screen.findByRole('region', { name: 'Task controls' });
+        expect(screen.queryByText('Loading the tasks below…')).toBeNull();
+        expect(screen.queryByRole('heading', { name: 'Tasks below' })).toBeNull();
+    });
+
+    it('a tab with no tasks names no count, and a later failed read keeps its Retry with the rows', async () => {
+        const user = userEvent.setup();
+        let reply: unknown = treeOf(
+            coordinatorTree.tasks.map((node, index) =>
+                index === 0 ? node : { ...node, status: 'succeeded' as const, open: false, needsAnswer: false }
+            ),
+            { questions: [] }
+        );
+        board(() => reply);
+        renderPageAt(`/tasks/${TASKS.coordinator}`);
+        const tile = await tileOf();
+        expect(tile.getByRole('tab', { name: 'Open', selected: true })).toBeTruthy();
+        expect(tile.getByText('Every task below is finished.')).toBeTruthy();
+        reply = 503;
+        await pollNow();
+        await tile.findByText('This could not be read again. What follows may have changed.');
+        reply = coordinatorTree;
+        await user.click(tile.getByRole('button', { name: 'Retry' }));
+        await waitFor(() => expect(tile.queryByRole('alert')).toBeNull());
+    });
 });

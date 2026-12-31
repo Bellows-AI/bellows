@@ -356,7 +356,7 @@ export function TaskDetailPage() {
         unarchiveTask,
     } = useTaskArchive({ id, tasks, latest, navigate, refresh: detail.refresh });
     const rename = useTaskRename(id, tasks, detail.jobs?.[0] ?? null, detail.refresh);
-    const { tree, answerBelow, belowKey } = useTreeOfThread({
+    const { tree, answerBelow, belowKey, belowExpected } = useTreeOfThread({
         id,
         jobs: detail.jobs,
         refreshThread: detail.refresh,
@@ -398,7 +398,9 @@ export function TaskDetailPage() {
                         />
                     ) : null
                 }
-                below={<TasksBelow tree={tree.data} error={tree.error} onRetry={tree.refresh} />}
+                below={
+                    <TasksBelow tree={tree.data} error={tree.error} onRetry={tree.refresh} expected={belowExpected} />
+                }
                 questionsBelow={<QuestionsBelow tree={tree.data} onAnswer={answerBelow} />}
                 belowKey={belowKey}
                 jobs={detail.jobs}

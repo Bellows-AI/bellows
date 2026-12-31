@@ -2,6 +2,7 @@ import { type KeyboardEvent, useEffect, useId, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { TaskTree, TreeNode, TreeWait } from '../api/useTaskTree.js';
 import { ScrollRegion } from '../components/ScrollRegion.js';
+import { Skeleton } from '../components/Skeleton.js';
 import { StateNote } from '../components/StateNote.js';
 import { TaskStatus } from '../components/TaskStatus.js';
 import { int, taskTime, tokens } from '../format.js';
@@ -176,10 +177,12 @@ interface RowContext {
 /** One task: its title and status, then its agent, repository and tokens, and what it waits for. */
 function TaskRow({ node, context, below }: { node: TreeNode; context: RowContext; below: boolean }) {
     const parentId = node.parentTaskId;
+    // The row (not the list item, which holds the tasks nested below) opens its task from anywhere through the title link,
+    // stretched over it; "Needs answer" and the parent link keep their own clicks (`.row-link` in primitives.css).
     return (
-        <>
+        <div className="tasks-below-row row-link">
             <div className="tasks-below-line">
-                <Link className="tasks-below-title" to={`/tasks/${node.taskId}`} title={node.title}>
+                <Link className="tasks-below-title row-link-target" to={`/tasks/${node.taskId}`} title={node.title}>
                     {node.title}
                 </Link>
                 <RowStatus node={node} asked={context.asked.has(node.taskId)} />
@@ -203,7 +206,7 @@ function TaskRow({ node, context, below }: { node: TreeNode; context: RowContext
                     {waitWords(wait, context.titles, context.now)}
                 </p>
             ))}
-        </>
+        </div>
     );
 }
 
@@ -335,10 +338,49 @@ function Tabs({
                     onClick={() => onSelect(key)}
                     onKeyDown={onKeyDown}
                 >
-                    {TAB_LABEL[key]} <span className="tasks-below-count">{count}</span>
+                    {TAB_LABEL[key]} {count > 0 ? <span className="tasks-below-count">{count}</span> : null}
                 </button>
             ))}
         </div>
+    );
+}
+
+/** The body of the tile before there is a tree to show: the failed read, with Retry. */
+function UnreadBody({ error, onRetry }: { error: string; onRetry: () => void }) {
+    return (
+        <>
+            <StateNote state="error">{error}</StateNote>
+            <button type="button" onClick={onRetry}>
+                Retry
+            </button>
+        </>
+    );
+}
+
+/**
+ * When a poll removes the selected tab, Open is selected. Focus moves to Open only if the removed tab held it (read in the
+ * render before the commit, while the tab is still in the page), and is taken from nobody else.
+ */
+function useFallbackToOpen(uid: string, selected: TabKey, active: TabKey, select: (key: TabKey) => void): void {
+    const focusOnSelected = useRef(false);
+    if (typeof document !== 'undefined') {
+        focusOnSelected.current =
+            document.activeElement !== null &&
+            document.activeElement === document.getElementById(`${uid}-tab-${selected}`);
+    }
+    useEffect(() => {
+        if (active === selected) return;
+        if (focusOnSelected.current) document.getElementById(`${uid}-tab-${active}`)?.focus();
+        select(active);
+    }, [active, selected, uid, select]);
+}
+
+/** The first read's stand-in, as tall as the tile it holds the place of. */
+function TilePlace() {
+    return (
+        <section className="panel tasks-below-place">
+            <Skeleton shape="card" size="form" label="Loading the tasks below…" />
+        </section>
     );
 }
 
@@ -352,40 +394,29 @@ export function TasksBelow({
     tree,
     error,
     onRetry,
+    expected = false,
     now,
 }: {
     tree: TaskTree | null;
     error: string | null;
     onRetry: () => void;
+    /** The thread already says tasks are below: the first read holds the tile's place instead of pushing the page down when it lands. */
+    expected?: boolean;
     now?: Date | undefined;
 }) {
     const uid = useId();
     const [selected, setSelected] = useState<TabKey>('open');
     const tabs = tree === null ? [] : visibleTabs(tree);
     const active = tabs.some((tab) => tab.key === selected) ? selected : 'open';
-    // Read before the commit that removes the selected tab: did the keyboard sit on it?
-    const focusOnSelected = useRef(false);
-    if (typeof document !== 'undefined') {
-        focusOnSelected.current =
-            document.activeElement !== null &&
-            document.activeElement === document.getElementById(`${uid}-tab-${selected}`);
-    }
-    useEffect(() => {
-        if (active === selected) return;
-        // The tab that held the keyboard focus is gone: focus lands on Open, and is taken from nobody else.
-        if (focusOnSelected.current) document.getElementById(`${uid}-tab-${active}`)?.focus();
-        setSelected(active);
-    }, [active, selected, uid]);
+    useFallbackToOpen(uid, selected, active, setSelected);
 
-    // An empty tree whose last read succeeded draws nothing; one whose later read failed says so, never hiding it.
+    // An empty tree whose last read succeeded draws nothing; one whose later read failed says so, never hiding it. The tile
+    // is one element whether it shows the tree or the failed read, so its fold state survives the switch.
     if (tree === null || (tree.total === 0 && error !== null)) {
-        if (error === null) return null;
+        if (error === null) return expected ? <TilePlace /> : null;
         return (
             <TaskSection title="Tasks below" aside="Not read" defaultOpen>
-                <StateNote state="error">{error}</StateNote>
-                <button type="button" onClick={onRetry}>
-                    Retry
-                </button>
+                <UnreadBody error={error} onRetry={onRetry} />
             </TaskSection>
         );
     }
@@ -398,7 +429,7 @@ export function TasksBelow({
     const listedAll = members.length;
     return (
         <TaskSection title="Tasks below" aside={asideOf(tree)} defaultOpen>
-            {error !== null ? <StateNote state="error">{NOT_READ_AGAIN}</StateNote> : null}
+            {error === null ? null : <UnreadBody error={NOT_READ_AGAIN} onRetry={onRetry} />}
             <Tabs uid={uid} tabs={tabs} active={active} onSelect={setSelected} />
             <div role="tabpanel" id={`${uid}-panel`} aria-labelledby={`${uid}-tab-${active}`}>
                 <ScrollRegion className="tasks-below-list" aria-label={`${TAB_LABEL[active]} tasks below`}>

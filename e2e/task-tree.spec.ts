@@ -174,6 +174,28 @@ test.describe('the tree of a task', () => {
         await expect(page.getByRole('navigation', { name: 'Started by' })).toHaveCount(0);
     });
 
+    test('a click anywhere on a row opens its task, and Needs answer keeps its own click', async ({ page }) => {
+        const { top, child, grandchild } = await seedFamily();
+        await seedQuestion(grandchild);
+        await page.goto(`/tasks/${top}`);
+        const list = openList(page);
+        const childRow = list.locator('.tasks-below-row', { has: page.getByRole('link', { name: /^Child / }) });
+        // The second line, far from the title: still the title's link.
+        // A real mouse click on the facts: the stretched title link is what takes it (Playwright's own click refuses a
+        // target another element covers, which is the point).
+        const box = (await childRow.locator('.tasks-below-facts').boundingBox())!;
+        await page.mouse.click(box.x + 3, box.y + box.height / 2);
+        await expect(page).toHaveURL(new RegExp(`/tasks/${child}$`));
+        await page.goBack();
+
+        // "Needs answer" is its own link: it moves focus to the question and goes nowhere.
+        await tile(page).getByRole('link', { name: 'Needs answer' }).click();
+        await expect(page).toHaveURL(new RegExp(`/tasks/${top}$`));
+        await expect(page.locator('.question input[type="radio"]').first()).toBeFocused();
+        // One link per row for the keyboard to stop on, besides Needs answer.
+        await expect(childRow.getByRole('link')).toHaveCount(1);
+    });
+
     test('a question of a grandchild is answered on the top task', async ({ page }) => {
         const { top, grandchild } = await seedFamily();
         await seedQuestion(grandchild);

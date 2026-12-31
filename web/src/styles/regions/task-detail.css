@@ -997,8 +997,22 @@
 
     .tasks-below-list li {
         border-top: 1px solid var(--line);
+    }
+
+    /* The row, not the item that also holds the tasks nested below it: its padding is the space above and below its line, and
+       the title link stretches over it. The title stays the text colour on hover; "Needs answer" is the only blue link. */
+    .tasks-below-row {
         display: grid;
         padding: var(--space-2) 0;
+    }
+
+    .tasks-below-row:hover .tasks-below-title {
+        color: var(--ink);
+        text-decoration: underline;
+    }
+
+    .tasks-below-place {
+        padding: 0;
     }
 
     .tasks-below-list > ul > li:first-child {
@@ -1030,10 +1044,6 @@
         text-decoration: underline;
     }
 
-    /* Nested rows keep the space above and below their line that top rows have. */
-    .tasks-below-list li > ul {
-        margin-top: var(--space-2);
-    }
 
     .tasks-below-needs {
         flex: none;

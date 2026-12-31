@@ -1,7 +1,7 @@
 import { isRecord } from '@factory-ai/core/guards';
 import { useCallback, useEffect, useRef } from 'react';
 import type { AnswerOutcome } from './answer-question.js';
-import { isTerminal, type Job, type JobQuestion, type JobStatus } from './useJobs.js';
+import { isTerminal, type Job, type JobQuestion, type JobStatus, waitsForTasks } from './useJobs.js';
 import { type PollOutcome, usePoll, type UsePoll } from './usePoll.js';
 
 /** One wait of a task for the tasks it named; `taskId` is null when the awaited task was removed. */
@@ -244,5 +244,11 @@ export function useTreeOfThread({
         },
         [answerQuestion, id, refresh]
     );
-    return { tree, answerBelow, belowKey: questionsBelowKey(tree.data) };
+    return {
+        tree,
+        answerBelow,
+        belowKey: questionsBelowKey(tree.data),
+        // The thread knows only of tasks a pending wait names; a task that started others and waits for none is not told.
+        belowExpected: jobs?.some(waitsForTasks) === true,
+    };
 }
