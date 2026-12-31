@@ -99,6 +99,7 @@ export const personalExecutor = (name: string, config: object = {}): WorkspaceEx
     type: CLAUDE_CODE,
     config,
     gateFixRounds: 3,
+    description: '',
     suspended: false,
     createdAt: AT,
 });
@@ -109,6 +110,7 @@ export const orgExecutor = (name: string): SettingsBoard['orgExecutors'][number]
     type: CLAUDE_CODE,
     config: {},
     gateFixRounds: 3,
+    description: '',
     runnerClass: null,
     createdAt: AT,
     updatedAt: AT,
@@ -251,7 +253,14 @@ function workspace(board: SettingsBoard) {
     };
 }
 
-type ExecutorRow = { name: string; type: string; config: object; gateFixRounds: number; suspended?: boolean };
+type ExecutorRow = {
+    name: string;
+    type: string;
+    config: object;
+    gateFixRounds: number;
+    description: string;
+    suspended?: boolean;
+};
 
 function routes(board: SettingsBoard, { method, url, body }: FetchCall): FetchReply | undefined {
     const path = url.split('?')[0] ?? url;

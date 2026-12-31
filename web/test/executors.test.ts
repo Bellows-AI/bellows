@@ -25,6 +25,7 @@ const validRow = (): ExecutorRow => ({
     type: 'claude-code',
     config: {},
     gateFixRounds: 3,
+    description: '',
 });
 
 describe('parseExecutorConfig', () => {
@@ -280,6 +281,7 @@ describe('mergeExecutors', () => {
         type: 'claude-code',
         config: { model: 'sonnet' },
         gateFixRounds: 3,
+        description: '',
         runnerClass: null,
         providerConnectionId: 'conn-1',
     };
@@ -288,6 +290,7 @@ describe('mergeExecutors', () => {
         type: 'opencode',
         config: { model: 'x' },
         gateFixRounds: 1,
+        description: '',
         runnerClass: null,
         providerConnectionId: 'conn-1',
     };
@@ -318,6 +321,7 @@ describe('mergeExecutors', () => {
             type: 'claude-code',
             config: {},
             gateFixRounds: 3,
+            description: '',
             runnerClass: null,
             providerConnectionId: 'conn-1',
         };
@@ -341,6 +345,7 @@ describe('mergeExecutors', () => {
             type: 'claude-code',
             config: { model: 'opus' },
             gateFixRounds: 5,
+            description: '',
             runnerClass: null,
             providerConnectionId: 'conn-1',
         };
@@ -354,11 +359,21 @@ describe('mergeExecutors', () => {
             type: 'claude-code',
             config: { model: 'opus' },
             gateFixRounds: 3,
+            description: '',
             runnerClass: null,
             providerConnectionId: 'conn-1',
         };
         const result = mergeExecutors([firstRow, secondRow], 'main', changed);
         expect(result).toEqual({ ok: true, value: [{ ...changed }, secondRow] });
+    });
+
+    it('keeps the description of a row that was not edited', () => {
+        const described: ExecutorRow[] = [
+            { ...firstRow, description: 'Fast and cheap' },
+            { ...secondRow, description: 'Slow and careful' },
+        ];
+        const result = mergeExecutors(described, 'main', { ...first, config: { model: 'opus' } });
+        expect(result.ok && result.value.map((row) => row.description)).toEqual(['', 'Slow and careful']);
     });
 
     it('rejects a rename onto another row’s name', () => {
@@ -449,6 +464,7 @@ describe('mergeExecutors — suspension (issue 440)', () => {
         type: 'claude-code',
         config: {},
         gateFixRounds: 3,
+        description: '',
         suspended: true,
     };
     const edited: ValidExecutor = {
@@ -456,6 +472,7 @@ describe('mergeExecutors — suspension (issue 440)', () => {
         type: 'claude-code',
         config: { model: 'x' },
         gateFixRounds: 3,
+        description: '',
         runnerClass: null,
         providerConnectionId: 'conn-1',
     };
@@ -466,7 +483,13 @@ describe('mergeExecutors — suspension (issue 440)', () => {
     });
 
     it('does not add a suspension to a row that had none', () => {
-        const active: ExecutorRow = { name: 'main', type: 'claude-code', config: {}, gateFixRounds: 3 };
+        const active: ExecutorRow = {
+            name: 'main',
+            type: 'claude-code',
+            config: {},
+            gateFixRounds: 3,
+            description: '',
+        };
         const result = mergeExecutors([active], 'main', edited);
         expect(result.ok && result.value[0]).not.toHaveProperty('suspended');
     });

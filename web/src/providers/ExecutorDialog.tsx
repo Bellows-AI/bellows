@@ -2,6 +2,7 @@ import {
     ADMIN_ROLE,
     type AppliedFields,
     appliedExecutorConfig,
+    EXECUTOR_DESCRIPTION_LIMIT,
     ownExecutorKeys,
     type ExecutorType,
     type ProviderConnectionMeta,
@@ -237,12 +238,74 @@ function executorStart(row: FormProps['row']): ExecutorStart | undefined {
     return { agent: row.type as ExecutorType, model: typeof model === 'string' ? model : null, name: row.name };
 }
 
+function ExecutorProviderPicker({
+    connections,
+    connection,
+    scope,
+    agent,
+    chosen,
+    onChange,
+}: {
+    connections: readonly ProviderConnectionMeta[];
+    connection: ProviderConnectionMeta | null;
+    scope: ProviderConnectionScope;
+    agent: ExecutorType;
+    chosen: string;
+    onChange: (id: string) => void;
+}) {
+    const explanation = connection ? cantRunExplanation(connection) : null;
+    return (
+        <div className="picker-field">
+            <span className="model-label">Provider</span>
+            <SearchSelect
+                field="Provider"
+                icon="key"
+                valueLabel={connection ? connection.name : 'Choose a provider'}
+                value={chosen}
+                options={connectionRows(connections, scope, agent)}
+                variant="form"
+                onChange={onChange}
+            />
+            {explanation ? <StateNote state="error">{explanation}</StateNote> : null}
+        </div>
+    );
+}
+
+/** What the executor is good for, in its owner's words: people and tasks choose by it. */
+function ExecutorDescriptionField({
+    ids,
+    value,
+    onChange,
+}: {
+    ids: string;
+    value: string;
+    onChange: (next: string) => void;
+}) {
+    return (
+        <div className="picker-field">
+            <label htmlFor={`${ids}-description`}>Description</label>
+            <input
+                id={`${ids}-description`}
+                className="field"
+                type="text"
+                value={value}
+                maxLength={EXECUTOR_DESCRIPTION_LIMIT}
+                aria-describedby={`${ids}-description-help`}
+                onChange={(event) => onChange(event.target.value)}
+            />
+            <p id={`${ids}-description-help`} className="picker-help">
+                Optional. What it is good for, such as “Fast and cheap, good for reviews”. Everyone who can use the
+                executor sees it, and tasks read it to choose one.
+            </p>
+        </div>
+    );
+}
+
 function ExecutorForm(props: FormProps) {
     const { ids, connections, session, workspace, admin, lists, row, onClose, onSaved } = props;
     const isEdit = row !== null;
     const { scope, pickScope, chosen, setChosen, connection } = useProviderChoice(props);
     const models = useConnectionModels(connection?.id ?? null);
-    const explanation = connection ? cantRunExplanation(connection) : null;
     const draft = useExecutorDraft(
         connection?.provider ?? 'anthropic',
         listedModels(models.models),
@@ -256,6 +319,7 @@ function ExecutorForm(props: FormProps) {
     }, []);
     const [busy, setBusy] = useState(false);
     const [failure, setFailure] = useState<string | null>(null);
+    const [description, setDescription] = useState(row?.description ?? '');
 
     const existing = (scope === 'org' ? lists.org : lists.personal) ?? [];
     const reason = saveReason({
@@ -273,7 +337,7 @@ function ExecutorForm(props: FormProps) {
     const save = async () => {
         const own = config.own(previousFields);
         if (reason !== null || busy || own === null || connection === null) return;
-        const valid = validExecutor({ draft, config: own, row, scope, connection });
+        const valid = validExecutor({ draft, config: own, row, scope, connection, description });
         setBusy(true);
         setFailure(null);
         const message = await writeExecutor({ scope, row, lists, valid, saveExecutors: workspace.saveExecutors });
@@ -286,19 +350,11 @@ function ExecutorForm(props: FormProps) {
 
     return (
         <>
-            <div className="picker-field">
-                <span className="model-label">Provider</span>
-                <SearchSelect
-                    field="Provider"
-                    icon="key"
-                    valueLabel={connection ? connection.name : 'Choose a provider'}
-                    value={chosen}
-                    options={connectionRows(connections, scope, draft.agent)}
-                    variant="form"
-                    onChange={setChosen}
-                />
-                {explanation ? <StateNote state="error">{explanation}</StateNote> : null}
-            </div>
+            <ExecutorProviderPicker
+                {...{ connections, connection, scope, chosen }}
+                agent={draft.agent}
+                onChange={setChosen}
+            />
             {isEdit ? (
                 <p className="picker-help">{SCOPE_LABEL[scope]} executor. Its scope does not change here.</p>
             ) : (
@@ -319,6 +375,7 @@ function ExecutorForm(props: FormProps) {
                 isDefault={false}
                 nameError={nameError}
             />
+            <ExecutorDescriptionField ids={ids} value={description} onChange={setDescription} />
             <AppliedConfigEditor
                 ids={ids}
                 agent={draft.agent}
