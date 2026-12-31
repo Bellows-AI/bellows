@@ -38,7 +38,7 @@ Both protocols run under the same bounds: 5 claims, 3 versions of the work, 3 ge
 `mutants.yaml` breaks the model on purpose and asks whether the rules and scenarios of the contract notice:
 
 ```bash
-node scripts/spec-mutants.mjs specs/task-volume/mutants.yaml
+sh plugins/dev-toolkit/skills/spec-contract/contract.sh mutants specs/task-volume/mutants.yaml
 ```
 
 | Mutant | Noticed by |

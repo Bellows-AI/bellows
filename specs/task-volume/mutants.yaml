@@ -1,4 +1,4 @@
-# Does the check of TaskVolume.tla notice a broken protocol? Run by scripts/spec-mutants.mjs.
+# Does the check of TaskVolume.tla notice a broken protocol? Run by `contract.sh mutants` of the dt toolkit.
 #
 # An expectation comes from the contract, never from the model: `from` names its rule or scenario in requirements.yaml,
 # and its formula may use the model's variables and constants but none of its definitions. A mutant edits the model

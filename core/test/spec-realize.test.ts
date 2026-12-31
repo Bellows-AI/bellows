@@ -5,7 +5,10 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 const load = async (script: string) =>
-    await import(/* @vite-ignore */ new URL(`../../scripts/${script}`, import.meta.url).href);
+    await import(
+        /* @vite-ignore */ new URL(`../../plugins/dev-toolkit/skills/spec-contract/scripts/${script}`, import.meta.url)
+            .href
+    );
 
 type Node = { id: string; at: string; sent?: boolean; next: { to: string; say: string }[] };
 type Clause = {
@@ -25,11 +28,15 @@ type Result = {
 };
 type Contract = object;
 
-const { checkContract, readRepoFile } = (await load('spec-requirements.mjs')) as {
+const { checkContract, readerFor } = (await load('spec-requirements.mjs')) as {
     checkContract: (text: string, read: (path: string) => string | null) => { contract: Contract | null };
-    readRepoFile: (path: string) => string | null;
+    readerFor: (contractFile: string) => (path: string) => string | null;
 };
-const { APART, CLAUSES, freeGame, main, realize, solve, tableGame } = (await load('spec-realize.mjs')) as {
+/** Reads what a contract of this repository cites. */
+const readRepoFile = readerFor(fileURLToPath(import.meta.url));
+const { APART, CLAUSES, freeGame, main, realize, solve, tableGame } = (await import(
+    /* @vite-ignore */ new URL('../../scripts/spec-realize.mjs', import.meta.url).href
+)) as {
     APART: Clause;
     CLAUSES: Record<string, Clause>;
     freeGame: (contract: Contract) => Game;

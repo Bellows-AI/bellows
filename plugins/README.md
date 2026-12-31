@@ -1,9 +1,10 @@
 # Bellows dev toolkit
 
 Development workflows for coding agents: fix an issue test-first with planner, implementer and
-reviewer agents, turn an idea into a spec a cheap model can execute, land a pull request through CI
-and review, and answer review comments — over GitHub, Linear or Jira. Repository-agnostic: the
-skills follow your repository's own commands (`AGENTS.md`, `CLAUDE.md`, or an overlay file).
+reviewer agents, turn an idea into a spec a cheap model can execute, settle and check risky behaviour
+before code exists, land a pull request through CI and review, and answer review comments — over
+GitHub, Linear or Jira. Repository-agnostic: the skills follow your repository's own commands
+(`AGENTS.md`, `CLAUDE.md`, or an overlay file).
 
 Runs in **Claude Code** as the `dt` plugin, and in **OpenCode**, **Codex** and other
 [Agent Skills](https://agentskills.io) harnesses through `install.sh`.
@@ -12,6 +13,20 @@ Runs in **Claude Code** as the `dt` plugin, and in **OpenCode**, **Codex** and o
 | --- | --- |
 | `dt` | The skills and agents below. |
 | `agent-telemetry` | Claude Code only: reports each session's git repo and branch to a local Factory Stats dashboard, so token usage can be attributed to pull requests. Sends repo and branch only. |
+
+## Guides
+
+New here? Start with [Getting started](https://github.com/Bellows-AI/dev-toolkit/blob/main/plugins/dev-toolkit/guides/getting-started.md). This page is the overview; the guides
+explain how to work with each skill, when it stops to ask, and what to do when something goes wrong.
+
+| Guide | Covers |
+| --- | --- |
+| [Getting started](https://github.com/Bellows-AI/dev-toolkit/blob/main/plugins/dev-toolkit/guides/getting-started.md) | Install, first run, your repository's commands |
+| [Fixing issues](https://github.com/Bellows-AI/dev-toolkit/blob/main/plugins/dev-toolkit/guides/fixing-issues.md) | `issue`, `fix`, `pr-land`, `github-review-fix` |
+| [Planning and specs](https://github.com/Bellows-AI/dev-toolkit/blob/main/plugins/dev-toolkit/guides/planning-and-specs.md) | `plan-issue`, `spec-fix` |
+| [Requirements contracts](https://github.com/Bellows-AI/dev-toolkit/blob/main/plugins/dev-toolkit/guides/contracts.md) | `spec-contract` |
+| [Evaluating tasks](https://github.com/Bellows-AI/dev-toolkit/blob/main/plugins/dev-toolkit/guides/evaluating-tasks.md) | `evaluate-task` |
+| [Configuration](https://github.com/Bellows-AI/dev-toolkit/blob/main/plugins/dev-toolkit/guides/configuration.md) | Trackers, the overlay, slow suites, other harnesses |
 
 ## Install
 
@@ -76,6 +91,7 @@ the planner and reviewer roles on the harness's general agent (OpenCode: `genera
 | `fix` | `/dt:fix <issue>` | `dt-fix` | Fix an issue end to end, test first, in an isolated worktree, through to a reviewed pull request. |
 | `plan-issue` | `/dt:plan-issue <idea or issue>` | `dt-plan-issue` | Turn an idea or an existing issue into an executable spec and publish it to the tracker. |
 | `spec-fix` | `/dt:spec-fix <issue or file>` | `dt-spec-fix` | Execute a `plan-issue` spec literally, task by task, and open the pull request. |
+| `spec-contract` | `/dt:spec-contract <issue or behaviour>` | `dt-spec-contract` | Write down who may do what, and when, where steps race or fail; check it for holes and get it approved before code exists. |
 | `pr-land` | `/dt:pr-land` | `dt-pr-land` | Take a pushed pull request to landable: wait for CI, fix red checks, answer the review. |
 | `github-review-fix` | `/dt:github-review-fix [PR]` | `dt-github-review-fix` | Answer every unaddressed line comment on a GitHub pull request in one commit, a threaded reply per comment. |
 | `evaluate-task` | `/dt:evaluate-task [task, session or PR]` | `dt-evaluate-task` | Score one finished task against a fixed rubric and print a scorecard. Read-only. |
@@ -138,6 +154,19 @@ a worktree at the spec's base branch, runs each task in order (failing test, cod
 commit), runs the verification list, reviews the diff and opens the pull request. It decides
 nothing the spec decided, and stops to ask when the code and the spec disagree.
 
+### `spec-contract` — settle risky behaviour before code exists
+
+```
+/dt:spec-contract ABC-12
+/dt:spec-contract who may delete a cached report, and when
+```
+
+Drafts `specs/<name>/requirements.yaml` from the issue, the docs and the code, each rule beside the
+sentence it comes from. A solver finds missing and conflicting cases, you answer the open policy
+questions and approve the text, and an implementing agent gets a brief bound to what you approved.
+For changes where several steps race or fail over data you cannot rebuild; optional everywhere. The
+shipped `contract.sh` also runs on its own, for example in CI.
+
 ### `pr-land` — CI and review to green
 
 ```
@@ -180,6 +209,8 @@ pull request. The numbers live in the skill's `rubric.md`.
 - **A bug in a ticket:** `/dt:fix ABC-12`, then `/dt:pr-land` if CI or review comes back later.
 - **A feature for a cheaper model:** `/dt:plan-issue <idea>` with a strong model, then
   `/dt:spec-fix ABC-13` with a cheap one.
+- **A risky change:** `/dt:spec-contract <behaviour>`, answer and approve, then `/dt:fix` or
+  `/dt:plan-issue` with the brief.
 - **Review comments arrived:** `/dt:github-review-fix`.
 
 ## Agents
@@ -205,7 +236,8 @@ logged in, else the skill asks.
 | Jira | [`acli`](https://developer.atlassian.com/cloud/acli/) |
 
 Also needed: `git`, `jq`, `node`. Optional: [`codex`](https://github.com/openai/codex), logged in,
-for the code review and the spec review.
+for the code review and the spec review. `spec-contract` needs Node 20 or later and `npm`, and
+downloads its solvers on first use.
 
 ## Repository overlay
 

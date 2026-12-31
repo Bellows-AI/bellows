@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Collects what the spec tools say about each rule of a requirements contract, before an agent is sent to implement it.
-//   node scripts/spec-evidence.mjs [--enforce] [--require R1,R7] [--save <file> | --reuse <file>] [--brief <file>]
+//   sh contract.sh evidence [--enforce] [--require R1,R7] [--save <file> | --reuse <file>] [--brief <file>]
 //       [--timeout <seconds>] <requirements.yaml>
 // Per rule: the outcome of each check with its bounds, assumptions, tool version and witness. Outcomes:
 //   proved       every input or play of the check's own model was covered
@@ -13,16 +13,19 @@
 // Only proved and bounded satisfy a rule. Advisory by default: what is unresolved is printed and the exit is 0.
 // --enforce exits 1 on it and writes no brief; it runs the checks itself, so it takes no --reuse.
 // --brief writes the text to hand the agent, bound to the content hash.
+// A repository adds checks of its own in `checks.mjs` beside the contract; it is code, and it is run. It exports
+//   default { '<check>': { tool, inputs: [<files beside it>], rules: (rule) => boolean, run: (contract, file) => results } }
+// with a result { requirement, outcome, bounds?, detail? } for each rule that `rules` accepts.
 // Exit: 0 ready, or advisory; 1 blocked (--enforce); 2 usage or an invalid contract.
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { approvalOf, checkContract, hashOf, readRepoFile } from './spec-requirements.mjs';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { approvalOf, checkContract, commandFor, hashOf, quoted, readerFor, rootOf } from './spec-requirements.mjs';
 
 const SELF = fileURLToPath(import.meta.url);
-const ROOT = join(dirname(SELF), '..');
+const OWN_CHECKS = 'checks.mjs';
 const FORMAT = 1;
 const TIMEOUT_S = 300;
 const GOOD = ['proved', 'bounded'];
@@ -31,7 +34,13 @@ const OUTCOMES = [...GOOD, 'violated', 'unsupported', 'timeout', 'failed', 'stal
 const TABLE = 'table';
 
 const list = (value) => (value === undefined ? [] : [value].flat());
-const versionOf = (name) => JSON.parse(readFileSync(join(ROOT, 'node_modules', name, 'package.json'), 'utf8')).version;
+/** The version of a package as node finds it from here. */
+function versionOf(name, dir = dirname(SELF)) {
+    const file = join(dir, 'node_modules', name, 'package.json');
+    if (existsSync(file)) return JSON.parse(readFileSync(file, 'utf8')).version;
+    if (dirname(dir) === dir) throw new Error(`${name} is not installed`);
+    return versionOf(name, dirname(dir));
+}
 const isTimed = (rule) => rule.eventually !== undefined;
 
 /** What the solver's answer means for each rule. The table is all it sees, so there an answer is a proof. */
@@ -64,23 +73,6 @@ export function readSolver(contract, { findings, unknown }) {
 async function solverCheck(contract) {
     const { solveContract, stopSolver } = await import('./spec-solve.mjs');
     return readSolver(contract, await solveContract(contract).finally(stopSolver));
-}
-
-/** The game behind `eventually`: every play of one finite graph. */
-async function gameCheck(contract, file) {
-    const { main } = await import('./spec-realize.mjs');
-    const lines = [];
-    const code = main([file], (line) => lines.push(line));
-    const bounds = 'every play of the finite game; a round has no length';
-    const detail = lines.join(' | ');
-    // Another contract's promise is out of its reach; one it was written for and cannot play is a broken check.
-    const refused = detail.includes(`the game models task-volume-ownership, not ${contract.id}`)
-        ? 'unsupported'
-        : 'failed';
-    return contract.guarantees.filter(isTimed).map(({ id }) => {
-        if (code === 0) return { requirement: id, outcome: 'proved', bounds };
-        return { requirement: id, outcome: code === 1 ? 'violated' : refused, detail };
-    });
 }
 
 /** What the reports of a mutant suite mean for each rule: the unchanged model first, then its mutants. */
@@ -123,7 +115,7 @@ export function readModel(contract, suite, [unchanged, ...mutants]) {
 /** The TLA+ model against the expectations of the mutant suite, and the suite itself. */
 async function modelCheck(contract, file) {
     const { readSuite, runSuite } = await import('./spec-mutants.mjs');
-    const { suite, source, problems } = readSuite(join(dirname(file), 'mutants.yaml'));
+    const { suite, source, problems } = readSuite(join(dirname(realpathSync(file)), 'mutants.yaml'));
     if (problems.length > 0) throw new Error(problems.join('; '));
     if (suite.contract !== basename(file))
         throw new Error(`mutants.yaml is about ${suite.contract}, not ${basename(file)}`);
@@ -135,22 +127,67 @@ async function modelCheck(contract, file) {
     return readModel(contract, suite, await runSuite(suite, source));
 }
 
-/** Each check: the tool it runs on, which contracts it is for, and which rules it speaks of. */
+/** Each check: the package it runs on, which contracts it is for, and which rules it speaks of. */
 const CHECKS = {
-    'decision table': { tool: 'z3-solver', run: solverCheck, for: () => true, rules: () => true },
-    'cleanup game': { run: gameCheck, for: (contract) => contract.guarantees.some(isTimed), rules: isTimed },
+    'decision table': { npm: 'z3-solver', run: solverCheck, for: () => true, rules: () => true },
     'state model': {
-        tool: 'tla',
+        npm: 'tla',
         run: modelCheck,
         for: (_, dir) => existsSync(join(dir, 'mutants.yaml')),
         rules: () => true,
     },
 };
 
+/** The checks a repository keeps beside the contract. This runs its code, so only a child process with a timeout does it. */
+async function loadOwn(contract, file) {
+    const dir = dirname(realpathSync(file));
+    const path = join(dir, OWN_CHECKS);
+    const own = (await import(pathToFileURL(path).href)).default;
+    if (own === null || typeof own !== 'object') throw new Error('it exports no checks');
+    for (const [name, { tool, inputs, rules, run }] of Object.entries(own)) {
+        if (CHECKS[name]) throw new Error(`${name} is a check of the toolkit`);
+        if (!tool || !Array.isArray(inputs) || typeof rules !== 'function' || typeof run !== 'function')
+            throw new Error(`${name} needs tool, inputs, rules and run`);
+        for (const input of inputs)
+            if (!existsSync(resolve(dir, input))) throw new Error(`${name} rests on ${input}, which is missing`);
+    }
+    return Object.fromEntries(
+        Object.entries(own).map(([name, check]) => [
+            name,
+            { ...check, speaksOf: contract.guarantees.filter((rule) => check.rules(rule)).map(({ id }) => id) },
+        ])
+    );
+}
+
+/** The checks for a contract: the shipped ones, and what those beside it say of themselves within the timeout. */
+export function checksFor(contract, file, timeoutS = TIMEOUT_S) {
+    const dir = dirname(realpathSync(file));
+    const shipped = Object.entries(CHECKS).filter(([, check]) => check.for(contract, dir));
+    if (!existsSync(join(dir, OWN_CHECKS))) return Object.fromEntries(shipped);
+    const { status, stdout, stderr, error } = spawnSync(process.execPath, [SELF, '--describe', file], {
+        encoding: 'utf8',
+        timeout: timeoutS * 1000,
+        killSignal: 'SIGKILL',
+    });
+    if (error && 'code' in error && error.code === 'ETIMEDOUT')
+        throw new Error(`${OWN_CHECKS} did not load in ${timeoutS} s`);
+    if (status !== 0) throw new Error(`${OWN_CHECKS}: ${stderr.trim().split('\n').at(-1) || `exit ${status}`}`);
+    // The last line, since the file may print while it loads.
+    const own = JSON.parse(stdout.trim().split('\n').at(-1) ?? '');
+    return Object.fromEntries([
+        ...shipped,
+        ...own
+            .filter(({ speaksOf }) => speaksOf.length > 0)
+            .map(({ name, tool, inputs, speaksOf }) => [
+                name,
+                { tool, inputs, rules: ({ id }) => speaksOf.includes(id) },
+            ]),
+    ]);
+}
+
 /** Runs one check in a process of its own, because a search cannot be interrupted from inside. */
-export function collect(name, contract, file, timeoutS, command = [SELF, '--check', name, file]) {
-    const { tool, rules } = CHECKS[name];
-    const by = { check: name, tool: tool ? `${tool} ${versionOf(tool)}` : 'scripts/spec-realize.mjs' };
+export function collect([name, { npm, tool, rules }], contract, file, timeoutS, command = [SELF, '--check', name, file]) {
+    const by = { check: name, tool: npm ? `${npm} ${versionOf(npm)}` : tool };
     const all = [
         ...(name === 'decision table' ? [TABLE] : []),
         ...contract.guarantees.filter(rules).map(({ id }) => id),
@@ -181,44 +218,45 @@ export function collect(name, contract, file, timeoutS, command = [SELF, '--chec
 }
 
 /** What the evidence rests on besides the contract: the models beside it, the tools and their versions. */
-function inputsOf(file) {
-    const dir = dirname(resolve(file));
+function inputsOf(file, checks) {
+    const dir = dirname(realpathSync(file));
+    const root = rootOf(file);
+    const own = Object.values(checks).flatMap(({ inputs }) => list(inputs));
+    const tools = dirname(SELF);
     const files = [
         ...readdirSync(dir)
             .filter((name) => /\.tla$|^mutants\.yaml$/.test(name))
             .map((name) => join(dir, name)),
-        ...readdirSync(join(ROOT, 'scripts'))
-            .filter((name) => /^spec-\w+\.mjs$/.test(name))
-            .map((name) => join(ROOT, 'scripts', name)),
+        ...(existsSync(join(dir, OWN_CHECKS)) ? [OWN_CHECKS, ...own] : []).map((name) => resolve(dir, name)),
     ];
+    const scripts = readdirSync(tools).filter((name) => /^spec-\w+\.mjs$/.test(name));
     const hash = (path) => createHash('sha256').update(readFileSync(path)).digest('hex');
-    const tools = ['yaml', ...Object.values(CHECKS).flatMap(({ tool }) => list(tool))];
+    const packages = ['yaml', ...Object.values(CHECKS).map(({ npm }) => npm)];
     return Object.fromEntries([
-        ...files.sort().map((path) => [relative(ROOT, path), hash(path)]),
-        ...tools.map((tool) => [tool, versionOf(tool)]),
+        ...files.sort().map((path) => [relative(root, path), hash(path)]),
+        ...scripts.sort().map((name) => [name, hash(join(tools, name))]),
+        ...packages.map((name) => [name, versionOf(name)]),
         ['node', process.version],
     ]);
 }
 
 /** Fresh evidence for a valid contract. */
-function gather(contract, file, timeoutS) {
-    const git = (...args) => spawnSync('git', args, { cwd: ROOT, encoding: 'utf8' });
+function gather(contract, file, timeoutS, checks) {
+    const root = rootOf(file);
+    const git = (...args) => spawnSync('git', args, { cwd: root, encoding: 'utf8' });
     const head = git('rev-parse', 'HEAD');
     const dirty = git('status', '--porcelain').stdout?.trim() ? '-dirty' : '';
-    const dir = dirname(resolve(file));
     return {
         format: FORMAT,
         contract: {
-            path: relative(ROOT, resolve(file)),
+            path: relative(root, realpathSync(file)),
             id: contract.id,
             revision: contract.revision,
             content: hashOf(contract),
         },
         commit: head.status === 0 ? `${head.stdout.trim()}${dirty}` : null,
-        inputs: inputsOf(file),
-        results: Object.entries(CHECKS)
-            .filter(([, check]) => check.for(contract, dir))
-            .flatMap(([name]) => collect(name, contract, file, timeoutS)),
+        inputs: inputsOf(file, checks),
+        results: Object.entries(checks).flatMap((check) => collect(check, contract, file, timeoutS)),
     };
 }
 
@@ -275,7 +313,8 @@ function show(contract, evidence, print) {
 /** What an implementation agent is given: the approved text, and how to notice that it moved. */
 function briefOf(contract, file, evidence, blockers, waived) {
     // From the contract itself: saved evidence may name an older one.
-    const path = relative(ROOT, resolve(file));
+    const root = rootOf(file);
+    const path = quoted(relative(root, realpathSync(file)));
     const content = hashOf(contract);
     const outcome = (id) =>
         evidence.results
@@ -289,9 +328,11 @@ function briefOf(contract, file, evidence, blockers, waived) {
         `## Requirements contract: ${titleOf(contract)}`,
         '',
         `Implement what \`${path}\` says. Content: \`${content}\`.`,
-        `Before you start and before you finish, run \`node scripts/spec-requirements.mjs ${path}\`. If it does not print that`,
-        'content hash, stop and report it: this brief is out of date. Do not edit the contract, its approval, its models or',
-        'the spec scripts. If a rule is wrong or a case is missing, stop and ask.',
+        `Before you start and before you finish, run \`${commandFor('check', root)} ${path}\`. If it does not print that`,
+        'content hash, stop and report it: this brief is out of date. If the command is not there, run `contract.sh check`',
+        'from https://github.com/Bellows-AI/dev-toolkit instead. If you cannot run it at all, stop and report that: the',
+        '`approval` line alone does not show an edit. Do not edit the contract, its approval, its models or its checks.',
+        'If a rule is wrong or a case is missing, stop and ask.',
         '',
         ...(blockers.length > 0 ? ['NOT READY, sent as advice only:', ...blockers.map((line) => `- ${line}`), ''] : []),
         ...(waived.length > 0
@@ -313,7 +354,7 @@ function briefOf(contract, file, evidence, blockers, waived) {
 }
 
 const USAGE =
-    'usage: node scripts/spec-evidence.mjs [--enforce] [--require R1,R7] [--save <file>] [--brief <file>] [--timeout <seconds>] [--reuse <file>] <requirements.yaml> (--reuse takes neither --enforce nor --save)';
+    'usage: contract.sh evidence [--enforce] [--require R1,R7] [--save <file>] [--brief <file>] [--timeout <seconds>] [--reuse <file>] <requirements.yaml> (--reuse takes neither --enforce nor --save)';
 
 /** The options, or null when they make no sense. */
 function optionsOf(args) {
@@ -361,7 +402,7 @@ export function main(args, print = console.log) {
     let checked;
     try {
         text = readFileSync(file, 'utf8');
-        checked = checkContract(text, readRepoFile);
+        checked = checkContract(text, readerFor(file));
     } catch (e) {
         print(`${file}: cannot be read: ${e instanceof Error ? e.message : e}`);
         return 2;
@@ -379,6 +420,14 @@ export function main(args, print = console.log) {
         return 2;
     }
 
+    let checks;
+    try {
+        checks = checksFor(contract, file, seconds);
+    } catch (e) {
+        print(`${file}: its own checks cannot be read: ${e instanceof Error ? e.message : e}`);
+        return 2;
+    }
+
     let evidence;
     if (options.reuse) {
         const saved = readEvidence(options.reuse);
@@ -386,15 +435,15 @@ export function main(args, print = console.log) {
             print(`${options.reuse}: is not evidence this script saved`);
             return 2;
         }
-        evidence = refresh(saved, contract, inputsOf(file));
+        evidence = refresh(saved, contract, inputsOf(file, checks));
     } else {
-        evidence = gather(contract, file, seconds);
+        evidence = gather(contract, file, seconds, checks);
         // The checks read the files again, so an edit under way would be credited to what was read first.
         if (readFileSync(file, 'utf8') !== text) {
             print(`${file}: changed while the checks ran`);
             return 2;
         }
-        evidence = refresh(evidence, contract, inputsOf(file));
+        evidence = refresh(evidence, contract, inputsOf(file, checks));
     }
     if (options.save) writeFileSync(options.save, `${JSON.stringify(evidence, null, 2)}\n`);
 
@@ -411,15 +460,26 @@ export function main(args, print = console.log) {
 }
 
 if (process.argv[1] && realpathSync(process.argv[1]) === SELF) {
-    if (process.argv[2] === '--check') {
-        const [, , , name, file] = process.argv;
-        const { contract } = checkContract(readFileSync(file, 'utf8'), readRepoFile);
+    const mode = process.argv[2];
+    if (mode === '--check' || mode === '--describe') {
+        const file = process.argv.at(-1);
         try {
-            console.log(JSON.stringify(await CHECKS[name].run(contract, file)));
+            const { contract } = checkContract(readFileSync(file, 'utf8'), readerFor(file));
+            if (mode === '--describe') {
+                const own = Object.entries(await loadOwn(contract, file));
+                const said = own.map(([name, { tool, inputs, speaksOf }]) => ({ name, tool, inputs, speaksOf }));
+                console.log(JSON.stringify(said));
+            } else {
+                const name = process.argv[3];
+                const check = CHECKS[name] ?? (await loadOwn(contract, file))[name];
+                console.log(JSON.stringify(await check.run(contract, file)));
+            }
         } catch (e) {
             // One line: the parent shows the last one as the reason.
             console.error(`${e instanceof Error ? e.message : e}`.replace(/\s+/g, ' '));
             process.exitCode = 1;
         }
+        // What a check of the repository's own left open must not keep this alive.
+        process.stdout.write('', () => process.exit());
     } else process.exitCode = main(process.argv.slice(2));
 }

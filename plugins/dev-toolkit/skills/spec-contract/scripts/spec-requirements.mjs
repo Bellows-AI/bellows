@@ -1,17 +1,18 @@
 #!/usr/bin/env node
 // Checks a requirements contract (specs/<name>/requirements.yaml): ids, references, conditions, source quotes.
-//   node scripts/spec-requirements.mjs <requirements.yaml>...
+//   sh contract.sh check <requirements.yaml>...
 // Prints `file:line:col: error: …` per finding; for a valid contract, where its sources resolve, its review
 // state and its questions, open or decided. Exit: 0 valid, 1 errors found, 2 usage.
 // An approval is bound to the content by `approval: sha256:…`; an edit after it exits 1 until the owner approves again.
-// It does not decide whether the rules conflict or leave an input out: scripts/spec-solve.mjs does.
+// It does not decide whether the rules conflict or leave an input out: spec-solve.mjs does.
 import { createHash } from 'node:crypto';
-import { readFileSync, realpathSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isMap, isScalar, isSeq, LineCounter, parseDocument } from 'yaml';
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+/** The one command for all the tools. The launcher says where it is, since it may run them from a cache. */
+const LAUNCHER = process.env.DT_CONTRACT ?? join(dirname(fileURLToPath(import.meta.url)), '..', 'contract.sh');
 const FORMAT = 1;
 const NAME = /^[a-z]+(_[a-z]+)*$/;
 
@@ -307,19 +308,44 @@ export function approvalOf(contract) {
     return contract.approval === hashOf(contract) ? 'approved' : 'changed';
 }
 
-/** A cited file's text; a path that leaves the repository or names no file is null, any other failure throws. */
-export function readRepoFile(path) {
-    const file = join(ROOT, path);
-    const inside = relative(ROOT, file);
-    if (isAbsolute(path) || inside.startsWith('..') || !statSync(file, { throwIfNoEntry: false })?.isFile())
-        return null;
-    return readFileSync(file, 'utf8');
+/** The repository a file lies in; for a file outside of any, the one this runs in, or else the working directory. */
+export function rootOf(file) {
+    const above = (dir) => {
+        if (existsSync(join(dir, '.git'))) return dir;
+        return dirname(dir) === dir ? null : above(dirname(dir));
+    };
+    const here = realpathSync(process.cwd());
+    return above(dirname(realpathSync(file))) ?? above(here) ?? here;
+}
+
+/**
+ * Reads the files a contract cites, from the contract's own repository. A path that leaves the repository or names no
+ * file is null, any other failure throws.
+ */
+export function readerFor(contractFile) {
+    const root = rootOf(contractFile);
+    return (path) => {
+        const file = join(root, path);
+        const inside = relative(root, file);
+        if (isAbsolute(path) || inside.startsWith('..') || !statSync(file, { throwIfNoEntry: false })?.isFile())
+            return null;
+        return readFileSync(file, 'utf8');
+    };
+}
+
+/** A path as one shell word. */
+export const quoted = (path) => (/^[\w./@-]+$/.test(path) ? path : `'${path.replaceAll("'", `'\\''`)}'`);
+
+/** How to run one of the tools from the root of a repository. */
+export function commandFor(verb, root) {
+    const inside = relative(root, LAUNCHER);
+    return `sh ${quoted(inside.startsWith('..') ? LAUNCHER : inside)} ${verb}`;
 }
 
 /** The command: prints through `print` and answers the exit code. */
 export function main(files, print = console.log) {
     if (files.length === 0) {
-        print('usage: node scripts/spec-requirements.mjs <requirements.yaml>...');
+        print('usage: contract.sh check <requirements.yaml>...');
         return 2;
     }
     let failed = false;
@@ -331,7 +357,7 @@ export function main(files, print = console.log) {
             print(`${file}: cannot be read: ${e instanceof Error ? e.message : e}`);
             return 2;
         }
-        const { errors, contract, spans } = checkContract(text, readRepoFile);
+        const { errors, contract, spans } = checkContract(text, readerFor(file));
         for (const { line, col, message } of errors) print(`${file}:${line}:${col}: error: ${message}`);
         if (contract === null) {
             failed = true;

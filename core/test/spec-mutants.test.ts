@@ -1,5 +1,5 @@
 /**
- * `scripts/spec-mutants.mjs`: a broken model must break an expectation taken from the contract. The outcomes of the
+ * `spec-mutants.mjs`: a broken model must break an expectation taken from the contract. The outcomes of the
  * three mutants of the historical race are written out here, so neither the model nor `mutants.yaml` can drift alone.
  */
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -10,7 +10,10 @@ import { check } from 'tla';
 import { beforeAll, describe, expect, it } from 'vitest';
 
 const load = async (script: string): Promise<unknown> =>
-    await import(/* @vite-ignore */ new URL(`../../scripts/${script}`, import.meta.url).href);
+    await import(
+        /* @vite-ignore */ new URL(`../../plugins/dev-toolkit/skills/spec-contract/scripts/${script}`, import.meta.url)
+            .href
+    );
 
 type Rule = { id: string; from: string | string[]; reach?: string; always?: string };
 type Mutant = {
@@ -89,7 +92,7 @@ describe('specs/task-volume/mutants.yaml', () => {
     });
 });
 
-describe('scripts/spec-mutants.mjs', () => {
+describe('spec-mutants.mjs', () => {
     const verdictOf = async (changed: Suite) => (await runSuite(changed, source)).at(-1);
 
     it('flags a mutant nothing notices', async () => {
