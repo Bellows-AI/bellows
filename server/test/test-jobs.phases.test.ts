@@ -373,7 +373,25 @@ describe('the subtask lane phases', () => {
             'DELETE /api/provider-connections/c2',
             'DELETE /api/provider-connections/c3',
         ]);
-        expect(lane.match(/^ *st_drop_executors$/gm)).toHaveLength(6);
+        expect(lane.match(/^ *st_drop_executors$/gm)).toHaveLength(7);
+    });
+
+    it('the question case reads the board’s database as "unread" when it fails, and an unread count is never idle', () => {
+        const lane = read('scripts/lanes/jobs/subtasks.sh');
+        const fn = (name: string) => new RegExp(`^${name}\\(\\) \\{.*?^\\}`, 'ms').exec(lane)?.[0] ?? '';
+        const helpers = [fn('st_psql'), fn('st_await_idle')];
+        const run = (compose: string, call: string) =>
+            spawnSync('bash', ['-c', [compose, 'DB=db', ...helpers, call].join('\n')], {
+                env: { PATH: process.env.PATH ?? '' },
+                encoding: 'utf8',
+            });
+        expect(helpers.every((text) => text !== '')).toBe(true);
+        expect(run('compose() { return 1; }', 'st_psql "select 1"').stdout).toBe('unread');
+        expect(run('compose() { return 0; }', 'st_psql "select 1"').stdout).toBe('unread');
+        expect(run('compose() { printf "%s\\n" 3; }', 'st_psql "select 1"').stdout).toBe('3');
+        // A count that could not be read never counts as "nothing is running"; a zero does.
+        expect(run('compose() { return 1; }', 'st_await_idle job 1').status).toBe(1);
+        expect(run('compose() { printf "%s\\n" 0; }', 'st_await_idle job 1').status).toBe(0);
     });
 
     it('releases the subtask’s step only once its stop reached the driver, whose words it reads', () => {

@@ -19,6 +19,9 @@ begin_phase subtasks
 # it on and refused with it off, while the subtask starts either way), and the parent's relay, which the subtask is refused at the
 # parent's address. A driver with one slot (the end of the phase): a coordinator starts two subtasks, an ordinary task queued
 # beside it waits, the subtasks run one after the other on the coordinator's slot, and the ordinary task starts after it.
+# A question below a coordinator: a coordinator starts an ordinary task and ends its run; the
+# task asks (scripts/fake-model-endpoint.mjs --ask) and waits; the board starts the coordinator again with a follow-up that names
+# the task and the question; that run lists the questions and answers one; the task goes on with the answer and succeeds.
 # The board's tools are called by the scripted model itself (mcp__bellows__*), never from Bash: a tool's environment has no relay key.
 # LANE_CLAUDE_IMAGE names the image; the default is the one `make runners` builds.
 
@@ -223,6 +226,39 @@ st_await_step() { # st_await_step <port> <n> <seconds> -> success once the resul
     local until=$(($(date +%s) + $3))
     while [ "$(date +%s)" -lt "$until" ]; do
         [ "$(st_step_error "$1" "$2")" != unread ] && return 0
+        sleep 1
+    done
+    return 1
+}
+st_ask_model() { # st_ask_model <label> -> the scripted model of the question mode on $LANE_HOST; sets st_fake_pid and st_fake_port
+    node scripts/fake-model-endpoint.mjs --ask >"$work/fake-st-$1.port" &
+    st_fake_pid=$!
+    lane_endpoint_started "$st_fake_pid"
+    for _ in $(seq 1 40); do
+        [ -s "$work/fake-st-$1.port" ] && break
+        sleep 0.25
+    done
+    st_fake_port="$(cat "$work/fake-st-$1.port")"
+}
+st_psql() { # st_psql <sql> -> one value from the board's database; "unread" when the read failed, never an empty answer
+    local out
+    out="$(compose exec -T postgres psql -U factory -d "$DB" -Atc "$1" 2>/dev/null)" || out=''
+    [ -n "$out" ] && printf '%s' "$out" || printf unread
+}
+st_await_extra_runs() { # st_await_extra_runs <root job id> <count> <seconds> -> the number of runs besides the root once it is at least count; what there is at the end
+    local until=$(($(date +%s) + $3)) n=unread
+    while [ "$(date +%s)" -lt "$until" ]; do
+        n="$(st_extra_runs "$1")"
+        case "$n" in unread) ;; *) [ "$n" -ge "$2" ] && break ;; esac
+        sleep 1
+    done
+    printf '%s' "$n"
+}
+st_await_idle() { # st_await_idle <root job id> <seconds> -> success once no run of the thread is queued or running; an unread count never counts as idle
+    local until=$(($(date +%s) + $2)) n
+    while [ "$(date +%s)" -lt "$until" ]; do
+        n="$(st_psql "select count(*) from job where root_job_id = '$1' and status in ('queued','running')")"
+        [ "$n" = 0 ] && return 0
         sleep 1
     done
     return 1
@@ -614,6 +650,62 @@ else
         fi
     done
     lane_endpoint_stop "$st_quick_pid"
+    st_drop_executors
+
+    # --- A question below a coordinator: the coordinator is started again and answers it ----------------
+    # Delegation is on (the loop above turned it on again). The driver has room for both runs: the asking task keeps its slot while
+    # it waits, and the coordinator's second run takes another. Nothing here holds a step: the coordinator's model ends its turn
+    # itself, and the question is answered by the coordinator's own tool call, so no wait runs into a timeout.
+    st_ask_model asker
+    st_asker_pid="$st_fake_pid"
+    st_executor "st-asker-$ST_TAG" "$st_fake_port" >/dev/null
+    st_model coordq "$(st_script \
+        "$(st_search create_task list_questions answer_question)" \
+        "$(st_mcp create_task "$(st_create_input "st-asker-$ST_TAG" 'ask which colour')")" \
+        '{"tool":"LaneEndTurn","input":{}}' \
+        "$(st_mcp list_questions '{"jobId":"{{uuid:2}}"}')" \
+        "$(st_mcp answer_question '{"jobId":"{{uuid:2}}","questionId":"toolu_ask","answers":["Blue"]}')")"
+    st_coordq_pid="$st_fake_pid"
+    st_coordq_port="$st_fake_port"
+    st_executor "st-coordq-$ST_TAG" "$st_fake_port" >/dev/null
+    st_jobq="$(st_coordinator 'start a task that asks, then answer it' "st-coordq-$ST_TAG")"
+    if ! lane_is_uuid "$st_jobq"; then
+        bad 'subtasks: a coordinator that starts a task that asks is created' "job: $st_jobq"
+    else
+        st_await_step "$st_coordq_port" 2 240 && ok 'subtasks: the coordinator started an ordinary task' ||
+            bad 'subtasks: the coordinator started an ordinary task' "$(st_steps_seen "$st_coordq_port")"
+        st_askq="$(st_step_uuid "$st_coordq_port" 2)"
+        if ! lane_is_uuid "$st_askq"; then
+            bad 'subtasks: create_task returned the id of the task that asks' "id '$st_askq'"
+        else
+            printf '%s\n' "$st_askq" >>"$work/created-jobs"
+            # The board starts the coordinator again: a run of its thread that no person and no tool of it asked for.
+            # At least one: the finish of the task wakes the coordinator once more, so a later count may be higher.
+            st_extra="$(st_await_extra_runs "$st_jobq" 1 240)"
+            case "$st_extra" in
+            '' | unread | 0) bad 'subtasks: the coordinator is started again by the board' "runs besides the root: '$st_extra'; $(st_steps_seen "$st_coordq_port")" ;;
+            *) ok 'subtasks: the coordinator is started again by the board' ;;
+            esac
+            lane_check 'subtasks: that run was started with the board’s follow-up about the question' \
+                "$(st_psql "select (command like 'Factory: tasks you started%' and command like '%$st_askq%' and request_job_id is not null)::text from job where root_job_id = '$st_jobq' and id <> '$st_jobq' order by created_at, id limit 1")" true
+            st_await_step "$st_coordq_port" 5 240 && ok 'subtasks: the coordinator listed and answered the question' ||
+                bad 'subtasks: the coordinator listed and answered the question' "$(st_steps_seen "$st_coordq_port")"
+            lane_check 'subtasks: list_questions is not an error' "$(st_step_error "$st_coordq_port" 4)" false
+            lane_check 'subtasks: answer_question is not an error' "$(st_step_error "$st_coordq_port" 5)" false
+            expect_contains 'subtasks: the task that asked settles' "$(await_settled "$st_askq" 240)" succeeded
+            expect_contains 'subtasks: the task received the answer (ANSWER=Blue)' "$(field "$(body "$(api GET "/api/jobs/$st_askq")")" output)" 'ANSWER=Blue'
+            # By the coordinator's task (its root) and by no person.
+            lane_check 'subtasks: the answer names the coordinator’s task and no person' \
+                "$(node -e 'try { const q = JSON.parse(process.argv[1]).questions.find((x) => x.id === "toolu_ask"); process.stdout.write(q.answeredBy === null && q.status === "answered" ? String(q.answeredByTask.taskId) : "not by a task"); } catch { process.stdout.write("unread"); }' "$(body "$(api GET "/api/jobs/$st_askq")")")" "$st_jobq"
+            lane_check 'subtasks: the row records the coordinator’s run and no person' \
+                "$(st_psql "select (q.answered_by is null and a.root_job_id = '$st_jobq')::text from job_question q join job a on a.id = q.answered_by_job_id where q.job_id = '$st_askq' and q.question_id = 'toolu_ask'")" true
+        fi
+        # Every run of the coordinator's thread has ended before its model stops: a run that is left would wait out a timeout.
+        st_await_idle "$st_jobq" 240 && ok 'subtasks: the coordinator’s thread settles' ||
+            bad 'subtasks: the coordinator’s thread settles' "$(st_psql "select string_agg(status, ',' order by created_at) from job where root_job_id = '$st_jobq'")"
+    fi
+    lane_endpoint_stop "$st_coordq_pid"
+    lane_endpoint_stop "$st_asker_pid"
     st_drop_executors
 
     # --- A driver with one slot: the asker's subtasks use its slot, one at a time -------------------
