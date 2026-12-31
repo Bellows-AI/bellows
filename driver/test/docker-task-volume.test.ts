@@ -206,6 +206,14 @@ describe("the thread's docker task volume (issue #775)", () => {
         }
     });
 
+    it('never lets the daemon copy the image directory over the root the init opened to the task group', () => {
+        // While a volume is empty (a task with no repository), every `docker create` that mounts it copies the image's /task
+        // again, mode 0755 included, and the agent's tool uid, which writes through the group, can no longer create a file.
+        for (const options of [{}, { readOnly: true }, { subPath: 'reviewer', target: '/home/reviewer' }]) {
+            expect(taskMountArgs(job, options)[1]!.split(',')).toContain('volume-nocopy');
+        }
+    });
+
     it('makes the reviewer home with a second hardened throwaway container, as the task user, when the thread reviews', async () => {
         const d = daemon(OURS);
         await ensureTaskVolume(d.deps, { ...job, reviewerProfiles: ['security'] });

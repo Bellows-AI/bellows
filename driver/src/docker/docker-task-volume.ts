@@ -194,9 +194,10 @@ export async function ensureTaskVolume(
         }
     }
     // The task group cannot write a fresh named volume's root: kubernetes hands it to GATE_GID
-    // through fsGroup, the daemon has no such thing. The daemon copies the image's /task (uid 1000)
-    // into the empty volume, so root does not own what it hands over: chmod needs FOWNER, and
-    // keeping the setgid bit while root is outside the group needs FSETID.
+    // through fsGroup, the daemon has no such thing. The mounts are `volume-nocopy` (taskMountArgs): otherwise the
+    // daemon copies the image's /task, mode included, over an empty volume's root at every `docker create`, and undoes
+    // this. A volume made before that is owned by uid 1000, not root: chmod needs FOWNER, and keeping the setgid bit
+    // while root is outside the group needs FSETID.
     const opts = signal ? { timeout: INIT_DEADLINE_MS, signal } : { timeout: INIT_DEADLINE_MS };
     // Each init runs the executor image before the group does: a daemon refusing that image is the same
     // typed startup refusal the group start answers (`startupRefusalOf`), never a raw error.

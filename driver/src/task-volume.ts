@@ -166,7 +166,7 @@ export const taskMountArgs = (
     options: { readOnly?: boolean; subPath?: string; target?: string } = {}
 ): string[] => [
     '--mount',
-    `type=volume,src=${taskVolumeName(job)}` +
+    `type=volume,src=${taskVolumeName(job)},volume-nocopy` +
         `${options.subPath ? `,volume-subpath=${options.subPath}` : ''}` +
         `,target=${options.target ?? TASK_MOUNT}${options.readOnly ? ',readonly' : ''}`,
 ];

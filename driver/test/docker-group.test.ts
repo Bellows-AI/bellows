@@ -119,7 +119,7 @@ describe('the supervisor container', () => {
         // The review mailbox is the reviewer container's and the supervisor's alone.
         expect(mounted.some((mount) => mount.includes(volumeOf('review')))).toBe(false);
         const task = mounted.filter((mount) => mount.includes(taskVolumeName(reviewing)));
-        expect(task).toEqual([`type=volume,src=${taskVolumeName(reviewing)},target=${TASK_MOUNT}`]);
+        expect(task).toEqual([`type=volume,src=${taskVolumeName(reviewing)},volume-nocopy,target=${TASK_MOUNT}`]);
     });
 
     it('runs the supervisor script split across argv, no element near the kernel’s per-string cap', () => {
@@ -411,7 +411,9 @@ describe('the exporter container', () => {
     it('mounts the thread’s task volume and only the mailbox it shares with the supervisor', () => {
         const mounted = mounts(exporterCreateArgs(config, job));
         expect(mounted).toHaveLength(2);
-        expect(mounted.some((mount) => mount.includes(`src=${taskVolumeName(job)},target=${TASK_MOUNT}`))).toBe(true);
+        expect(
+            mounted.some((mount) => mount.includes(`src=${taskVolumeName(job)},volume-nocopy,target=${TASK_MOUNT}`))
+        ).toBe(true);
         expect(mounted.some((mount) => mount.includes(volumeOf('export')))).toBe(true);
     });
 });
@@ -739,7 +741,9 @@ describe('the gate container (issue #773)', () => {
     it('mounts the thread’s task volume and the gate mailbox, and no other mailbox', () => {
         const mounted = mounts(argv);
         expect(mounted).toHaveLength(2);
-        expect(mounted.some((mount) => mount.includes(`src=${taskVolumeName(gated)},target=${TASK_MOUNT}`))).toBe(true);
+        expect(
+            mounted.some((mount) => mount.includes(`src=${taskVolumeName(gated)},volume-nocopy,target=${TASK_MOUNT}`))
+        ).toBe(true);
         expect(mounted.some((mount) => mount.includes(volumeOf('gate')))).toBe(true);
     });
 
