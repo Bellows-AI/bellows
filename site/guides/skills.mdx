@@ -130,6 +130,8 @@ That order is what the settings page and the composer use; a repository skill ca
 
 A subagent is one Markdown file in the OpenCode agent format. Its frontmatter needs a `name`.
 
+An admin creates, edits, switches and deletes them under **Settings → Subagents**; members read them there.
+
 An organization admin creates one with `POST /api/org/subagents` and `{"content": "<the file>"}`. Every member can list them and read their versions.
 
 A save is `PUT /api/org/subagents/<id>` with the new `content` and the `baseVersion` it was edited from. It is refused when someone saved a newer version first. Every save keeps the older versions, which every member can read. The name cannot change.
