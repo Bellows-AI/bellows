@@ -2,7 +2,8 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { mockedActivityOf, publishedThread } from '../../e2e/fixtures/threads.js';
-import type { TaskListResponse, TaskSummary } from '../src/api/useTasks.js';
+import type { TaskListResponse } from '../src/api/useTasks.js';
+import { taskTree } from './fixtures.js';
 import { renderApp } from './dom-app.js';
 import { inShell, OPEN_BOARD_SESSION, renderPage, stubFetch } from './dom.js';
 
@@ -68,29 +69,18 @@ const SECOND_PAGE = 15;
 /** Past the inbox's idle poll (30s with nothing running). */
 const PAST_IDLE_POLL_MS = 31_000;
 
-function summary(n: number): TaskSummary {
+function summary(n: number) {
     const stamp = new Date(Date.UTC(2026, 8, 1, 12, 0, 0) - n * 60_000).toISOString();
-    return {
+    return taskTree({
         id: `aaaaaaaa-0000-4000-8000-${String(n).padStart(12, '0')}`,
         command: `inbox task ${n}`,
-        title: null,
-        titleOrigin: null,
-        titleRevision: 0,
         status: 'succeeded',
-        cancelRequestedAt: null,
-        doneAt: null,
         repo: 'acme/widgets',
-        executor: null,
-        author: null,
-        activity: null,
-        summary: null,
-        waitReason: null,
-        waitingSince: null,
-        waitTerminalReason: null,
         createdAt: stamp,
         activityAt: stamp,
-        needsAnswer: false,
-    };
+        treeActivityAt: stamp,
+        state: 'past',
+    });
 }
 
 /** Two keyset pages; page two repeats page one's last row, the straddle the merge dedupes. */
@@ -100,13 +90,14 @@ function inboxPages(url: string): TaskListResponse | undefined {
         counts: { running: 0, review: 0, past: PAGE_SIZE + SECOND_PAGE, archived: 0 },
         running: [],
         review: [],
+        open: null,
     };
     if (url.includes('cursor=')) {
         const items = Array.from({ length: SECOND_PAGE + 1 }, (_, i) => summary(PAGE_SIZE + i));
-        return { navigation, page: { items, nextCursor: null } };
+        return { navigation, asking: null, page: { items, nextCursor: null } };
     }
     const items = Array.from({ length: PAGE_SIZE }, (_, i) => summary(i + 1));
-    return { navigation, page: { items, nextCursor: 'page-two' } };
+    return { navigation, asking: { total: 0, items: [] }, page: { items, nextCursor: 'page-two' } };
 }
 
 describe('the task inbox poll', () => {

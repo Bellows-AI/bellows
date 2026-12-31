@@ -2,7 +2,9 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
 import { SideNav } from '../src/components/SideNav.js';
-import type { TaskNavigation, TaskSummary } from '../src/api/useTasks.js';
+import type { TaskTreeItem } from '../src/api/task-trees.js';
+import type { TaskNavigation } from '../src/api/useTasks.js';
+import { taskTree } from './fixtures.js';
 import { Icon } from '../src/components/Icon.js';
 import { NAV_ICON_SIZE } from '../src/components/NavItems.js';
 
@@ -29,41 +31,29 @@ function anchorWith(html: string, label: string): string {
 
 let seq = 0;
 const UUID_SUFFIX_WIDTH = 12;
-const summary = (over: Partial<TaskSummary> = {}): TaskSummary => {
+const summary = (over: Partial<TaskTreeItem> = {}): TaskTreeItem => {
     seq += 1;
     const id = over.id ?? `00000000-0000-4000-8000-${String(seq).padStart(UUID_SUFFIX_WIDTH, '0')}`;
-    return {
+    return taskTree({
         id,
-        command: over.command ?? 'newer task',
-        title: over.title ?? null,
-        titleOrigin: over.titleOrigin ?? null,
-        titleRevision: over.titleRevision ?? 0,
-        status: over.status ?? 'succeeded',
-        cancelRequestedAt: over.cancelRequestedAt ?? null,
-        doneAt: over.doneAt ?? null,
-        repo: over.repo ?? 'acme/widgets',
-        executor: over.executor ?? null,
-        author: over.author ?? null,
-        activity: over.activity ?? null,
-        summary: over.summary ?? null,
-        waitReason: over.waitReason ?? null,
-        waitingSince: over.waitingSince ?? null,
-        waitTerminalReason: over.waitTerminalReason ?? null,
-        createdAt: over.createdAt ?? '2026-09-02T12:00:00.000Z',
-        activityAt: over.activityAt ?? '2026-09-02T12:10:00.000Z',
-        needsAnswer: over.needsAnswer ?? false,
-    };
+        command: 'newer task',
+        status: 'succeeded',
+        repo: 'acme/widgets',
+        createdAt: '2026-09-02T12:00:00.000Z',
+        activityAt: '2026-09-02T12:10:00.000Z',
+        ...over,
+    });
 };
 
 /** A running task overrides the finished default wholesale, so a bare `{ status: 'running' }` stays coherent. */
-const running = (over: Partial<TaskSummary> = {}): Partial<TaskSummary> => ({
+const running = (over: Partial<TaskTreeItem> = {}): Partial<TaskTreeItem> => ({
     status: 'running',
     ...over,
 });
 
 const navigation = (
-    runningTasks: TaskSummary[],
-    reviewTasks: TaskSummary[],
+    runningTasks: TaskTreeItem[],
+    reviewTasks: TaskTreeItem[],
     counts?: TaskNavigation['counts']
 ): TaskNavigation => ({
     counts: counts ?? {
@@ -74,6 +64,7 @@ const navigation = (
     },
     running: runningTasks,
     review: reviewTasks,
+    open: null,
 });
 
 describe('SideNav', () => {
@@ -408,7 +399,7 @@ describe('SideNav status dots and live lines', () => {
     it('keeps the live line out of queued and finished tasks', () => {
         const html = render(
             '/tasks',
-            navigation([], [summary(), summary({ ...running(), status: 'queued' } as Partial<TaskSummary>)])
+            navigation([], [summary(), summary({ ...running(), status: 'queued' } as Partial<TaskTreeItem>)])
         );
         expect(html).not.toContain('sidenav-task-summary');
     });

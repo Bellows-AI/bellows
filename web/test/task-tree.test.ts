@@ -1,7 +1,9 @@
 import { OBJECTIVE_MODE } from '@factory-ai/core/contract';
 import { describe, expect, it } from 'vitest';
 import type { Job } from '../src/api/useJobs.js';
-import type { TaskNavigation, TaskSummary } from '../src/api/useTasks.js';
+import type { TaskTreeItem } from '../src/api/task-trees.js';
+import type { TaskNavigation } from '../src/api/useTasks.js';
+import { taskTree } from './fixtures.js';
 import {
     sidenavPreview,
     taskDotClass,
@@ -17,27 +19,16 @@ import {
  * pinned here is the rendering contract those rows flow through.
  */
 
-const summary = (over: Partial<TaskSummary> = {}): TaskSummary => ({
-    id: over.id ?? '11111111-1111-4111-8111-111111111111',
-    command: over.command ?? 'fix the flaky login test',
-    title: null,
-    titleOrigin: null,
-    titleRevision: 0,
-    status: over.status ?? 'succeeded',
-    cancelRequestedAt: over.cancelRequestedAt ?? null,
-    doneAt: over.doneAt ?? null,
-    repo: over.repo ?? 'acme/widgets',
-    executor: over.executor ?? null,
-    author: over.author ?? null,
-    activity: over.activity ?? null,
-    summary: over.summary ?? null,
-    waitReason: over.waitReason ?? null,
-    waitingSince: over.waitingSince ?? null,
-    waitTerminalReason: over.waitTerminalReason ?? null,
-    createdAt: over.createdAt ?? '2026-09-01T12:00:00.000Z',
-    activityAt: over.activityAt ?? '2026-09-01T12:10:00.000Z',
-    needsAnswer: over.needsAnswer ?? false,
-});
+const summary = (over: Partial<TaskTreeItem> = {}): TaskTreeItem =>
+    taskTree({
+        id: over.id ?? '11111111-1111-4111-8111-111111111111',
+        command: 'fix the flaky login test',
+        status: 'succeeded',
+        repo: 'acme/widgets',
+        createdAt: '2026-09-01T12:00:00.000Z',
+        activityAt: '2026-09-01T12:10:00.000Z',
+        ...over,
+    });
 
 const status = (over: Partial<TaskStatus>): TaskStatus => ({
     status: over.status ?? null,
@@ -294,8 +285,8 @@ describe('taskSummary', () => {
 
 describe('sidenavPreview', () => {
     const navigation = (over: {
-        running?: TaskSummary[];
-        review?: TaskSummary[];
+        running?: TaskTreeItem[];
+        review?: TaskTreeItem[];
         counts?: TaskNavigation['counts'];
     }): TaskNavigation => ({
         counts: over.counts ?? {
@@ -306,6 +297,7 @@ describe('sidenavPreview', () => {
         },
         running: over.running ?? [],
         review: over.review ?? [],
+        open: null,
     });
 
     const UUID_SUFFIX_WIDTH = 12;

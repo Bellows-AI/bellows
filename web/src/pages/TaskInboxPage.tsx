@@ -11,23 +11,20 @@ import { useEffect, useRef, useState } from 'react';
 import type { FormEvent, RefObject } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useDownwardAnchor } from '../anchor.js';
-import { Avatar } from '../components/Avatar.js';
 import { Icon } from '../components/Icon.js';
 import type { IconName } from '../components/Icon.js';
 import { PageHeader } from '../components/PageHeader.js';
-import { RelativeTime } from '../components/RelativeTime.js';
 import { RepoCombobox } from '../components/RepoCombobox.js';
 import { Skeleton } from '../components/Skeleton.js';
 import { StateNote } from '../components/StateNote.js';
-import { TaskStatus } from '../components/TaskStatus.js';
 import { useTasksPage } from './TasksLayout.js';
 import { trackedRepos } from '../api/useRepos.js';
 import { inboxQueryString, QUERY_MAX } from '../api/useTasks.js';
-import type { InboxFilters, TaskNavigation, TaskSummary, UseTasks } from '../api/useTasks.js';
+import type { TaskTreeRow } from '../api/task-trees.js';
+import type { InboxFilters, TaskNavigation, UseTasks } from '../api/useTasks.js';
 import { groupByDay } from '../inbox-groups.js';
-import { taskTitleText } from '../task-title.js';
-import { isPlainSuccess, taskDotClass, taskStatusLabel, taskTone } from '../task-tree.js';
-import type { TaskStatus as TaskState, TaskTone } from '../task-tree.js';
+import { InboxTreeItem, useTreeMemory } from '../panels/InboxTree.js';
+import type { TreeMemory } from '../panels/InboxTree.js';
 
 /**
  * `/tasks` — the task inbox. Everything it renders comes from the ONE task poll the shell owns
@@ -93,7 +90,7 @@ const filtersUrl = (filters: InboxFilters): string => {
 };
 
 /** The authors the loaded rows name, plus the filtered one if no loaded row carries it. */
-function authorOptionsFor(items: readonly TaskSummary[] | null, filterAuthor: string | null): string[] {
+function authorOptionsFor(items: readonly TaskTreeRow[] | null, filterAuthor: string | null): string[] {
     const logins = new Set<string>();
     for (const task of items ?? []) if (task.author !== null) logins.add(task.author.login);
     if (filterAuthor !== null) logins.add(filterAuthor);
@@ -399,83 +396,101 @@ function InboxChips({ filters }: { filters: InboxFilters }) {
     );
 }
 
-function Author({ author }: { author: TaskSummary['author'] }) {
-    if (author === null) {
+/** An empty list: the tab itself when nothing narrows it, else the filters that matched nothing. */
+function InboxEmpty({ filters }: { filters: InboxFilters }) {
+    const narrowed = filters.q !== null || filters.repo !== null || filters.author !== null;
+    const tabNote = narrowed ? undefined : EMPTY_TAB_NOTES[filters.state];
+    if (tabNote !== undefined) {
         return (
-            <span className="inbox-author">
-                <span className="avatar avatar-fallback" aria-hidden="true">
-                    ?
-                </span>
-                <span className="inbox-cell-text">Unknown author</span>
-            </span>
+            <div className="inbox-empty">
+                <StateNote state="empty">{tabNote}</StateNote>
+            </div>
         );
     }
     return (
-        <span className="inbox-author">
-            <Avatar author={author} size={28} />
-            <span className="inbox-cell-text" title={author.login}>
-                {author.login}
-            </span>
-        </span>
+        <div className="inbox-empty">
+            <StateNote state="empty">No tasks match these filters</StateNote>
+            <Link to="/tasks">Clear filters</Link>
+        </div>
     );
 }
 
-/** The line under the title: what a running task is doing, or what a finished one said. A
- * queued or parked task has neither, and a stale line would lie about a run no longer going. */
-function rowSummary(task: TaskSummary): string | null {
-    const line = task.status === 'running' ? task.activity : task.status === 'queued' ? null : task.summary;
-    return line !== null && line.trim() !== '' ? line : null;
-}
-
-/** The row's leading mark: a question's speech bubble, else the status dot, else nothing. */
-function RowMark({ tone, dot }: { tone: TaskTone; dot: string }) {
-    if (tone === 'answer') return <Icon name="message-square" />;
-    return dot !== '' ? <span className={`sidenav-dot ${dot}`} /> : null;
-}
-
-function Row({ task }: { task: TaskSummary }) {
-    const status: TaskState = {
-        status: task.status,
-        cancelRequestedAt: task.cancelRequestedAt,
-        doneAt: task.doneAt,
-        waitReason: task.waitReason,
-        waitTerminalReason: task.waitTerminalReason,
-        needsAnswer: task.needsAnswer,
-        waitsForTasks: task.waitsForTasks === true,
-    };
-    const tone = taskTone(status);
-    const summary = rowSummary(task);
-    const name = taskTitleText(task);
-    const live = task.status === 'running' && summary !== null;
+/** One section of rows under its heading. */
+function InboxSection({
+    heading,
+    note,
+    rows,
+    state,
+    memory,
+}: {
+    heading: string;
+    note?: string | null;
+    rows: readonly TaskTreeRow[];
+    state: InboxFilters['state'];
+    memory: TreeMemory;
+}) {
     return (
-        <li className="inbox-row row-link">
-            <span className="inbox-mark" aria-hidden="true">
-                <RowMark tone={tone} dot={taskDotClass(status)} />
-            </span>
-            <span className="inbox-title">
-                <Link className="row-link-target" to={`/tasks/${task.id}`} title={name}>
-                    {name}
-                </Link>
-                {summary !== null ? (
-                    <span className={live ? 'inbox-summary is-live' : 'inbox-summary'} title={summary}>
-                        {summary}
-                    </span>
-                ) : null}
-            </span>
-            <span className="inbox-state">
-                <TaskStatus label={taskStatusLabel(status)} tone={tone} quiet={isPlainSuccess(status)} dot={false} />
-            </span>
-            <span className="inbox-repo">
-                <span className="inbox-repo-name">
-                    <span className="inbox-cell-text">{task.repo ?? '—'}</span>
-                </span>
-            </span>
-            <Author author={task.author} />
-            {/* The shared stamp component: relative label, precise UTC stamp as its title. */}
-            <span className="inbox-when">
-                <RelativeTime at={task.activityAt} />
-            </span>
-        </li>
+        <section className="inbox-group" aria-label={heading}>
+            <h2 className="inbox-group-head">{heading}</h2>
+            {note ? <p className="inbox-group-note">{note}</p> : null}
+            <ul className="inbox-rows">
+                {rows.map((row) => (
+                    <InboxTreeItem key={row.id} row={row} memory={memory} state={state} />
+                ))}
+            </ul>
+        </section>
+    );
+}
+
+/**
+ * "Needs answer" first while a tree asks, then the days by the newest time of each tree. A section's key is its day and
+ * the number of times the day came before, never its first row, so a new row does not remount a section and focus stays.
+ */
+function InboxSections({
+    asking,
+    items,
+    state,
+    memory,
+}: {
+    asking: UseTasks['asking'];
+    items: readonly TaskTreeRow[];
+    state: InboxFilters['state'];
+    memory: TreeMemory;
+}) {
+    const askingRows = asking?.items ?? [];
+    const askingIds = new Set(askingRows.map((row) => row.id));
+    const groups = groupByDay(
+        items.filter((row) => !askingIds.has(row.id)),
+        (row) => row.treeActivityAt,
+        new Date()
+    );
+    const seen = new Map<string, number>();
+    const unseen = asking === null ? 0 : asking.total - askingRows.length;
+    return (
+        <div className="inbox-list">
+            {askingRows.length > 0 ? (
+                <InboxSection
+                    heading="Needs answer"
+                    note={unseen > 0 ? `${unseen} more need an answer. They are in the list below.` : null}
+                    rows={askingRows}
+                    state={state}
+                    memory={memory}
+                />
+            ) : null}
+            {groups.map((group) => {
+                const occurrence = seen.get(group.day) ?? 0;
+                seen.set(group.day, occurrence + 1);
+                return (
+                    <InboxSection
+                        key={`${group.day}-${occurrence}`}
+                        heading={group.day}
+                        rows={group.items}
+                        state={state}
+                        memory={memory}
+                    />
+                );
+            })}
+        </div>
     );
 }
 
@@ -490,11 +505,13 @@ function InboxTaskListBody({
     filters,
     noTasksAtAll,
     appendNote,
+    memory,
 }: {
     tasks: UseTasks;
     filters: InboxFilters;
     noTasksAtAll: boolean;
     appendNote: string | null;
+    memory: TreeMemory;
 }) {
     if (tasks.initial) return <Skeleton shape="rows" size="list" rows={5} label="Loading tasks…" />;
     if (noTasksAtAll) {
@@ -506,40 +523,13 @@ function InboxTaskListBody({
         );
     }
     if (tasks.items === null) return null;
-    if (tasks.items.length === 0) {
-        const narrowed = filters.q !== null || filters.repo !== null || filters.author !== null;
-        const tabNote = narrowed ? undefined : EMPTY_TAB_NOTES[filters.state];
-        if (tabNote !== undefined) {
-            return (
-                <div className="inbox-empty">
-                    <StateNote state="empty">{tabNote}</StateNote>
-                </div>
-            );
-        }
-        return (
-            <div className="inbox-empty">
-                <StateNote state="empty">No tasks match these filters</StateNote>
-                <Link to="/tasks">Clear filters</Link>
-            </div>
-        );
-    }
-    const loaded = tasks.items.length;
-    const groups = groupByDay(tasks.items, (task) => task.activityAt, new Date());
+    const askingRows = tasks.asking?.items ?? [];
+    if (tasks.items.length === 0 && askingRows.length === 0) return <InboxEmpty filters={filters} />;
+    // A tree that asks stands once, under "Needs answer"; the rows below leave it out.
+    const loaded = new Set([...askingRows, ...tasks.items].map((row) => row.id)).size;
     return (
         <>
-            <div className="inbox-list">
-                {groups.map((group) => (
-                    // A day can recur in the list, so its first row's id keeps the key unique.
-                    <section key={`${group.day}-${group.items[0]?.id}`} className="inbox-group" aria-label={group.day}>
-                        <h2 className="inbox-group-head">{group.day}</h2>
-                        <ul className="inbox-rows">
-                            {group.items.map((task) => (
-                                <Row key={task.id} task={task} />
-                            ))}
-                        </ul>
-                    </section>
-                ))}
-            </div>
+            <InboxSections asking={tasks.asking} items={tasks.items} state={filters.state} memory={memory} />
             {tasks.loadMoreError !== null ? (
                 <div className="inbox-error">
                     <StateNote state="error">Couldn't load more tasks — {tasks.loadMoreError}</StateNote>
@@ -580,6 +570,9 @@ function InboxTaskList({
     noTasksAtAll: boolean;
     appendNote: string | null;
 }) {
+    // What a person folded or unfolded lives here, so it survives a poll, Load more and a failed read; the page
+    // keys this component by the filters, so a new tab or filter forgets it, as leaving the page does.
+    const memory = useTreeMemory();
     return (
         <>
             {tasks.error !== null ? (
@@ -598,7 +591,13 @@ function InboxTaskList({
                     <p className="banner-title">Couldn't refresh tasks; showing the last successful update.</p>
                 </div>
             ) : null}
-            <InboxTaskListBody tasks={tasks} filters={filters} noTasksAtAll={noTasksAtAll} appendNote={appendNote} />
+            <InboxTaskListBody
+                tasks={tasks}
+                filters={filters}
+                noTasksAtAll={noTasksAtAll}
+                appendNote={appendNote}
+                memory={memory}
+            />
         </>
     );
 }
@@ -676,7 +675,13 @@ export function TaskInboxPage() {
 
             <InboxChips filters={filters} />
 
-            <InboxTaskList tasks={tasks} filters={filters} noTasksAtAll={noTasksAtAll} appendNote={appendNote} />
+            <InboxTaskList
+                key={inboxQueryString(filters)}
+                tasks={tasks}
+                filters={filters}
+                noTasksAtAll={noTasksAtAll}
+                appendNote={appendNote}
+            />
         </section>
     );
 }

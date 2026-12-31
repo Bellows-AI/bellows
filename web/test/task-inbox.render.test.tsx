@@ -2,7 +2,9 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter, Outlet, Route, Routes } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
 import type { TaskNavigation, UseTasks } from '../src/api/useTasks.js';
+import type { TaskTreeRow } from '../src/api/task-trees.js';
 import { TaskInboxPage } from '../src/pages/TaskInboxPage.js';
+import { taskTree } from './fixtures.js';
 
 /**
  * The task inbox at /tasks: rows, page states, URL filters. The page
@@ -14,33 +16,23 @@ import { TaskInboxPage } from '../src/pages/TaskInboxPage.js';
 const emptyWorkspace = { data: null, loading: true, error: null, refresh: () => {} };
 const emptyRepos = { data: null, loading: true, error: null as string | null, refresh: () => {} };
 
-const taskSummary = (over: Partial<import('../src/api/useTasks.js').TaskSummary> = {}) => ({
-    id: '11111111-1111-4111-8111-111111111111',
-    command: 'fix the flaky login test',
-    title: null,
-    titleOrigin: null,
-    titleRevision: 0,
-    status: 'succeeded' as const,
-    cancelRequestedAt: null,
-    doneAt: null,
-    repo: 'acme/widgets',
-    executor: null,
-    author: null,
-    activity: null,
-    summary: null,
-    waitReason: null,
-    waitingSince: null,
-    waitTerminalReason: null,
-    createdAt: '2026-09-01T12:00:00.000Z',
-    activityAt: '2026-09-01T12:10:00.000Z',
-    needsAnswer: false,
-    ...over,
-});
+const taskSummary = (over: Partial<Omit<TaskTreeRow, 'below'>> & { below?: Partial<TaskTreeRow['below']> } = {}) =>
+    taskTree({
+        id: '11111111-1111-4111-8111-111111111111',
+        command: 'fix the flaky login test',
+        status: 'succeeded',
+        repo: 'acme/widgets',
+        createdAt: '2026-09-01T12:00:00.000Z',
+        activityAt: '2026-09-01T12:10:00.000Z',
+        treeActivityAt: over.activityAt ?? '2026-09-01T12:10:00.000Z',
+        ...over,
+    });
 
 const navigation = (over: Partial<TaskNavigation['counts']> = {}): TaskNavigation => ({
     counts: { running: 0, review: 0, past: 0, archived: 0, ...over },
     running: [],
     review: [],
+    open: null,
 });
 
 interface InboxTasks extends Partial<UseTasks> {
@@ -49,6 +41,7 @@ interface InboxTasks extends Partial<UseTasks> {
 
 const renderInbox = (tasks: InboxTasks, path = '/tasks', repos: typeof emptyRepos = emptyRepos) => {
     const fake = {
+        asking: { total: 0, items: [] },
         retry: () => {},
         loadMore: () => {},
         refresh: () => {},
@@ -79,7 +72,7 @@ const renderInbox = (tasks: InboxTasks, path = '/tasks', repos: typeof emptyRepo
 };
 
 /** Every `<li>` row of the list, as its own markup slice. */
-const rowsOf = (html: string): string[] => html.match(/<li class="inbox-row[^"]*">.*?<\/li>/g) ?? [];
+const rowsOf = (html: string): string[] => html.match(/<div class="inbox-row[^"]*">.*?<\/div>/g) ?? [];
 
 /** The href of the one `<a>` whose opening tag carries `attribute`, whatever the attribute order. */
 const linkHref = (html: string, attribute: string): string | undefined =>
@@ -272,7 +265,7 @@ describe('TaskInboxPage rows', () => {
         expect(row).toContain('<span class="is-answer">Needs answer</span>');
         expect(row).not.toContain('pill');
         expect(row).not.toContain('Running');
-        expect(row).toMatch(/^<li class="inbox-row row-link">/);
+        expect(row).toMatch(/^<div class="inbox-row row-link">/);
     });
 
     it('a waiting row shows its word', () => {
@@ -391,7 +384,7 @@ describe('TaskInboxPage rows', () => {
         for (const row of rowsOf(html)) {
             expect((row.match(/<a /g) ?? []).length).toBe(1);
             expect(row).toMatch(
-                /^<li class="inbox-row[^"]*"><span class="inbox-mark"[^>]*>.*?<\/span><span class="inbox-title"><a class="row-link-target"/
+                /^<div class="inbox-row[^"]*"><span class="inbox-mark"[^>]*>.*?<\/span><span class="inbox-title"><a class="row-link-target"/
             );
         }
     });
@@ -486,7 +479,7 @@ describe('TaskInboxPage rows — grouping, executor, live line, edges', () => {
             nextCursor: null,
             initial: false,
         });
-        const classes = rowsOf(html).map((row) => row.match(/^<li class="([^"]*)"/)?.[1]);
+        const classes = rowsOf(html).map((row) => row.match(/^<div class="([^"]*)"/)?.[1]);
         expect(classes).toEqual([
             'inbox-row row-link',
             'inbox-row row-link',
@@ -513,6 +506,29 @@ describe('TaskInboxPage footer', () => {
         });
         expect(two).toContain('Showing 2 loaded tasks');
         expect(two).not.toContain('of 40');
+    });
+
+    it('counts loaded top tasks once, a tree that asks included', () => {
+        const asking = taskSummary({ id: '33333333-3333-4333-8333-333333333333', asks: true });
+        const html = renderInbox({
+            navigation: navigation({ review: 40 }),
+            asking: { total: 1, items: [asking] },
+            items: [asking, taskSummary(), taskSummary({ id: '22222222-2222-4222-8222-222222222222' })],
+            nextCursor: null,
+            initial: false,
+        });
+        expect(html).toContain('Showing 3 loaded tasks');
+        expect(html.match(/href="\/tasks\/33333333-3333-4333-8333-333333333333"/g)).toHaveLength(1);
+    });
+});
+
+describe('TaskInboxPage a task with nothing below', () => {
+    it('has no number and no nested list (guard)', () => {
+        const html = renderInbox({ navigation: navigation({ review: 1 }), items: [taskSummary()], initial: false });
+        expect(html).not.toContain('inbox-fold');
+        expect(html).not.toContain('inbox-below');
+        expect(html).not.toContain('inbox-head');
+        expect(html).toMatch(/<div class="inbox-row row-link">/);
     });
 });
 
