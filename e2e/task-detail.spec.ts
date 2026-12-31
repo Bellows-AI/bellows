@@ -394,6 +394,22 @@ test.describe('the task detail page', () => {
         await expect(page.getByText(/within budget/i)).toHaveCount(0);
     });
 
+    test('a task of an organization subagent names it, and the version on hover', async ({ page }) => {
+        const subagent = { name: 'planner', source: 'org', path: null, revision: 'v3', description: null, model: null };
+        const thread = publishedThread.map((job) => ({ ...job, subagent }));
+        await routeThread(page, thread);
+        await page.goto(`/tasks/${thread[0]!.id}`);
+        const label = page.getByText('Subagent planner', { exact: true });
+        for (const [size, width] of Object.entries({ desktop: 1440, phone: 390 })) {
+            for (const colorScheme of ['light', 'dark'] as const) {
+                await page.setViewportSize({ width, height: 900 });
+                await page.emulateMedia({ colorScheme });
+                await expect(label).toHaveAttribute('title', 'Organization, v3');
+                await page.screenshot({ path: `${SHOTS}/task-detail-subagent_${colorScheme}_${size}.png` });
+            }
+        }
+    });
+
     test('the statistics modal reads the task tokens by type, "—" for unmeasured, and the review note', async ({
         page,
     }) => {
