@@ -85,13 +85,13 @@ export function parseRepoSkillFrontmatter(text: string): RepoSkill | null {
 }
 
 /** What every read of one call shares. */
-interface ReadContext {
+export interface ReadContext {
     readonly call: SignalApiCall;
     readonly repo: string;
     readonly signal: AbortSignal;
 }
 
-async function tipOf(ctx: ReadContext, branch: string | null): Promise<string> {
+export async function tipOf(ctx: ReadContext, branch: string | null): Promise<string> {
     const ref = encodeURIComponent(branch ?? DEFAULT_BRANCH_REF);
     const commit = (await ctx.call(`/repos/${ctx.repo}/commits/${ref}`, ctx.signal)) as { sha?: string } | null;
     if (!commit?.sha) throw new GitHubReadError(`no commit sha for ${ctx.repo}@${ref}`, READ_BINDING);
@@ -208,6 +208,27 @@ async function readAll(
     return { skills, unreadable, complete: listing.complete && unreadable.length === 0 };
 }
 
+/** Runs `read` under the caller's signal and a deadline, which also win against a call that ignores its signal. */
+export async function withinDeadline<T>(
+    options: { readonly signal?: AbortSignal; readonly deadlineMs?: number },
+    read: (signal: AbortSignal) => Promise<T>
+): Promise<T> {
+    const deadline = AbortSignal.timeout(options.deadlineMs ?? DEADLINE_MS);
+    const signal = options.signal ? AbortSignal.any([options.signal, deadline]) : deadline;
+    // The listener is dropped on settle so a later timeout rejects nothing.
+    let onAbort: () => void = () => {};
+    const aborted = new Promise<never>((_resolve, reject) => {
+        onAbort = () => reject(signal.reason ?? new Error('repository read aborted'));
+        if (signal.aborted) onAbort();
+        else signal.addEventListener('abort', onAbort, { once: true });
+    });
+    try {
+        return await Promise.race([read(signal), aborted]);
+    } finally {
+        signal.removeEventListener('abort', onAbort);
+    }
+}
+
 /**
  * The repository's own skills at the tip of `branch` (the default branch when null), from every checkout skills
  * directory in `dirs`. Resolves only for a confirmed answer; a failed, forbidden, malformed or timed-out read of any
@@ -220,9 +241,7 @@ export async function readRepoSkills(
     branch: string | null,
     options: ReadOptions
 ): Promise<RepoSkillRead> {
-    const deadline = AbortSignal.timeout(options.deadlineMs ?? DEADLINE_MS);
-    const signal = options.signal ? AbortSignal.any([options.signal, deadline]) : deadline;
-    const run = async (): Promise<RepoSkillRead> => {
+    return withinDeadline(options, async (signal) => {
         const ctx = { call, repo, signal };
         const revision = await tipOf(ctx, branch);
         const key = `${repo}@${revision}#${options.dirs.join(',')}`;
@@ -232,18 +251,5 @@ export async function readRepoSkills(
         if (cache.size >= CACHE_LIMIT) cache.delete(cache.keys().next().value as string);
         cache.set(key, read);
         return { revision, ...read };
-    };
-    // The deadline also wins against a call that ignores its signal; the listener is dropped on
-    // settle so a later timeout rejects nothing.
-    let onAbort: () => void = () => {};
-    const aborted = new Promise<never>((_resolve, reject) => {
-        onAbort = () => reject(signal.reason ?? new Error('skills read aborted'));
-        if (signal.aborted) onAbort();
-        else signal.addEventListener('abort', onAbort, { once: true });
     });
-    try {
-        return await Promise.race([run(), aborted]);
-    } finally {
-        signal.removeEventListener('abort', onAbort);
-    }
 }
