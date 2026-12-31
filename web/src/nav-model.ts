@@ -37,6 +37,7 @@ export const SETTINGS_SECTIONS: readonly NavItem[] = [
     { to: '/settings/integrations', label: 'Integrations' },
     { to: '/settings/repos', label: 'Repositories' },
     { to: '/settings/skills', label: 'Skills' },
+    { to: '/settings/subagents', label: 'Subagents' },
     { to: '/settings/agents', label: 'Agents' },
 ];
 
