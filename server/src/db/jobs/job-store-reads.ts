@@ -232,7 +232,13 @@ export async function threadOf(ctx: JobStoreContext, id: string): Promise<Job[] 
 
 type ThreadIntegrations = Pick<
     Job,
-    'connections' | 'bindingRevision' | 'integrationRequirements' | 'executionUser' | 'agent' | 'orchestratorRootJobId' | 'subagent'
+    | 'connections'
+    | 'bindingRevision'
+    | 'integrationRequirements'
+    | 'executionUser'
+    | 'agent'
+    | 'orchestratorRootJobId'
+    | 'subagent'
 > & {
     ownerId: string | null;
 };
