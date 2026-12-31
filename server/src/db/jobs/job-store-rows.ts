@@ -318,6 +318,7 @@ export function toJob(orgId: string, row: JobRow): Job {
         actingFor: null,
         agent: null,
         orchestratorRootJobId: null,
+        subagent: null,
     };
 }
 

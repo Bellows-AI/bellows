@@ -78,6 +78,8 @@ const tokenOf = (who: Who) => `mat_dbwrite-${who}-token-0123456789`;
 
 /** What each board read of a repository's subagents asked for, emptied by each `boot`. */
 const subagentReads: { repo: string; branch: string | null }[] = [];
+/** The subagents the repository answers with; a test empties it to remove the file. Reset by each `boot`. */
+const served: { subagents: (typeof REVIEWER)[] } = { subagents: [] };
 const REVIEWER = {
     name: 'reviewer',
     description: 'Reviews',
@@ -116,6 +118,7 @@ async function boot(
     });
     const repos = staticRepoSource([{ owner: 'acme', name: 'web' }]);
     subagentReads.length = 0;
+    served.subagents = [REVIEWER];
     const orgA = staticRegistry({
         config,
         telemetry: stubTelemetryClient(),
@@ -123,7 +126,7 @@ async function boot(
         jobs: boardJobs,
         repoSubagents: async (repo, branch) => {
             subagentReads.push({ repo, branch });
-            return { revision: 'c1', subagents: [REVIEWER], unreadable: [], complete: true };
+            return { revision: 'c1', subagents: served.subagents, unreadable: [], complete: true };
         },
     });
     const orgB = staticRegistry({ config, telemetry: stubTelemetryClient(), repos, jobs: otherJobs });
@@ -1955,6 +1958,39 @@ describe.skipIf(!enabled)('a task that has a repository starts subtasks (204)', 
         expect(await subtasksOf(id)).toEqual([{ id: started.data.id, repo: REPO, source: id, asker: id }]);
         const [row] = await sql`select access from job where id = ${started.data.id}`;
         expect(row!.access).toBe('read');
+    });
+
+    it('a task starts a subagent of its own repository as a read-only subtask, once per key', async () => {
+        const { url, id } = await repositoryTask(true, 'release');
+        const args = { command: 'review my change', subagent: 'reviewer', idempotencyKey: 'subagent-key-0001' };
+        const first = await call(url, TOKEN, 'start_subtask', args);
+        expect(first.isError, JSON.stringify(first.data)).toBeFalsy();
+        const { prompt, permissions: _permissions, ...listed } = REVIEWER;
+        const subagent = { ...listed, source: 'repo', revision: 'c1' };
+        expect(first.data).toMatchObject({ status: 'queued', subagent });
+        expect(subagentReads[0]).toEqual({ repo: REPO, branch: 'release' });
+        const again = await call(url, TOKEN, 'start_subtask', args);
+        expect(again.data).toEqual({ id: first.data.id, status: 'queued' });
+        expect(await subtasksOf(id)).toHaveLength(1);
+        const [row] = await sql`select command, access, subagent, agent_id from job where id = ${first.data.id}`;
+        expect(row).toMatchObject({ access: 'read', subagent, agent_id: null });
+        expect(row!.command.startsWith('review my change\n')).toBe(true);
+        expect(row!.command.endsWith(prompt)).toBe(true);
+    });
+
+    it('answers the first subtask of a key once the subagent file is gone, and refuses another body', async () => {
+        const { url, id } = await repositoryTask();
+        const args = { command: 'review my change', subagent: 'reviewer', idempotencyKey: 'subagent-key-0002' };
+        const first = await call(url, TOKEN, 'start_subtask', args);
+        expect(first.isError, JSON.stringify(first.data)).toBeFalsy();
+        served.subagents = [];
+        const again = await call(url, TOKEN, 'start_subtask', args);
+        expect(again.isError, JSON.stringify(again.data)).toBeFalsy();
+        expect(again.data).toEqual({ id: first.data.id, status: 'queued' });
+        expect(await subtasksOf(id)).toHaveLength(1);
+        const changed = await call(url, TOKEN, 'start_subtask', { ...args, command: 'another request' });
+        expect(changed.data).toMatchObject({ outcome: 'refused', code: 'IDEMPOTENCY_KEY_REUSED' });
+        expect(await subtasksOf(id)).toHaveLength(1);
     });
 
     it('refuses another repository, and starts nothing', async () => {
