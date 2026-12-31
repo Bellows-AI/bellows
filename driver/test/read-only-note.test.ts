@@ -95,10 +95,8 @@ describe('Claude Code', () => {
         expect(hooks.PostToolUseFailure).toEqual([
             { hooks: [{ type: 'command', command: 'node /usr/local/bin/read-only-note.cjs', timeout: 10 }] },
         ]);
-        for (const image of ['claude', 'opencode']) {
-            expect(read(`docker/${image}-executor/Dockerfile`)).toContain(
-                'COPY --from=common read-only-note.cjs /usr/local/bin/read-only-note.cjs'
-            );
+        for (const file of ['docker/claude-executor/Dockerfile', 'docker/opencode-executor/Dockerfile']) {
+            expect(read(file)).toContain('COPY --from=common read-only-note.cjs /usr/local/bin/read-only-note.cjs');
         }
     });
 });

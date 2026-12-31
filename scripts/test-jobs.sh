@@ -309,7 +309,8 @@ start_postgres() { # start_postgres <log>
     fi
     local ready=''
     for _ in $(seq 1 120); do
-        compose exec -T postgres pg_isready -U factory >/dev/null 2>&1 && { ready=1; break; }
+        # Over TCP: on a fresh volume the image first runs a temporary server on the socket alone, then restarts.
+        compose exec -T postgres pg_isready -h 127.0.0.1 -U factory >/dev/null 2>&1 && { ready=1; break; }
         sleep 1
     done
     [ -n "$ready" ] || { echo 'test-jobs: postgres never became ready'; exit 1; }
@@ -1039,9 +1040,9 @@ if compose exec -T postgres psql -U factory -d postgres -tAc \
     "select 1 from pg_database where datname = '$DB'" 2>/dev/null | grep 1 >/dev/null; then
     echo "reusing database $DB"
 else
-    compose exec -T postgres psql -U factory -d postgres -c "create database $DB" >/dev/null 2>&1 ||
+    created="$(compose exec -T postgres psql -U factory -d postgres -c "create database $DB" 2>&1)" ||
         {
-            echo "test-jobs: could not create $DB"
+            echo "test-jobs: could not create $DB: $created"
             exit 1
         }
     db_created=1

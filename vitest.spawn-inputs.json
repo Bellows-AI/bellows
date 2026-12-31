@@ -390,6 +390,10 @@
         "driver/test/fixtures/git-worktree-support.ts",
         "scripts/"
     ],
+    "driver/test/read-only-note.test.ts": [
+        "docker/",
+        "driver/test/fixtures/repo-files.ts"
+    ],
     "driver/test/reaper-export.test.ts": [
         ".claude/skills/",
         "driver/src/",
