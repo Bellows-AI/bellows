@@ -28,12 +28,18 @@ type RowChange = (rows: OrgSubagent[]) => OrgSubagent[];
 function useOrgSubagents() {
     const [list, setList] = useState<List>({ rows: null, error: null });
     const alive = useRef(true);
+    // Counts reads and confirmed writes: a read that a later one overtook would bring old rows back.
+    const latest = useRef(0);
     const reload = useCallback(async () => {
+        const turn = ++latest.current;
         const read = await listOrgSubagents();
-        if (!alive.current) return;
+        if (!alive.current || turn !== latest.current) return;
         setList((held) => (read.ok ? { rows: read.value, error: null } : { ...held, error: read.error }));
     }, []);
-    const apply = (change: RowChange) => setList((held) => ({ ...held, rows: held.rows && change(held.rows) }));
+    const apply = (change: RowChange) => {
+        latest.current += 1;
+        setList((held) => ({ ...held, rows: held.rows && change(held.rows) }));
+    };
     useEffect(() => {
         alive.current = true;
         void reload();

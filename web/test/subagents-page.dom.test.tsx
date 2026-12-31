@@ -1,5 +1,5 @@
 import { ADMIN_ROLE, MEMBER_ROLE, type Role } from '@factory-ai/core/contract';
-import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { OrgSubagent } from '../src/api/orgSubagents.js';
@@ -27,7 +27,7 @@ function mount(role: Role, options: Options = {}) {
         if (!url.startsWith(URL)) return;
         if (method === 'GET' && url === URL) {
             if (options.gone) held = held.filter(({ id }) => id !== options.gone);
-            if (options.reading) return options.reading.then(() => ({ subagents: held }));
+            if (options.reading) return options.reading.then(() => ({ subagents: options.stale ?? held }));
             return options.failing ? { status: 503, body: { error: 'the board is down' } } : { subagents: held };
         }
         if (method === 'GET') return { versions: [{ version: 2, content: FILE }] };
@@ -52,6 +52,8 @@ interface Options {
     gone?: string;
     /** Holds every list until it settles. */
     reading?: Promise<void>;
+    /** The rows a held list answers, when they are not the current ones. */
+    stale?: OrgSubagent[];
     /** Holds every write until it settles. */
     saving?: Promise<void>;
 }
@@ -215,6 +217,33 @@ describe('the Subagents page', () => {
         await userEvent.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: 'Delete' }));
         await userEvent.click(await screen.findByRole('button', { name: 'Delete subagent' }));
         await waitFor(() => expect(screen.queryByRole('switch', { name: 'Enable reviewer' })).toBeNull());
+    });
+
+    it('drops the read after a save when a later switch overtook it', async () => {
+        const options: Options = {};
+        mount(ADMIN_ROLE, options);
+        await userEvent.click(await opener());
+        await userEvent.type(await screen.findByLabelText('Agent file'), 'More.');
+        let finish = () => {};
+        const late = new Promise<void>((resolve) => {
+            finish = resolve;
+        });
+        // The list as it was at the save, answered last.
+        options.reading = late;
+        options.stale = [REVIEWER];
+        await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+        const flip = (await screen.findByRole('switch', { name: 'Enable reviewer' })) as HTMLInputElement;
+        await waitFor(() => expect(flip.disabled).toBe(false));
+        options.reading = undefined;
+        await userEvent.click(flip);
+        await waitFor(() => expect(flip.checked).toBe(false));
+        await waitFor(() => expect(flip.disabled).toBe(false));
+        await act(async () => {
+            finish();
+            await late;
+            await new Promise((resolve) => setTimeout(resolve, 0));
+        });
+        expect(flip.checked).toBe(false);
     });
 
     it('switches one off and deletes it after a question', async () => {
