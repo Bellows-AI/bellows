@@ -2,6 +2,8 @@
 
 Who may do what, and when, written so that a machine can check it before code exists: `specs/<name>/requirements.yaml`.
 
+What it found and cost, and when to use it: [specs/pilot.md](../specs/pilot.md).
+
 | Concern | Code | Test |
 | --- | --- | --- |
 | Requirements contract for task volume ownership: sources, inputs, events, actions, assumptions, guarantees, the decision table and the open questions | `specs/task-volume/requirements.yaml`, checked by `scripts/spec-requirements.mjs` | `core/test/spec-requirements.test.ts` |
