@@ -36,6 +36,7 @@ import { questionsOfJobs } from './job-store-questions.js';
 import { type TaskCursor, decodeCursor, encodeCursor } from '../task-summary.js';
 import { terminalFragment, doneFragment, requestIdFragment } from './job-store-sql-fragments.js';
 import { subtreeRelation, subtreeRoots, treeBudgetOf, type TaskRelation } from './job-store-orchestration.js';
+import { treeOf, type TaskTree } from './job-store-tree.js';
 import type { ExecutorScope, TaskTitleOrigin, UserRef } from '@factory-ai/core/contract';
 import type { JobStatus } from './job-store-job-types.js';
 
@@ -99,6 +100,13 @@ export interface JobReadStore {
      * caller (`callerRootId`) its own thread's share. Null when the organization has no such task; a failed read throws.
      */
     treeBudget(id: string, callerRootId: string | null): ReturnType<typeof treeBudgetOf>;
+
+    /**
+     * The tasks below the one `id` belongs to, what they wait for, the open questions of the whole tree and its tokens
+     * (`GET /api/jobs/:id/tree`), in one snapshot. For a task caller (`callerRootId`) the path up ends at its own thread.
+     * Null when the organization has no such task; a failed read throws, never an empty tree.
+     */
+    tree(id: string, callerRootId: string | null): Promise<TaskTree | null>;
 
     /**
      * The settle long-poll: holds until the named job's THREAD settles — the chain
@@ -1005,6 +1013,10 @@ export function readMethods(ctx: JobStoreContext): Omit<JobReadStore, 'taskJobId
 
         async treeBudget(id, callerRootId) {
             return treeBudgetOf(ctx.sql, ctx.orgId, { id, callerRootId, limits: ctx.orchestration });
+        },
+
+        async tree(id, callerRootId) {
+            return treeOf(ctx, id, callerRootId);
         },
 
         async waitForSettle(id, timeoutMs, signal) {

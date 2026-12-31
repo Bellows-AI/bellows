@@ -320,6 +320,8 @@ const ROUTE_TABLE: readonly (readonly [string, string])[] = [
     ['/api/jobs/:id/thread', 'user'],
     // The budget of the tree a task belongs to: a person's read, answered to a task caller for its own share only.
     ['/api/jobs/:id/tree-budget', 'user'],
+    // The tasks below a task, its waits, questions and tokens: a person's read, a task caller's path up ends at its own thread.
+    ['/api/jobs/:id/tree', 'user'],
     ['/api/replays', 'user'],
     ['/api/replays/:id', 'user'],
     ['/api/replays/:id/bundle', 'user'],

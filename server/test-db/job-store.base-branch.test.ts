@@ -5,7 +5,7 @@ import type { WorkflowDefinition } from '../src/db/workflows/workflow-schema.js'
 import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
 import { useTestDb } from './harness.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
-import { expireLease } from './fixtures-jobs.js';
+import { expireLease, startRow } from './fixtures-jobs.js';
 import { jobSlices } from './job-slices.js';
 import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
 import { claimMethods } from '../src/db/jobs/job-store-claim.js';
@@ -497,5 +497,262 @@ describe.skipIf(!enabled)('the subtree of a task — database', () => {
             return subtreeRelation(tx, ORG, root, child);
         });
         await expect(failed).rejects.toThrow();
+    });
+});
+
+describe.skipIf(!enabled)('the tree of a task — database', () => {
+    const treeOf = (id: string, caller: string | null = null, org = ORG) =>
+        jobStoreOf({ sql: db.sql, orgId: org }).tree(id, caller);
+    const nodeOf = async (top: string, id: string) => (await treeOf(top))!.tasks.find((task) => task.taskId === id);
+    const wide = () => storeWith(40, 300, 1000);
+
+    const run = async (id: string, status: 'running' | 'succeeded' | 'failed' | 'stopped') => {
+        await startRow(db.sql, id);
+        if (status !== 'running') await db.sql`update job set status = ${status} where id = ${id}`;
+    };
+    /** A running task with one open question, asked under its own lease. */
+    async function asking(id: string, text = 'Which one?') {
+        const token = randomUUID();
+        await startRow(db.sql, id);
+        await db.sql`update job set lease_token = ${token} where id = ${id}`;
+        await db.sql`
+            insert into job_question (org_id, job_id, question_id, attempt, claim_seq, lease_token, questions, state)
+            values (${ORG}, ${id}, ${randomUUID()}, 1, 1, ${token}, ${db.sql.json([{ question: text }])}, 'pending')`;
+        return token;
+    }
+    const waitOn = (waiter: string, awaited: string[], mode: 'all' | 'any' = 'all') =>
+        db.sql`
+            insert into task_wait (org_id, parent_root_job_id, parent_job_id, request_job_id, awaited, mode, deadline_at)
+            values (${ORG}, ${waiter}, ${waiter}, ${waiter}, ${awaited}::uuid[], ${mode}, now() + interval '1 hour')`;
+
+    /** top → a → a1, top → b. */
+    async function family() {
+        const store = storeWith(5, 10);
+        const top = (await make(store)).id;
+        const a = (await make(store, top)).id;
+        const b = (await make(store, top)).id;
+        const a1 = (await make(store, a)).id;
+        return { store, top, a, b, a1 };
+    }
+
+    it('lists every task and subtask below at any depth, the parent before the child, from any run of the thread', async () => {
+        const { store, top, a, b, a1 } = await family();
+        const sub = await store.create('read only', null, {
+            repo: null,
+            executor: null,
+            orchestratorRootJobId: a1,
+            sourceRootJobId: a1,
+        });
+        const subId = (
+            typeof sub === 'string'
+                ? (() => {
+                      throw new Error(sub);
+                  })()
+                : sub
+        ).id;
+        await run(top, 'succeeded');
+        const followUp = await store.createFollowUp(top, 'more', USER.id);
+        if (typeof followUp === 'string') throw new Error(followUp);
+
+        for (const from of [top, followUp.id]) {
+            const tree = (await treeOf(from))!;
+            expect(tree).toMatchObject({ taskId: top, above: [], total: 4 });
+            const ids = tree.tasks.map((task) => task.taskId);
+            expect(ids[0]).toBe(top);
+            expect(new Set(ids)).toEqual(new Set([top, a, b, a1, subId]));
+            for (const task of tree.tasks.slice(1))
+                expect(ids.indexOf(task.parentTaskId!)).toBeLessThan(ids.indexOf(task.taskId));
+            expect(tree.tasks.find((task) => task.taskId === subId)).toMatchObject({
+                kind: 'subtask',
+                parentTaskId: a1,
+            });
+            expect(tree.tasks.find((task) => task.taskId === a1)).toMatchObject({ kind: 'task', parentTaskId: a });
+        }
+    });
+
+    it('the present tense is the newest run’s, the title and repository the root’s', async () => {
+        const { store, top, a } = await family();
+        await db.sql`update job set repo = 'org/app', title = 'Fix the build', title_origin = 'user' where id = ${a}`;
+        await run(a, 'failed');
+        const followUp = await store.createFollowUp(a, 'again', USER.id);
+        if (typeof followUp === 'string') throw new Error(followUp);
+        await startRow(db.sql, followUp.id);
+        const node = (await nodeOf(top, a))!;
+        expect(node).toMatchObject({
+            title: 'Fix the build',
+            repo: 'org/app',
+            headRunId: followUp.id,
+            status: 'running',
+            open: true,
+            parentTaskId: top,
+        });
+        const [untitled] = (await treeOf(top))!.tasks.filter((task) => task.taskId !== a && task.taskId !== top);
+        expect(untitled!.title).not.toBe('');
+        expect(untitled!.title).not.toContain(randomUUID());
+    });
+
+    it('names the path up, top first, and a task caller’s ends at its own thread', async () => {
+        const { top, a, a1 } = await family();
+        await db.sql`update job set title = 'Top', title_origin = 'user' where id = ${top}`;
+        await db.sql`update job set title = 'Middle', title_origin = 'user' where id = ${a}`;
+        expect((await treeOf(a1))!.above).toEqual([
+            { taskId: top, title: 'Top' },
+            { taskId: a, title: 'Middle' },
+        ]);
+        expect((await treeOf(a1, a))!.above).toEqual([{ taskId: a, title: 'Middle' }]);
+        expect((await treeOf(a1, a1))!.above).toEqual([]);
+        expect((await treeOf(top))!.above).toEqual([]);
+    });
+
+    it('a pending wait names each awaited task and which have answered; a removed one is a null task', async () => {
+        const { top, b, a1 } = await family();
+        await run(a1, 'succeeded');
+        const gone = randomUUID();
+        await waitOn(top, [a1, b, gone], 'any');
+        const [wait] = (await nodeOf(top, top))!.waits;
+        expect(wait).toMatchObject({ mode: 'any' });
+        expect(wait!.requests.map((request) => request.taskId)).toEqual([a1, b, null]);
+        expect(wait!.requests.map((request) => request.answered)).toEqual([true, false, true]);
+        expect((await nodeOf(top, top))!.open).toBe(true);
+    });
+
+    it('a request stopped while it waited reads stopped', async () => {
+        const { top } = await family();
+        await run(top, 'succeeded');
+        await waitOn(top, [randomUUID()]);
+        expect((await nodeOf(top, top))!.status).toBe('succeeded');
+        await db.sql`
+            update task_wait set state = 'cancelled', cancel_reason = 'stopped', settled_at = now()
+            where org_id = ${ORG} and request_job_id = ${top}`;
+        expect(await nodeOf(top, top)).toMatchObject({ status: 'stopped', waits: [] });
+    });
+
+    it('an archived task stays listed with its stamp', async () => {
+        const { top, b } = await family();
+        await run(b, 'succeeded');
+        await db.sql`update job set archived_at = now() where id = ${b}`;
+        const node = (await nodeOf(top, b))!;
+        expect(node.archivedAt).not.toBeNull();
+        expect(node.open).toBe(false);
+    });
+
+    it('open work comes first: a branch with a question, then other open branches, and a listed task has its parent listed', async () => {
+        const store = wide();
+        const top = (await make(store)).id;
+        const finished: string[] = [];
+        for (let i = 0; i < 205; i += 1) finished.push((await make(store, top)).id);
+        await db.sql`update job set status = 'running' where id = any(${finished}::uuid[])`;
+        await db.sql`update job set status = 'succeeded' where id = any(${finished}::uuid[])`;
+        // A deep chain under the last finished task, a question at its bottom; and a deep open task without one.
+        let tip = finished[204]!;
+        for (let i = 0; i < 3; i += 1) tip = (await make(store, tip)).id;
+        await asking(tip);
+        const quiet = (await make(store, finished[203]!)).id;
+
+        const tree = (await treeOf(top))!;
+        const ids = tree.tasks.map((task) => task.taskId);
+        expect(tree.tasks).toHaveLength(1 + 200);
+        expect(tree.total).toBe(205 + 4);
+        expect(ids).toContain(tip);
+        expect(ids).toContain(quiet);
+        expect(ids.indexOf(finished[204]!)).toBeLessThan(ids.indexOf(finished[203]!));
+        for (const task of tree.tasks.slice(1)) expect(ids).toContain(task.parentTaskId);
+        for (const task of tree.tasks.slice(1))
+            expect(ids.indexOf(task.parentTaskId!)).toBeLessThan(ids.indexOf(task.taskId));
+        expect(tree.tasks.filter((task) => task.open).map((task) => task.taskId)).toEqual(
+            expect.arrayContaining([tip, quiet])
+        );
+    });
+
+    it('open and finished: queued, running, waiting, asking and failed are open; succeeded, stopped, done and archived are not', async () => {
+        const store = wide();
+        const top = (await make(store)).id;
+        const by: Record<string, string> = {};
+        for (const key of [
+            'queued',
+            'running',
+            'waiting',
+            'asking',
+            'failed',
+            'succeeded',
+            'stopped',
+            'done',
+            'archived',
+            'failedDone',
+        ]) {
+            by[key] = (await make(store, top)).id;
+        }
+        await run(by.running!, 'running');
+        await run(by.waiting!, 'succeeded');
+        await waitOn(by.waiting!, [randomUUID()]);
+        await asking(by.asking!);
+        await run(by.failed!, 'failed');
+        await run(by.succeeded!, 'succeeded');
+        await run(by.stopped!, 'stopped');
+        await run(by.done!, 'succeeded');
+        await db.sql`update job set done_at = now() where id = ${by.done!}`;
+        await run(by.archived!, 'failed');
+        await db.sql`update job set archived_at = now() where id = ${by.archived!}`;
+        await run(by.failedDone!, 'failed');
+        await db.sql`update job set done_at = now() where id = ${by.failedDone!}`;
+
+        const tree = (await treeOf(top))!;
+        const open = (key: string) => tree.tasks.find((task) => task.taskId === by[key])!.open;
+        for (const key of ['queued', 'running', 'waiting', 'asking', 'failed']) expect(open(key), key).toBe(true);
+        for (const key of ['succeeded', 'stopped', 'done', 'archived', 'failedDone'])
+            expect(open(key), key).toBe(false);
+        expect(tree.tasks.find((task) => task.taskId === by.asking)!.needsAnswer).toBe(true);
+        expect(tree.counts).toEqual({ open: 5, questions: 1, failed: 1, finished: 5 });
+        expect(tree.total).toBe(10);
+    });
+
+    it('past the listed maximum the total, the counts, the tokens and the questions still cover everything', async () => {
+        const store = wide();
+        const top = (await make(store)).id;
+        await db.sql`
+            insert into job (org_id, command, status, orchestrator_root_job_id, id, root_job_id)
+            select ${ORG}, 'bulk', 'queued', ${top}, g, g from (select gen_random_uuid() as g from generate_series(1, 201)) s`;
+        const [first] = await db.sql<{ id: string }[]>`
+            select id from job where org_id = ${ORG} and orchestrator_root_job_id = ${top} order by id limit 1`;
+        await run(first!.id, 'running');
+        await asking(first!.id, 'Past the cut?');
+        await db.sql`insert into task_token_usage (org_id, root_job_id, tokens) select ${ORG}, id, 10 from job where orchestrator_root_job_id = ${top}`;
+        await db.sql`insert into task_token_usage (org_id, root_job_id, tokens) values (${ORG}, ${top}, 5)`;
+
+        const tree = (await treeOf(top))!;
+        expect(tree.tasks).toHaveLength(201);
+        expect(tree.total).toBe(201);
+        expect(tree.counts).toEqual({ open: 201, questions: 1, failed: 0, finished: 0 });
+        expect(tree.tokens).toEqual({ used: 2015, reported: 202 });
+        expect(tree.questions.total).toBe(1);
+        expect(tree.questions.items[0]).toMatchObject({ taskId: first!.id, jobId: first!.id });
+        expect(tree.tasks.map((task) => task.taskId)).toContain(first!.id);
+    });
+
+    it('a thread without usage is null and not counted as reported, never zero', async () => {
+        const { top, a, b } = await family();
+        await db.sql`insert into task_token_usage (org_id, root_job_id, tokens) values (${ORG}, ${a}, 1200), (${ORG}, ${top}, 0)`;
+        const tree = (await treeOf(top))!;
+        expect(tree.tokens).toEqual({ used: 1200, reported: 2 });
+        expect(tree.tasks.find((task) => task.taskId === a)!.tokens).toBe(1200);
+        expect(tree.tasks.find((task) => task.taskId === top)!.tokens).toBe(0);
+        expect(tree.tasks.find((task) => task.taskId === b)!.tokens).toBeNull();
+    });
+
+    it('another organization’s task is null, and none of its tasks is listed', async () => {
+        const { top, a } = await family();
+        expect(await treeOf(top, null, testOrg())).toBeNull();
+        expect(await treeOf(randomUUID())).toBeNull();
+        expect((await treeOf(a))!.tasks.map((task) => task.taskId)).toContain(a);
+    });
+
+    it('a failed read throws', async () => {
+        const { top } = await family();
+        await db.sql`alter table task_token_usage rename to task_token_usage_gone`;
+        try {
+            await expect(treeOf(top)).rejects.toThrow();
+        } finally {
+            await db.sql`alter table task_token_usage_gone rename to task_token_usage`;
+        }
     });
 });

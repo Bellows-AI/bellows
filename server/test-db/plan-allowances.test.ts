@@ -13,11 +13,12 @@ import { PlanLimitError, type PlanLimits } from '../src/db/plan-limits.js';
 import type { MetricRow } from '../src/telemetry/otlp.js';
 import { createPostgresStore } from '../src/telemetry/store.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
-import { craftJob } from './fixtures-jobs.js';
+import { craftJob, withoutTransitionGuard } from './fixtures-jobs.js';
 import { useTestDb } from './harness.js';
 import { jobSlices } from './job-slices.js';
 import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
 import { claimMethods } from '../src/db/jobs/job-store-claim.js';
+import { readMethods } from '../src/db/jobs/job-store-reads.js';
 import { titleMethods } from '../src/db/jobs/job-store-title.js';
 import { workerMethods } from '../src/db/jobs/job-store-worker.js';
 
@@ -196,6 +197,35 @@ describe.skipIf(!enabled)('tokens per thread', () => {
         expect(await used(root)).toBe(123);
         expect(await used(bound)).toBe(7);
         expect(await used(review)).toBeNull();
+    });
+
+    it('a coordinator, its task, that task’s subtask and a declared review of the task: the tree counts each run once and lists no review', async () => {
+        const coordinator = await thread();
+        const task = await thread();
+        const subtask = await thread();
+        await sql`update job set orchestrator_root_job_id = ${coordinator} where org_id = ${ORG} and id = ${task}`;
+        // The source of a run is written at its creation only: the guard of that rule is off for this one fixture update.
+        await withoutTransitionGuard(
+            sql,
+            (tx) => tx`update job set orchestrator_root_job_id = ${task}, source_root_job_id = ${task}
+                       where org_id = ${ORG} and id = ${subtask}`
+        );
+        const review = randomUUID();
+        await sql`
+            insert into job (org_id, id, command, root_job_id, review_of, review_key, review_profile, review_spec,
+                             review_revision, review_ref)
+            values (${ORG}, ${review}, 'review', ${review}, ${task}, 'k', 'p', '{}'::jsonb, 'r', 'ref')
+        `;
+        await report(ORG, [tokenRow({ value: 100 })], coordinator);
+        await report(ORG, [tokenRow({ value: 20 })], task);
+        await report(ORG, [tokenRow({ value: 3 })], review);
+        await report(ORG, [tokenRow({ value: 7 })], subtask);
+
+        const tree = (await jobSlices({ sql, orgId: ORG }, readMethods).tree(coordinator, null))!;
+        expect(tree.tokens).toEqual({ used: 130, reported: 3 });
+        expect(tree.tasks.map((node) => node.taskId).sort()).toEqual([coordinator, task, subtask].sort());
+        expect(tree.total).toBe(2);
+        expect(tree.tasks.find((node) => node.taskId === task)!.tokens).toBe(23);
     });
 
     it('the same points twice count once', async () => {

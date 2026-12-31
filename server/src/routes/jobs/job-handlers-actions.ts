@@ -17,6 +17,7 @@ import { refuseOutsideSubtree, resolveLeasedRoute, resolveClaimRoute, resolveJob
 import { UUID } from '../../identifiers.js';
 import { markIdlePoll } from '../../board-span.js';
 import { adminOf, callerClaimOf } from './job-handlers-follow-up.js';
+import { handleTree } from './job-handlers-tree.js';
 import type { Job, SettleOutcome } from '../../db/jobs/job-store-job-types.js';
 import {
     HTTP_ACCEPTED,
@@ -574,10 +575,11 @@ async function handleTreeBudget(orgs: OrgRegistry, request: FastifyRequest, repl
     return reply.code(HTTP_OK).send(budget.value);
 }
 
-/** Registers the person's reads of one task's thread: its conversation and its tree's budget; `jobRoutes` calls it once. */
+/** Registers the person's reads of one task's thread: its conversation, its tree and its tree's budget; `jobRoutes` calls it once. */
 export function registerThreadReadRoutes(app: FastifyInstance, orgs: OrgRegistry) {
     app.get('/api/jobs/:id/thread', (request, reply) => handleThread(orgs, request, reply));
     app.get('/api/jobs/:id/tree-budget', (request, reply) => handleTreeBudget(orgs, request, reply));
+    app.get('/api/jobs/:id/tree', (request, reply) => handleTree(orgs, request, reply));
 }
 
 export async function handleListJobs(orgs: OrgRegistry, request: FastifyRequest, reply: FastifyReply) {
