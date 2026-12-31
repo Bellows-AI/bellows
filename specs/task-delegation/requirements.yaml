@@ -6,7 +6,7 @@
 # U1 to U4 and U11 were answered by the owner's own statement of the feature and not asked again.
 format: 1
 id: task-delegation
-revision: 15
+revision: 16
 review: pending
 origin: >-
   A running task without a repository can start and steer other tasks, and any task of the organization can be stopped
@@ -20,7 +20,7 @@ scope: >-
   the archiver takes an archive, and its undoing, down to the tasks below. Left out:
   what a person may do (only that these rules do not narrow it), what the invocation of an agent checks (disabled agent,
   repository, input), a request repeated under the same idempotency key, how a result is handed back, spend and tree-wide budgets, a grant per target
-  repository, durable waits and wakes, how long a task's volume lasts, where a subtask's runner is placed, and
+  repository, durable waits and wakes, telling a task that a question below it waits, how long a task's volume lasts, where a subtask's runner is placed, and
   AUTH_MODE=none, where every route is open.
 
 sources:
@@ -109,11 +109,12 @@ inputs:
       admitted, by root.role.
   - id: call.kind
     type: enum
-    values: [read, create, spawn, follow_up, stop, retry, other]
+    values: [read, create, spawn, follow_up, stop, retry, answer, other]
     meaning: >-
       What is asked. read: lists, details, results, waits and the start check. create: a new task or
-      coordinator. spawn: a subtask, from a written prompt or a saved agent. follow_up, stop and retry name an existing task. other: everything else, such as answering a question,
-      closing, archiving and editing.
+      coordinator. spawn: a subtask, from a written prompt or a saved agent. follow_up, stop and retry name an existing task.
+      answer: answers a question that a run of an existing task asked. other: everything else, such as closing, archiving
+      and editing.
   - id: call.target
     type: enum
     values: [none, own, subtree, other, foreign, unconfirmed]
@@ -133,6 +134,12 @@ inputs:
     meaning: >-
       The person behind the call (for a task, the user it runs as) could make the same
       call signed in, with the same executor and model.
+  - id: question.state
+    type: enum
+    values: [open, settled, unreadable]
+    meaning: >-
+      The question an answer names, as read in the transaction that writes. open: its run waits for the answer. settled:
+      it was answered, or its run ended, moved on or was asked to stop. unreadable: the read that would tell failed.
   - id: tree.room
     type: enum
     values: [free, full]
@@ -383,7 +390,7 @@ guarantees:
     statement: The board SHALL NOT perform a write for a replay.
     sources: [S5, U3]
     assumes: A4
-    when: { caller.kind: [coordinator, task], attempt.kind: replay, call.kind: [create, spawn, follow_up, stop, retry, other] }
+    when: { caller.kind: [coordinator, task], attempt.kind: replay, call.kind: [create, spawn, follow_up, stop, retry, answer, other] }
     must: refuse_call
   - id: R9
     statement: The board SHALL NOT perform a task's call that the user it runs as could not make.
@@ -393,12 +400,12 @@ guarantees:
   - id: R10
     statement: The board SHALL NOT perform a call on a task of another organization, nor say that such a task exists.
     sources: S11
-    when: { caller.kind: [coordinator, task], call.kind: [read, follow_up, stop, retry, other], call.target: foreign }
+    when: { caller.kind: [coordinator, task], call.kind: [read, follow_up, stop, retry, answer, other], call.target: foreign }
     must: refuse_call
   - id: R11
     statement: The board SHALL answer that nothing was decided when it could not read the task a call names.
     sources: S6
-    when: { caller.kind: [coordinator, task], attempt.kind: turn, call.kind: [read, follow_up, stop, retry], call.target: unconfirmed }
+    when: { caller.kind: [coordinator, task], attempt.kind: turn, call.kind: [read, follow_up, stop, retry, answer], call.target: unconfirmed }
     must: answer_unavailable
   - id: R12
     statement: The board SHALL NOT start a child past the children cap, nor by create past the depth cap.
@@ -438,6 +445,39 @@ guarantees:
     assumes: A3
     when: { caller.kind: task, attempt.kind: turn, attempt.at_commit: live, call.kind: [follow_up, stop, retry], call.target: subtree, target.kind: task, org.delegation: [on, off], user.allowed: true }
     must: perform
+  - id: R56
+    statement: The board SHALL let a coordinator or a task answer an open question of a task of its subtree while delegation is on.
+    sources: [U25, S6]
+    assumes: A3
+    when: { caller.kind: [coordinator, task], attempt.kind: turn, attempt.at_commit: live, call.kind: answer, call.target: subtree, org.delegation: on, user.allowed: true, question.state: open }
+    must: perform
+  - id: R57
+    statement: The board SHALL let a coordinator or a task answer an open question of a subtask of its subtree whatever the setting is.
+    sources: [U10, U25]
+    assumes: A3
+    when: { caller.kind: [coordinator, task], attempt.kind: turn, attempt.at_commit: live, call.kind: answer, call.target: subtree, target.kind: subtask, org.delegation: [on, off], user.allowed: true, question.state: open }
+    must: perform
+  - id: R58
+    statement: The board SHALL NOT let a coordinator answer a task's question while delegation is off.
+    sources: [U10, U25]
+    when: { caller.kind: coordinator, attempt.kind: turn, attempt.at_commit: live, call.kind: answer, call.target: subtree, target.kind: task, org.delegation: off, user.allowed: true, question.state: open }
+    must: refuse_call
+  - id: R59
+    statement: The board SHALL let a task with a repository answer an open question of a task of its subtree whatever the setting is, because the setting does not concern it.
+    sources: [U10, U25]
+    assumes: A3
+    when: { caller.kind: task, attempt.kind: turn, attempt.at_commit: live, call.kind: answer, call.target: subtree, target.kind: task, org.delegation: [on, off], user.allowed: true, question.state: open }
+    must: perform
+  - id: R60
+    statement: The board SHALL NOT take an answer to a question that is settled; the first answer counts.
+    sources: U25
+    when: { caller.kind: [coordinator, task], attempt.kind: turn, attempt.at_commit: live, call.kind: answer, call.target: subtree, user.allowed: true, question.state: settled }
+    must: refuse_call
+  - id: R61
+    statement: The board SHALL answer that nothing was decided when it could not read the question an answer names.
+    sources: [S6, U25]
+    when: { caller.kind: [coordinator, task], attempt.kind: turn, attempt.at_commit: live, call.kind: answer, call.target: subtree, user.allowed: true, question.state: unreadable }
+    must: answer_unavailable
   - id: R18
     statement: The catalog SHALL NOT offer a task a call that the board always refuses it.
     sources: S1
@@ -446,7 +486,7 @@ guarantees:
   - id: R19
     statement: The catalog SHALL NOT offer a replay a write.
     sources: U3
-    when: { caller.kind: [coordinator, task], attempt.kind: replay, call.kind: [create, spawn, follow_up, stop, retry, other] }
+    when: { caller.kind: [coordinator, task], attempt.kind: replay, call.kind: [create, spawn, follow_up, stop, retry, answer, other] }
     must: hide
   - id: R20
     statement: The board SHALL refuse a caller's follow-up on its own thread, which is still running.
@@ -457,18 +497,18 @@ guarantees:
     statement: The board SHALL NOT follow up, stop or retry a task outside the caller's subtree, its own thread included.
     sources: [U6, U8]
     assumes: A3
-    when: { caller.kind: [coordinator, task], call.kind: [follow_up, stop, retry], call.target: [own, other] }
+    when: { caller.kind: [coordinator, task], call.kind: [follow_up, stop, retry, answer], call.target: [own, other] }
     must: refuse_call
   - id: R22
     statement: The board SHALL NOT perform a task's write unless its attempt is still live in the transaction that writes.
     sources: U9
     assumes: A5
-    when: { caller.kind: [coordinator, task], attempt.at_commit: [moving, ended, unreadable], call.kind: [create, spawn, follow_up, stop, retry] }
+    when: { caller.kind: [coordinator, task], attempt.at_commit: [moving, ended, unreadable], call.kind: [create, spawn, follow_up, stop, retry, answer] }
     must_not: perform
   - id: R23
     statement: The board SHALL NOT refuse for good a write whose attempt is moving, or could not be read, when it commits.
     sources: [S6, S8, U9]
-    when: { caller.kind: [coordinator, task], attempt.kind: turn, attempt.at_commit: [moving, unreadable], call.kind: [spawn, follow_up, stop, retry], call.target: subtree, user.allowed: true, tree.room: free, spawn.repo: in_reach }
+    when: { caller.kind: [coordinator, task], attempt.kind: turn, attempt.at_commit: [moving, unreadable], call.kind: [spawn, follow_up, stop, retry, answer], call.target: subtree, user.allowed: true, tree.room: free, spawn.repo: in_reach }
     must: answer_unavailable
   - id: R24
     statement: The board SHALL NOT show a task any task but its own thread and its subtree.
@@ -604,6 +644,24 @@ guarantees:
     must_not: [archive_below, unarchive_below]
 
 scenarios:
+  - id: R57.S1
+    name: A task started a subtask that asks a question, and the task answers it
+    when: { caller.kind: task, attempt.kind: turn, attempt.at_commit: live, call.kind: answer, call.target: subtree, target.kind: subtask, org.delegation: off, user.allowed: true, question.state: open }
+    then: perform
+  - id: R58.S1
+    name: With delegation off a coordinator tries to answer the question of a task it started
+    after: delegation_changed
+    when: { caller.kind: coordinator, attempt.kind: turn, attempt.at_commit: live, call.kind: answer, call.target: subtree, target.kind: task, org.delegation: off, user.allowed: true, question.state: open }
+    then: refuse_call
+  - id: R60.S1
+    name: A person answers the question first, and then the coordinator answers it too
+    when: { caller.kind: coordinator, attempt.kind: turn, attempt.at_commit: live, call.kind: answer, call.target: subtree, user.allowed: true, question.state: settled }
+    then: refuse_call
+  - id: R61.S1
+    name: The database fails while the board reads the question to answer
+    after: board_unreadable
+    when: { caller.kind: coordinator, attempt.kind: turn, attempt.at_commit: live, call.kind: answer, call.target: subtree, user.allowed: true, question.state: unreadable }
+    then: answer_unavailable
   - id: R1.S1
     name: An agent sends its token to the create route instead of the MCP endpoint
     when: { call.door: other_route, attempt.seen: live }
@@ -905,7 +963,7 @@ decisions:
     because: R6
   - id: D11
     by: board
-    when: { caller.kind: [coordinator, task], attempt.kind: replay, call.kind: [create, spawn, follow_up, stop, retry, other] }
+    when: { caller.kind: [coordinator, task], attempt.kind: replay, call.kind: [create, spawn, follow_up, stop, retry, answer, other] }
     then: refuse_call
     because: R8
   - id: D12
@@ -1000,17 +1058,17 @@ decisions:
     because: R9
   - id: D22
     by: board
-    when: { caller.kind: [coordinator, task], attempt.kind: turn, call.kind: [follow_up, stop, retry], call.target: unconfirmed }
+    when: { caller.kind: [coordinator, task], attempt.kind: turn, call.kind: [follow_up, stop, retry, answer], call.target: unconfirmed }
     then: answer_unavailable
     because: R11
   - id: D23
     by: board
-    when: { caller.kind: [coordinator, task], attempt.kind: turn, call.kind: [follow_up, stop, retry], call.target: [none, foreign] }
+    when: { caller.kind: [coordinator, task], attempt.kind: turn, call.kind: [follow_up, stop, retry, answer], call.target: [none, foreign] }
     then: refuse_call
     because: R10
   - id: D24
     by: board
-    when: { caller.kind: [coordinator, task], attempt.kind: turn, call.kind: [follow_up, stop, retry], call.target: subtree, user.allowed: false }
+    when: { caller.kind: [coordinator, task], attempt.kind: turn, call.kind: [follow_up, stop, retry, answer], call.target: subtree, user.allowed: false }
     then: refuse_call
     because: R9
   - id: D25
@@ -1043,24 +1101,54 @@ decisions:
     when: { caller.kind: coordinator, attempt.kind: turn, attempt.at_commit: live, call.kind: stop, call.target: subtree, target.kind: task, org.delegation: off, user.allowed: true }
     then: perform
     because: R54
+  - id: D76
+    by: board
+    when: { caller.kind: [coordinator, task], attempt.kind: turn, attempt.at_commit: live, call.kind: answer, call.target: subtree, org.delegation: on, user.allowed: true, question.state: open }
+    then: perform
+    because: R56
+  - id: D77
+    by: board
+    when: { caller.kind: [coordinator, task], attempt.kind: turn, attempt.at_commit: live, call.kind: answer, call.target: subtree, target.kind: subtask, org.delegation: off, user.allowed: true, question.state: open }
+    then: perform
+    because: R57
+  - id: D78
+    by: board
+    when: { caller.kind: task, attempt.kind: turn, attempt.at_commit: live, call.kind: answer, call.target: subtree, target.kind: task, org.delegation: off, user.allowed: true, question.state: open }
+    then: perform
+    because: R59
+  - id: D79
+    by: board
+    when: { caller.kind: coordinator, attempt.kind: turn, attempt.at_commit: live, call.kind: answer, call.target: subtree, target.kind: task, org.delegation: off, user.allowed: true, question.state: open }
+    then: refuse_call
+    because: R58
+  - id: D80
+    by: board
+    when: { caller.kind: [coordinator, task], attempt.kind: turn, attempt.at_commit: live, call.kind: answer, call.target: subtree, user.allowed: true, question.state: settled }
+    then: refuse_call
+    because: R60
+  - id: D81
+    by: board
+    when: { caller.kind: [coordinator, task], attempt.kind: turn, attempt.at_commit: live, call.kind: answer, call.target: subtree, user.allowed: true, question.state: unreadable }
+    then: answer_unavailable
+    because: R61
   - id: D38
     by: board
-    when: { caller.kind: [coordinator, task], attempt.kind: turn, attempt.at_commit: ended, call.kind: [follow_up, stop, retry], call.target: subtree, user.allowed: true }
+    when: { caller.kind: [coordinator, task], attempt.kind: turn, attempt.at_commit: ended, call.kind: [follow_up, stop, retry, answer], call.target: subtree, user.allowed: true }
     then: refuse_call
     because: R22
   - id: D39
     by: board
-    when: { caller.kind: [coordinator, task], attempt.kind: turn, attempt.at_commit: [moving, unreadable], call.kind: [follow_up, stop, retry], call.target: subtree, user.allowed: true }
+    when: { caller.kind: [coordinator, task], attempt.kind: turn, attempt.at_commit: [moving, unreadable], call.kind: [follow_up, stop, retry, answer], call.target: subtree, user.allowed: true }
     then: answer_unavailable
     because: [R22, R23]
   - id: D26
     by: board
-    when: { caller.kind: [coordinator, task], attempt.kind: turn, call.kind: [follow_up, stop, retry], call.target: other }
+    when: { caller.kind: [coordinator, task], attempt.kind: turn, call.kind: [follow_up, stop, retry, answer], call.target: other }
     then: refuse_call
     because: R21
   - id: D27
     by: board
-    when: { caller.kind: [coordinator, task], attempt.kind: turn, call.kind: [stop, retry], call.target: own }
+    when: { caller.kind: [coordinator, task], attempt.kind: turn, call.kind: [stop, retry, answer], call.target: own }
     then: refuse_call
     because: R21
   - id: D28
@@ -1080,7 +1168,7 @@ decisions:
     because: R6
   - id: D31
     by: catalog
-    when: { caller.kind: [coordinator, task], attempt.kind: replay, call.kind: [create, spawn, follow_up, stop, retry, other] }
+    when: { caller.kind: [coordinator, task], attempt.kind: replay, call.kind: [create, spawn, follow_up, stop, retry, answer, other] }
     then: hide
     because: R19
   - id: D32
@@ -1095,7 +1183,7 @@ decisions:
     because: R9
   - id: D35
     by: catalog
-    when: { caller.kind: [coordinator, task], attempt.kind: turn, call.kind: [spawn, follow_up, stop, retry] }
+    when: { caller.kind: [coordinator, task], attempt.kind: turn, call.kind: [spawn, follow_up, stop, retry, answer] }
     then: offer
     because: [R17, R27]
   - id: D49
@@ -1415,3 +1503,12 @@ unknowns:
     decided: >-
       They are stopped and archived with it. Unarchiving it brings back what was archived with it, and starts no run
       again.
+  - id: U25
+    question: May a task answer a question of a task it started?
+    today: No. Only a person can; a task is offered neither the list of questions nor the answer.
+    options:
+      - No, only a person, as today.
+      - Yes, for the tasks and subtasks below it. The first answer counts, and a person can still answer.
+    decided: >-
+      Yes, for the tasks and subtasks below it. The first answer counts, and a person can still answer. Decided by the
+      project's scope of 2026-12-30.
