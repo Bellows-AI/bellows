@@ -288,7 +288,7 @@ describe('the agent container', () => {
         };
         const withSource = (argv: string[]) => mounts(argv).filter((mount) => mount.includes(SOURCE));
         expect(withSource(dockerArgs(config, subtask, SESSION, { envFile: '/tmp/e' }))).toEqual([
-            `type=volume,src=${SOURCE},target=/source,readonly`,
+            `type=volume,src=${SOURCE},volume-nocopy,target=/source,readonly`,
         ]);
         expect(withSource(dockerArgs(config, gated, SESSION, { envFile: '/tmp/e' }))).toEqual([]);
         const supervisor = supervisorCreateArgs(
@@ -297,7 +297,7 @@ describe('the agent container', () => {
             { exporting: true, agentless: false, gated: true, reviewing: true },
             null
         );
-        expect(withSource(supervisor)).toEqual([`type=volume,src=${SOURCE},target=/source,readonly`]);
+        expect(withSource(supervisor)).toEqual([`type=volume,src=${SOURCE},volume-nocopy,target=/source,readonly`]);
         const agentless = supervisorCreateArgs(
             config,
             subtask,

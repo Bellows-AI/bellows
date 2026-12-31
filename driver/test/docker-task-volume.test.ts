@@ -591,7 +591,10 @@ describe('a subtask’s source volume', () => {
         const claim = subtask();
         expect(() => sourceMountArgs(claim)).toThrow(/no volume resolved/);
         await resolveSourceVolume(sourceDaemon().deps, claim);
-        expect(sourceMountArgs(claim)).toEqual(['--mount', `type=volume,src=${SOURCE_NAME},target=/source,readonly`]);
+        expect(sourceMountArgs(claim)).toEqual([
+            '--mount',
+            `type=volume,src=${SOURCE_NAME},volume-nocopy,target=/source,readonly`,
+        ]);
         expect(sourceMountArgs(job)).toEqual([]);
     });
 

@@ -58,9 +58,8 @@ export const FactoryStopPlugin = async ({ client }) => {
             if (note) throw new Error(note);
         },
         'tool.execute.after': async (input, output) => {
-            if (notes && input?.tool === 'bash' && notes.READ_ONLY_TEXT.test(String(output?.output ?? ''))) {
-                output.output = `${output.output}\n\n${notes.readOnlyNote()}`;
-            }
+            const note = notes && input?.tool === 'bash' ? notes.noteForShell(output?.output) : null;
+            if (note) output.output = `${output.output}\n\n${note}`;
             await stopIfRequested(input?.sessionID);
         },
     };
