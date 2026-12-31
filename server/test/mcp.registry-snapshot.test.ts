@@ -50,7 +50,7 @@ const EXPECTED: string[] = [
     'edit_task | factory:write | FFFF | 168c15bf3a98 | b7cd8656b730',
     'follow_up_task | factory:write | FFFF | f6c03c958b54 | 2ebd99310448',
     'get_agent_invocation | factory:read | TFTF | 00af030a1ec7 | 7747a13d1cba',
-    'get_task | factory:read | TFTF | 2fdf7e6a8ae9 | 862ddc6059d9',
+    'get_task | factory:read | TFTF | 2fdf7e6a8ae9 | 2f734ef2f9e0',
     'get_task_result | factory:read | TFTF | 2fdf7e6a8ae9 | ce045364aa54',
     'investigate_job | factory:read | TFTF | 8d0cb9539b48 | aa3377b4fac4',
     'invoke_agent | factory:write | FFFF | e667fc4d7bb9 | aebc99fcde98',
