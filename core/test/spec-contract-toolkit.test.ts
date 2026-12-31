@@ -2,7 +2,7 @@
  * The `spec-contract` skill as the dt plugin ships it: `contract.sh` in a repository that has none of its packages, the
  * example, the format reference against the checker, and the links of the guides.
  */
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import {
     chmodSync,
     cpSync,
@@ -98,23 +98,43 @@ describe('contract.sh', () => {
         expect(stderr).toContain('nothing was checked');
     });
 
-    it('replaces a damaged copy in the cache', () => {
-        const { launcher, env, installs, cached } = installed(`ln -s '${ROOT}/node_modules' node_modules`);
+    it('never deletes a copy in the cache, which another run may be using', () => {
+        const { launcher, env, cached } = installed(`ln -s '${ROOT}/node_modules' node_modules`);
         const repo = example();
         expect(run(launcher, repo, ['check', CONTRACT], env).status).toBe(0);
         const copy = join(env.DT_CACHE, cached()[0] ?? '');
         rmSync(join(copy, '.ready'));
-        rmSync(join(copy, 'scripts'), { recursive: true });
-        for (const _ of [1, 2]) expect(run(launcher, repo, ['check', CONTRACT], env).status).toBe(0);
-        expect(installs().trim().split('\n')).toHaveLength(2);
-        expect(readdirSync(copy).sort()).toEqual([
-            '.ready',
-            'node_modules',
-            'package-lock.json',
-            'package.json',
-            'scripts',
-        ]);
+        const { status, stderr } = run(launcher, repo, ['check', CONTRACT], env);
+        expect(status).toBe(3);
+        expect(stderr).toContain(`${copy} is damaged`);
+        expect(existsSync(join(copy, 'scripts'))).toBe(true);
+        expect(cached()).toHaveLength(1);
+        rmSync(copy, { recursive: true });
+        expect(run(launcher, repo, ['check', CONTRACT], env).status).toBe(0);
     });
+
+    it(
+        'survives first runs that start together',
+        async () => {
+            const { launcher, env, cached } = installed(`sleep 1; ln -s '${ROOT}/node_modules' node_modules`);
+            const repo = example();
+            const codes = await Promise.all(
+                [1, 2, 3, 4].map(
+                    () =>
+                        new Promise((done) =>
+                            spawn('sh', [launcher, 'check', CONTRACT], {
+                                cwd: repo,
+                                env: { ...process.env, ...env },
+                                stdio: 'ignore',
+                            }).on('close', done)
+                        )
+                )
+            );
+            expect(codes).toEqual([0, 0, 0, 0]);
+            expect(cached()).toHaveLength(1);
+        },
+        RUN_MS
+    );
 
     it('runs in place here, on the versions this repository tests with', () => {
         const pins = JSON.parse(readFileSync(join(SKILL, 'package.json'), 'utf8')).dependencies;

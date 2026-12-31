@@ -67,12 +67,11 @@ if ! pinned "$here"; then
             echo "contract: the packages could not be installed, so nothing was checked" >&2
             exit 3
         }
-        # A copy that never became ready is damaged. One that is ready by now came from another run, and is the same.
-        [ -f "$run/.ready" ] || rm -rf "$run"
-        # The rename is node's, because mv would put the copy inside a directory that appeared in between.
+        # A copy that is there by now came from another run, which may be using it: it is the same, and is never deleted.
+        # The rename is node's, because it refuses such a directory where mv would put the copy inside it.
         node -e 'require("node:fs").renameSync(process.argv[1], process.argv[2])' "$new" "$run" 2>/dev/null || true
         [ -f "$run/.ready" ] || {
-            echo "contract: $run could not be written, so nothing was checked" >&2
+            echo "contract: $run is damaged or cannot be written, so nothing was checked. Delete it and run again" >&2
             exit 3
         }
         rm -rf "$new"

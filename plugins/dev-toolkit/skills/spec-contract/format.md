@@ -76,7 +76,7 @@ Options of `evidence`:
 | `--require R1,R7` | Only these rules must be supported. The others are still shown, as not required |
 | `--brief <file>` | Write the text to put at the top of the implementing agent's prompt |
 | `--save <file>`, `--reuse <file>` | Keep the evidence, and use it again while nothing it rests on changed. Not with `--enforce` |
-| `--timeout <seconds>` | Per check, 300 by default |
+| `--timeout <seconds>` | Per check, and for loading `checks.mjs`; 300 by default |
 
 ## Evidence about order and time
 

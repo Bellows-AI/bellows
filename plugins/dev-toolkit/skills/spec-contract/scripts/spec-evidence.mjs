@@ -138,24 +138,50 @@ const CHECKS = {
     },
 };
 
-/** The checks for a contract: the shipped ones and those its repository keeps beside it. */
-export async function checksFor(contract, file) {
+/** The checks a repository keeps beside the contract. This runs its code, so only a child process with a timeout does it. */
+async function loadOwn(contract, file) {
     const dir = dirname(realpathSync(file));
     const path = join(dir, OWN_CHECKS);
-    const own = existsSync(path) ? (await import(pathToFileURL(path).href)).default : {};
-    if (own === null || typeof own !== 'object') throw new Error(`${path}: exports no checks`);
+    const own = (await import(pathToFileURL(path).href)).default;
+    if (own === null || typeof own !== 'object') throw new Error('it exports no checks');
     for (const [name, { tool, inputs, rules, run }] of Object.entries(own)) {
-        if (CHECKS[name]) throw new Error(`${path}: ${name} is a check of the toolkit`);
+        if (CHECKS[name]) throw new Error(`${name} is a check of the toolkit`);
         if (!tool || !Array.isArray(inputs) || typeof rules !== 'function' || typeof run !== 'function')
-            throw new Error(`${path}: ${name} needs tool, inputs, rules and run`);
+            throw new Error(`${name} needs tool, inputs, rules and run`);
         for (const input of inputs)
-            if (!existsSync(resolve(dir, input))) throw new Error(`${path}: ${name} rests on ${input}, which is missing`);
+            if (!existsSync(resolve(dir, input))) throw new Error(`${name} rests on ${input}, which is missing`);
     }
+    return Object.fromEntries(
+        Object.entries(own).map(([name, check]) => [
+            name,
+            { ...check, speaksOf: contract.guarantees.filter((rule) => check.rules(rule)).map(({ id }) => id) },
+        ])
+    );
+}
+
+/** The checks for a contract: the shipped ones, and what those beside it say of themselves within the timeout. */
+export function checksFor(contract, file, timeoutS = TIMEOUT_S) {
+    const dir = dirname(realpathSync(file));
     const shipped = Object.entries(CHECKS).filter(([, check]) => check.for(contract, dir));
+    if (!existsSync(join(dir, OWN_CHECKS))) return Object.fromEntries(shipped);
+    const { status, stdout, stderr, error } = spawnSync(process.execPath, [SELF, '--describe', file], {
+        encoding: 'utf8',
+        timeout: timeoutS * 1000,
+        killSignal: 'SIGKILL',
+    });
+    if (error && 'code' in error && error.code === 'ETIMEDOUT')
+        throw new Error(`${OWN_CHECKS} did not load in ${timeoutS} s`);
+    if (status !== 0) throw new Error(`${OWN_CHECKS}: ${stderr.trim().split('\n').at(-1) || `exit ${status}`}`);
+    // The last line, since the file may print while it loads.
+    const own = JSON.parse(stdout.trim().split('\n').at(-1) ?? '');
     return Object.fromEntries([
         ...shipped,
-        // Every rule is asked here, so that a `rules` that throws on one of them is caught with the rest.
-        ...Object.entries(own).filter(([, { rules }]) => contract.guarantees.filter((rule) => rules(rule)).length > 0),
+        ...own
+            .filter(({ speaksOf }) => speaksOf.length > 0)
+            .map(({ name, tool, inputs, speaksOf }) => [
+                name,
+                { tool, inputs, rules: ({ id }) => speaksOf.includes(id) },
+            ]),
     ]);
 }
 
@@ -303,9 +329,10 @@ function briefOf(contract, file, evidence, blockers, waived) {
         '',
         `Implement what \`${path}\` says. Content: \`${content}\`.`,
         `Before you start and before you finish, run \`${commandFor('check', root)} ${path}\`. If it does not print that`,
-        'content hash, stop and report it: this brief is out of date. Where that command does not exist, say so in your',
-        'result, and stop if the `approval` line of the contract is another hash. Do not edit the contract, its approval,',
-        'its models or its checks. If a rule is wrong or a case is missing, stop and ask.',
+        'content hash, stop and report it: this brief is out of date. If the command is not there, run `contract.sh check`',
+        'from https://github.com/Bellows-AI/dev-toolkit instead. If you cannot run it at all, stop and report that: the',
+        '`approval` line alone does not show an edit. Do not edit the contract, its approval, its models or its checks.',
+        'If a rule is wrong or a case is missing, stop and ask.',
         '',
         ...(blockers.length > 0 ? ['NOT READY, sent as advice only:', ...blockers.map((line) => `- ${line}`), ''] : []),
         ...(waived.length > 0
@@ -362,7 +389,7 @@ function readEvidence(file) {
 }
 
 /** The command: prints through `print` and answers the exit code. */
-export async function main(args, print = console.log) {
+export function main(args, print = console.log) {
     const options = optionsOf(args);
     if (options === null) {
         print(USAGE);
@@ -395,7 +422,7 @@ export async function main(args, print = console.log) {
 
     let checks;
     try {
-        checks = await checksFor(contract, file);
+        checks = checksFor(contract, file, seconds);
     } catch (e) {
         print(`${file}: its own checks cannot be read: ${e instanceof Error ? e.message : e}`);
         return 2;
@@ -433,16 +460,26 @@ export async function main(args, print = console.log) {
 }
 
 if (process.argv[1] && realpathSync(process.argv[1]) === SELF) {
-    if (process.argv[2] === '--check') {
-        const [, , , name, file] = process.argv;
-        const { contract } = checkContract(readFileSync(file, 'utf8'), readerFor(file));
+    const mode = process.argv[2];
+    if (mode === '--check' || mode === '--describe') {
+        const file = process.argv.at(-1);
         try {
-            const checks = await checksFor(contract, file);
-            console.log(JSON.stringify(await checks[name].run(contract, file)));
+            const { contract } = checkContract(readFileSync(file, 'utf8'), readerFor(file));
+            if (mode === '--describe') {
+                const own = Object.entries(await loadOwn(contract, file));
+                const said = own.map(([name, { tool, inputs, speaksOf }]) => ({ name, tool, inputs, speaksOf }));
+                console.log(JSON.stringify(said));
+            } else {
+                const name = process.argv[3];
+                const check = CHECKS[name] ?? (await loadOwn(contract, file))[name];
+                console.log(JSON.stringify(await check.run(contract, file)));
+            }
         } catch (e) {
             // One line: the parent shows the last one as the reason.
             console.error(`${e instanceof Error ? e.message : e}`.replace(/\s+/g, ' '));
             process.exitCode = 1;
         }
-    } else process.exitCode = await main(process.argv.slice(2));
+        // What a check of the repository's own left open must not keep this alive.
+        process.stdout.write('', () => process.exit());
+    } else process.exitCode = main(process.argv.slice(2));
 }

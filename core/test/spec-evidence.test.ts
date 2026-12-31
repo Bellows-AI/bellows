@@ -36,7 +36,7 @@ type Suite = Record<'guarantees' | 'scenarios' | 'left_out', { id?: string; from
 
 const { blockersOf, checksFor, collect, main, readModel, readSolver, refresh } = (await load('spec-evidence.mjs')) as {
     blockersOf: (contract: Contract, evidence: Evidence, required: string[]) => string[];
-    checksFor: (contract: Contract, file: string) => Promise<Record<string, object>>;
+    checksFor: (contract: Contract, file: string) => Record<string, object>;
     collect: (
         check: [string, object],
         contract: Contract,
@@ -44,7 +44,7 @@ const { blockersOf, checksFor, collect, main, readModel, readSolver, refresh } =
         seconds: number,
         command?: string[]
     ) => Result[];
-    main: (args: string[], print: (line: string) => void) => Promise<number>;
+    main: (args: string[], print: (line: string) => void) => number;
     readModel: (contract: Contract, suite: Suite, reports: Model[]) => Result[];
     readSolver: (contract: Contract, answer: { findings: Finding[]; unknown: string[] }) => Result[];
     refresh: (evidence: Evidence, contract: Contract, inputs: Record<string, string>) => Evidence;
@@ -78,7 +78,7 @@ const approved = (text: string) => text.replace(/^approval: .*$/m, `approval: ${
 
 const run = async (args: string[]) => {
     const lines: string[] = [];
-    const code = await main(args, (line) => lines.push(line));
+    const code = main(args, (line) => lines.push(line));
     return { code, text: lines.join('\n') };
 };
 /** The contract in a directory with its own check but no state model, so a run takes seconds. */
@@ -110,6 +110,7 @@ describe('the gate, --enforce', () => {
             expect(handed).toContain(hashOf(CONTRACT));
             expect(handed).toContain('- A3: Each request the reaper keeps making');
             expect(handed).not.toContain('NOT READY');
+            expect(handed).toContain('If you cannot run it at all, stop');
         },
         RUN_MS
     );
@@ -276,7 +277,7 @@ describe('what the tools said', () => {
                 writeFileSync(join(file, '..', name), readFileSync(join(VOLUME, '..', name)));
             const draft = join(file, '..', 'draft.yaml');
             writeFileSync(draft, TEXT);
-            const model = (await checksFor(CONTRACT, draft))['state model'];
+            const model = checksFor(CONTRACT, draft)['state model'];
             const results = collect(['state model', model as object], CONTRACT, draft, 60);
             expect(new Set(results.map((r) => r.outcome))).toEqual(new Set(['failed']));
         },
@@ -303,7 +304,7 @@ describe('a rule reworded under its old id', () => {
 
 describe('a check in its own process', () => {
     const outcomes = async (seconds: number, script: string) => {
-        const table = (await checksFor(CONTRACT, VOLUME))['decision table'];
+        const table = checksFor(CONTRACT, VOLUME)['decision table'];
         const results = collect(['decision table', table as object], CONTRACT, VOLUME, seconds, ['-e', script]);
         expect(results.map(({ requirement }) => requirement).sort()).toEqual(['table', ...RULES].sort());
         return [...new Set(results.map(({ outcome }) => outcome))];
@@ -345,6 +346,17 @@ describe('the checks a repository keeps beside its contract', () => {
         expect(code).toBe(0);
         writeFileSync(note, 'two');
         expect((await run(['--reuse', saved, file])).text).toMatch(/changed since: \S*note\.md/);
+    });
+
+    it('exits 2 when they do not load, or do not answer, in time', async () => {
+        for (const hung of [
+            'for (;;);',
+            "export default { mine: { tool: 't', inputs: [], rules: () => { for (;;); }, run: () => [] } };",
+        ]) {
+            const { code, text } = await run(['--timeout', '2', own(hung)]);
+            expect(code).toBe(2);
+            expect(text).toContain('did not load in 2 s');
+        }
     });
 
     it('exits 2 when they cannot be read, rather than leave them out', async () => {

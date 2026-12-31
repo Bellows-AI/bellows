@@ -101,7 +101,7 @@ You get one block per rule, and a brief: the rules, what supports each, what is 
 ### 5. Hand it to an agent
 
 Put the brief at the top of the prompt, for example `/dt:fix ABC-12` followed by the brief. The agent is told to stop if the
-contract changed, not to edit it, and to ask when a rule looks wrong. It still writes tests: the evidence is about the
+contract changed or if it cannot check that, not to edit it, and to ask when a rule looks wrong. It still writes tests: the evidence is about the
 contract, not about its code.
 
 Where a decision of yours differs from what the code does today, Claude files a follow-up issue for it.
@@ -195,6 +195,7 @@ to skip the download. A contract that still waits for approval passes `check`; u
 | You see | Do |
 | --- | --- |
 | `the packages could not be installed, so nothing was checked` | Check the network or the npm registry, then run it again. Set `DT_CACHE` to use another directory |
+| `is damaged or cannot be written` | Delete the directory it names, or fix its permissions, then run it again |
 | `is not what was approved` | The text changed after its approval. Compare with `sheet --since <commit of the approval>`, then approve or revert |
 | `does not contain this quote`, or `more than once` | The cited file changed, or the quote is too short. Read the rule again, then fix the quote |
 | `unsupported expression` | A condition uses an operator or a number. Add a band to the input |
