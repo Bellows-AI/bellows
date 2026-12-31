@@ -14,6 +14,10 @@ import { createJobStore } from '../src/db/jobs/job-store.js';
 import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
 import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import { createAskerCascadeStore } from '../src/orchestration/asker-cascade.js';
+import { createQuestionPassStore } from '../src/orchestration/question-pass.js';
+import { createOrchestrationWakeStore } from '../src/orchestration/wake-store.js';
+import { createTaskWaitStore } from '../src/orchestration/wait-pass.js';
+import { ownRepositoryMessage } from '../src/routes/jobs/job-handlers-subtask.js';
 import { createPrLifecycleStore } from '../src/db/pr-lifecycle-store.js';
 import { staticRepoSource } from '../src/github/repo-source.js';
 import type { OrgRegistry } from '../src/orgs.js';
@@ -116,7 +120,10 @@ async function boot(
         port,
         mcp: { enabled: true, resource, trustedOrigins: [] },
     });
-    const repos = staticRepoSource([{ owner: 'acme', name: 'web' }]);
+    const repos = staticRepoSource([
+        { owner: 'acme', name: 'web' },
+        { owner: 'acme', name: 'api' },
+    ]);
     subagentReads.length = 0;
     served.subagents = [REVIEWER];
     const orgA = staticRegistry({
@@ -2368,3 +2375,220 @@ describe.skipIf(!enabled)('a task that has a repository starts tasks and subtask
         });
     });
 });
+
+describe.skipIf(!enabled)(
+    'a coordinator’s goal: two repositories, a subtask at depth two, one question, one wait',
+    () => {
+        const CO = 'gwt_GOAL_CO';
+        const LEAD = 'gwt_GOAL_LEAD';
+        const SECOND = 'acme/api';
+        const DRIVER = { readOnlyRuns: true, subtasks: true } as const;
+        const SHA_LEAD = 'a'.repeat(40);
+        const SHA_OTHER = 'b'.repeat(40);
+        const OK = { status: 'succeeded', exitCode: 0, output: 'ok' } as const;
+        const SCOPES_RW: Caller['scopes'] = ['factory:read', 'factory:write'];
+        const textOf = (result: { content?: unknown }) =>
+            ((result.content ?? []) as { type: string; text?: string }[]).map((part) => part.text ?? '').join(' ');
+
+        /** A board whose callers are the ones this test holds, and a way to claim each task once, whatever the order. */
+        async function world() {
+            const callers = new Map<string, Caller>();
+            let alice!: Caller;
+            const { url, userOf } = await boot((people) => {
+                alice = people.alice;
+                return callers;
+            });
+            const claims = new Map<string, Claim>();
+            const take = async (id: string) => {
+                for (let attempt = 0; attempt < 50 && !claims.has(id); attempt++) {
+                    const claim = await jobs.claim(`w-${randomUUID()}`, LEASE_SECONDS, DRIVER);
+                    if (!claim) break;
+                    claims.set(claim.id, claim);
+                }
+                const claim = claims.get(id);
+                if (!claim) throw new Error(`could not claim ${id}`);
+                return claim;
+            };
+            const hold = (token: string, claim: Claim, kind: 'task' | 'coordinator', rootJobId = claim.id) =>
+                callers.set(token, {
+                    ...alice,
+                    scopes: SCOPES_RW,
+                    task: { jobId: claim.id, rootJobId, claimSeq: claim.claimSeq, kind, delegation: true },
+                });
+            return { url, userOf, take, hold };
+        }
+        const followUpsOf = async (root: string) => (await jobs.thread(root))!.filter((j) => j.id !== root);
+        const commandOf = async (id: string) =>
+            (await sql<{ command: string }[]>`select command from job where org_id = ${ORG} and id = ${id}`)[0]!
+                .command;
+        const revisionOf = async (id: string) =>
+            (
+                await sql<
+                    { r: string | null }[]
+                >`select start_revision as r from job where org_id = ${ORG} and id = ${id}`
+            )[0]!.r;
+
+        it('lead reads neither its sibling nor the sibling’s result, while it reads its own subtask', async () => {
+            const { url, userOf, take, hold } = await world();
+            const root = await jobs.create('reach the goal', userOf('alice'), { repo: null, executor: null });
+            if (typeof root === 'string') throw new Error(root);
+            const coordinator = await take(root.id);
+            hold(CO, coordinator, 'coordinator');
+            const other = (await call(url, CO, 'create_task', { command: 'other', repo: SECOND })).data.id as string;
+            const lead = (await call(url, CO, 'create_task', { command: 'lead', repo: REPO })).data.id as string;
+            hold(LEAD, await take(lead), 'task');
+            const subtask = (await call(url, LEAD, 'start_subtask', { command: 'read my change' })).data.id as string;
+
+            const own = await call(url, LEAD, 'get_task_result', { taskId: subtask });
+            expect(own.isError, JSON.stringify(own.data)).toBeFalsy();
+            for (const [tool, args] of [
+                ['get_task', { taskId: other }],
+                ['get_task_result', { taskId: other }],
+                ['read_result', { requestId: other }],
+            ] as const) {
+                const refused = await call(url, LEAD, tool, args);
+                expect(refused.isError, tool).toBe(true);
+                expect(refused.data, tool).toMatchObject({ outcome: 'refused', code: 'FORBIDDEN' });
+            }
+        });
+
+        it('a coordinator’s goal: two repositories, a subtask at depth two, one question and one wait', async () => {
+            const { url, userOf, take, hold } = await world();
+            const questions = createQuestionPassStore({
+                sql,
+                orgId: ORG,
+                githubApp: false,
+                delegation: { enabled: async () => true },
+            });
+            const waits = createTaskWaitStore({ sql, orgId: ORG, githubApp: false });
+            const wakes = createOrchestrationWakeStore({ sql, orgId: ORG, githubApp: false });
+
+            // 1. The coordinator, with no repository, starts a task in each of two repositories and waits for both.
+            const root = await jobs.create('reach the goal', userOf('alice'), { repo: null, executor: null });
+            if (typeof root === 'string') throw new Error(root);
+            const coordinator = await take(root.id);
+            hold(CO, coordinator, 'coordinator');
+            const other = await call(url, CO, 'create_task', { command: 'other', repo: SECOND });
+            const lead = await call(url, CO, 'create_task', { command: 'lead', repo: REPO });
+            expect(other.isError, JSON.stringify(other.data)).toBeFalsy();
+            expect(lead.isError, JSON.stringify(lead.data)).toBeFalsy();
+            const [otherId, leadId] = [other.data.id as string, lead.data.id as string];
+            const waiting = await call(url, CO, 'await_children', {
+                requestIds: [otherId, leadId],
+                timeoutSeconds: 1800,
+            });
+            expect(waiting.data).toMatchObject({ result: 'waiting' });
+            await jobs.complete(root.id, coordinator.leaseToken, OK);
+
+            // 2. Each repository is pinned on its own: the two start revisions differ.
+            const leadRun = await take(leadId);
+            const otherRun = await take(otherId);
+            await jobs.recordStartRevision(leadId, leadRun.leaseToken, { head: SHA_LEAD, base: SHA_LEAD });
+            await jobs.recordStartRevision(otherId, otherRun.leaseToken, { head: SHA_OTHER, base: SHA_OTHER });
+            expect(await revisionOf(leadId)).toBe(SHA_LEAD);
+            expect(await revisionOf(otherId)).toBe(SHA_OTHER);
+
+            // 4. lead starts a subtask, and is refused its sibling and another repository.
+            hold(LEAD, leadRun, 'task');
+            const started = await call(url, LEAD, 'start_subtask', { command: 'read my change' });
+            expect(started.isError, JSON.stringify(started.data)).toBeFalsy();
+            const subtask = started.data.id as string;
+            const sibling = await call(url, LEAD, 'get_task', { taskId: otherId });
+            expect(sibling.isError).toBe(true);
+            expect(textOf(sibling)).toContain('A task may read only itself and the tasks it started.');
+            const elsewhere = await call(url, LEAD, 'create_task', { command: 'elsewhere', repo: SECOND });
+            expect(elsewhere.isError).toBe(true);
+            expect(textOf(elsewhere)).toContain(`FORBIDDEN: ${ownRepositoryMessage(REPO)}`);
+            expect((await call(url, LEAD, 'get_task_result', { taskId: subtask })).isError).toBeFalsy();
+
+            // 6. The tree: four tasks, the subtask at depth two, one child below lead, nothing created by the refusal.
+            const tree = await jobs.tree(root.id, null);
+            const rows = tree!.tasks.map((t) => [t.kind, t.repo, t.parentTaskId, t.taskId]);
+            expect(rows).toHaveLength(4);
+            expect(rows).toEqual(
+                expect.arrayContaining([
+                    ['task', null, null, root.id],
+                    ['task', SECOND, root.id, otherId],
+                    ['task', REPO, root.id, leadId],
+                    ['subtask', REPO, leadId, subtask],
+                ])
+            );
+            expect(tree!.tasks.filter((t) => t.parentTaskId === leadId)).toHaveLength(1);
+
+            // 7. The subtask settles, then lead; other asks one question.
+            const subtaskRun = await take(subtask);
+            await jobs.complete(subtask, subtaskRun.leaseToken, { ...OK, sourceChanged: 'no' });
+            const read = await call(url, LEAD, 'wait_task', { taskIds: [subtask], budgetSeconds: 5 });
+            expect(read.data).toMatchObject({ result: 'done' });
+            await jobs.complete(leadId, leadRun.leaseToken, OK);
+            await jobs.askQuestion(otherId, otherRun.leaseToken, {
+                questionId: 'toolu_2',
+                questions: [
+                    {
+                        question: 'Which name?',
+                        header: 'Name',
+                        multiSelect: false,
+                        options: [{ label: 'Red' }, { label: 'Blue' }],
+                    },
+                ],
+            });
+
+            // 8. The board starts the coordinator, whose wait stays; it answers the question.
+            await questions.tell(25);
+            const [first] = await followUpsOf(root.id);
+            expect(first).toBeDefined();
+            const firstCommand = await commandOf(first!.id);
+            expect(firstCommand.startsWith('Factory: tasks you started ask')).toBe(true);
+            expect(firstCommand).toContain(otherId);
+            expect(firstCommand).toContain('You also have a pending wait (');
+            const second = await take(first!.id);
+            hold(CO, second, 'coordinator', root.id);
+            const listed = await call(url, CO, 'list_questions', { jobId: otherId });
+            expect(listed.data.questions).toEqual([expect.objectContaining({ id: 'toolu_2', status: 'pending' })]);
+            const answered = await call(url, CO, 'answer_question', {
+                jobId: otherId,
+                questionId: 'toolu_2',
+                answers: ['Blue'],
+            });
+            expect(answered.isError, JSON.stringify(answered.data)).toBeFalsy();
+            await jobs.complete(first!.id, second.leaseToken, OK);
+            const [asked] = await sql<{ answered_by: string | null; answered_by_job_id: string | null }[]>`
+            select answered_by, answered_by_job_id from job_question where job_id = ${otherId}`;
+            expect(asked!.answered_by).toBeNull();
+            expect(asked!.answered_by_job_id).toBe(first!.id);
+
+            // 9 and 10. other settles; the one wait for both ends and the coordinator reads both results.
+            expect((await jobs.heartbeat(otherId, otherRun.leaseToken, LEASE_SECONDS)).answeredQuestions).toHaveLength(
+                1
+            );
+            await jobs.complete(otherId, otherRun.leaseToken, OK);
+            await waits.resolve(25);
+            const ups = await followUpsOf(root.id);
+            expect(ups).toHaveLength(2);
+            const waitCommand = await commandOf(ups[1]!.id);
+            expect(waitCommand.startsWith('Factory: your wait is over (all): 2 of 2 requests are answered.')).toBe(
+                true
+            );
+            expect(waitCommand).toContain(otherId);
+            expect(waitCommand).toContain(leadId);
+            const third = await take(ups[1]!.id);
+            hold(CO, third, 'coordinator', root.id);
+            for (const id of [otherId, leadId]) {
+                const result = await call(url, CO, 'read_result', { requestId: id });
+                expect(result.data, id).toMatchObject({ status: 'succeeded' });
+            }
+            await jobs.complete(ups[1]!.id, third.leaseToken, OK);
+
+            // 11. More passes start nobody: exactly two runs besides the root.
+            for (let pass = 0; pass < 3; pass++) {
+                await questions.tell(25);
+                await waits.resolve(25);
+                await wakes.deliver(25);
+            }
+            expect(await followUpsOf(root.id)).toHaveLength(2);
+            expect(
+                await sql`select 1 from job where org_id = ${ORG} and root_job_id = ${root.id} and status in ('queued','running')`
+            ).toHaveLength(0);
+        });
+    }
+);
