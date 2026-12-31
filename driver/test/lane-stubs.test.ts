@@ -947,6 +947,46 @@ describe('scripts/acceptance-job.mjs', () => {
         expect(await read(201, {}, 'POST', 'id')).toMatch(/^unread:/);
         expect(await read(409, { error: 'no' }, 'POST', 'id')).toMatch(/^refused: 409/);
     });
+
+    const node = (taskId: string, parentTaskId: string | null, kind = 'task', repo: string | null = null) => ({
+        taskId,
+        parentTaskId,
+        kind,
+        repo,
+    });
+    const tree = {
+        tasks: [
+            node('t0', null),
+            node('t1', 't0', 'task', 'acme/api'),
+            node('t2', 't0', 'task', 'acme/web'),
+            node('t3', 't2', 'subtask', 'acme/web'),
+        ],
+    };
+
+    it('prints depth, kind, repository and parent of every task in a tree', async () => {
+        expect(await read(200, tree, 'GET', 'tree')).toBe(
+            ['0 task - - t0', '1 task acme/api t0 t1', '1 task acme/web t0 t2', '2 subtask acme/web t2 t3'].join('\n')
+        );
+    });
+
+    it.each([
+        ['a missing parent', { tasks: [node('t0', null), node('t1', 'nobody')] }],
+        ['a circle', { tasks: [node('t0', null), node('t1', 't2'), node('t2', 't1')] }],
+        ['two tops', { tasks: [node('t0', null), node('t1', null)] }],
+        ['no top', { tasks: [node('t1', 't2'), node('t2', 't1')] }],
+        ['no task', { tasks: [] }],
+        ['tasks that is no array', { tasks: {} }],
+        ['an id that is no text', { tasks: [{ ...node('t0', null), taskId: 7 }] }],
+        ['a kind that is no text', { tasks: [{ ...node('t0', null), kind: null }] }],
+        ['a repo that is a number', { tasks: [{ ...node('t0', null), repo: 3 }] }],
+        ['a parent that is a number', { tasks: [node('t0', null), { ...node('t1', 't0'), parentTaskId: 3 }] }],
+    ])('says unread for a tree with %s', async (_name, body) => {
+        expect(await read(200, body, 'GET', 'tree')).toMatch(/^unread:/);
+    });
+
+    it('says unread for a refused tree read', async () => {
+        expect(await read(503, tree, 'GET', 'tree')).toBe('unread: status 503');
+    });
 });
 
 describe('scripts/k8s-stub.sh factory-stub-sleep (issue #831)', () => {
