@@ -1,6 +1,6 @@
 import { request } from './request.js';
 
-/** `GET`/`PUT /api/org/delegation` (server/src/routes/org-delegation.ts): whether repository-free tasks may start other tasks. */
+/** `GET`/`PUT /api/org/delegation` (server/src/routes/org-delegation.ts): whether tasks may start other tasks. */
 export interface OrgDelegation {
     enabled: boolean;
 }

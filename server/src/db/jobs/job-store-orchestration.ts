@@ -22,7 +22,7 @@ export type OrchestrationCheck = OrchestrationLimits & { checkDepth?: boolean | 
 export const DEFAULT_MAX_DESCENDANTS = 100;
 
 export const ORCHESTRATION_DEFAULTS: OrchestrationLimits = {
-    maxDepth: 1,
+    maxDepth: 2,
     maxChildren: 10,
     maxDescendants: DEFAULT_MAX_DESCENDANTS,
 };
@@ -52,7 +52,7 @@ export class OrchestrationLimitError extends Error {
         readonly max: number,
         detail?: LimitDetail
     ) {
-        super(limitMessage(limit, max));
+        super(limitMessage(limit, max, detail?.used));
         this.name = 'OrchestrationLimitError';
         this.used = detail?.used;
         this.branch = detail?.branch;
@@ -61,13 +61,20 @@ export class OrchestrationLimitError extends Error {
 
 export type OrchestrationLimit = 'depth' | 'children' | 'descendants' | 'tokens';
 
-function limitMessage(limit: OrchestrationLimit, max: number): string {
+const GIVE_MORE_WORK = 'Give more work to a task you already started with follow_up_task, or do it yourself.';
+
+function limitMessage(limit: OrchestrationLimit, max: number, used?: number): string {
     if (limit === 'depth') {
-        return `orchestration depth limit reached: a task started by a task may start tasks only ${max} level(s) deep`;
+        // The walk stops at the cap, so `used` is a lower bound: a chain deeper than the cap (after it was lowered) reads the same.
+        const at = used === undefined ? '' : ` and this task is at level ${used} or deeper`;
+        return `orchestration depth limit reached: tasks started by tasks may nest ${max} level(s) deep${at}. It can still start read-only subtasks (start_subtask); do the rest of the work itself.`;
     }
-    if (limit === 'children') return `orchestration limit reached: one task may start at most ${max} tasks`;
-    if (limit === 'descendants')
-        return `orchestration limit reached: the tasks below one task may be at most ${max} in all`;
+    if (limit === 'children') {
+        return `orchestration limit reached: one task may start at most ${max} tasks. ${GIVE_MORE_WORK}`;
+    }
+    if (limit === 'descendants') {
+        return `orchestration limit reached: the tasks below one task may be at most ${max} in all. ${GIVE_MORE_WORK}`;
+    }
     return `orchestration budget used up: the tasks of one tree may use at most ${max} tokens; running tasks finish, no new work starts`;
 }
 

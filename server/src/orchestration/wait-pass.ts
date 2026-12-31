@@ -9,7 +9,7 @@ import { renderWaitCommand, type WaitHow } from './wait-command.js';
 
 /**
  * The pass that resolves durable waits (210, docs/orchestration.md): every pending wait is compared with the recorded
- * results (`request_result`), never with a notification, and ends in one continuation of its coordinator, or is cancelled.
+ * results (`request_result`), never with a notification, and ends in one continuation of the task that waits, or is cancelled.
  * Safe on every replica: each wait is one transaction that locks the parent's root and then the wait row, and re-reads
  * everything under the lock, so two replicas make one follow-up. Like the cascades it keeps to a time budget, takes the
  * least recently tried first and marks a wait tried first, in a statement of its own, so waits that always fail never hold

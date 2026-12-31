@@ -154,19 +154,15 @@ export const ORCHESTRATION_TOOL_NAMES: readonly string[] = [
 /** What only a running task is offered: a person has no volume for a subtask to read. */
 const TASK_ONLY_TOOLS: readonly string[] = ['start_subtask', 'await_children'];
 
-/** What a task with a repository is never offered: it starts subtasks, never tasks (R26), so it has no request to await (a subtask is waited for with `wait_task`). The route refuses a create too. */
-const TASK_WITHOUT_TOOLS: readonly string[] = ['create_task', 'await_children'];
-
 /**
  * The tools one caller is offered: a task principal only the orchestration tools its scopes allow, so a replay reads; a
- * task with a repository also not `create_task`.
+ * task, with or without a repository, the same list.
  */
 export const toolsForCaller = (caller: Caller | null): readonly Tool[] =>
     caller?.task
         ? TOOLS.filter(
               (tool) =>
                   ORCHESTRATION_TOOL_NAMES.includes(tool.name) &&
-                  !(caller.task?.kind === 'task' && TASK_WITHOUT_TOOLS.includes(tool.name)) &&
                   requiredScopes(tool).every((scope) => holds(caller, scope))
           )
         : TOOLS.filter((tool) => !TASK_ONLY_TOOLS.includes(tool.name));

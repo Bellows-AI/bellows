@@ -67,7 +67,7 @@ test('an administrator turns delegation off and on', async ({ page }) => {
 test('a member reads the value without the control', async ({ page }) => {
     await serve(page, MEMBER_ROLE, { enabled: false });
     await page.goto('/settings/organization/variables');
-    await expect(sectionOf(page).getByText('Repository-free tasks may not start or steer other tasks.')).toBeVisible();
+    await expect(sectionOf(page).getByText('Tasks may not start or steer other tasks.')).toBeVisible();
     await expect(sectionOf(page).getByRole('switch')).toHaveCount(0);
 });
 
@@ -76,5 +76,5 @@ test('a failed read is an error, never on or off', async ({ page }) => {
     await page.goto('/settings/organization/variables');
     await expect(sectionOf(page).getByRole('alert')).toContainText('database down');
     await expect(sectionOf(page).getByRole('switch')).toHaveCount(0);
-    await expect(sectionOf(page).getByText(/Repository-free tasks may/)).toHaveCount(0);
+    await expect(sectionOf(page).getByText(/Tasks may/)).toHaveCount(0);
 });

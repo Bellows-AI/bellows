@@ -427,7 +427,7 @@ describe('a task that has a repository, and a subtask (204)', () => {
         expect(sealed).toMatchObject({ message: 'A subtask may not call the board' });
     });
 
-    it('admits a task that has a repository as one that starts subtasks only, a subtask, an agent and a review stay refused', () => {
+    it('admits a task that has a repository as one that starts tasks and subtasks, a subtask, an agent and a review stay refused', () => {
         expect(boardAccessOf(task as GatewayAttempt)).toEqual({ ok: true, readOnly: false, role: 'task' });
         expect(boardAccessOf(attempt({ subtask: true }) as GatewayAttempt)).toMatchObject({ ok: false });
         expect(boardAccessOf(attempt({ agent: true, rootRepo: 'acme/web' }) as GatewayAttempt)).toMatchObject({
@@ -438,7 +438,7 @@ describe('a task that has a repository, and a subtask (204)', () => {
         });
     });
 
-    it('a coordinator and a repository task are offered both, a replay only the list', async () => {
+    it('a coordinator and a repository task are offered the question tools, a replay only the list', async () => {
         const member = memoryAuthStore().seedMember(ORG, 'octocat', 'member');
         const asTask = (kind: 'coordinator' | 'task', scopes: ('factory:read' | 'factory:write')[]) => ({
             ...member,
@@ -474,7 +474,7 @@ describe('a task that has a repository, and a subtask (204)', () => {
         }
     });
 
-    it('offers a task start_subtask and not create_task, a coordinator both, and a person no start_subtask', () => {
+    it('offers a task with a repository the same tools as a coordinator, and a person neither start_subtask nor await_children', () => {
         const member = memoryAuthStore().seedMember(ORG, 'octocat', 'member');
         const asTask = (kind: 'coordinator' | 'task') => ({
             ...member,
@@ -482,17 +482,19 @@ describe('a task that has a repository, and a subtask (204)', () => {
             task: { jobId: JOB, rootJobId: JOB, claimSeq: 1, kind, delegation: true },
         });
         const names = (caller: Parameters<typeof toolsForCaller>[0]) => toolsForCaller(caller).map((tool) => tool.name);
-        expect(names(asTask('task'))).toContain('start_subtask');
-        expect(names(asTask('task'))).not.toContain('create_task');
+        expect(names(asTask('task'))).toEqual(expect.arrayContaining(['create_task', 'start_subtask']));
+        expect(names(asTask('task'))).toEqual(names(asTask('coordinator')));
         expect(names(asTask('coordinator'))).toEqual(expect.arrayContaining(['create_task', 'start_subtask']));
         expect(names(member)).not.toContain('start_subtask');
-        // A request is awaited by the coordinator that asked for it: a person has no run, a task only subtasks.
+        // A request is awaited by the task that asked for it: a person has no run.
         expect(names(asTask('coordinator'))).toContain('await_children');
-        expect(names(asTask('task'))).not.toContain('await_children');
+        expect(names(asTask('task'))).toContain('await_children');
         expect(names(member)).not.toContain('await_children');
-        // The whole list a repository task may use, written down once: a change to it is a decision.
+        // The whole list a task may use, written down once: a change to it is a decision.
         expect(names(asTask('task')).sort()).toEqual([
             'answer_question',
+            'await_children',
+            'create_task',
             'follow_up_task',
             'get_task',
             'get_task_result',

@@ -309,7 +309,7 @@ function optionalInt(raw: string | undefined, label: string): number | undefined
 
 // config.ts never value-imports db/ (server/test/import-boundaries.test.ts); config.orchestration.test.ts pins these to
 // ORCHESTRATION_DEFAULTS.
-const DEFAULT_ORCHESTRATION_MAX_DEPTH = 1;
+const DEFAULT_ORCHESTRATION_MAX_DEPTH = 2;
 const DEFAULT_ORCHESTRATION_MAX_CHILDREN = 10;
 const DEFAULT_ORCHESTRATION_MAX_DESCENDANTS = 100;
 

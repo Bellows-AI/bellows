@@ -36,7 +36,7 @@ one created by hand. Checkout, gates and publish are driver machinery, never nod
 - **No `workflow` means objective mode on every row** — no snapshot, node, wait or transition. In either mode a red gate is repaired inside the run ([jobs.md](jobs.md)), and a run whose gate stays red follows `failed`.
   `server/test-db/job-store.objective.test.ts`.
 - **An unmatched completion or an exhausted bound rests the thread**, never fails or falls through;
-  loop bounds count rows for the target node, so every edge into it needs the same `max`.
+  loop bounds count rows for the target node, so every edge into it needs the same `max`. A pending wait for tasks (`await_children`) holds it too: no next step is inserted, and a parked review round is not woken (sweep or manual check) until the wait ends and its continuation has finished; folded events are kept.
   `server/test/workflow-engine.next-transition.test.ts`.
 - **The publish decision rides the claim and is enforced only in `driver/src/loop/loop-verdict.ts`** —
   `driver/test/docker/`, `k8s/`.

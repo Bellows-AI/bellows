@@ -158,7 +158,7 @@ describe('task delegation on the Organization page', () => {
     it('shows a member the value without the control', async () => {
         stubDelegationBoard({ enabled: false }, MEMBER_ROLE);
         open();
-        expect(await screen.findByText('Repository-free tasks may not start or steer other tasks.')).toBeTruthy();
+        expect(await screen.findByText('Tasks may not start or steer other tasks.')).toBeTruthy();
         expect(screen.queryByRole('switch', { name: /may start and steer other tasks/ })).toBeNull();
     });
 
@@ -168,7 +168,7 @@ describe('task delegation on the Organization page', () => {
         const alert = await screen.findByText(/database down/);
         expect(alert.getAttribute('role')).toBe('alert');
         expect(screen.queryByRole('switch', { name: /may start and steer other tasks/ })).toBeNull();
-        expect(screen.queryByText(/Repository-free tasks may/)).toBeNull();
+        expect(screen.queryByText(/Tasks may/)).toBeNull();
     });
 
     it('reads the setting again when a change is saved but its answer is lost, and shows the stored value', async () => {
@@ -191,7 +191,7 @@ describe('task delegation on the Organization page', () => {
         // The re-read after the lost answer fails: no switch, no value, a way to try again.
         await waitFor(() => expect(screen.queryByRole('switch')).toBeNull());
         const retry = await screen.findByRole('button', { name: 'Try again' });
-        expect(screen.queryByText(/Repository-free tasks may/)).toBeNull();
+        expect(screen.queryByText(/Tasks may/)).toBeNull();
         state.readFails = false;
         fireEvent.click(retry);
         const back = await screen.findByRole('switch', { name: /may start and steer other tasks/ });

@@ -3,7 +3,7 @@ import type { GatewayAttempt } from './attempt-of-gateway-token.js';
 
 /**
  * What a thread is for, fixed by its root: `coordinator` has no repository and orchestrates other tasks, `task` has one
- * and may start subtasks only, `subtask` reads another thread's volume and starts nothing.
+ * and starts tasks and subtasks in that repository only, `subtask` reads another thread's volume and starts nothing.
  */
 export type ThreadRole = 'coordinator' | 'task' | 'subtask' | 'agent';
 
@@ -20,11 +20,11 @@ const REFUSED: Record<'review' | 'readOnly' | 'agent' | 'subtask', string> = {
 };
 
 /**
- * Said when an administrator turned delegation off and a repository-free task asks to start or steer another task: the
+ * Said when an administrator turned delegation off and a task asks to start or steer another task: the
  * refusal names the setting a person can change.
  */
 export const DELEGATION_OFF =
-    'Task delegation is turned off for this organization. An administrator can allow it under Settings → Organization';
+    'Task delegation is turned off for this organization. An administrator can allow it under Settings → Organization. Until then you can still start read-only subtasks (start_subtask) and read or stop the tasks you started; do the rest yourself.';
 
 /** A refusal's `code`; the delegation setting is judged at the calls it covers, not here (`DELEGATION_OFF`). */
 export type BoardAccess =

@@ -4,7 +4,9 @@ import { callerOf } from '../../auth/plugin.js';
 import type { TaskPrincipal } from '../../auth/task-principal.js';
 import type { JobActionStore } from '../../db/jobs/job-store-action-types.js';
 import type { SubtaskStore } from '../../db/jobs/job-store-subtasks.js';
+import { CallerClaimError } from '../../db/jobs/caller-claim.js';
 import { guard } from '../../error-handler.js';
+import { sameRepo } from '../../identifiers.js';
 import type { OrgRegistry } from '../../orgs.js';
 import { bad, body } from '../helpers.js';
 import {
@@ -24,10 +26,12 @@ import { callerClaimOf } from './job-handlers-follow-up.js';
 
 /** Said when a person, or a run with no claim, asks for a subtask: it reads the volume of the run that asks. */
 export const SUBTASK_CALLER_MESSAGE = 'Only a running task starts a subtask';
-/** A task that has a repository starts subtasks on that repository alone (R28). */
-export const SUBTASK_REPO_MESSAGE = 'A task starts subtasks only on its own repository';
-/** A repository task never creates a task (R26): the route refuses it whatever tools it was offered. */
-export const TASK_CREATE_MESSAGE = 'A task with a repository starts subtasks, not tasks';
+/**
+ * Said when a task with a repository asks for a task or a subtask in another repository, or for a task in none (R26,
+ * R28): what is allowed, and what to do instead.
+ */
+export const ownRepositoryMessage = (own: string): string =>
+    `A task with a repository starts tasks and subtasks only in its own repository: pass repo "${own}". Work in another repository, or without one, belongs to a task without a repository: say so in your answer to the person.`;
 
 /** The body's fields, each well-formed, or null once a refusal is on `reply`. */
 function subtaskFields(reply: FastifyReply, fields: Record<string, unknown>) {
@@ -56,7 +60,33 @@ function subtaskFields(reply: FastifyReply, fields: Record<string, unknown>) {
 type Fields = NonNullable<ReturnType<typeof subtaskFields>>;
 
 /**
- * What the subtask runs as: the caller's defaults (a failed read is the retryable 503, never "no defaults"), the
+ * The caller run's defaults, read once. A missing row, or a task whose root names no repository, is a retryable 503, never
+ * "no defaults" or "no repository"; a read that throws answers as every failed store call does (503 for an outage, 500
+ * for an error not recognised as one), never a refusal. Null once a refusal is on `reply`.
+ */
+export async function callerDefaultsOf(
+    request: FastifyRequest,
+    reply: FastifyReply,
+    store: Pick<SubtaskStore, 'subtaskDefaultsOf'>,
+    task: TaskPrincipal
+) {
+    const defaults = await guard(
+        reply,
+        (e) => request.log.error({ err: e }, 'subtask defaults read failed'),
+        async () => {
+            const found = await store.subtaskDefaultsOf(task.jobId);
+            if (found === null) throw new CallerClaimError(true, new Error('the calling run was not found'));
+            if (task.kind === 'task' && found.repo === null) {
+                throw new CallerClaimError(true, new Error('the calling task has no repository'));
+            }
+            return found;
+        }
+    );
+    return defaults.ok ? defaults.value : null;
+}
+
+/**
+ * What the subtask runs as: the caller's defaults (an unconfirmed read is never "no defaults"), the
  * repository it may name (R28), and an executor and model the user may use. Null once a refusal is on `reply`.
  */
 async function resolveSubtask(
@@ -66,22 +96,13 @@ async function resolveSubtask(
     caller: { store: Pick<SubtaskStore, 'subtaskDefaultsOf'>; task: TaskPrincipal; userId: string; fields: Fields }
 ) {
     const { store, task, userId, fields } = caller;
-    const defaults = await guard(
-        reply,
-        (e) => request.log.error({ err: e }, 'subtask defaults read failed'),
-        async () => {
-            const found = await store.subtaskDefaultsOf(task.jobId);
-            if (found === null) throw new Error('the calling run was not found');
-            return found;
-        }
-    );
-    if (!defaults.ok) return null;
-    const own = defaults.value;
-    if (task.kind === 'task' && fields.repo !== null && fields.repo !== own.repo) {
-        void bad(reply, ERROR_CODES.FORBIDDEN, SUBTASK_REPO_MESSAGE, HTTP_FORBIDDEN);
+    const own = await callerDefaultsOf(request, reply, store, task);
+    if (own === null) return null;
+    if (task.kind === 'task' && fields.repo !== null && !sameRepo(fields.repo, own.repo!)) {
+        void bad(reply, ERROR_CODES.FORBIDDEN, ownRepositoryMessage(own.repo!), HTTP_FORBIDDEN);
         return null;
     }
-    // A task's subtask runs on its own repository; a coordinator's on none, or the one it names.
+    // A task's subtask runs on its own repository, spelled as the root spells it; a coordinator's on none, or the one it names.
     const repo = task.kind === 'task' ? own.repo : fields.repo;
     const named = fields.executor !== null || own.executorScope === null;
     const selection = await launchableSelection(orgs, request, reply, {
