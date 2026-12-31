@@ -124,6 +124,24 @@
 │       └── /enabled (PUT)
 │           • (onRequest) ["anonymous()"]
 │           • (onSend) ["anonymous()"]
+├── /api/org/subagents (GET, POST)
+│   • (onRequest) ["anonymous()"]
+│   • (onSend) ["anonymous()"]
+│   /api/org/subagents (HEAD)
+│   • (onRequest) ["anonymous()"]
+│   • (onSend) ["anonymous()","headRouteOnSendHandler()"]
+│   └── /:id (PUT, DELETE)
+│       • (onRequest) ["anonymous()"]
+│       • (onSend) ["anonymous()"]
+│       ├── /versions (GET)
+│       │   • (onRequest) ["anonymous()"]
+│       │   • (onSend) ["anonymous()"]
+│       │   /versions (HEAD)
+│       │   • (onRequest) ["anonymous()"]
+│       │   • (onSend) ["anonymous()","headRouteOnSendHandler()"]
+│       └── /enabled (PUT)
+│           • (onRequest) ["anonymous()"]
+│           • (onSend) ["anonymous()"]
 ├── /api/org/executors (GET, POST)
 │   • (onRequest) ["anonymous()"]
 │   • (onSend) ["anonymous()"]
