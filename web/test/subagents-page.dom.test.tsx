@@ -234,7 +234,7 @@ describe('the Subagents page', () => {
         await userEvent.click(screen.getByRole('button', { name: 'Save' }));
         const flip = (await screen.findByRole('switch', { name: 'Enable reviewer' })) as HTMLInputElement;
         await waitFor(() => expect(flip.disabled).toBe(false));
-        options.reading = undefined;
+        delete options.reading;
         await userEvent.click(flip);
         await waitFor(() => expect(flip.checked).toBe(false));
         await waitFor(() => expect(flip.disabled).toBe(false));
