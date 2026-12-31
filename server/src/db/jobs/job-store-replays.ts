@@ -12,6 +12,7 @@ import {
     USER_SCOPE,
     WORKFLOW_MODE,
     type ExecutorScope,
+    type JobSubagent,
     type ReplayOverrides,
 } from '@factory-ai/core/contract';
 import type { TransactionSql } from 'postgres';
@@ -83,6 +84,7 @@ interface SourceRow {
     start_revision: string | null;
     gate_fix_rounds: number;
     source_root_job_id: string | null;
+    subagent: JobSubagent | null;
 }
 
 const REVISION = /^[0-9a-f]{40,64}$/;
@@ -127,7 +129,7 @@ async function readSource(
     const [row] = await tx<SourceRow[]>`
         select id, root_job_id, review_of, is_replay, repo, command, executor, executor_scope, agent_model, skills,
                base_branch, mode, workflow_id, workflow_name, workflow_node, workflow_snapshot, workflow_params,
-               start_revision, gate_fix_rounds, source_root_job_id
+               start_revision, gate_fix_rounds, source_root_job_id, subagent
         from job where org_id = ${orgId} and id = ${id} for share
     `;
     if (!row) return 'missing';
@@ -151,6 +153,8 @@ function targetOf(source: SourceRow, request: ReplayRequest): CreateTarget {
         agentModel: overrides.model ?? source.agent_model,
         skills: overrides.skills ?? source.skills,
         baseBranch: source.base_branch,
+        // A copied command holds the subagent's instructions, so the replay says whose they are; another prompt does not.
+        subagent: overrides.prompt === undefined ? (source.subagent ?? undefined) : undefined,
         workflow:
             source.mode === WORKFLOW_MODE
                 ? {
