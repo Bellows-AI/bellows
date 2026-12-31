@@ -743,7 +743,7 @@ describe('the subtask lane phases', () => {
         const refusalRun = (reply: (tool: string) => Reply) =>
             probe(
                 ['coordinator', '-', '-', 'look', `refusals=${OTHER_ID},acme/api`],
-                (tool, args) => (tool === 'start_subtask' ? { structuredContent: { id: ID } } : reply(tool)),
+                (tool) => (tool === 'start_subtask' ? { structuredContent: { id: ID } } : reply(tool)),
                 (dir) => writeFileSync(join(dir, '.lane-st-go-coord'), '')
             );
 
