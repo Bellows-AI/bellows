@@ -62,6 +62,14 @@ st_executor() { # st_executor <name> <port> -> the organization executor that ru
     connection="$(lane_connection_id "http://$LANE_HOST:$2" org 2>&1)"
     st_post_id /api/org/executors "{\"name\":\"$1\",\"type\":\"claude-code\",\"config\":{\"model\":\"claude-lane-st\"},\"providerConnectionId\":\"$connection\"}" id
 }
+st_await_stop() { # st_await_stop <job id> <seconds> -> success once the driver has taken the stop of that run
+    local until=$(($(date +%s) + $2))
+    while [ "$(date +%s)" -lt "$until" ]; do
+        grep -F "job $1: stop requested" "$work/driver.log" >/dev/null 2>&1 && return 0
+        sleep 1
+    done
+    return 1
+}
 st_drop_executors() { # st_drop_executors -> deletes this phase's executors and their connections: an organization holds 10 and 20 at most, and a later phase stores its own
     local path answer
     answer="$(api GET /api/org/executors)"
@@ -531,6 +539,13 @@ else
             lane_use "$st_job4"
             lane_touch /task/.lane-st-go-coord
             expect_contains 'subtasks: the asking run ends' "$(await_settled "$st_job4" 240)" succeeded
+            # A stop lets the agent finish its step (300 s of grace), and this step holds: so the stop has to reach the driver
+            # first, and then the step is released, which must end the run as stopped and not as succeeded.
+            st_await_stop "$st_sub4" 60 && ok 'subtasks: the stop reaches the subtask when the run that asked ends' ||
+                bad 'subtasks: the stop reaches the subtask when the run that asked ends' "$(body "$(api GET "/api/jobs/$st_sub4")" | cut -c1-300)"
+            sleep 3 # the driver hands the stop to the container after it logs it
+            lane_use "$st_sub4"
+            lane_touch /task/.lane-st-go
             expect_contains 'subtasks: the subtask is stopped with the run that asked' "$(await_settled "$st_sub4" 120)" stopped
             st_no_wake 'subtasks: the parent gets no run of its own within three passes of the wake loop' "$st_job4"
         fi

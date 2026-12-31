@@ -801,6 +801,7 @@
     ],
     "server/test/test-jobs.phases.test.ts": [
         ".github/workflows/lanes-nightly.yml",
+        "driver/src/loop/loop-attempt.ts",
         "scripts/*",
         "scripts/lanes/",
         "scripts/lanes/jobs/",

@@ -376,6 +376,15 @@ describe('the subtask lane phases', () => {
         expect(lane.match(/^ *st_drop_executors$/gm)).toHaveLength(6);
     });
 
+    it('releases the subtask’s step only once its stop reached the driver, whose words it reads', () => {
+        const lane = read('scripts/lanes/jobs/subtasks.sh');
+        expect(lane).toMatch(
+            /st_await_stop "\$st_sub4" 60[\s\S]*?lane_use "\$st_sub4"\n +lane_touch \/task\/\.lane-st-go\n.*await_settled "\$st_sub4" 120/
+        );
+        expect(lane).toContain('grep -F "job $1: stop requested"');
+        expect(read('driver/src/loop/loop-attempt.ts')).toContain('job ${job.id}: stop requested');
+    });
+
     it('a look at a task volume cannot change it: docker copies the working directory’s mode over an empty volume', () => {
         expect(read('scripts/test-jobs.sh')).toContain('docker run --rm -v "$LANE_VOL:$LANE_MNT:nocopy"');
     });
