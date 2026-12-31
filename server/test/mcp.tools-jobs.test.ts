@@ -116,6 +116,8 @@ const question = (id: string, over: Record<string, unknown> = {}) => ({
     answerable: true,
     answers: null,
     answeredBy: null,
+    answeredByTask: null,
+    workAskedBy: 'person',
     askedAt: '2026-01-01T00:01:00.000Z',
     answeredAt: null,
     ...over,
@@ -503,6 +505,8 @@ describe('investigate_job and list_questions', () => {
         expect(data.questions[1]).toMatchObject({
             status: 'pending',
             answerable: true,
+            answeredByTask: null,
+            workAskedBy: 'person',
             prompts: [
                 {
                     question: 'Which db?',

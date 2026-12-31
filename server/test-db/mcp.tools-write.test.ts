@@ -1187,6 +1187,87 @@ describe.skipIf(!enabled)('what a task that starts tasks may steer — database'
         });
     });
 
+    describe('questions of the tasks below (962)', () => {
+        const DRIVER = { readOnlyRuns: true, subtasks: true } as const;
+        const PROMPT = 'Which database?';
+        const ids = { jobId: '', questionId: 'toolu_q', answers: ['pg'] };
+
+        async function asks(id: string, text = PROMPT): Promise<string> {
+            const [row] = await sql<{ lease_token: string }[]>`
+                select lease_token from job where org_id = ${ORG} and id = ${id}
+            `;
+            await jobs.askQuestion(id, row!.lease_token, {
+                questionId: 'toolu_q',
+                questions: [{ question: text, header: 'Pick', multiSelect: false, options: [{ label: 'pg' }] }],
+            });
+            return row!.lease_token;
+        }
+        const answeredCount = async () =>
+            Number(
+                (
+                    await sql<{ n: string }[]>`
+                        select count(*) as n from job_question where org_id = ${ORG} and state = 'answered'
+                    `
+                )[0]!.n
+            );
+        const answerOf = (url: URL, jobId: string) => call(url, TOKEN, 'answer_question', { ...ids, jobId });
+
+        it('its own question, a sibling’s and the parent’s are refused and nothing of them is told', async () => {
+            const { url, user, id, parent } = await coordinator();
+            const sibling = await task('running', user, parent);
+            const questions: [string, string][] = [
+                [id, 'own question?'],
+                [sibling, 'sibling question?'],
+                [parent, 'parent question?'],
+            ];
+            for (const [target, text] of questions) await asks(target, text);
+
+            for (const [target, text] of questions) {
+                const refused = await answerOf(url, target);
+                expect(refused.data, text).toMatchObject({ outcome: 'refused', code: 'FORBIDDEN', status: 403 });
+                expect(JSON.stringify(refused.data)).not.toContain(text);
+            }
+            expect(await answeredCount()).toBe(0);
+        });
+
+        it('delegation off refuses a task’s question and allows a subtask’s', async () => {
+            const { url, user, id } = await coordinator(undefined, false);
+            const child = await task('running', user, id);
+            await asks(child);
+            expect((await answerOf(url, child)).data).toMatchObject({
+                outcome: 'refused',
+                code: 'DELEGATION_DISABLED',
+                status: 403,
+            });
+            expect(await answeredCount()).toBe(0);
+
+            const started = await call(url, TOKEN, 'start_subtask', { command: 'look' });
+            expect(started.isError, JSON.stringify(started.data)).toBeFalsy();
+            const claim = await jobs.claim(`w-${randomUUID()}`, LEASE_SECONDS, DRIVER);
+            expect(claim?.id).toBe(started.data.id);
+            await asks(started.data.id);
+            const answered = await answerOf(url, started.data.id);
+            expect(answered.isError, JSON.stringify(answered.data)).toBeFalsy();
+            expect(answered.data).toMatchObject({ status: 'answered' });
+            expect(await answeredCount()).toBe(1);
+        });
+
+        it('a failed read is 503', async () => {
+            const failing: JobStore = {
+                ...jobs,
+                relationToTask: () => Promise.reject(Object.assign(new Error('gone'), { code: 'ECONNRESET' })),
+            };
+            const { url, user, id } = await coordinator(failing);
+            const child = await task('running', user, id);
+            await asks(child);
+            expect((await answerOf(url, child)).data).toMatchObject({
+                outcome: 'inconclusive',
+                reason: expect.stringMatching(/503/),
+            });
+            expect(await answeredCount()).toBe(0);
+        });
+    });
+
     it('leaves a person’s follow-up, retry and stop as they were', async () => {
         const { url, user } = await coordinator();
         const targets = { follow_up_task: 'succeeded', retry_task: 'failed', stop_task: 'queued' } as const;
@@ -1892,6 +1973,78 @@ describe.skipIf(!enabled)('a task that has a repository starts subtasks (204)', 
             await expect(call(url, TOKEN, 'create_task', { command: 'x' })).rejects.toThrow(/create_task/);
         }
     );
+
+    /** The repository task's subtask, claimed and holding one question. */
+    async function askingSubtask(url: URL) {
+        const started = await call(url, TOKEN, 'start_subtask', { command: 'review my change' });
+        expect(started.isError, JSON.stringify(started.data)).toBeFalsy();
+        const subtask = started.data.id as string;
+        const claim = await jobs.claim(`w-${randomUUID()}`, LEASE_SECONDS, DRIVER);
+        expect(claim?.id).toBe(subtask);
+        await jobs.askQuestion(subtask, claim!.leaseToken, {
+            questionId: 'toolu_s1',
+            questions: [{ question: 'Which db?', header: 'Pick', multiSelect: false, options: [{ label: 'pg' }] }],
+        });
+        return { subtask, claim: claim! };
+    }
+
+    it('a repository task’s subtask asks: wait_task answers needs_attention, the task lists the question, answers it, and the subtask goes on', async () => {
+        const { url, id } = await repositoryTask();
+        const { subtask, claim } = await askingSubtask(url);
+
+        const waited = await call(url, TOKEN, 'wait_task', { taskIds: [subtask], budgetSeconds: 5 });
+        expect(waited.data).toMatchObject({ result: 'needs_attention', tasks: [{ result: 'needs_attention' }] });
+        const listed = await call(url, TOKEN, 'list_questions', { jobId: subtask });
+        expect(listed.data.questions).toEqual([
+            expect.objectContaining({ id: 'toolu_s1', jobId: subtask, status: 'pending', answerable: true }),
+        ]);
+        const answered = await call(url, TOKEN, 'answer_question', {
+            jobId: subtask,
+            questionId: 'toolu_s1',
+            answers: ['pg'],
+        });
+        expect(answered.isError, JSON.stringify(answered.data)).toBeFalsy();
+        expect(answered.data).toMatchObject({ id: 'toolu_s1', status: 'answered' });
+
+        // The subtask's heartbeat carries the answer, and the board names the task and no person.
+        expect((await jobs.heartbeat(subtask, claim.leaseToken, LEASE_SECONDS)).answeredQuestions).toEqual([
+            { questionId: 'toolu_s1', answers: { 'Which db?': 'pg' } },
+        ]);
+        const [row] = await sql<{ answered_by: string | null; answered_by_job_id: string | null }[]>`
+            select answered_by, answered_by_job_id from job_question where job_id = ${subtask}
+        `;
+        expect(row).toEqual({ answered_by: null, answered_by_job_id: id });
+        const again = await call(url, TOKEN, 'list_questions', { jobId: subtask });
+        expect(again.data.questions[0]).toMatchObject({ status: 'answered', answeredBy: null, answeredByTask: id });
+        // A second answer is told which came first.
+        const second = await call(url, TOKEN, 'answer_question', {
+            jobId: subtask,
+            questionId: 'toolu_s1',
+            answers: ['pg'],
+        });
+        expect(second.data).toMatchObject({ outcome: 'refused', code: 'QUESTION_ANSWERED', status: 409 });
+
+        await jobs.complete(subtask, claim.leaseToken, { status: 'succeeded', exitCode: 0, output: 'done' });
+        const result = await call(url, TOKEN, 'wait_task', { taskIds: [subtask], budgetSeconds: 5 });
+        expect(result.data).toMatchObject({ result: 'done' });
+    });
+
+    it('a question says whether a task or a person asked for the work', async () => {
+        const { url } = await repositoryTask();
+        const { subtask } = await askingSubtask(url);
+        const byTask = await call(url, TOKEN, 'list_questions', { jobId: subtask });
+        expect(byTask.data.questions[0]).toMatchObject({ workAskedBy: 'task' });
+
+        const person = await boot();
+        const mine = await created(person.url, 'alice');
+        const run = await claimed(mine);
+        await jobs.askQuestion(mine, run.leaseToken, {
+            questionId: 'toolu_p1',
+            questions: [{ question: 'Which db?', header: 'Pick', multiSelect: false, options: [{ label: 'pg' }] }],
+        });
+        const byPerson = await call(person.url, 'alice', 'list_questions', { jobId: mine });
+        expect(byPerson.data.questions[0]).toMatchObject({ workAskedBy: 'person' });
+    });
 
     it('stores a no_room verdict as config, and get_task_result shows its text', async () => {
         const { url, id } = await repositoryTask();

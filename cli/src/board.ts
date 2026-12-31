@@ -202,6 +202,7 @@ export interface QuestionRecord {
     answeredBy: { login: string } | null;
     /** The task whose run answered, when no person did. */
     answeredByTask?: { taskId: string } | null;
+    workAskedBy?: 'task' | 'person';
     askedAt: string;
     answeredAt: string | null;
 }

@@ -65,23 +65,34 @@ interface QuestionRow {
     answerer_name: string | null;
     answerer_avatar_url: string | null;
     answered_by_job_id: string | null;
+    work_asked_by: 'task' | 'person' | null;
 }
 
 // `answerable` is the answer UPDATE's own condition, written once more as a read: the pending row
 // whose attempt still holds the job's running lease with no stop requested. A pending row that
 // fails it reads `closed` — computed here, never written.
+//
+// `work_asked_by` is who asked for the work the asking run belongs to: the first run of its request (198) names the
+// thread of the task that asked, or none (a person, or the board). A first run that is not found is null, which
+// fails the read in `toQuestion`: it is never "a person".
 const questionSelect = (sql: Sql | TransactionSql) => sql`
     select q.job_id, q.question_id, q.attempt, q.questions, q.state, q.answers, q.asked_at, q.answered_at,
            (q.state = 'pending' and j.status = 'running' and j.lease_token = q.lease_token
                and j.cancel_requested_at is null) as answerable,
            au.id as answerer_id, au.github_login as answerer_login, au.display_name as answerer_name,
-           au.avatar_url as answerer_avatar_url, q.answered_by_job_id
+           au.avatar_url as answerer_avatar_url, q.answered_by_job_id,
+           case when f.id is null then null
+                when f.request_parent_root_job_id is not null then 'task' else 'person' end as work_asked_by
     from job_question q
     join job j on j.org_id = q.org_id and j.id = q.job_id
+    left join job f on f.org_id = j.org_id and f.id = coalesce(j.request_job_id, j.id)
     left join app_user au on au.id = q.answered_by
 `;
 
 function toQuestion(row: QuestionRow): JobQuestion {
+    if (row.work_asked_by !== 'task' && row.work_asked_by !== 'person') {
+        throw new Error('the request of the run that asked a question could not be read');
+    }
     const answerer: UserRef | null = userRef(
         row.answerer_id,
         row.answerer_login,
@@ -97,6 +108,7 @@ function toQuestion(row: QuestionRow): JobQuestion {
         answers: row.answers,
         answeredBy: answerer,
         answeredByTask: row.answered_by_job_id === null ? null : { taskId: row.answered_by_job_id },
+        workAskedBy: row.work_asked_by,
         askedAt: row.asked_at.toISOString(),
         answeredAt: row.answered_at ? row.answered_at.toISOString() : null,
     };
@@ -297,6 +309,8 @@ export interface JobQuestion {
     answeredBy: UserRef | null;
     /** The task whose run answered, when no person did (`answered_by_job_id`, 211). */
     answeredByTask: { taskId: string } | null;
+    /** Who asked for the work of the asking run: another `task`, or a `person` (or the board). */
+    workAskedBy: 'task' | 'person';
     askedAt: string;
     answeredAt: string | null;
 }

@@ -144,7 +144,7 @@ describe('the task principal on the MCP endpoint', () => {
             new StreamableHTTPClientTransport(board.url, { requestInit: { headers: bearer('gwt_TASK') } })
         );
         const expected = TOOLS.filter((tool) => ORCHESTRATION_TOOL_NAMES.includes(tool.name)).map((tool) => tool.name);
-        expect(expected).toHaveLength(16);
+        expect(expected).toHaveLength(18);
         expect((await client.listTools()).tools.map((tool) => tool.name)).toEqual(expected);
         await client.close();
     });
@@ -221,6 +221,7 @@ const lookup: AttemptOfGatewayToken = async (token) => {
 const READS = [
     'get_task',
     'get_task_result',
+    'list_questions',
     'list_repos',
     'list_tasks',
     'preflight_task',
@@ -229,6 +230,7 @@ const READS = [
     'wait_task',
 ];
 const WRITES = [
+    'answer_question',
     'await_children',
     'create_task',
     'follow_up_task',
@@ -434,6 +436,24 @@ describe('a task that has a repository, and a subtask (204)', () => {
         });
     });
 
+    it('a coordinator and a repository task are offered both, a replay only the list', async () => {
+        const member = memoryAuthStore().seedMember(ORG, 'octocat', 'member');
+        const asTask = (kind: 'coordinator' | 'task', scopes: ('factory:read' | 'factory:write')[]) => ({
+            ...member,
+            scopes,
+            task: { jobId: JOB, rootJobId: JOB, claimSeq: 1, kind, delegation: true },
+        });
+        const names = (caller: Parameters<typeof toolsForCaller>[0]) => toolsForCaller(caller).map((tool) => tool.name);
+        const both = ['list_questions', 'answer_question'];
+        for (const kind of ['coordinator', 'task'] as const) {
+            expect(names(asTask(kind, ['factory:read', 'factory:write']))).toEqual(expect.arrayContaining(both));
+        }
+        // A replay holds the read scope alone: it may see a question and answers none.
+        const replay = names(asTask('coordinator', ['factory:read']));
+        expect(replay).toContain('list_questions');
+        expect(replay).not.toContain('answer_question');
+    });
+
     it('offers a task start_subtask and not create_task, a coordinator both, and a person no start_subtask', () => {
         const member = memoryAuthStore().seedMember(ORG, 'octocat', 'member');
         const asTask = (kind: 'coordinator' | 'task') => ({
@@ -452,9 +472,11 @@ describe('a task that has a repository, and a subtask (204)', () => {
         expect(names(member)).not.toContain('await_children');
         // The whole list a repository task may use, written down once: a change to it is a decision.
         expect(names(asTask('task')).sort()).toEqual([
+            'answer_question',
             'follow_up_task',
             'get_task',
             'get_task_result',
+            'list_questions',
             'list_repos',
             'list_tasks',
             'preflight_task',

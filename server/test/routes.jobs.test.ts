@@ -188,6 +188,7 @@ const QUESTION: JobQuestion = {
     answers: null,
     answeredBy: null,
     answeredByTask: null,
+    workAskedBy: 'person',
     askedAt: '2026-08-21T12:00:00.000Z',
     answeredAt: null,
 };

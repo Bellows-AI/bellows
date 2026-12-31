@@ -75,6 +75,7 @@ export interface ThreadQuestion {
     answers: Record<string, string> | null;
     answeredBy: ThreadUser | null;
     answeredByTask?: { taskId: string } | null;
+    workAskedBy?: 'task' | 'person';
     askedAt: string;
     answeredAt: string | null;
 }
