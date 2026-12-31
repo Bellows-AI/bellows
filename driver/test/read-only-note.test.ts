@@ -93,6 +93,9 @@ describe('the note on a refused write', () => {
         expect(note).toContain('not about your whole run');
         expect(note).toContain('If it only printed that text, ignore this note.');
         expect(notes.noteForShell('Permission denied', at)).toBeNull();
+        expect(notes.noteForShell('EROFS', { ...at, cwd: '/factory/checkout/repo' })).toContain(
+            '/source and /factory/checkout/repo are mounted read-only'
+        );
     });
 
     it('is not given for a shell command in a run with no read-only folder, whatever it printed', () => {

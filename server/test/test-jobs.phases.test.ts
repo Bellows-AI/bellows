@@ -385,6 +385,30 @@ describe('the subtask lane phases', () => {
         expect(read('driver/src/loop/loop-attempt.ts')).toContain('job ${job.id}: stop requested');
     });
 
+    it('the kind lane releases the reader and reads its last report in one command, for the pod ends right after it', () => {
+        const lane = read('scripts/lanes/k8s/subtasks.sh');
+        const helper = /^st_release_and_read\(\) \{.*?^\}/ms.exec(lane)?.[0] ?? '';
+        const dir = mkdtempSync(join(tmpdir(), 'lane-st-release-'));
+        const [go, report, calls] = ['go', 'report', 'calls'].map((name) => join(dir, name)) as [
+            string,
+            string,
+            string,
+        ];
+        // kubectl runs the command here; the reader writes its report once it is released.
+        const stubs = [
+            'bounded() { shift; "$@"; }',
+            `kubectl() { echo call >>'${calls}'; while [ "$1" != -- ]; do shift; done; shift; "$@"; }`,
+            `(until [ -e '${go}' ]; do sleep 0.1; done; sleep 0.5; echo '{"read2":"v2"}' >'${report}') &`,
+        ];
+        const run = (script: string) => spawnSync('bash', ['-c', script], { encoding: 'utf8', timeout: 20_000 });
+        const { stdout } = run([...stubs, helper, `st_release_and_read pod '${go}' '${report}' 5`].join('\n'));
+        expect(JSON.parse(stdout)).toEqual({ read2: 'v2' });
+        expect(readFileSync(calls, 'utf8')).toBe('call\n');
+
+        const never = run([...stubs.slice(0, 2), helper, `st_release_and_read pod '${go}' '${dir}/none' 1`].join('\n'));
+        expect([never.stdout, never.status]).toEqual(['', 1]);
+    });
+
     it('a look at a task volume cannot change it: docker copies the working directory’s mode over an empty volume', () => {
         expect(read('scripts/test-jobs.sh')).toContain('docker run --rm -v "$LANE_VOL:$LANE_MNT:nocopy"');
     });

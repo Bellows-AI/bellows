@@ -69,7 +69,7 @@ function noteForShell(output, { cwd = process.cwd(), access = accessCode, mounts
     const folders = [...new Set([SOURCE, cwd].map((dir) => readOnlyRoot(dir, { access, mounts })).filter(Boolean))];
     if (folders.length === 0) return null;
     const folder = folders.join(' and ');
-    return `If this command tried to write in ${folder}: that was refused, because ${folder} is mounted read-only in this run. ${advice(folder, access)} If it only printed that text, ignore this note.`;
+    return `If this command tried to write in ${folder}: that was refused, because ${folder} ${folders.length > 1 ? 'are' : 'is'} mounted read-only in this run. ${advice(folder, access)} If it only printed that text, ignore this note.`;
 }
 
 /** The files a write tool of either CLI names: `file_path`, `filePath`, `notebook_path`, or the headers of a patch. */

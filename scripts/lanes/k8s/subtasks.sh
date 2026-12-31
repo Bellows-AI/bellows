@@ -50,6 +50,11 @@ st_exec() { # st_exec <pod> <command...> -> its output in the pod's supervisor c
     shift
     bounded 20 kubectl exec "$pod" -c supervisor -n "$NAMESPACE" --request-timeout=10s -- "$@" 2>/dev/null
 }
+# One command in the pod: the run ends right after that report, so a second `kubectl exec` may find no pod to read it from.
+st_release_and_read() { # st_release_and_read <pod> <release file> <report> <seconds> -> the report, once it is written; empty when it never was
+    bounded $(($4 + 10)) kubectl exec "$1" -c supervisor -n "$NAMESPACE" --request-timeout="$(($4 + 5))s" -- sh -c \
+        'touch "$1" && until [ -s "$2" ]; do [ "$3" -gt 0 ] || exit 1; set -- "$1" "$2" "$(($3 - 1))"; sleep 0.2; done; cat "$2"' sh "$2" "$3" "$(($4 * 5))" 2>/dev/null
+}
 st_await_file() { # st_await_file <pod> <path> <seconds> -> success once the file is in the pod's volume
     local until=$(($(date +%s) + $3))
     while [ "$(date +%s)" -lt "$until" ]; do
@@ -125,9 +130,9 @@ else
         # The coordinator saves the file again (write, then rename); the subtask's next read shows it.
         st_exec "$st_pod1" sh -c 'echo v2 >/task/note.v2 && mv -f /task/note.v2 /task/note.txt' >/dev/null &&
             ok 'subtasks: the coordinator changes the file (control)' || bad 'subtasks: the coordinator changes the file (control)' 'the write into its volume failed'
-        st_exec "$st_subpod1" touch /task/.lane-st-go >/dev/null
-        st_await_file "$st_subpod1" /task/.lane-st-report2 120 && ok 'subtasks: the subtask reads again' || bad 'subtasks: the subtask reads again' 'no second report'
-        lane_check 'subtasks: it sees the later change' "$(st_json "$(st_exec "$st_subpod1" cat /task/.lane-st-report2)" read2)" v2
+        st_report2="$(st_release_and_read "$st_subpod1" /task/.lane-st-go /task/.lane-st-report2 120)"
+        [ -n "$st_report2" ] && ok 'subtasks: the subtask reads again' || bad 'subtasks: the subtask reads again' 'no second report'
+        lane_check 'subtasks: it sees the later change' "$(st_json "$st_report2" read2)" v2
         lane_check 'subtasks: the subtask settles' "$(await_brief "$st_sub1" 'succeeded|*' 180 | cut -d'|' -f1)" succeeded
         lane_check 'subtasks: the result says the files changed while it ran' \
             "$(lane_psql "select source_changed from job where id = '$st_sub1'")" yes
