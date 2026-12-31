@@ -94,6 +94,7 @@ export function validExecutor(input: {
     row: WorkspaceExecutorFull | OrgExecutorFull | null;
     scope: ProviderConnectionScope;
     connection: ProviderConnectionMeta;
+    description: string;
 }): ValidExecutor {
     const { draft, config, row, scope, connection } = input;
     return {
@@ -101,6 +102,7 @@ export function validExecutor(input: {
         type: draft.agent,
         config: withModel(config, draft.model),
         gateFixRounds: row?.gateFixRounds ?? DEFAULT_GATE_FIX_ROUNDS,
+        description: input.description.trim(),
         runnerClass: scope === 'org' && row && 'runnerClass' in row ? row.runnerClass : null,
         providerConnectionId: connection.id,
     };

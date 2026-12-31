@@ -80,6 +80,8 @@ export interface ExecutorProfile {
      * Resolved at claim like the type, so an edit reaches every later claim.
      */
     readonly runnerClass: string | null;
+    /** What the profile is good for, in its owner's words; empty when nobody said. */
+    readonly description: string;
     /**
      * The provider connection the profile runs its model on (docs/workspace.md): an id, never a credential — the
      * claim resolves the key from the secret store. Null only on a row the provider migration suspended
@@ -187,6 +189,7 @@ export interface UserExecutorStore {
         config: Record<string, unknown>;
         gateFixRounds?: number;
         runnerClass?: string | null;
+        description?: string;
         providerConnectionId: string;
         createdBy: string;
     }): Promise<ExecutorProfile & { config: Record<string, unknown> }>;
@@ -203,6 +206,8 @@ export interface UserExecutorStore {
             config?: Record<string, unknown>;
             gateFixRounds?: number;
             runnerClass?: string | null;
+            /** Omitted keeps the row's description; an empty string clears it. */
+            description?: string;
             /** Omitted keeps the row's connection; a row with none (migration-suspended) must name one. */
             providerConnectionId?: string;
         }
@@ -260,6 +265,7 @@ interface Row {
     created_by: string | null;
     suspended: boolean;
     runner_class: string | null;
+    description: string;
     provider_connection_id: string | null;
     provider_migration_reason: string | null;
     overrides_connection?: boolean;
@@ -276,6 +282,7 @@ const toExecutorProfile = (row: Row): ExecutorProfile => ({
     createdBy: row.created_by,
     suspended: row.suspended,
     runnerClass: row.runner_class,
+    description: row.description,
     providerConnectionId: row.provider_connection_id,
     suspendedReason: row.provider_migration_reason,
     ...(row.overrides_connection === undefined ? {} : { configOverridesConnection: row.overrides_connection }),
@@ -334,7 +341,7 @@ async function setSuspendedRow(
         update executor_profile set suspended = ${suspended}, updated_at = now()
         where org_id = ${orgId} and id = ${id} and user_id is not distinct from ${owner}
             and not provider_migration_pending and (${suspended} or provider_connection_id is not null)
-        returning id, name, type, created_at, updated_at, gate_fix_rounds, created_by, suspended, runner_class, provider_connection_id, provider_migration_reason
+        returning id, name, type, created_at, updated_at, gate_fix_rounds, created_by, suspended, runner_class, description, provider_connection_id, provider_migration_reason
     `;
     if (rows[0]) return toExecutorProfile(rows[0]);
     const [held] = await sql<{ pending: boolean }[]>`
@@ -489,13 +496,14 @@ async function insertOrgRow(
         return tx<ConfiguredRow[]>`
             insert into executor_profile
                 (org_id, user_id, name, type, config, secret_refs, gate_fix_rounds, position, created_by, runner_class,
-                 provider_connection_id)
+                 description, provider_connection_id)
             values (
                 ${deps.orgId}, null, ${input.name}, ${input.type}, ${tx.json(sealed!.config as never)},
                 ${tx.json(sealed!.secretRefs as never)}, ${input.gateFixRounds ?? DEFAULT_GATE_FIX_ROUNDS},
-                ${position}, ${input.createdBy}, ${input.runnerClass ?? null}, ${input.providerConnectionId}
+                ${position}, ${input.createdBy}, ${input.runnerClass ?? null}, ${input.description ?? ''},
+                ${input.providerConnectionId}
             )
-            returning id, name, type, created_at, updated_at, gate_fix_rounds, created_by, suspended, runner_class, provider_connection_id, provider_migration_reason, config
+            returning id, name, type, created_at, updated_at, gate_fix_rounds, created_by, suspended, runner_class, description, provider_connection_id, provider_migration_reason, config
         `;
     });
     const row = rows[0];
@@ -557,11 +565,12 @@ async function updateOrgRow(
                 gate_fix_rounds = coalesce(${patch.gateFixRounds ?? null}, gate_fix_rounds),
                 runner_class = case when ${patch.runnerClass !== undefined} then ${patch.runnerClass ?? null}
                                     else runner_class end,
+                description = coalesce(${patch.description ?? null}, description),
                 provider_connection_id = ${previous.connectionId}, provider_migration_reason = null,
                 provider_migration_pending = false,
                 updated_at = now()
             where org_id = ${orgId} and id = ${id} and user_id is null
-            returning id, name, type, created_at, updated_at, gate_fix_rounds, created_by, suspended, runner_class, provider_connection_id, provider_migration_reason, config
+            returning id, name, type, created_at, updated_at, gate_fix_rounds, created_by, suspended, runner_class, description, provider_connection_id, provider_migration_reason, config
         `;
     });
     return rows[0] ?? null;
@@ -641,7 +650,7 @@ export function createUserExecutorStore({
             // `config` is deliberately not selected: the routes echo these rows on every poll, and
             // pasted config may hold credentials.
             const rows = await sql<Row[]>`
-                select id, name, type, created_at, updated_at, gate_fix_rounds, created_by, suspended, runner_class, provider_connection_id, provider_migration_reason,
+                select id, name, type, created_at, updated_at, gate_fix_rounds, created_by, suspended, runner_class, description, provider_connection_id, provider_migration_reason,
                     (jsonb_array_length(secret_refs) > 0 or config::text ~* '[{]env:|"[a-z_]*base_?url"') as overrides_connection,
                     case when jsonb_typeof(config->'model') = 'string' then nullif(config->>'model', '') end as model
                 from executor_profile
@@ -654,7 +663,7 @@ export function createUserExecutorStore({
         async listWithConfigs(userId) {
             await gate();
             const rows = await sql<(Row & { config: Record<string, unknown> })[]>`
-                select id, name, type, created_at, updated_at, gate_fix_rounds, created_by, suspended, runner_class, provider_connection_id, provider_migration_reason, config,
+                select id, name, type, created_at, updated_at, gate_fix_rounds, created_by, suspended, runner_class, description, provider_connection_id, provider_migration_reason, config,
                     (jsonb_array_length(secret_refs) > 0 or config::text ~* '[{]env:|"[a-z_]*base_?url"') as overrides_connection
                 from executor_profile
                 where org_id = ${orgId} and user_id = ${userId}
@@ -680,7 +689,7 @@ export function createUserExecutorStore({
         async listOrg() {
             await gate();
             const rows = await sql<Row[]>`
-                select id, name, type, created_at, updated_at, gate_fix_rounds, created_by, suspended, runner_class, provider_connection_id, provider_migration_reason,
+                select id, name, type, created_at, updated_at, gate_fix_rounds, created_by, suspended, runner_class, description, provider_connection_id, provider_migration_reason,
                     (jsonb_array_length(secret_refs) > 0 or config::text ~* '[{]env:|"[a-z_]*base_?url"') as overrides_connection,
                     case when jsonb_typeof(config->'model') = 'string' then nullif(config->>'model', '') end as model
                 from executor_profile
@@ -693,7 +702,7 @@ export function createUserExecutorStore({
         async listOrgWithConfigs() {
             await gate();
             const rows = await sql<(Row & { config: Record<string, unknown> })[]>`
-                select id, name, type, created_at, updated_at, gate_fix_rounds, created_by, suspended, runner_class, provider_connection_id, provider_migration_reason, config,
+                select id, name, type, created_at, updated_at, gate_fix_rounds, created_by, suspended, runner_class, description, provider_connection_id, provider_migration_reason, config,
                     (jsonb_array_length(secret_refs) > 0 or config::text ~* '[{]env:|"[a-z_]*base_?url"') as overrides_connection
                 from executor_profile
                 where org_id = ${orgId} and user_id is null
@@ -744,7 +753,7 @@ export function createUserExecutorStore({
                             user_id = ${userId}, position = ${position}, created_by = null, runner_class = null,
                             updated_at = now()
                         where org_id = ${orgId} and id = ${id} and user_id is null
-                        returning id, name, type, created_at, updated_at, gate_fix_rounds, created_by, suspended, runner_class, provider_connection_id, provider_migration_reason
+                        returning id, name, type, created_at, updated_at, gate_fix_rounds, created_by, suspended, runner_class, description, provider_connection_id, provider_migration_reason
                     `;
                     })
                 );
@@ -761,7 +770,7 @@ export function createUserExecutorStore({
                     update executor_profile set
                         user_id = null, position = ${position}, created_by = ${userId}, updated_at = now()
                     where org_id = ${orgId} and id = ${id} and user_id = ${userId}
-                    returning id, name, type, created_at, updated_at, gate_fix_rounds, created_by, suspended, runner_class, provider_connection_id, provider_migration_reason
+                    returning id, name, type, created_at, updated_at, gate_fix_rounds, created_by, suspended, runner_class, description, provider_connection_id, provider_migration_reason
                 `;
             });
             const row = rows[0];

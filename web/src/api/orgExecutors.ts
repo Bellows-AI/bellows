@@ -16,6 +16,8 @@ export interface OrgExecutorFull extends ExecutorConnectionFields {
     createdAt: string;
     updatedAt: string;
     gateFixRounds: number;
+    /** What the executor is good for. Always sent: a body without it clears it. */
+    description: string;
     /** The administrator who created (or last promoted) the row — an audit fact, not an ownership. */
     createdBy: string | null;
     config: object;
@@ -29,6 +31,8 @@ export interface OrgExecutorInput {
     type: string;
     config: object;
     gateFixRounds: number;
+    /** What the executor is good for. Always sent: a body without it clears it. */
+    description: string;
     /** Always sent: the PUT is whole-entry, and an omitted class resets the profile to the default. */
     runnerClass: string | null;
     /** The connection the profile runs its model on: every write names one. */
@@ -48,6 +52,7 @@ const isOrgExecutorFull = (row: unknown): row is OrgExecutorFull =>
     typeof (row as OrgExecutorFull).type === 'string' &&
     typeof (row as OrgExecutorFull).createdAt === 'string' &&
     typeof (row as OrgExecutorFull).gateFixRounds === 'number' &&
+    typeof (row as OrgExecutorFull).description === 'string' &&
     typeof (row as OrgExecutorFull).config === 'object' &&
     (row as OrgExecutorFull).config !== null &&
     ((row as OrgExecutorFull).runnerClass === null || typeof (row as OrgExecutorFull).runnerClass === 'string');

@@ -181,6 +181,7 @@ async function boot(scenario: Scenario = {}) {
         type: 'claude-code',
         config: { token: 'ORG-SECRET' },
         runnerClass: 'builds',
+        description: 'Fast and cheap, good for reviews',
         createdBy: people.alice.user.id,
         providerConnectionId: ORG_CONNECTION,
     });
@@ -380,6 +381,14 @@ describe('list_executors', () => {
         ]);
         expect(result.data.executors.filter((e: { default: boolean }) => e.default)).toHaveLength(1);
         expect(JSON.stringify(result)).not.toContain('SECRET');
+    });
+
+    it('names what each executor is good for, empty when nobody said', async () => {
+        const result = await call(await boot(), 'alice', 'list_executors');
+        expect(result.data.executors).toMatchObject([
+            { scope: 'user', name: 'mine', description: '' },
+            { scope: 'org', name: 'shared', description: 'Fast and cheap, good for reviews' },
+        ]);
     });
 
     it('names each profile connection, provider and scope, and never a key or reference', async () => {

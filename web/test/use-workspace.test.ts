@@ -27,6 +27,7 @@ describe('listExecutorConfigs', () => {
                         createdAt: 'x',
                         isDefault: false,
                         gateFixRounds: 3,
+                        description: '',
                         config: {},
                     },
                 ],
@@ -40,7 +41,15 @@ describe('listExecutorConfigs', () => {
         expect(result).toEqual({
             ok: true,
             executors: [
-                { name: 'main', type: 'claude-code', createdAt: 'x', isDefault: false, gateFixRounds: 3, config: {} },
+                {
+                    name: 'main',
+                    type: 'claude-code',
+                    createdAt: 'x',
+                    isDefault: false,
+                    gateFixRounds: 3,
+                    description: '',
+                    config: {},
+                },
             ],
             runnerClasses: [{ name: 'builds', docker: true }],
         });

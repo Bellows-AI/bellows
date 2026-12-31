@@ -76,6 +76,7 @@ export function memoryUserExecutorStore(
         createdBy: string | null;
         suspended: boolean;
         runnerClass: string | null;
+        description: string;
         providerConnectionId: string | null;
         suspendedReason?: string;
         pending?: boolean;
@@ -161,6 +162,7 @@ export function memoryUserExecutorStore(
         createdBy: r.createdBy,
         suspended: r.suspended,
         runnerClass: r.runnerClass,
+        description: r.description,
         providerConnectionId: r.providerConnectionId,
         suspendedReason: r.suspendedReason ?? null,
         configOverridesConnection: overridesConnection(r.config),
@@ -193,6 +195,7 @@ export function memoryUserExecutorStore(
                 createdBy: null,
                 suspended: false,
                 runnerClass: null,
+                description: '',
                 providerConnectionId: null,
                 pending: true,
                 position: byScope(userId).length,
@@ -214,6 +217,7 @@ export function memoryUserExecutorStore(
                 createdBy: null,
                 suspended: true,
                 runnerClass: null,
+                description: '',
                 providerConnectionId: null,
                 suspendedReason: reason,
                 position: byScope(userId).length,
@@ -272,6 +276,7 @@ export function memoryUserExecutorStore(
                     type: executor.type,
                     config: structuredClone(executor.config),
                     gateFixRounds: executor.gateFixRounds ?? DEFAULT_GATE_FIX_ROUNDS,
+                    description: executor.description ?? '',
                     suspended: executor.suspended ?? row?.suspended ?? false,
                     providerConnectionId: executor.providerConnectionId,
                     position: index,
@@ -375,6 +380,7 @@ export function memoryUserExecutorStore(
                 createdBy: input.createdBy,
                 suspended: false,
                 runnerClass: input.runnerClass ?? null,
+                description: input.description ?? '',
                 providerConnectionId: input.providerConnectionId,
                 position: byScope(null).length,
                 createdAt: at(),
@@ -404,6 +410,7 @@ export function memoryUserExecutorStore(
             if (patch.config !== undefined) row.config = structuredClone(patch.config);
             if (patch.gateFixRounds !== undefined) row.gateFixRounds = patch.gateFixRounds;
             if (patch.runnerClass !== undefined) row.runnerClass = patch.runnerClass;
+            if (patch.description !== undefined) row.description = patch.description;
             if (patch.providerConnectionId !== undefined) row.providerConnectionId = patch.providerConnectionId;
             delete row.suspendedReason;
             if (patch.providerConnectionId !== undefined) delete row.pending;
