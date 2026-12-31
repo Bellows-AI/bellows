@@ -399,6 +399,7 @@ const ROUTE_TABLE: readonly (readonly [string, string])[] = [
     ['/api/repos/:owner/:name/skills', 'user'],
     ['/api/skills', 'user'],
     ['/api/skills/builtin/:name', 'user'],
+    ['/api/subagents', 'user'],
     ['/api/agents', 'user'],
     ['/api/agents/:id', 'user'],
     ['/api/agents/:id/connections', 'user'],
@@ -455,6 +456,10 @@ const ROUTE_TABLE: readonly (readonly [string, string])[] = [
         '/api/org/skills/:id/zip',
         '/api/org/skills/:id/enabled',
         '/api/org/skills/builtin/:name/enabled',
+        '/api/org/subagents',
+        '/api/org/subagents/:id',
+        '/api/org/subagents/:id/enabled',
+        '/api/org/subagents/:id/versions',
         '/api/workspace/skills',
         '/api/workspace/skills/:id',
         '/api/workspace/skills/:id/versions',
@@ -1529,6 +1534,9 @@ describe('a bridged caller carries scopes the route class is checked against', (
             'POST /api/workspace/executors/names',
             'POST /api/org/skills',
             'DELETE /api/org/skills/:id',
+            'POST /api/org/subagents',
+            'PUT /api/org/subagents/:id',
+            'DELETE /api/org/subagents/:id',
             'POST /api/workspace/skills/:id/scope',
         ]) {
             expect(none).toContain(mustBeNone);

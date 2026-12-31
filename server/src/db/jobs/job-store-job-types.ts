@@ -7,6 +7,7 @@ import type {
     ExecutorScope,
     GateResult,
     JobMode,
+    JobSubagent,
     ProviderHold,
     ReplyTarget,
     TaskTitleOrigin,
@@ -497,6 +498,8 @@ export interface Job {
     agent: JobAgent | null;
     /** The root of the task that started this thread through its task principal (188); `get()`/`thread()` only, else null. */
     orchestratorRootJobId: string | null;
+    /** The subagent the thread was started as (214); get()/thread() only, else null. */
+    subagent: JobSubagent | null;
 }
 
 /** The agent a task belongs to and how its thread started; the detail reads attach it from the thread root. */

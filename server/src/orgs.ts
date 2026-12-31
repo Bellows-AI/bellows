@@ -37,8 +37,10 @@ import { installationTokenProvider, type InstallationTokenProvider } from './git
 import { patTokenProvider } from './github/pat-token.js';
 import { createRepoSource, type RepoSource } from './github/repo-source.js';
 import type { RepoSkillReader } from './skill-catalog.js';
+import type { RepoSubagentReader } from './subagents.js';
 import { trackedRepos } from './db/tracked-repos.js';
 import type { CommerceStore } from './db/commerce-store.js';
+import type { OrgSubagentStore } from './db/org-subagent-store.js';
 import type { WorkflowStore } from './db/workflows/workflow-store.js';
 import type { AgentStore } from './db/agents/agent-store.js';
 import type { AgentTriggerStore } from './db/agents/agent-trigger-store.js';
@@ -74,6 +76,8 @@ export interface OrgRuntime {
     jobs?: JobStore | undefined;
     /** The workflow definitions (027) this org's tasks may walk; present with the other stores. */
     workflows?: WorkflowStore | undefined;
+    /** The subagents the organization offers every running task (215). */
+    orgSubagents?: OrgSubagentStore | undefined;
     /** The saved agents (180) an outside event starts a task from; present with the other stores. */
     agents?: AgentStore | undefined;
     /** The comment triggers and their pending commands (185); present with the other stores. */
@@ -91,6 +95,8 @@ export interface OrgRuntime {
     listBranches?: GitHubAppClient['listBranches'] | undefined;
     /** The repository's own skills at a branch tip through the org's installation; rejects when unconfirmed; absent offline. */
     repoSkills?: RepoSkillReader | undefined;
+    /** The repository's own subagents at a branch tip; rejects when unconfirmed; absent offline. */
+    repoSubagents?: RepoSubagentReader | undefined;
     /** A branch's tip through the org's installation, null when it cannot be read; absent offline. */
     branchHead?: ((repo: string, branch: string) => Promise<string | null>) | undefined;
     /** A pull request's merge-base through the org's installation: null when GitHub says it is absent, rejects when unconfirmed; absent offline. */
@@ -105,7 +111,7 @@ export interface OrgRuntime {
     orgExport?: OrgExport | undefined;
     /** The org's retention window and any pending lower one (`GET /api/org/retention`). */
     retention?: (() => Promise<RetentionView>) | undefined;
-    /** Whether repository-free tasks may start other tasks (`GET`/`PUT /api/org/delegation`). */
+    /** Whether tasks may start other tasks (`GET`/`PUT /api/org/delegation`). */
     delegation?: OrgDelegation | undefined;
     /** The managed connector connections (054) a task may select; present with the other stores. */
     connections?: ConnectionStore | undefined;
@@ -256,6 +262,7 @@ export function createOrgRegistry(deps: OrgRegistryDeps): OrgRegistry {
                       prMergeBase: (repo: string, number: number) => client.readPrMergeBase(repo, number),
                       listBranches: (repo, request) => client.listBranches(repo, request),
                       repoSkills: (repo, branch, dirs, signal) => client.listRepoSkills(repo, branch, dirs, signal),
+                      repoSubagents: (repo, branch, signal) => client.listRepoSubagents(repo, branch, signal),
                   }
                 : {}),
             githubToken: tokens,

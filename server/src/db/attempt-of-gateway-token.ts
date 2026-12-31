@@ -18,7 +18,7 @@ export interface GatewayAttempt {
     isReplay: boolean;
     /** The thread root's access is not `write` (`job.access`): what the board hands the run cannot write (docs/gateway-security.md). */
     readOnlyRun: boolean;
-    /** The organization lets repository-free tasks start other tasks (`organization.delegation_enabled`). */
+    /** The organization lets tasks start other tasks (`organization.delegation_enabled`). */
     delegation: boolean;
     /** A saved agent started the thread (`job.agent_id` on its root), so every run of it is an agent's. */
     agent: boolean;

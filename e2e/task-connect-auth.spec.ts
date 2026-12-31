@@ -31,13 +31,17 @@ async function disconnectAll(page: Page) {
 const consentAs = (page: Page, account: 'a' | 'b') =>
     page.request.post(`http://127.0.0.1:${IDP_PORT}/atlassian/_control`, { data: { account, deny: false } });
 
-/** A queued task of the signed-in member, held by one open Jira requirement. */
-const seedHeld = (reason: 'missing' | 'ambiguous') =>
-    withSql(async (sql) => {
+/**
+ * A queued task of the signed-in member, held by one open Jira requirement, in the organization the session is in: the
+ * account belongs to more than one, and a task of another is not there for this page.
+ */
+const seedHeld = async (page: Page, reason: 'missing' | 'ambiguous') => {
+    const session = (await (await page.request.get('/api/auth/me')).json()) as { organization: { id: string } };
+    return withSql(async (sql) => {
         const [member] = await sql<{ userId: string; orgId: string }[]>`
             select u.id as "userId", m.org_id as "orgId"
             from app_user u join org_membership m on m.github_login = u.github_login
-            where u.github_login = ${E2E_LOGIN} limit 1
+            where u.github_login = ${E2E_LOGIN} and m.org_id = ${session.organization.id}
         `;
         const id = crypto.randomUUID();
         await sql`
@@ -51,6 +55,7 @@ const seedHeld = (reason: 'missing' | 'ambiguous') =>
         `;
         return id;
     });
+};
 
 const outcomeOf = (id: string) =>
     withSql(async (sql) => {
@@ -71,7 +76,7 @@ test.afterEach(async ({ page }) => {
 });
 
 test('Connect Jira goes through consent, returns to the task and binds the requirement', async ({ page }) => {
-    const id = await seedHeld('missing');
+    const id = await seedHeld(page, 'missing');
     await page.goto(`/tasks/${id}`);
     const block = page.getByRole('region', { name: 'Jira connection needed' });
     await block.getByRole('button', { name: 'Connect Jira' }).click();
@@ -91,7 +96,7 @@ test('an existing connection is listed, picked and bound', async ({ page }) => {
         .click();
     await expect(page.getByText('Jira connected.')).toBeVisible();
 
-    const id = await seedHeld('ambiguous');
+    const id = await seedHeld(page, 'ambiguous');
     await page.goto(`/tasks/${id}`);
     const block = page.getByRole('region', { name: 'Jira connection needed' });
     await expect(block.getByRole('radio')).toHaveCount(1);

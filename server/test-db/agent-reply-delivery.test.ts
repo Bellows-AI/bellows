@@ -1028,6 +1028,34 @@ describe.skipIf(!enabled)('durable waits — database', () => {
             where org_id = ${ORG} and state = 'pending'`;
     });
 
+    it('a repository task that waits is continued once in its own thread, repository and request', async () => {
+        const repo = 'acme/widgets';
+        const made = await jobs.create('split the work', USER.id, { repo, executor: null });
+        if (typeof made === 'string') throw new Error(made);
+        const p = made.id;
+        await sql`update job set request_parent_root_job_id = ${randomUUID()} where org_id = ${ORG} and id = ${p}`;
+        const claim = await running(p);
+        const children: string[] = [];
+        for (let i = 0; i < 2; i++) {
+            const child = await jobs.create('a part', USER.id, { repo, executor: null, orchestratorRootJobId: p });
+            if (typeof child === 'string') throw new Error(child);
+            await sql`update job set request_parent_root_job_id = ${p} where org_id = ${ORG} and id = ${child.id}`;
+            children.push(child.id);
+        }
+        const wait = await register({ claim: { jobId: p, claimSeq: Number(claim.claimSeq) } }, children);
+        expect(wait.result).toBe('waiting');
+        await jobs.complete(p, claim.leaseToken, succeeded);
+        for (const child of children) await finish(child);
+        await taskWaits().resolve(25);
+        await taskWaits().resolve(25);
+        const continued = await followUps(p);
+        expect(continued).toHaveLength(1);
+        const [row] = await sql<{ repo: string | null; root: string; request: string | null }[]>`
+            select repo, root_job_id as root, request_job_id as request from job
+            where org_id = ${ORG} and id = ${continued[0]!.id}`;
+        expect(row).toEqual({ repo, root: p, request: p });
+    });
+
     it('a person’s follow-up that registers its own wait leaves the first request’s wait and answer intact', async () => {
         const p = await create();
         const first = await running(p);
@@ -1211,7 +1239,7 @@ describe.skipIf(!enabled)('durable waits — database', () => {
         const q = await create(top);
         await sql`update job set request_parent_root_job_id = ${top} where org_id = ${ORG} and id = ${q}`;
         const qClaim = await running(q);
-        // Two levels deep: the board's default allows one.
+        // An explicit cap, not the board default, so the test does not depend on the default.
         const deep = jobStoreOf({ sql, orgId: ORG, orchestration: { maxDepth: 5, maxChildren: 50 } });
         const made = await deep.create('do the work', USER.id, {
             repo: null,

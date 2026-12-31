@@ -113,6 +113,7 @@ export const listRepos = defineTool({
 const ExecutorRow = z.object({
     name: z.string(),
     type: z.string(),
+    description: z.string(),
     model: z.string().nullable().optional(),
     runnerClass: z.string().nullable().optional(),
     suspended: z.boolean().optional(),
@@ -134,7 +135,7 @@ const WorkspaceSchema = z.object({
 export const listExecutors = defineTool({
     name: 'list_executors',
     description:
-        'List the executor profiles a task can run on: your personal ones (scope "user") and the organization\'s (scope "org"). `default` marks what a task naming no executor gets. Pass `name` and `scope` as the executor and executorScope of a task. Credentials are never returned.',
+        'List the executor profiles a task can run on: your personal ones (scope "user") and the organization\'s (scope "org"). `default` marks what a task naming no executor gets. Pass `name` and `scope` as the executor and executorScope of a task. Choose by description, then by model. Credentials are never returned.',
     scope: 'factory:read',
     routes: [['GET', '/api/workspace']],
     annotations: READ_ONLY,
@@ -145,6 +146,7 @@ export const listExecutors = defineTool({
                 scope: z.enum(['user', 'org']),
                 name: z.string(),
                 type: z.string(),
+                description: z.string().describe('What it is good for, as its owner wrote it; empty when nobody said.'),
                 model: z
                     .string()
                     .nullable()
@@ -189,6 +191,7 @@ export const listExecutors = defineTool({
             scope,
             name: profile.name,
             type: profile.type,
+            description: profile.description,
             model: profile.model ?? null,
             runnerClass: profile.runnerClass ?? null,
             suspended: profile.suspended === true,

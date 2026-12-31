@@ -8,7 +8,7 @@ import type { IdempotencyInput } from './job-store-idempotency.js';
 import type { SuspendResult } from './job-store-job-types.js';
 import type { JobStore } from './job-store-types.js';
 import type { ParamValues, WorkflowDefinition } from '../workflows/workflow-schema.js';
-import type { ExecutorScope, ReplayOverrides } from '@factory-ai/core/contract';
+import type { ExecutorScope, JobSubagent, ReplayOverrides } from '@factory-ai/core/contract';
 import type { TaskClaim } from './caller-claim.js';
 import type { JobStatus } from './job-store-job-types.js';
 import type { AgentSnapshot } from '../agents/agent-store.js';
@@ -104,6 +104,8 @@ export interface JobActionStore {
             callerClaim?: TaskClaim | undefined;
             /** A subtask (204): the thread whose volume the new root reads, read-only. Only `createSubtask` sets it. */
             sourceRootJobId?: string | undefined;
+            /** The subagent the new thread works as (214); its instructions are already in the command. */
+            subagent?: JobSubagent | undefined;
         }
     ): Promise<{ id: string; replayed?: boolean }>;
 
@@ -479,12 +481,17 @@ export type CancelWaitResult = { result: 'ok' } | 'missing' | 'no_wait' | 'forbi
  *
  * - `ok`        the poke ran; `woken` says whether a round was actually woken — false is an
  *               honest answer for nothing parked, a round already woken, or an active member,
- *               and inserts nothing (a replay costs nothing and wakes nothing).
+ *               and inserts nothing (a replay costs nothing and wakes nothing). `waitingForTasks`:
+ *               not woken because the task waits for tasks it started.
  * - `missing`   no such job in this organization.
  * - `no_wait`   the thread has no OPEN wait — nothing to evaluate, the route says 409.
  * - `forbidden` the thread was queued by a different account.
  */
-export type PokeWaitResult = { result: 'ok'; woken: boolean } | 'missing' | 'no_wait' | 'forbidden';
+export type PokeWaitResult =
+    | { result: 'ok'; woken: boolean; waitingForTasks?: true }
+    | 'missing'
+    | 'no_wait'
+    | 'forbidden';
 
 /**
  * What a reopen did.

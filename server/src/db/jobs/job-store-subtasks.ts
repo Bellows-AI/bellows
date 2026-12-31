@@ -3,10 +3,10 @@
  * thread's volume. Written like a create by a task: its own claim first, then the insert, so a stop above refuses it.
  */
 
-import type { ExecutorScope } from '@factory-ai/core/contract';
+import type { ExecutorScope, JobSubagent } from '@factory-ai/core/contract';
 import { beginRetrying, CallerClaimError, callerRootOf, holdCallerClaim, type TaskClaim } from './caller-claim.js';
 import type { CreatedRef } from './job-store-action-types.js';
-import type { IdempotencyInput } from './job-store-idempotency.js';
+import { type IdempotencyInput, keyOfCaller, replayOf } from './job-store-idempotency.js';
 import type { JobStoreContext } from './job-store-context.js';
 import { insertJobInTx } from './job-store-thread-actions.js';
 import { planLimits } from '../plan-limits.js';
@@ -17,6 +17,8 @@ export interface SubtaskDefaults {
     executor: string | null;
     executorScope: ExecutorScope | null;
     agentModel: string | null;
+    /** The base branch of its thread; null is the repository's default. */
+    baseBranch: string | null;
 }
 
 export interface SubtaskTarget {
@@ -25,6 +27,8 @@ export interface SubtaskTarget {
     executorScope: ExecutorScope;
     agentModel: string | null;
     idempotency?: IdempotencyInput | undefined;
+    /** The subagent the subtask works as (214); its instructions are already in the command. */
+    subagent?: JobSubagent | undefined;
     /** The caller's own claim: a subtask is only ever started by a run. */
     callerClaim: TaskClaim;
 }
@@ -39,6 +43,12 @@ export interface SubtaskStore {
      * the caller's thread and not toward the depth cap (R12). Throws `CallerClaimError` when the caller's claim is not live.
      */
     createSubtask(command: string, createdBy: string | null, target: SubtaskTarget): Promise<CreatedRef>;
+    /**
+     * The id of the subtask a recorded request with this key made, or null. The route reads a subagent's file before
+     * `createSubtask`, and a repeat must answer the first subtask even when that read now fails or the file is gone:
+     * this asks the same question `createSubtask` asks first, in the caller's claim, and creates nothing.
+     */
+    recordedCreateOf(createdBy: string | null, claim: TaskClaim, idempotency: IdempotencyInput): Promise<string | null>;
 }
 
 export function subtaskMethods(ctx: JobStoreContext): SubtaskStore {
@@ -51,9 +61,10 @@ export function subtaskMethods(ctx: JobStoreContext): SubtaskStore {
                     executor: string | null;
                     executor_scope: string | null;
                     agent_model: string | null;
+                    base_branch: string | null;
                 }[]
             >`
-                select r.repo, j.executor, j.executor_scope, j.agent_model
+                select r.repo, j.executor, j.executor_scope, j.agent_model, r.base_branch
                 from job j join job r on r.org_id = j.org_id and r.id = j.root_job_id
                 where j.org_id = ${orgId} and j.id = ${runId}
             `;
@@ -63,7 +74,17 @@ export function subtaskMethods(ctx: JobStoreContext): SubtaskStore {
                 executor: row.executor,
                 executorScope: row.executor_scope as ExecutorScope | null,
                 agentModel: row.agent_model,
+                baseBranch: row.base_branch,
             };
+        },
+
+        async recordedCreateOf(createdBy, claim, idempotency) {
+            return beginRetrying(sql, async (tx) => {
+                await holdCallerClaim(tx, orgId, claim);
+                const root = await callerRootOf(tx, orgId, claim);
+                if (root === null) throw new CallerClaimError(true);
+                return replayOf(tx, orgId, createdBy, keyOfCaller(idempotency, root));
+            });
         },
 
         async createSubtask(command, createdBy, target) {
@@ -86,6 +107,7 @@ export function subtaskMethods(ctx: JobStoreContext): SubtaskStore {
                         idempotency: target.idempotency,
                         orchestratorRootJobId: root,
                         sourceRootJobId: root,
+                        subagent: target.subagent,
                         callerClaim: claim,
                     },
                     queuedCap: queued,

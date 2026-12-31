@@ -163,6 +163,7 @@ function selectionMetadata(
         suspended: boolean;
         suspendedReason: string | null;
         runnerClass: string | null;
+        description: string;
         providerConnectionId: string | null;
         configOverridesConnection?: boolean;
     },
@@ -176,6 +177,7 @@ function selectionMetadata(
         suspended: row.suspended,
         suspendedReason: row.suspendedReason,
         runnerClass: row.runnerClass,
+        description: row.description,
         providerConnectionId: row.providerConnectionId,
         ...connectionFields(row, visible),
     };
@@ -226,6 +228,7 @@ function adminRow(
         suspended: boolean;
         suspendedReason: string | null;
         runnerClass: string | null;
+        description: string;
         providerConnectionId: string | null;
         configOverridesConnection?: boolean;
         config: Record<string, unknown>;
@@ -243,6 +246,7 @@ function adminRow(
         gateFixRounds: row.gateFixRounds,
         createdBy: row.createdBy,
         runnerClass: row.runnerClass,
+        description: row.description,
         providerConnectionId: row.providerConnectionId,
         ...connectionFields(row, visible),
         config: row.config,

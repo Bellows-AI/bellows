@@ -357,6 +357,35 @@ describe('executors: listing and replacing', () => {
         expect(config.executors).toEqual([expect.objectContaining({ name: 'main', gateFixRounds: 5 })]);
     });
 
+    it('trims a description and answers it on the PUT, the poll and the config read', async () => {
+        const { app, cookie } = await boot();
+        const put = await putExecutors(app, cookie, [{ ...CLAUDE_CODE, description: '  Fast and cheap  ' }]);
+
+        expect(put.statusCode).toBe(HTTP_OK);
+        const described = [expect.objectContaining({ name: 'main', description: 'Fast and cheap' })];
+        expect(put.json().executors).toEqual(described);
+
+        const poll = (await app.inject({ method: 'GET', url: '/api/workspace', headers: { cookie } })).json();
+        expect(poll.executors).toEqual(described);
+
+        const config = (
+            await app.inject({ method: 'GET', url: '/api/workspace/executors', headers: { cookie } })
+        ).json();
+        expect(config.executors).toEqual(described);
+    });
+
+    it('refuses a description that is too long or not text', async () => {
+        const { app, cookie, executors } = await boot();
+        for (const description of ['x'.repeat(501), 7]) {
+            const response = await putExecutors(app, cookie, [{ ...CLAUDE_CODE, description }]);
+
+            expect(response.statusCode).toBe(HTTP_BAD_REQUEST);
+            expect(response.json().code).toBe('BAD_BODY');
+            expect(response.json().error).toMatch(/^description/);
+        }
+        expect(executors.rows()).toEqual([]);
+    });
+
     it('a row sent without gateFixRounds gets the default of 3', async () => {
         const { app, cookie, executors } = await boot();
         const put = await putExecutors(app, cookie, [CLAUDE_CODE]);

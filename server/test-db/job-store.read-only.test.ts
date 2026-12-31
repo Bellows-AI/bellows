@@ -1121,6 +1121,34 @@ describe.skipIf(!enabled)('a subtask', () => {
         }
     });
 
+    it('keeps the subagent a subtask was started as on its thread', async () => {
+        const caller = await runningCaller();
+        const subagent = {
+            name: 'reviewer',
+            source: 'repo',
+            path: '.opencode/agents/reviewer.md',
+            revision: 'c1',
+            description: null,
+            model: 'acme/large',
+        } as const;
+        const { id } = await store.createSubtask('review it', ALICE.id, {
+            repo: REPO,
+            executor: 'main',
+            executorScope: 'user',
+            agentModel: null,
+            subagent,
+            callerClaim: { jobId: caller.id, claimSeq: caller.claimSeq },
+        });
+        expect(await store.get(id)).toMatchObject({ subagent, agent: null });
+        const claim = await claimSubtask();
+        await store.complete(id, claim.leaseToken, { status: 'succeeded', exitCode: 0, output: 'done' });
+        refOf(await store.createFollowUp(id, 'more', ALICE.id));
+        const thread = await store.thread(id);
+        expect(thread).toHaveLength(2);
+        for (const row of thread!) expect(row).toMatchObject({ subagent, agent: null });
+        expect((await store.get(await subtaskOf(caller)))?.subagent).toBeNull();
+    });
+
     it('keeps its source through a follow-up and a retry, and a claim carries it', async () => {
         const { caller, sub } = await scene();
         const first = await claimSubtask();

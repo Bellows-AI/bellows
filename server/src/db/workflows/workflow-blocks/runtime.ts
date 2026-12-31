@@ -15,7 +15,7 @@
 import type { Sql, TransactionSql } from 'postgres';
 import { USER_SCOPE, type ExecutorScope } from '@factory-ai/core/contract';
 import { lockThreadRootInTx } from '../../connection-bindings.js';
-import { derivedFromStopped, nullOnBusy } from '../../jobs/caller-claim.js';
+import { derivedFromStopped, hasPendingWait, nullOnBusy } from '../../jobs/caller-claim.js';
 import type { JobStorePrs } from '../../jobs/job-store-context.js';
 import { insertAdminActionEvent } from '../../jobs/job-store-admin-event.js';
 import { insertWorkflowSuccessor } from '../../jobs/job-store-rows.js';
@@ -134,6 +134,9 @@ export interface WakeActor {
     ownerId: string | null;
 }
 
+/** `wakeOneRound`'s answer for a thread that waits for tasks it started: nothing is woken, nothing folded is consumed. */
+export const WAITING_FOR_TASKS = 'waiting_for_tasks';
+
 /**
  * The wake transaction one parked round runs, shared by the claim preamble's sweep and issue
  * #328's user poke: takes the thread's per-root advisory lock — the same serialization point a
@@ -147,15 +150,16 @@ export interface WakeActor {
  * and replaces the zero-pending bail with an open-wait re-check under the lock, since a wait
  * cancelled or completed between the poke's unlocked pre-reads and this lock must not wake.
  *
- * Answers the inserted continuation's id, or null when the round was not woken (an active member
- * re-checked under the lock, the round already gone/woken, the wait terminal under the lock).
+ * Answers the inserted continuation's id, `WAITING_FOR_TASKS` when the thread has a pending wait for tasks, or null
+ * when the round was not woken (an active member re-checked under the lock, the round already gone/woken, the wait
+ * terminal under the lock).
  */
 export async function wakeOneRound(
     ctx: { sql: Sql; orgId: string; prs: JobStorePrs; actor?: WakeActor | undefined },
     rootJobId: string,
     workflowNode: string,
     requirePending: boolean
-): Promise<string | null> {
+): Promise<string | typeof WAITING_FOR_TASKS | null> {
     const { sql, orgId, prs, actor } = ctx;
     return sql
         .begin(async (tx) => {
@@ -163,20 +167,8 @@ export async function wakeOneRound(
             // row, so waiting on them while holding only the advisory lock is the inverted order. A removed root is not woken.
             if (!(await lockThreadRootInTx(tx, orgId, rootJobId))) return null;
 
-            // Re-checked under the lock: the caller's candidate list ran unlocked, so a follow-up
-            // queued or the thread marked done between that read and this lock grant would
-            // otherwise slip past it. Best-effort, not a hard guarantee — neither writer takes
-            // this same advisory lock, so a write landing in the narrow window between this check
-            // and the insert below is still possible; `sameThreadRunning` (job-store-claim.ts) is
-            // what actually keeps two rows of one thread from running at once regardless.
-            const [active] = await tx<{ any: boolean }[]>`
-            select exists (
-                select 1 from job m
-                where m.org_id = ${orgId} and m.root_job_id = ${rootJobId}
-                  and (m.status in ('queued', 'running') or m.done_at is not null)
-            ) as any
-        `;
-            if (active?.any) return null;
+            const held = await wakeHeld(tx, orgId, rootJobId);
+            if (held !== undefined) return held;
 
             const [round] = await tx<RoundRow[]>`
             select workflow_node, command, session_id, job_repo, executor, executor_scope, agent_model,
@@ -209,6 +201,48 @@ export async function wakeOneRound(
             return insertWakeContinuation(tx, { orgId, rootJobId, workflowNode, actor }, round, claimed);
         })
         .catch(nullOnBusy);
+}
+
+/**
+ * The user's poke over a thread's parked rounds, each in its own wake transaction. `woken` says whether one was; when
+ * none was only because the task waits for tasks it started, `waitingForTasks` says so, and the folded events stay.
+ */
+export async function pokeRounds(
+    ctx: { sql: Sql; orgId: string; prs: JobStorePrs; actor?: WakeActor | undefined },
+    rootJobId: string,
+    nodes: readonly string[]
+): Promise<{ result: 'ok'; woken: boolean; waitingForTasks?: true }> {
+    const outcomes: (string | null)[] = [];
+    for (const node of nodes) outcomes.push(await wakeOneRound(ctx, rootJobId, node, false));
+    const woken = outcomes.some((jobId) => jobId !== null && jobId !== WAITING_FOR_TASKS);
+    return !woken && outcomes.includes(WAITING_FOR_TASKS)
+        ? { result: 'ok', woken, waitingForTasks: true }
+        : { result: 'ok', woken };
+}
+
+/**
+ * What keeps a round parked, read under the thread's lock, or undefined when nothing does. The caller's candidate list ran
+ * unlocked, so a follow-up queued or the thread marked done between that read and this lock grant must not slip past:
+ * null for an active member (best-effort, not a hard guarantee: neither writer takes this advisory lock, and
+ * `sameThreadRunning` in job-store-claim.ts is what keeps two rows of one thread from running at once). A task that ended
+ * its run to wait for tasks it started has not finished, and the review would run before they answer:
+ * `WAITING_FOR_TASKS`, read before `claimReview` so nothing folded is consumed; the round stays parked and the next sweep
+ * after the wait (and its continuation) wakes it with those events.
+ */
+async function wakeHeld(
+    tx: TransactionSql,
+    orgId: string,
+    rootJobId: string
+): Promise<typeof WAITING_FOR_TASKS | null | undefined> {
+    const [active] = await tx<{ any: boolean }[]>`
+        select exists (
+            select 1 from job m
+            where m.org_id = ${orgId} and m.root_job_id = ${rootJobId}
+              and (m.status in ('queued', 'running') or m.done_at is not null)
+        ) as any
+    `;
+    if (active?.any) return null;
+    return (await hasPendingWait(tx, orgId, rootJobId)) ? WAITING_FOR_TASKS : undefined;
 }
 
 /**
@@ -303,6 +337,10 @@ export async function sweepRuntimeWakes(ctx: { sql: Sql; orgId: string; prs: Job
           and r.woken_at is null
           and w.completed_at is null and w.cancelled_at is null
           and w.pending > 0
+          and not exists (
+              select 1 from task_wait t
+              where t.org_id = r.org_id and t.parent_root_job_id = r.root_job_id and t.state = 'pending'
+          )
           and not exists (
               select 1 from job m
               where m.org_id = r.org_id and m.root_job_id = r.root_job_id

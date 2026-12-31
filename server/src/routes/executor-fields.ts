@@ -4,6 +4,7 @@ import {
     CLOUD_CREDENTIAL_MESSAGE,
     DEFAULT_GATE_FIX_ROUNDS,
     ERROR_CODES,
+    EXECUTOR_DESCRIPTION_LIMIT,
     EXECUTOR_TYPES,
     forbiddenCredentialIn,
     isCredentialRedirectMessage,
@@ -51,6 +52,8 @@ export interface ExecutorFields {
     gateFixRounds: number;
     /** The runner class the profile runs in; null is the driver's default. Checked against the board's classes by the route. */
     runnerClass: string | null;
+    /** What the profile is good for; empty when the body names none. */
+    description: string;
     /**
      * The provider connection the profile selects, required: every executor has one. Whether the caller may use it
      * and whether its provider runs `type` is the store's, in the write's transaction.
@@ -170,17 +173,23 @@ function parseOptionalFields(
     item: {
         name?: unknown;
         runnerClass?: unknown;
+        description?: unknown;
         providerConnectionId?: unknown;
     },
     carriedBack: boolean
-): Pick<PersonalExecutorFields, 'runnerClass' | 'providerConnectionId'> | string {
+): Pick<PersonalExecutorFields, 'runnerClass' | 'description' | 'providerConnectionId'> | string {
+    const raw = item.description ?? '';
+    const description = typeof raw === 'string' ? raw.trim() : null;
+    if (description === null || description.length > EXECUTOR_DESCRIPTION_LIMIT) {
+        return `description for "${item.name}" must be text of at most ${EXECUTOR_DESCRIPTION_LIMIT} characters`;
+    }
     const runnerClass = item.runnerClass ?? null;
     if (runnerClass !== null && typeof runnerClass !== 'string') {
         return `runnerClass for "${item.name}" must be a runner class name or null`;
     }
     const connection = parseConnectionId(item, carriedBack);
     if (typeof connection === 'object' && connection !== null) return connection.refusal;
-    return { runnerClass, providerConnectionId: connection };
+    return { runnerClass, description, providerConnectionId: connection };
 }
 
 /** The status a `parseExecutorFields` refusal answers with: 422 for a runner class, 400 otherwise. */
@@ -237,6 +246,7 @@ export function parseExecutorFields(
         config?: unknown;
         gateFixRounds?: unknown;
         runnerClass?: unknown;
+        description?: unknown;
         providerConnectionId?: unknown;
     };
     if (typeof item?.name !== 'string' || typeof item?.type !== 'string') {

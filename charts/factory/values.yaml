@@ -75,7 +75,7 @@ dashboard:
         maxActivePerOrg: 2
     # How deep tasks started by tasks may nest, how many tasks one task may start, how many tasks may sit below one top
     # task in all, and how many tokens one tree may use before a task's new work is refused; empty is the board default
-    # (1, 10, 100, and no token limit).
+    # (2, 10, 100, and no token limit).
     orchestration:
         maxDepth: ''
         maxChildren: ''

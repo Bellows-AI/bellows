@@ -14,7 +14,7 @@ export type Continuation =
     | { readonly kind: 'covered' };
 
 /**
- * Continues a coordinator's thread with one follow-up the board makes by itself (an orchestration wake, a resolved
+ * Continues a task's thread with one follow-up the board makes by itself (an orchestration wake, a resolved
  * wait): reads the thread's newest run and owner, asks `derivedState`, and calls `followUpInTx`. The caller holds the
  * thread's root lock (`lockThreadRootInTx`) and decides what to settle from the answer. Throws on anything it could not
  * confirm: a thread with no run, a continued run that is not there, a refusal that is no confirmed close. A thrown

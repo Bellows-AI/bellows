@@ -773,3 +773,20 @@ describe('the task page header — the task that started this one', () => {
         expect(text(renderHeader({ jobs: [job({ orchestratorRootJobId: null })] }))).not.toContain('Started by task');
     });
 });
+
+describe('the task page header — the subagent', () => {
+    it('names the subagent a task works as', () => {
+        const subagent = {
+            name: 'reviewer',
+            source: 'repo',
+            path: '.opencode/agents/reviewer.md',
+            revision: '0f1e2d3c4b5a',
+            description: null,
+            model: null,
+        } as const;
+        const html = renderHeader({ jobs: [job({ subagent })] });
+        expect(html.replace(/<[^>]+>/g, '')).toContain('Subagent reviewer');
+        expect(html).toContain('title=".opencode/agents/reviewer.md at 0f1e2d3c"');
+        expect(renderHeader({ jobs: [job({ subagent: null })] })).not.toContain('Subagent');
+    });
+});

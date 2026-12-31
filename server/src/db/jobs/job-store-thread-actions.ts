@@ -29,7 +29,7 @@ import type { JobStatus } from './job-store-job-types.js';
 import type { JobStore } from './job-store-types.js';
 import type { JobStoreContext } from './job-store-context.js';
 import { markExecutionsRemoved } from './job-store-provenance.js';
-import { wakeOneRound } from '../workflows/workflow-blocks/runtime.js';
+import { pokeRounds } from '../workflows/workflow-blocks/runtime.js';
 import {
     authorOwnsFragment,
     terminalFragment,
@@ -140,7 +140,7 @@ export async function insertJobInTx(
                 org_id, command, created_by, repo, executor, executor_scope, id, root_job_id,
                 workflow_id, workflow_name, workflow_node, workflow_snapshot, workflow_params, mode,
                 execution_user_id, skills, base_branch, skill_pin, skill_hidden, agent_model, gate_fix_rounds,
-                agent_id, agent_snapshot, orchestrator_root_job_id, request_parent_root_job_id,
+                agent_id, agent_snapshot, subagent, orchestrator_root_job_id, request_parent_root_job_id,
                 source_root_job_id, asked_by_job_id, is_replay, replay_of, replay_overrides, replay_start_revision, replay_start_exact
             )
             select ${orgId}, ${command}, ${createdBy}, ${target.repo}, ${target.executor}, ${target.executorScope ?? USER_SCOPE}, x, x,
@@ -158,6 +158,7 @@ export async function insertJobInTx(
                    ${gateFixRoundsFragment(tx, { orgId, createdBy: executionUser, target, frozen: replayValues.gateFixRounds })},
                    ${target.agent?.id ?? null}::uuid,
                    ${jsonOrNull(sql, target.agent?.snapshot)}::jsonb,
+                   ${jsonOrNull(sql, target.subagent)}::jsonb,
                    ${askedBy}::uuid,
                    ${askedBy}::uuid,
                    ${source}::uuid, ${askedByRun}::uuid,
@@ -883,18 +884,15 @@ export async function pokeThreadWait(
     `;
     if (parked.length === 0) return { result: 'ok', woken: false };
 
-    let woken = false;
-    for (const round of parked) {
-        // An admin's poke is an admin's turn on the owner's thread: the actor rides into the wake transaction, which
-        // stamps the continuation row with it. The slice-2 notification joins that same transaction.
-        const actor =
-            pokedBy !== null && pokedBy !== resolved.ownerId
-                ? { userId: pokedBy, ownerId: resolved.ownerId }
-                : undefined;
-        const jobId = await wakeOneRound({ sql, orgId, prs, actor }, root, round.workflow_node, false);
-        woken = woken || jobId !== null;
-    }
-    return { result: 'ok', woken };
+    // An admin's poke is an admin's turn on the owner's thread: the actor rides into the wake transaction, which stamps
+    // the continuation row with it. The slice-2 notification joins that same transaction.
+    const actor =
+        pokedBy !== null && pokedBy !== resolved.ownerId ? { userId: pokedBy, ownerId: resolved.ownerId } : undefined;
+    return pokeRounds(
+        { sql, orgId, prs, actor },
+        root,
+        parked.map((round) => round.workflow_node)
+    );
 }
 
 /**

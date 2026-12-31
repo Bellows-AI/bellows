@@ -23,11 +23,12 @@ export const EXPORT_PAGE_ROWS = 500;
 
 /**
  * A table whose rows carry a document pages smaller, so one page's text stays a few MiB: 20 rows of the largest
- * published artifact body (256 KiB, 202) is about 5 MiB, where 500 would be 128 MiB held at once. A typed result (205) is
- * at most 64 KiB, so 50 rows is about 3 MiB.
+ * published artifact body (256 KiB, 202) is about 5 MiB, where 500 would be 128 MiB held at once. A typed result (205) and
+ * a subagent's file (215) are at most 64 KiB, so 50 rows is about 3 MiB.
  */
 export const EXPORT_PAGE_ROWS_BY_TABLE: Readonly<Partial<Record<string, number>>> = {
     artifact_version: 20,
+    org_subagent_version: 50,
     request_result: 50,
     result_submission: 50,
 };

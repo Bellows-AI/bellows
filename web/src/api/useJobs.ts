@@ -4,6 +4,7 @@ import type {
     ExecutorScope,
     GateResult,
     JobMode,
+    JobSubagent,
     ReplyTarget,
     TaskTitleOrigin,
 } from '@factory-ai/core/contract';
@@ -347,6 +348,8 @@ export interface Job {
     agent?: JobAgent | null;
     /** The root of the task that started this thread (188); null on a task a person or an agent started. Absent only on hand-built test fixtures. */
     orchestratorRootJobId?: string | null;
+    /** The subagent this thread was started as (214); null on every other task. Absent only on hand-built test fixtures. */
+    subagent?: JobSubagent | null;
 }
 
 /** One bound connection as the job view shows it: ids and labels only, never a credential. */

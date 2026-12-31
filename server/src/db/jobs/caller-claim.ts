@@ -169,11 +169,24 @@ const TARGET_RETRY_MS = 50;
 /** A person's stop waits about two seconds for a busy row before the retryable 503. */
 export const PERSON_TRIES = 40;
 
+/** Whether a thread has a pending wait: it is waiting, not finished. */
+export async function hasPendingWait(tx: TransactionSql, orgId: string, rootId: string): Promise<boolean> {
+    const [row] = await tx<{ waiting: boolean }[]>`
+        select exists (
+            select 1 from task_wait where org_id = ${orgId} and parent_root_job_id = ${rootId} and state = 'pending'
+        ) as waiting
+    `;
+    if (typeof row?.waiting !== 'boolean') throw new Error('the pending wait read returned no answer');
+    return row.waiting;
+}
+
 /**
  * Whether a verdict's workflow walk ends here: the thread is archived, which stopped what it could and must not
  * surface in an active bucket by queueing a successor, or the run is covered by a stop above or was asked to stop, and
  * a successor would derive from it (`derivedFromStopped`: a stop not yet committed is a busy root above and the
- * verdict's transaction rolls back whole).
+ * verdict's transaction rolls back whole), or the thread has a pending wait for tasks it started: that run ended to
+ * wait, not because the work is done, and the next step comes from the continuation's verdict (an off-graph run, as
+ * after a person's follow-up). Read under the thread's lock; a wait read that fails throws and rolls the verdict back.
  */
 export async function threadRests(
     tx: TransactionSql,
@@ -183,7 +196,11 @@ export async function threadRests(
     const [archived] = await tx`
         select 1 from job where org_id = ${orgId} and root_job_id = ${rootJobId} and archived_at is not null limit 1
     `;
-    return archived !== undefined || (await derivedFromStopped(tx, orgId, completedId));
+    return (
+        archived !== undefined ||
+        (await derivedFromStopped(tx, orgId, completedId)) ||
+        (await hasPendingWait(tx, orgId, rootJobId))
+    );
 }
 
 /** A busy row (`55P03`): the insert of a derived run waits for the next pass, never reads it as "not covered". */

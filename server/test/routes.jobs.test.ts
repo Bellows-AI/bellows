@@ -59,7 +59,7 @@ import type { UserExecutorStore } from '../src/db/user-executor-store.js';
 import { memoryAuthStore } from './helpers-auth-store-credentials.js';
 import { bridgedRequestClass } from '../src/bridge-binding.js';
 import type { Caller } from '../src/auth/store.js';
-import { SUBTASK_CALLER_MESSAGE, TASK_CREATE_MESSAGE } from '../src/routes/jobs/job-handlers-subtask.js';
+import { SUBTASK_CALLER_MESSAGE, ownRepositoryMessage } from '../src/routes/jobs/job-handlers-subtask.js';
 import { makeClaim } from './helpers-claim.js';
 import { githubAuth, testConfig, TEST_DRIVER_CREDENTIAL, testDriverCredentials } from './helpers-config.js';
 import { memoryEnvVarStore } from './helpers-env-var-store.js';
@@ -699,7 +699,7 @@ function stubStore(
         },
         async subtaskDefaultsOf() {
             boom();
-            return { repo: null, executor: null, executorScope: null, agentModel: null };
+            return { repo: null, executor: null, executorScope: null, agentModel: null, baseBranch: null };
         },
         async recordSourceVolume() {
             boom();
@@ -712,6 +712,10 @@ function stubStore(
         async createSubtask() {
             boom();
             return { id: 'subtask-id' };
+        },
+        async recordedCreateOf() {
+            boom();
+            return null;
         },
         async list(filter) {
             boom();
@@ -1627,30 +1631,72 @@ describe('POST /api/jobs/claim', () => {
         expect(claimed).toEqual([]);
     });
 
-    it('refuses a create by a task that has a repository, and answers a subtask create only for a running task', async () => {
-        const caller = (kind: 'coordinator' | 'task'): Caller => ({
+    it('lets a task with a repository start a task in its own repository only, and a subtask in the same way', async () => {
+        const caller = (kind: 'coordinator' | 'task', delegation = true): Caller => ({
             ...memoryAuthStore().seedMember('org-a', 'octocat', 'member'),
             scopes: ['factory:read', 'factory:write'],
-            task: { jobId: ID, rootJobId: ID, claimSeq: 1, kind, delegation: true },
+            task: { jobId: ID, rootJobId: ID, claimSeq: 1, kind, delegation },
         });
         const config = testConfig({ auth: githubAuth() });
+        const created: { repo: string | null }[] = [];
+        const subtasks: { repo: string | null }[] = [];
+        let own: { repo: string | null } | null | Error = { repo: 'acme/web' };
+        const jobs = stubStore({});
+        jobs.subtaskDefaultsOf = async () => {
+            if (own instanceof Error) throw own;
+            return own && { ...own, executor: null, executorScope: null, agentModel: null, baseBranch: null };
+        };
+        jobs.create = (async (_command: string, _by: string | null, target: { repo: string | null }) => {
+            created.push(target);
+            return { id: OTHER_ID, status: 'queued' };
+        }) as never;
+        jobs.createSubtask = (async (_command: string, _by: string | null, target: { repo: string | null }) => {
+            subtasks.push(target);
+            return { id: OTHER_ID, status: 'queued' };
+        }) as never;
         const instance = track(
             await buildJobsApp({
                 config,
                 auth: memoryAuthStore(),
-                orgs: staticRegistry({ config, jobs: stubStore({}) }),
+                orgs: staticRegistry({ config, jobs, repos: staticRepoSource([TRACKED]) }),
             })
         );
-        const as = (who: Caller, url: string) =>
+        const as = (who: Caller, url: string, payload: object = {}) =>
             instance.inject({
                 Request: bridgedRequestClass(who as never),
                 method: 'POST',
                 url,
-                payload: { command: 'do it' },
+                payload: { command: 'do it', ...payload },
             });
-        const refused = await as(caller('task'), '/api/jobs');
-        expect(refused.statusCode).toBe(403);
-        expect(refused.json()).toMatchObject({ code: 'FORBIDDEN', error: TASK_CREATE_MESSAGE });
+        const message = ownRepositoryMessage('acme/web');
+        // Its own repository: the root's spelling reaches the store, whatever case the caller used.
+        expect((await as(caller('task'), '/api/jobs', { repo: 'acme/web' })).statusCode).toBe(201);
+        expect((await as(caller('task'), '/api/jobs', { repo: 'ACME/Web' })).statusCode).toBe(201);
+        expect(created.map((t) => t.repo)).toEqual(['acme/web', 'acme/web']);
+        // Another repository or none: refused with what is allowed, and nothing is created.
+        for (const payload of [{ repo: 'acme/other' }, {}, { repo: null }]) {
+            const refused = await as(caller('task'), '/api/jobs', payload);
+            expect(refused.statusCode).toBe(403);
+            expect(refused.json()).toMatchObject({ code: 'FORBIDDEN', error: message });
+        }
+        expect(created).toHaveLength(2);
+        // An unconfirmed read of its repository starts nothing.
+        for (own of [Object.assign(new Error('down'), { code: 'ECONNREFUSED' }), null, { repo: null }]) {
+            expect((await as(caller('task'), '/api/jobs', { repo: 'acme/web' })).statusCode).toBe(503);
+        }
+        expect(created).toHaveLength(2);
+        own = { repo: 'acme/web' };
+        // Delegation off covers a repository task; a subtask is not turned off by it.
+        const off = await as(caller('task', false), '/api/jobs', { repo: 'acme/web' });
+        expect(off.statusCode).toBe(403);
+        expect(off.json()).toMatchObject({ code: 'DELEGATION_DISABLED' });
+        expect((await as(caller('task', false), '/api/jobs/subtasks')).statusCode).toBe(201);
+        // A subtask: the other case passes and is stored as the root spells it; another repository is refused alike.
+        expect((await as(caller('task'), '/api/jobs/subtasks', { repo: 'ACME/web' })).statusCode).toBe(201);
+        expect(subtasks.map((t) => t.repo)).toEqual(['acme/web', 'acme/web']);
+        const other = await as(caller('task'), '/api/jobs/subtasks', { repo: 'acme/other' });
+        expect(other.statusCode).toBe(403);
+        expect(other.json()).toMatchObject({ error: message });
         // A person has no volume for a subtask to read.
         const person = await as({ ...caller('task'), task: undefined }, '/api/jobs/subtasks');
         expect(person.statusCode).toBe(403);
@@ -1685,11 +1731,11 @@ describe('POST /api/jobs/claim', () => {
         const person = await as({ ...coordinator, task: undefined }, { requestIds: [ID] });
         expect(person.statusCode).toBe(403);
         expect(asked).toEqual([]);
-        // A repository task waits with wait_task within its run: the route refuses it, whatever it names.
+        // A task with a repository registers a wait as a coordinator does.
         const repositoryTask = { ...coordinator, task: { ...coordinator.task!, kind: 'task' as const } };
-        const refusedTask = await as(repositoryTask, { requestIds: [ID] });
-        expect(refusedTask.statusCode).toBe(403);
-        expect(asked).toEqual([]);
+        expect((await as(repositoryTask, { requestIds: [ID] })).statusCode).toBe(201);
+        expect(asked).toHaveLength(1);
+        asked.length = 0;
         expect((await as(coordinator, { requestIds: [] })).statusCode).toBe(400);
         expect((await as(coordinator, { requestIds: [ID, ID] })).statusCode).toBe(400);
         expect((await as(coordinator, { requestIds: [ID], timeoutSeconds: 5 })).statusCode).toBe(400);
@@ -1709,6 +1755,7 @@ describe('POST /api/jobs/claim', () => {
             executor: 'main',
             executorScope: 'user',
             agentModel: 'm1',
+            baseBranch: null,
         });
         jobs.createSubtask = async (_command, _by, target) => {
             made.push(target.agentModel);
@@ -1734,6 +1781,105 @@ describe('POST /api/jobs/claim', () => {
         expect((await ask({ command: 'look', executor: 'other' })).statusCode).toBe(201);
         expect((await ask({ command: 'look', executor: 'other', model: 'm2' })).statusCode).toBe(201);
         expect(made).toEqual(['m1', null, 'm2']);
+    });
+
+    /** The board of a running coordinator whose repository `acme/web` has the subagent `reviewer`. */
+    async function subagentBoard(read: { prompt?: string; fails?: boolean; recorded?: string } = {}) {
+        const made: { command: string; target: unknown }[] = [];
+        const reads: unknown[] = [];
+        const jobs = stubStore({});
+        jobs.createSubtask = async (command, _by, target) => {
+            made.push({ command, target });
+            return { id: 'subtask-id' };
+        };
+        jobs.recordedCreateOf = async () => read.recorded ?? null;
+        const config = testConfig({ auth: githubAuth() });
+        const orgs = staticRegistry({
+            config,
+            jobs,
+            repos: staticRepoSource([{ owner: 'acme', name: 'web' }]),
+            repoSubagents: async (repo, branch) => {
+                reads.push([repo, branch]);
+                if (read.fails) throw new Error('forbidden');
+                const prompt = read.prompt ?? 'Look for bugs.';
+                const path = '.opencode/agents/reviewer.md';
+                const subagent = { name: 'reviewer', description: 'Reviews', model: 'acme/large', permissions: null };
+                return { revision: 'c1', subagents: [{ ...subagent, prompt, path }], unreadable: [], complete: true };
+            },
+        });
+        const instance = track(await buildJobsApp({ config, auth: memoryAuthStore(), orgs }));
+        const caller: Caller = {
+            ...memoryAuthStore().seedMember('org-a', 'octocat', 'member'),
+            scopes: ['factory:read', 'factory:write'],
+            task: { jobId: ID, rootJobId: ID, claimSeq: 1, kind: 'coordinator', delegation: true },
+        };
+        const ask = (payload: object, headers: Record<string, string> = {}) =>
+            instance.inject({
+                Request: bridgedRequestClass(caller as never),
+                method: 'POST',
+                url: '/api/jobs/subtasks',
+                headers,
+                payload,
+            });
+        return { ask, made, reads };
+    }
+
+    it('starts a subtask as a subagent of the repository a coordinator names', async () => {
+        const { ask, made, reads } = await subagentBoard();
+        const started = await ask({ command: 'check it', repo: 'acme/web', subagent: 'reviewer' });
+        expect(started.statusCode, started.body).toBe(201);
+        const subagent = {
+            name: 'reviewer',
+            source: 'repo',
+            path: '.opencode/agents/reviewer.md',
+            revision: 'c1',
+            description: 'Reviews',
+            model: 'acme/large',
+        };
+        expect(started.json()).toEqual({ id: 'subtask-id', status: 'queued', subagent });
+        expect(reads).toEqual([['acme/web', null]]);
+        expect(made).toHaveLength(1);
+        expect(made[0]!.command.startsWith('check it\n')).toBe(true);
+        expect(made[0]!.command.endsWith('\nLook for bugs.')).toBe(true);
+        expect(made[0]!.target).toMatchObject({ repo: 'acme/web' });
+        expect((made[0]!.target as { subagent: unknown }).subagent).toEqual(subagent);
+    });
+
+    it('starts no subtask for a subagent it cannot confirm or fit', async () => {
+        const named = { command: 'check it', repo: 'acme/web', subagent: 'reviewer' };
+        for (const [board, payload, status, code] of [
+            [{}, { command: 'check it', subagent: 'reviewer' }, 400, 'BAD_REPO'],
+            [{}, { ...named, subagent: 'no such' }, 400, 'BAD_SUBAGENT'],
+            [{}, { ...named, subagent: 'ghost' }, 404, 'UNKNOWN_SUBAGENT'],
+            [{ fails: true }, named, 503, 'UNAVAILABLE'],
+            [{ prompt: 'x'.repeat(16_384) }, named, 400, 'SUBAGENT_TOO_LONG'],
+        ] as const) {
+            const { ask, made } = await subagentBoard(board);
+            const refused = await ask(payload);
+            expect(refused.statusCode, code).toBe(status);
+            expect(refused.json()).toMatchObject({ code });
+            expect(made, code).toEqual([]);
+        }
+    });
+
+    it('answers the first subtask of a repeated key although the subagent can no longer be read', async () => {
+        const { ask, made, reads } = await subagentBoard({ fails: true, recorded: 'first-subtask' });
+        const repeated = await ask(
+            { command: 'check it', repo: 'acme/web', subagent: 'reviewer' },
+            { 'idempotency-key': 'subagent-key-0001' }
+        );
+        expect(repeated.statusCode, repeated.body).toBe(201);
+        expect(repeated.json()).toEqual({ id: 'first-subtask', status: 'queued' });
+        expect(repeated.headers['idempotency-replayed']).toBe('true');
+        expect(reads).toEqual([]);
+        expect(made).toEqual([]);
+    });
+
+    it('accepts a subtask command above 4 KiB', async () => {
+        const { ask, made } = await subagentBoard();
+        const started = await ask({ command: 'x'.repeat(10_000) });
+        expect(started.statusCode, started.body).toBe(201);
+        expect(made[0]!.command).toHaveLength(10_000);
     });
 
     it('answers a follow-up of a subtask whose source is gone 409 with its own code', async () => {
@@ -4034,6 +4180,7 @@ describe('GET /api/jobs', () => {
         actingFor: null,
         agent: null,
         orchestratorRootJobId: null,
+        subagent: null,
     };
 
     const author = {
@@ -4272,6 +4419,7 @@ describe('GET /api/jobs/:id?waitFor=terminal — the settle long-poll (issue #32
         actingFor: null,
         agent: null,
         orchestratorRootJobId: null,
+        subagent: null,
     };
 
     const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -4511,6 +4659,7 @@ describe('GET /api/jobs/:id/activity — the run-activity read (issue #339)', ()
         actingFor: null,
         agent: null,
         orchestratorRootJobId: null,
+        subagent: null,
     };
 
     const jobOf = (id: string, rootJobId: string, over: Partial<Job> = {}): Job => ({

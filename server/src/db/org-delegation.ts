@@ -3,7 +3,7 @@ import { recordAudit, userActor } from './audit-log.js';
 
 /**
  * The organization's task-delegation setting (`203_org_delegation.sql`, docs/orchestration.md): whether a
- * repository-free task may call the board to start other tasks. The gateway's token lookup reads the same column, so
+ * task may call the board to start other tasks. The gateway's token lookup reads the same column, so
  * the board and the gateway judge one row. A change takes effect on the next call; one admitted just before it may
  * still write, and children already running go on.
  */

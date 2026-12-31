@@ -781,7 +781,7 @@ export async function runWorkflowTransition(tx: TransactionSql, input: WorkflowT
     // mid-flight behavior — successors still insert — because the marker, not done_at, is the
     // discriminator.
     if (await mergeClosureMarkerSet(tx, orgId, rootJobId)) return;
-    // An archived thread walks no further either, nor a run a stop above covers (`threadRests`).
+    // An archived thread walks no further either, nor a run a stop above covers, nor one that ended to wait for tasks.
     if (await threadRests(tx, { orgId, rootJobId, completedId })) return;
 
     // The whole thread, oldest first — the audit trail the decision derives from: loop counts
