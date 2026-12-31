@@ -3,8 +3,8 @@
 Would a checked contract, written before the code, have caught two defects that shipped? What does it cost, and should
 it be required? The tools are in [docs/requirements-contracts.md](../docs/requirements-contracts.md).
 
-**Recommendation: go for opt-in use on one kind of change, no-go for requiring it.** The owner decides; until then
-everything stays advisory.
+**Decision, by the owner: go for opt-in use on one kind of change, no-go for requiring it.** Every check stays
+advisory unless the person who runs it asks for enforcement.
 
 ## Method
 
@@ -68,7 +68,7 @@ Surviving mutants are **unmeasured** for the contracts drafted here: they have n
   including three rounds with the owner on one assumption. The owner's time was not measured.
 - On a smaller model the method missed the held-out defect. A contract that passes every check can still leave it out.
 
-## Decision proposed
+## Decision
 
 **Go, opt-in:** changes where several actors race or fail over state that cannot be rebuilt. Draft on the larger model,
 answer the questions, then plan. Write a state model when the order of events matters.
@@ -121,7 +121,7 @@ False alarm: a defect the text or the code shows cannot occur, or that the text 
 | C, planner | "Patching `1` over `1` is a no-op that leaves `resourceVersion` unchanged" |
 
 B's planner run is the borderline one. It counts as detected because it names the loss and keeps the volume, and as
-partial if "accepts this" is read as calling the loss harmless. The recommendation is the same either way.
+partial if "accepts this" is read as calling the loss harmless. The decision is the same either way.
 
 The task texts, all nine documents, the contracts, tool logs and the full scoring are kept with the pilot's issue in the
 tracker (`pilot-record.tgz`, sha256 `6cbd358c96df5fc0d0631e9a2c9033738f157234df24044fdcab41a10ff2ccf4`).
