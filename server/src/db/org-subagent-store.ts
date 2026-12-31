@@ -1,4 +1,5 @@
 import type { Sql } from 'postgres';
+import { waitAdvisoryXactLock } from './pool.js';
 
 /** An organization subagent (215) as the board stores it: the file itself, and who saved the version shown. */
 export interface OrgSubagentRecord {
@@ -97,7 +98,7 @@ export function createOrgSubagentStore({ sql, orgId }: { sql: Sql; orgId: string
         create: ({ name, content, by }) =>
             sql.begin(async (tx) => {
                 // Two creates at once never both take the last place.
-                await tx`select pg_advisory_xact_lock(hashtextextended(${`org-subagent:${orgId}`}, 0))`;
+                await waitAdvisoryXactLock(tx, `org-subagent:${orgId}`);
                 const [count] = await tx<{ n: number }[]>`
                     select count(*)::int as n from org_subagent where org_id = ${orgId}
                 `;
