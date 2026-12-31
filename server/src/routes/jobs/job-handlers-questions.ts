@@ -68,12 +68,14 @@ export async function handleAnswer(orgs: OrgRegistry, request: FastifyRequest, r
     const result = await guard(
         reply,
         (e) => request.log.error({ err: e }, 'job question answer failed'),
-        () => {
-            const claim = callerClaimOf(request);
-            return claim
-                ? store.answerQuestion(id, questionId, parsed.value, null, claim)
-                : store.answerQuestion(id, questionId, parsed.value, callerOf(request)?.user.id ?? null);
-        }
+        // A task answers as its claim, and no person: the user it runs as is not the one who answered.
+        () =>
+            store.answerQuestion(
+                id,
+                questionId,
+                parsed.value,
+                callerClaimOf(request) ?? callerOf(request)?.user.id ?? null
+            )
     );
     if (!result.ok) return reply;
     const outcome = result.value;

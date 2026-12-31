@@ -448,9 +448,10 @@ function stubStore(
             stub.reviewReads.push({ id, key });
             return options.reviewRead ?? { result: 'ok', review: REVIEW };
         },
-        async answerQuestion(id, questionId, answers, answeredBy, claim) {
+        async answerQuestion(id, questionId, answers, by) {
             boom();
-            stub.answered.push({ id, questionId, answers, answeredBy, claim });
+            const claim = typeof by === 'object' && by !== null ? by : undefined;
+            stub.answered.push({ id, questionId, answers, answeredBy: claim ? null : (by as string | null), claim });
             return options.answer ?? { result: 'ok', question: QUESTION };
         },
         async stop(id, stoppedBy) {

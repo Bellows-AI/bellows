@@ -29,18 +29,20 @@ export interface JobQuestionStore {
      * lease, no stop requested), so a retried or concurrent answer lands once. `answers` maps each
      * stored question text to a trimmed, non-empty answer; any other key set is `invalid`.
      *
-     * A task answers with its `claim` (`onTarget`: its own claim, then the asking task's root and run `nowait`) and no
-     * person (`answeredBy` null): the row records the task's run in `answered_by_job_id`. A claim that is not live
-     * throws `CallerClaimError` and writes nothing.
+     * `answeredBy`: a person's id, null for a person nobody recorded, or a task's claim (`onTarget`: its own claim, then the
+     * asking task's root and run `nowait`). A task's answer records its run in `answered_by_job_id` and no person; a claim
+     * that is not live throws `CallerClaimError` and writes nothing.
      */
     answerQuestion(
         id: string,
         questionId: string,
         answers: Record<string, string>,
-        answeredBy: string | null,
-        claim?: TaskClaim
+        answeredBy: Answerer
     ): Promise<AnswerQuestionResult>;
 }
+
+/** Who answers: a person's id, null (no person recorded), or the claim of the task that answers. */
+export type Answerer = string | null | TaskClaim;
 
 /** How many question rows one claim may hold (074, keyed by `claim_seq`); the next ask is refused. */
 export const QUESTIONS_PER_ATTEMPT = 5;
@@ -257,16 +259,12 @@ function answerKeysMismatch(questions: AskedQuestion[], answers: Answers): strin
 
 export async function answerQuestionBy(
     ctx: JobStoreContext,
-    answer: {
-        id: string;
-        questionId: string;
-        answers: Answers;
-        answeredBy: string | null;
-        claim: TaskClaim | undefined;
-    }
+    answer: { id: string; questionId: string; answers: Answers; answeredBy: Answerer }
 ): Promise<AnswerQuestionResult> {
     const { sql, orgId } = ctx;
-    const { id, questionId, answers, answeredBy, claim } = answer;
+    const { id, questionId, answers, answeredBy } = answer;
+    const claim = typeof answeredBy === 'object' && answeredBy !== null ? answeredBy : undefined;
+    const person = claim === undefined ? (answeredBy as string | null) : null;
     return onTarget(sql, { orgId, id, claim }, async (tx): Promise<AnswerQuestionResult> => {
         const [stored] = await tx<{ questions: AskedQuestion[] }[]>`
             select questions from job_question
@@ -280,7 +278,7 @@ export async function answerQuestionBy(
         // nothing, so an answer lands once.
         const landed = await tx<{ question_id: string }[]>`
             update job_question q set state = 'answered', answers = ${tx.json(answers as never)},
-                answered_by = ${answeredBy}, answered_by_job_id = ${claim?.jobId ?? null}, answered_at = now()
+                answered_by = ${person}, answered_by_job_id = ${claim?.jobId ?? null}, answered_at = now()
             from job j
             where q.org_id = ${orgId} and q.job_id = ${id} and q.question_id = ${questionId}
               and j.org_id = q.org_id and j.id = q.job_id
@@ -350,8 +348,8 @@ export function questionMethods(ctx: JobStoreContext): JobQuestionStore {
             return askQuestionReport(ctx, id, leaseToken, ask);
         },
 
-        async answerQuestion(id, questionId, answers, answeredBy, claim) {
-            return answerQuestionBy(ctx, { id, questionId, answers, answeredBy, claim });
+        async answerQuestion(id, questionId, answers, answeredBy) {
+            return answerQuestionBy(ctx, { id, questionId, answers, answeredBy });
         },
     };
 }

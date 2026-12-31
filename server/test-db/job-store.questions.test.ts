@@ -432,7 +432,7 @@ describe.skipIf(!enabled)('a replay question — database', () => {
         it('a task’s answer reaches the asking run’s heartbeat and names the task', async () => {
             const { parent, callerClaim, child } = await asking();
 
-            const answered = await family.answerQuestion(child.id, 'toolu_1', ANSWERS, null, callerClaim);
+            const answered = await family.answerQuestion(child.id, 'toolu_1', ANSWERS, callerClaim);
 
             expect(answered).toMatchObject({
                 result: 'ok',
@@ -453,7 +453,7 @@ describe.skipIf(!enabled)('a replay question — database', () => {
 
             const results = await Promise.all([
                 family.answerQuestion(child.id, 'toolu_1', ANSWERS, ANSWERER.id),
-                family.answerQuestion(child.id, 'toolu_1', { [QUESTION_TEXT]: 'SQLite' }, null, callerClaim),
+                family.answerQuestion(child.id, 'toolu_1', { [QUESTION_TEXT]: 'SQLite' }, callerClaim),
             ]);
 
             expect(results.filter((r) => r.result === 'ok')).toHaveLength(1);
@@ -478,7 +478,7 @@ describe.skipIf(!enabled)('a replay question — database', () => {
             const takeover = (await family.claim('w-new', LEASE_SECONDS)) as Claim;
             expect(takeover).toMatchObject({ id: parent, claimSeq: callerClaim.claimSeq + 1 });
 
-            await expect(family.answerQuestion(child.id, 'toolu_1', ANSWERS, null, callerClaim)).rejects.toMatchObject({
+            await expect(family.answerQuestion(child.id, 'toolu_1', ANSWERS, callerClaim)).rejects.toMatchObject({
                 name: 'CallerClaimError',
                 retryable: false,
             });
@@ -490,7 +490,7 @@ describe.skipIf(!enabled)('a replay question — database', () => {
             const { callerClaim, child } = await asking();
             expect(await family.stop(child.id, null)).toMatchObject({ result: 'requested' });
 
-            expect(await family.answerQuestion(child.id, 'toolu_1', ANSWERS, null, callerClaim)).toEqual({
+            expect(await family.answerQuestion(child.id, 'toolu_1', ANSWERS, callerClaim)).toEqual({
                 result: 'refused',
                 reason: 'closed',
             });
