@@ -212,7 +212,10 @@ async function resolveCallbackCaller(
     // Before the install page: a stranger to an invite-only board is not asked to install anything.
     if (ctx.inviteOnly) {
         const installationIds = installations.map((install) => install.id);
-        if (!(await ctx.store.admitSignUp({ githubUserId: who.githubUserId, installationIds, invite }))) {
+        const admitted = await ctx.store.admitSignUp({ githubUserId: who.githubUserId, installationIds, invite });
+        // Only now: a round trip that failed before this keeps the invite, so "try again" works.
+        if (invite) reply.clearCookie(INVITE_COOKIE, oauthCookieOptions(ctx.cookieSecure));
+        if (!admitted) {
             reply.redirect(failure(returnTo, 'invite'), HTTP_FOUND);
             return { kind: 'handled' };
         }
@@ -326,8 +329,6 @@ async function handleGithubCallback(deps: CallbackDeps, request: FastifyRequest,
     const cookied = request.cookies[OAUTH_COOKIE];
     // Single-use: cleared whatever happens, so a replayed callback finds no cookie.
     reply.clearCookie(OAUTH_COOKIE, oauthCookieOptions(ctx.cookieSecure));
-    const invite = request.cookies[INVITE_COOKIE];
-    if (invite) reply.clearCookie(INVITE_COOKIE, oauthCookieOptions(ctx.cookieSecure));
 
     const decoded = decodeState(cookied, ctx.secret);
     const returnTo = decoded?.returnTo ?? '/';
@@ -344,7 +345,7 @@ async function handleGithubCallback(deps: CallbackDeps, request: FastifyRequest,
         decoded,
         returnTo,
         code: query.code,
-        invite,
+        invite: request.cookies[INVITE_COOKIE],
     });
     if (outcome.kind === 'handled') return reply;
 

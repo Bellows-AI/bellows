@@ -290,7 +290,8 @@ describe.runIf(enabled)('197: batches are dropped', () => {
     });
 
     it('keeps the policies and foreign keys of every remaining table', async () => {
-        expect(await foreignKeys()).toEqual(foreignKeysBefore);
+        // Containment: a migration after 197 may add its own.
+        expect(await foreignKeys()).toEqual(expect.arrayContaining(foreignKeysBefore));
     });
 
     it('keeps finished work as an ordinary finished thread, with its PR and notifications', async () => {
