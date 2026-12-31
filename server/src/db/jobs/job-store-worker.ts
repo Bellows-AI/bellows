@@ -6,8 +6,7 @@
 
 import { waitAdvisoryXactLock } from '../pool.js';
 import type { TransactionSql } from 'postgres';
-import { beginRetrying } from './caller-claim.js';
-import { workflowHalts } from './job-store-thread-state.js';
+import { beginRetrying, threadRests } from './caller-claim.js';
 import { USER_SCOPE, WORKFLOW_MODE, type ExecutorScope, type JobMode } from '@factory-ai/core/contract';
 import { lockRootRowsInTx, requirementWaitOf } from '../connection-bindings.js';
 import { orgRelease } from '../org-status.js';
@@ -782,7 +781,8 @@ export async function runWorkflowTransition(tx: TransactionSql, input: WorkflowT
     // mid-flight behavior — successors still insert — because the marker, not done_at, is the
     // discriminator.
     if (await mergeClosureMarkerSet(tx, orgId, rootJobId)) return;
-    if (await workflowHalts(tx, { orgId, rootJobId, completedId })) return;
+    // An archived thread walks no further either, nor a run a stop above covers, nor one that ended to wait for tasks.
+    if (await threadRests(tx, { orgId, rootJobId, completedId })) return;
 
     // The whole thread, oldest first — the audit trail the decision derives from: loop counts
     // are row counts per node (dead rows included), the halted node is the newest carried node,

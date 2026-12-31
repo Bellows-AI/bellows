@@ -3,20 +3,7 @@ import type { JobStoreContext } from './job-store-context.js';
 import type { JobStatus, JobWaitingFor } from './job-store-job-types.js';
 import type { JobThreadFacts } from '../lease-types.js';
 import { requestIdFragment, subtaskUnfinishedFragment, terminalFragment } from './job-store-sql-fragments.js';
-import { hasPendingWait, stoppedWhileWaiting } from '../task-wait-store.js';
-import { threadRests } from './caller-claim.js';
-
-/**
- * Whether a verdict's workflow walk ends here: `threadRests`, or the thread has a pending wait for tasks it started. That
- * run ended to wait, not because the work is done: the next step comes from the continuation's verdict, an off-graph run as
- * after a person's follow-up. Thread-wide, read under the thread's lock; a read that fails throws and rolls the verdict back.
- */
-export async function workflowHalts(
-    tx: TransactionSql,
-    run: { orgId: string; rootJobId: string; completedId: string }
-): Promise<boolean> {
-    return (await threadRests(tx, run)) || (await hasPendingWait(tx, run.orgId, run.rootJobId));
-}
+import { stoppedWhileWaiting } from '../task-wait-store.js';
 
 const LIVE_STATUSES: readonly JobStatus[] = ['queued', 'running'];
 

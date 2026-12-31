@@ -232,16 +232,7 @@ export async function cancelWaitsInTx(
     return cancelled.length;
 }
 
-/** Whether a thread has a pending wait: it is waiting, not finished. */
-export async function hasPendingWait(tx: TransactionSql, orgId: string, rootId: string): Promise<boolean> {
-    const [row] = await tx<{ waiting: boolean }[]>`
-        select exists (
-            select 1 from task_wait where org_id = ${orgId} and parent_root_job_id = ${rootId} and state = 'pending'
-        ) as waiting
-    `;
-    if (typeof row?.waiting !== 'boolean') throw new Error('the pending wait read returned no answer');
-    return row.waiting;
-}
+export { hasPendingWait } from './jobs/caller-claim.js';
 
 /**
  * True for a request (the column or expression `request`) one of whose waits was cancelled as `stopped`: the task was
