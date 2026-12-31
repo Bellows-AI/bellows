@@ -49,7 +49,7 @@ const MAX_MODEL_CHARS = 200;
 const model = (what: string) => z.string().min(1).max(MAX_MODEL_CHARS).optional().describe(what);
 
 const QueuedSchema = z.object({ id: z.string(), status: z.string() });
-const SubtaskSchema = QueuedSchema.extend({
+const LaunchedSchema = QueuedSchema.extend({
     subagent: z
         .object({
             name: z.string(),
@@ -88,6 +88,14 @@ export const createTask = defineTool({
             .describe(
                 'owner/name of the repository (list_repos). Omit it for a repository-free task: an empty workspace with no gates, no pull request, and no baseBranch or workflow. A task with a repository must pass its own.'
             ),
+        subagent: z
+            .string()
+            .min(1)
+            .max(MAX_SUBAGENT_NAME_CHARS)
+            .optional()
+            .describe(
+                'For a running task: a subagent of `repo` (list_subagents) the new task works as; its instructions are added below your command. Its model is not applied: pick the executor and model yourself. Its permission rules are not enforced, and this task can write: for one that must not, use start_subtask.'
+            ),
         baseBranch: z.string().max(MAX_NAME_CHARS).optional().describe("Default: the repository's default branch."),
         executor: z
             .string()
@@ -112,7 +120,7 @@ export const createTask = defineTool({
         artifacts,
         idempotencyKey,
     }),
-    output: QueuedSchema,
+    output: LaunchedSchema,
     run: ({ attachmentIds: attachments, idempotencyKey: key, ...fields }, ctx) =>
         ctx.call(
             {
@@ -121,7 +129,7 @@ export const createTask = defineTool({
                 body: bodyOf({ ...fields, attachments }),
                 ...(key === undefined ? {} : { idempotencyKey: key }),
             },
-            QueuedSchema,
+            LaunchedSchema,
             queuedSummary('queued')
         ),
 });
@@ -161,7 +169,7 @@ export const startSubtask = defineTool({
             ),
         idempotencyKey,
     }),
-    output: SubtaskSchema,
+    output: LaunchedSchema,
     run: ({ idempotencyKey: key, ...fields }, ctx) =>
         ctx.call(
             {
@@ -170,7 +178,7 @@ export const startSubtask = defineTool({
                 body: bodyOf(fields),
                 ...(key === undefined ? {} : { idempotencyKey: key }),
             },
-            SubtaskSchema,
+            LaunchedSchema,
             queuedSummary('queued subtask')
         ),
 });

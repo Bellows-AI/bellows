@@ -51,7 +51,7 @@ All of these act as you. Tools that create runs accept an `idempotencyKey` (8-12
 
 | Tool | What it does | Key inputs |
 | --- | --- | --- |
-| `create_task` | Queues a new task and returns its id. A running task with a repository creates tasks only in its own repository | `command` (required); `repo` (omit for a task with no repository; a task with a repository must pass its own), `baseBranch`, `executor`, `executorScope`, `model`, `skills`, `connections`, `attachmentIds`, `artifacts`, `idempotencyKey` |
+| `create_task` | Queues a new task and returns its id. A running task with a repository creates tasks only in its own repository. A running task can pass `subagent`, a name from `list_subagents` of `repo`: its instructions go below the command, and the task can write | `command` (required); `repo` (omit for a task with no repository; a task with a repository must pass its own), `subagent`, `baseBranch`, `executor`, `executorScope`, `model`, `skills`, `connections`, `attachmentIds`, `artifacts`, `idempotencyKey` |
 | `start_subtask` | Starts a read-only subtask that reads the files of the calling task's own volume, and returns its id. Offered only to a running task, whether or not it has a repository. A task with a repository always gets a subtask on its own repository. It can work as a subagent of the repository, by name | `command` (required); `repo` (a task without a repository only), `executor`, `executorScope`, `model`, `subagent` (a name from `list_subagents`), `idempotencyKey` |
 | `follow_up_task` | Queues a follow-up run on a finished task, in the same session and checkout | `jobId`, `command`, `model`, `attachmentIds`, `artifacts`, `idempotencyKey` |
 | `retry_task` | Queues a retry of a failed run | `jobId`, `idempotencyKey` |
