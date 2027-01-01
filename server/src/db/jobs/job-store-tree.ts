@@ -4,7 +4,7 @@
  * logs them. Open and finished are decided here, once (docs/task-tree.md).
  */
 import { displayTitle, ORCHESTRATION_ANCESTOR_LIMIT, type TaskTitleOrigin } from '@factory-ai/core/contract';
-import type { Sql, TransactionSql } from 'postgres';
+import type { Fragment, Sql, TransactionSql } from 'postgres';
 import type { JobStoreContext } from './job-store-context.js';
 import type { JobStatus } from './job-store-job-types.js';
 import { openQuestionsBelow, questionOpen, type JobQuestion } from './job-store-questions.js';
@@ -91,6 +91,19 @@ interface TreeRow {
     failed_n: string;
     tokens_sum: string | null;
     tokens_reported: string;
+}
+
+/**
+ * The rule for an open task, written once for the task page and the task list (docs/task-tree.md): its newest run is
+ * unfinished, a wait of either kind is pending or a question is open, or its newest run failed and it is neither done nor
+ * archived. Everything else is finished. `a` aliases a row with `status`, `waits_for_tasks`, `needs_answer`,
+ * `wait_reason`, `wait_terminal_reason`, `done_at` and `archived_at`.
+ */
+export function taskOpenFragment(q: Sql | TransactionSql, a: string): Fragment {
+    const c = (column: string) => q.unsafe(`${a}.${column}`);
+    return q`(${c('status')} in ('queued', 'running') or ${c('waits_for_tasks')} or ${c('needs_answer')}
+        or (${c('wait_reason')} is not null and ${c('wait_terminal_reason')} is null)
+        or (${c('status')} in ('failed', 'dead') and ${c('done_at')} is null and ${c('archived_at')} is null))`;
 }
 
 /** A count or sum the database answered as text: a value that is not a safe integer fails the read. */
@@ -229,9 +242,7 @@ async function walkOf(tx: Sql | TransactionSql, orgId: string, rootId: string): 
         ),
         flagged as (
             select f.*,
-                   (f.status in ('queued', 'running') or f.waits_for_tasks or f.needs_answer
-                    or (f.wait_reason is not null and f.wait_terminal_reason is null)
-                    or (f.status in ('failed', 'dead') and f.done_at is null and f.archived_at is null)) as open
+                   ${taskOpenFragment(tx, 'f')} as open
             from facts f
         ),
         below as (

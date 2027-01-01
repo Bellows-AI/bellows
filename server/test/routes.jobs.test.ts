@@ -730,6 +730,19 @@ function stubStore(
                 page: { items: [], nextCursor: null },
             };
         },
+        async listTaskTrees() {
+            boom();
+            return {
+                navigation: {
+                    counts: { running: 0, review: 0, past: 0, archived: 0 },
+                    running: [],
+                    review: [],
+                    open: null,
+                },
+                asking: { total: 0, items: [] },
+                page: { items: [], nextCursor: null },
+            };
+        },
         async closeMergedPr() {
             boom();
             return { outcome: 'applied', closedRoots: 0 };
@@ -4216,6 +4229,7 @@ describe('GET /api/jobs', () => {
         publication: null,
         questions: [],
         waitingFor: [],
+        hasTasksBelow: false,
         requestId: null,
         attachments: [],
         connections: [],
@@ -4454,6 +4468,7 @@ describe('GET /api/jobs/:id?waitFor=terminal — the settle long-poll (issue #32
         publication: null,
         questions: [],
         waitingFor: [],
+        hasTasksBelow: false,
         requestId: null,
         attachments: [],
         connections: [],
@@ -4693,6 +4708,7 @@ describe('GET /api/jobs/:id/activity — the run-activity read (issue #339)', ()
         publication: null,
         questions: [],
         waitingFor: [],
+        hasTasksBelow: false,
         requestId: null,
         attachments: [],
         connections: [],

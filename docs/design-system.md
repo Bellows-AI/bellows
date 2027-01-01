@@ -80,7 +80,7 @@ Shell and navigation: `shell-main`, `page-header-leading`,
 `appbar-org`, `appbar-trigger`, `appbar-actions`, `sidenav-brand`, `sidenav-items`, `sidenav-link`,
 `sidenav-sublink`, `sidenav-subitems`, `sidenav-count`, `sidenav-newtask`, `sidenav-preview`,
 `sidenav-section`, `sidenav-empty`, `sidenav-task-title`, `sidenav-task-summary`,
-`sidenav-task-author`, `sidenav-dot-running`, `sidenav-dot-stopping`, `sidenav-dot-paused`,
+`sidenav-task-author`, `sidenav-child`, `sidenav-dot-running`, `sidenav-dot-stopping`, `sidenav-dot-paused`,
 `sidenav-dot-failed`, `sidenav-dot-done`, `sidenav-dot-review`, `mobile-nav-head`,
 `mobile-nav-title`, `mobile-nav-close`, `mobile-nav-count`, `is-active`.
 

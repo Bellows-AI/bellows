@@ -16,6 +16,17 @@ export function awaitedAnsweredFragment(q: Sql | TransactionSql, wait: string, a
         or not exists (select 1 from job r where r.org_id = ${q.unsafe(wait)}.org_id and r.id = ${q.unsafe(awaited)}))`;
 }
 
+/** Whether a task was started below the thread `rootJobId`, inside the organization; a failed read throws. */
+export async function hasTasksBelowOf(ctx: JobStoreContext, rootJobId: string): Promise<boolean> {
+    const [row] = await ctx.sql<{ below: boolean }[]>`
+        select exists (
+            select 1 from job j where j.org_id = ${ctx.orgId} and j.orchestrator_root_job_id = ${rootJobId}
+        ) as below
+    `;
+    if (row === undefined) throw new Error('the thread answered no tasks-below fact');
+    return row.below;
+}
+
 /** The pending waits of a thread (210), oldest first, with how many of the requests each names have their results. */
 export async function waitingForOf(ctx: JobStoreContext, rootJobId: string): Promise<JobWaitingFor[]> {
     const rows = await ctx.sql<

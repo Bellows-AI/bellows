@@ -161,6 +161,8 @@ export const BoardRunSchema = z.object({
     requestId: z.string().nullish(),
     /** The pending waits for the answers of several requests (210); an older board sends none. */
     waitingFor: z.array(WaitingForSchema).optional(),
+    /** Whether any task was started below the thread; an older board sends none. */
+    hasTasksBelow: z.boolean().optional(),
     /** File metadata only; the schema drops everything else a board row may carry (content, links). */
     attachments: z.array(AttachmentSchema).optional(),
     questions: z.array(QuestionSchema).optional(),

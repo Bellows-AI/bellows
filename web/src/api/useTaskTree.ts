@@ -248,7 +248,7 @@ export function useTreeOfThread({
         tree,
         answerBelow,
         belowKey: questionsBelowKey(tree.data),
-        // The thread knows only of tasks a pending wait names; a task that started others and waits for none is not told.
-        belowExpected: jobs?.some(waitsForTasks) === true,
+        // The thread says whether anything is below the task, so the tile's place is held whether or not it waits.
+        belowExpected: jobs?.some((job) => waitsForTasks(job) || job.hasTasksBelow === true) === true,
     };
 }

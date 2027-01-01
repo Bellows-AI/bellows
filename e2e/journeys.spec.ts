@@ -59,14 +59,24 @@ async function routeTask(page: Page, held: { jobs: ThreadJob[] }): Promise<void>
             ['succeeded', 'failed', 'dead', 'stopped'].includes(row.status) ||
             (row.waitReason !== null && row.waitTerminalReason === null);
         const bucket = terminal ? (row.doneAt === null ? 'review' : 'past') : 'running';
+        // The tree read: the one task is a tree of one, nothing below it.
+        const tree = {
+            ...row,
+            state: bucket,
+            asks: false,
+            treeActivityAt: row.activityAt,
+            below: { total: 0, finished: 0, asking: 0, lines: [] },
+        };
         return route.fulfill({
             json: {
                 navigation: {
-                    counts: { running: 0, review: 0, past: 0, [bucket]: 1 },
-                    running: bucket === 'running' ? [row] : [],
-                    review: bucket === 'review' ? [row] : [],
+                    counts: { running: 0, review: 0, past: 0, archived: 0, [bucket]: 1 },
+                    running: bucket === 'running' ? [tree] : [],
+                    review: bucket === 'review' ? [tree] : [],
+                    open: null,
                 },
-                page: { items: [row], nextCursor: null },
+                asking: { total: 0, items: [] },
+                page: { items: [tree], nextCursor: null },
             },
         });
     });

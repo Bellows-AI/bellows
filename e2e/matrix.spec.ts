@@ -629,6 +629,8 @@ const POLLED = [
     '.mobile-nav-count',
     '.inbox-tab-count',
     '.inbox-footer',
+    '.inbox-fold',
+    '.inbox-more',
     '.updated-at',
     '.usage-groups',
     '.toolbar-coverage',

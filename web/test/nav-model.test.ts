@@ -8,29 +8,10 @@ import {
     navCount,
     preview,
 } from '../src/nav-model.js';
-import type { TaskNavigation, TaskSummary } from '../src/api/useTasks.js';
+import type { TaskNavigation } from '../src/api/useTasks.js';
+import { taskTree } from './fixtures.js';
 
-const entry = (id: string): TaskSummary => ({
-    id,
-    command: `task ${id}`,
-    title: null,
-    titleOrigin: null,
-    titleRevision: 0,
-    status: 'running',
-    cancelRequestedAt: null,
-    doneAt: null,
-    repo: null,
-    executor: null,
-    author: null,
-    activity: null,
-    summary: null,
-    waitReason: null,
-    waitingSince: null,
-    waitTerminalReason: null,
-    createdAt: '2026-09-02T12:00:00.000Z',
-    activityAt: '2026-09-02T12:10:00.000Z',
-    needsAnswer: false,
-});
+const entry = (id: string) => taskTree({ id, command: `task ${id}` });
 
 describe('nav model', () => {
     it('is the one route array the shell navigates by, each item with its glyph', () => {
@@ -73,6 +54,7 @@ describe('nav model', () => {
             counts: { running: RUNNING_COUNT, review, past: 0, archived: 0 },
             running: [],
             review: [],
+            open: null,
         });
         const [dashboard, tasks, settings] = NAV_ITEMS;
         expect(navCount(tasks!, counts(REVIEW_COUNT))).toBe(REVIEW_COUNT);

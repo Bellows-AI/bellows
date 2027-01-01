@@ -261,7 +261,7 @@
         padding: var(--space-3) var(--space-4);
     }
 
-    .inbox-row + .inbox-row {
+    .inbox-rows > li + li {
         border-top: 1px solid var(--line);
     }
 
@@ -282,13 +282,15 @@
     }
 
     .inbox-title > a,
+    .inbox-head > a,
     .inbox-summary {
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
     }
 
-    .inbox-title > a {
+    .inbox-title > a,
+    .inbox-head > a {
         color: var(--ink);
         font-weight: 600;
         line-height: 20px;
@@ -370,6 +372,123 @@
         text-align: right;
     }
 
+
+    /* The title and, when tasks are below it, the number that folds them. */
+    .inbox-head {
+        align-items: center;
+        display: flex;
+        gap: var(--space-2);
+        min-width: 0;
+    }
+
+    .inbox-fold {
+        align-items: center;
+        background: none;
+        border: 0;
+        box-shadow: none;
+        color: var(--ink-muted);
+        cursor: pointer;
+        display: inline-flex;
+        flex: none;
+        font-size: var(--text-sm);
+        gap: var(--space-1);
+        height: 20px;
+        line-height: 20px;
+        min-height: 0;
+        padding: 0 var(--space-1);
+        position: relative;
+    }
+
+    /* The target reaches beyond the 20px line, so the number never makes the title line taller. */
+    .inbox-fold::after {
+        content: '';
+        inset: calc(-1 * var(--space-2)) calc(-1 * var(--space-1));
+        position: absolute;
+    }
+
+    .inbox-fold.is-open svg {
+        transform: rotate(90deg);
+    }
+
+    /* The tasks below a task: slim muted lines on one rail inside the row. A line shares the columns of the row, so
+       status, repository and time stand under theirs; indent shortens only the title. */
+    .inbox-below {
+        border-left: 1px solid var(--line-strong);
+        list-style: none;
+        margin: 0 0 var(--space-3) calc(var(--space-4) + var(--space-6) + var(--space-3));
+        padding: 0;
+    }
+
+    .inbox-nested {
+        list-style: none;
+        margin: 0 0 0 calc(var(--space-2) + var(--space-3));
+        padding: 0;
+    }
+
+    .inbox-nested.is-flat {
+        margin-left: 0;
+    }
+
+    .inbox-line {
+        align-items: center;
+        column-gap: var(--space-3);
+        display: grid;
+        font-size: var(--text-sm);
+        grid-template-columns: 12px minmax(8rem, 1fr) 200px minmax(0, 180px) minmax(0, 144px) 96px;
+        min-height: 32px;
+        padding: 0 var(--space-4) 0 var(--space-2);
+    }
+
+    .inbox-line .inbox-title > a {
+        color: var(--ink-muted);
+        font-weight: 400;
+        line-height: 32px;
+    }
+
+    .inbox-line .inbox-title > a.is-hot {
+        color: var(--ink);
+    }
+
+    .inbox-line .inbox-mark .sidenav-dot {
+        height: 6px;
+        width: 6px;
+    }
+
+    .inbox-line .inbox-repo-name {
+        color: var(--ink-muted);
+    }
+
+    /* No author on a line: its track stays and has the row's width, so status, repository and time stand under the row's. */
+    .inbox-line .inbox-when {
+        grid-column: 6;
+    }
+
+    /* "Show N finished" and the way to a task with more lines than were sent. */
+    .inbox-more {
+        background: none;
+        border: 0;
+        box-shadow: none;
+        color: var(--ink-muted);
+        cursor: pointer;
+        display: block;
+        font-size: var(--text-sm);
+        line-height: 32px;
+        padding: 0 var(--space-2);
+        text-align: left;
+        text-decoration: none;
+    }
+
+    .inbox-more:hover {
+        color: var(--ink);
+    }
+
+    .inbox-group-note {
+        color: var(--ink-muted);
+        font-size: var(--text-sm);
+        margin: 0;
+        padding: var(--space-2) var(--space-4);
+    }
+
     /* Below the desktop tracks each row becomes a stacked card beside its mark: title and
        summary, the status, then repository, author and age. */
     @media (max-width: 900px) {
@@ -404,6 +523,31 @@
 
         .inbox-when {
             text-align: left;
+        }
+
+        /* A line keeps mark, title and status on one row, 44px high; repository and time give way. */
+        .inbox-line {
+            grid-template-columns: 12px minmax(0, 1fr) auto;
+            min-height: var(--touch);
+            padding-right: var(--space-3);
+        }
+
+        .inbox-line .inbox-repo,
+        .inbox-line .inbox-when {
+            display: none;
+        }
+
+        .inbox-line .inbox-when {
+            grid-column: auto;
+        }
+
+        /* On a phone the number is a 44px target of its own. */
+        .inbox-fold {
+            height: auto;
+        }
+
+        .inbox-below {
+            margin-left: var(--space-4);
         }
 
         /* A row whose status text is only for screen readers leaves the grid flow, or its empty cell still
@@ -475,6 +619,8 @@
         .inbox-chip-remove,
         .inbox-clear,
         .inbox-footer button,
+        .inbox-fold,
+        .inbox-more,
         .inbox-error button {
             align-items: center;
             display: inline-flex;

@@ -131,6 +131,7 @@ interface Board {
     listQueries?: { status?: string; repo?: string; limit: number }[];
     threadFails?: boolean;
     tasksFail?: boolean;
+    treeReads?: number;
     artifacts?: ArtifactStore;
 }
 
@@ -138,6 +139,10 @@ const PAGE = 2;
 
 const storeOf = (board: Board) =>
     jobStoreSlice({
+        listTaskTrees: async () => {
+            board.treeReads = (board.treeReads ?? 0) + 1;
+            throw new Error('the agents read the list flat');
+        },
         listTasks: async (filters: TaskListFilters) => {
             if (board.tasksFail) throw new Error('db down');
             board.filters?.push(filters);
@@ -280,6 +285,14 @@ describe('the task, job, log and question tools over POST /api/mcp', () => {
 });
 
 describe('list_tasks', () => {
+    it('never asks for trees: agents page through single tasks (guard)', async () => {
+        const board: Board = { tasks: [taskRow(JOB_A, { status: 'running' })], treeReads: 0 };
+        const url = await boot({ a: board });
+        const { data } = await call(url, 'alice', 'list_tasks');
+        expect(data.tasks.map((t: { id: string }) => t.id)).toEqual([JOB_A]);
+        expect(board.treeReads).toBe(0);
+    });
+
     const tasks = [
         taskRow(JOB_A, { status: 'running' }),
         taskRow(FOLLOW_A, { status: 'succeeded', needsAnswer: true }),

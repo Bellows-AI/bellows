@@ -441,7 +441,13 @@ test.describe('the task inbox (issue 279)', () => {
         await page.route(/\/api\/tasks(\?|$)/, (route) =>
             route.fulfill({
                 json: {
-                    navigation: { counts: { running: 0, review: 0, past: 2, archived: 2 }, running: [], review: [] },
+                    navigation: {
+                        counts: { running: 0, review: 0, past: 2, archived: 2 },
+                        running: [],
+                        review: [],
+                        open: null,
+                    },
+                    asking: { total: 0, items: [] },
                     page: { items: [], nextCursor: null },
                 },
             })

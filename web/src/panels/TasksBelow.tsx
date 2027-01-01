@@ -288,6 +288,8 @@ export const asideOf = (tree: TaskTree): string =>
         : plural(tree.total, 'task');
 
 function Sum({ tree }: { tree: TaskTree }) {
+    // Nothing reported is not zero: no line at all, rather than "0 tokens" and a count of tasks that said none.
+    if (tree.tokens.reported === 0) return null;
     const silent = tree.total + 1 - tree.tokens.reported;
     return (
         <p className="tasks-below-sum muted">
