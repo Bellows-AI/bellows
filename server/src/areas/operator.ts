@@ -3,6 +3,7 @@ import type { AppDeps } from '../app.js';
 import { auditRoutes } from '../routes/audit.js';
 import { operatorRoutes } from '../routes/operator.js';
 import { operatorDriverCredentialRoutes } from '../routes/operator-driver-credentials.js';
+import { operatorInviteRoutes } from '../routes/operator-invites.js';
 import { orgMemberRoutes } from '../routes/org-members.js';
 
 /**
@@ -23,5 +24,6 @@ export async function registerOperatorArea(
     await app.register(orgMemberRoutes({ store: auth, roster: githubRoster, auth: config.auth }));
     await app.register(auditRoutes({ store: auth }));
     await app.register(operatorRoutes({ store: auth }));
+    await app.register(operatorInviteRoutes({ store: auth, auth: config.auth }));
     await app.register(operatorDriverCredentialRoutes({ credentials: driverCredentials }));
 }

@@ -1,5 +1,6 @@
 import { hashToken, mintToken } from '../src/auth/session.js';
 import type { AgentTokenView } from '../src/auth/agent-token-store.js';
+import type { InviteStore } from '../src/auth/invite-store.js';
 import type { OrgTokenIdentity, PendingSignIn } from '../src/auth/store.js';
 import {
     createAuthState,
@@ -408,6 +409,23 @@ function signInMethod(state: AuthState): Pick<MemoryAuthStore, 'signIn'> {
     };
 }
 
+function inviteMethods(state: ReturnType<typeof createAuthState>): InviteStore {
+    const invites: { token: string; expiresAt: Date; githubUserId: number | null }[] = [];
+    return {
+        async createInvite(token, _createdBy, expiresAt) {
+            invites.push({ token, expiresAt, githubUserId: null });
+        },
+        async admitSignUp({ githubUserId, installationIds, invite }) {
+            if (state.users.some((u) => u.githubUserId === githubUserId)) return true;
+            if (state.members.some((m) => installationIds.includes(m.orgId))) return true;
+            if (invites.some((i) => i.githubUserId === githubUserId)) return true;
+            const free = invites.find((i) => i.token === invite && i.githubUserId === null && i.expiresAt > new Date());
+            if (free) free.githubUserId = githubUserId;
+            return free !== undefined;
+        },
+    };
+}
+
 export function memoryAuthStore(): MemoryAuthStore {
     const state = createAuthState();
     return {
@@ -422,6 +440,7 @@ export function memoryAuthStore(): MemoryAuthStore {
         ...pendingSignInMethods(state),
         ...trackedRepoMethods(state),
         ...signInMethod(state),
+        ...inviteMethods(state),
         // The offline store keeps no audit log: the export reads as empty (server/test-db/audit-log.test.ts has it).
         async *auditEvents() {
             yield* [];

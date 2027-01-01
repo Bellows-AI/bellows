@@ -186,7 +186,7 @@ describe('the route classes (what a scoped caller may do)', () => {
     });
 
     // The operator spans every organization: its rows are pinned the same way, and none is reachable by a scoped grant.
-    it('operator is exactly the organization status, delete and driver credential surface, and never a scoped route', () => {
+    it('operator is exactly the organization status, delete, invite and driver credential surface, and never a scoped route', () => {
         const operator = ROUTE_CLASSES.filter((row) => row[3] === 'operator');
         expect(operator.map(([method, pattern]) => `${method} ${pattern}`).sort()).toEqual(
             [
@@ -194,6 +194,7 @@ describe('the route classes (what a scoped caller may do)', () => {
                 'POST /api/operator/driver-credentials',
                 'POST /api/operator/driver-credentials/:id/revoke',
                 'POST /api/operator/driver-credentials/:id/rotate',
+                'POST /api/operator/invites',
                 'GET /api/operator/orgs',
                 'GET /api/operator/orgs/:id',
                 'POST /api/operator/orgs/:id/activate',

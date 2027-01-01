@@ -1,6 +1,6 @@
 /**
  * The board operator's routes (`GET /api/operator/orgs`, `POST /api/operator/orgs/:id/<action|delete>`, and the
- * driver credentials under `/api/operator/driver-credentials`), over whatever
+ * driver credentials under `/api/operator/driver-credentials`, and `POST /api/operator/invites`), over whatever
  * `send` does to fetch one authenticated path. The shapes are copied, since the CLI imports nothing of the board's.
  */
 import { CONTENT_TYPE_HEADER, JSON_CONTENT_TYPE } from './http.js';
@@ -55,7 +55,14 @@ export interface RevokedCredential {
     credential: DriverCredential;
 }
 
+/** A one-time sign-up link, which the board shows this once. */
+export interface Invite {
+    url: string;
+    expiresAt: string;
+}
+
 export interface OperatorRoutes {
+    createInvite(): Promise<Invite>;
     /** Every organization with its status; the board operator only. */
     operatorOrgs(): Promise<OperatorOrg[]>;
     /** The board operator's suspend, refuse or activate of one organization. */
@@ -78,6 +85,9 @@ export function operatorRoutes(
     authHeaders: () => Record<string, string>
 ): OperatorRoutes {
     return {
+        async createInvite() {
+            return (await send('/api/operator/invites', { method: 'POST', headers: authHeaders() })) as Invite;
+        },
         async operatorOrgs() {
             return ((await send('/api/operator/orgs', { headers: authHeaders() })) as { orgs: OperatorOrg[] }).orgs;
         },

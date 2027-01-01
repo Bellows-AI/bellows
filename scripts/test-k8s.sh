@@ -1075,6 +1075,9 @@ refuses 'a second retention window is refused' 'two retention windows' \
 operator="$(gh_render "${CLOUD_SETS[@]}" --set-string 'dashboard.operatorGithubIds=101\,202')"
 expect_contains 'the operator GitHub ids render as a comma list' \
     "$(grep -A1 'name: OPERATOR_GITHUB_IDS$' <<<"$operator")" 'value: "101,202"'
+invites="$(gh_render "${CLOUD_SETS[@]}" --set-string 'dashboard.inviteRequestUrl=https://example.com/#invite')"
+expect_contains 'the invite request URL renders' \
+    "$(grep -A1 'name: INVITE_REQUEST_URL$' <<<"$invites")" 'value: "https://example.com/#invite"'
 subscription="$(gh_render "${CLOUD_SETS[@]}" --set-string 'dashboard.cloudSubscriptionOrgIds=org-a\,org-b')"
 expect_contains 'the cloud subscription org ids render as a comma list' \
     "$(grep -A1 'name: CLOUD_SUBSCRIPTION_ORG_IDS$' <<<"$subscription")" 'value: "org-a,org-b"'

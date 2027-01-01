@@ -41,6 +41,29 @@ describe('the login gate', () => {
         expect(screen.queryByText('the dashboard')).toBeNull();
     });
 
+    it('links to the invite request only on an invite-only board', async () => {
+        const gate = (
+            <ThemeProvider>
+                <LoginGate>
+                    <p>the dashboard</p>
+                </LoginGate>
+            </ThemeProvider>
+        );
+        stubFetch(({ url }) => (url === '/api/auth/me' ? { authenticated: false } : undefined));
+        const open = renderAt(gate);
+        await screen.findByRole('link', { name: 'Sign in with GitHub' });
+        expect(screen.queryByRole('link', { name: 'Request an invite' })).toBeNull();
+        open.unmount();
+
+        const inviteRequestUrl = 'https://example.com/#invite';
+        stubFetch(({ url }) => (url === '/api/auth/me' ? { authenticated: false, inviteRequestUrl } : undefined));
+        window.history.replaceState(null, '', '/?auth_error=invite');
+        renderAt(gate);
+        const request = await screen.findByRole('link', { name: 'Request an invite' });
+        expect(request.getAttribute('href')).toBe(inviteRequestUrl);
+        expect(screen.getByRole('alert').textContent).toContain('no invite yet');
+    });
+
     it('says an install request was sent when an account without installations requested one', async () => {
         stubFetch(({ url }) => (url === '/api/auth/me' ? { authenticated: false } : undefined));
         window.history.replaceState(null, '', '/?auth_error=install_requested');

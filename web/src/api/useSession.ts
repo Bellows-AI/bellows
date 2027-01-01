@@ -61,16 +61,19 @@ export interface UseSession {
     session: Session | null;
     /** True only before the first answer; a re-check does not blank the screen. */
     loading: boolean;
+    /** Where to ask for an invite, when this board's sign-up is invite-only; null when it is open. */
+    inviteRequestUrl: string | null;
     /** The server was unreachable — distinct from a clean "you are not signed in". */
     error: string | null;
 }
 
 /** What `/api/auth/me` answers: the session, or an explicit "nobody". Both are 200s — a 401 here
  * would be logged as a console error by the browser of everybody who has not signed in yet. */
-type MeResponse = Session | { authenticated: false };
+type MeResponse = Session | { authenticated: false; inviteRequestUrl?: string };
 
 export function useSession(): UseSession {
     const [session, setSession] = useState<Session | null>(null);
+    const [inviteRequestUrl, setInviteRequestUrl] = useState<string | null>(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
 
@@ -93,6 +96,7 @@ export function useSession(): UseSession {
         if (own.signal.aborted) return;
         if (result.ok) {
             setSession(result.value.authenticated ? result.value : null);
+            setInviteRequestUrl(result.value.authenticated ? null : (result.value.inviteRequestUrl ?? null));
             setError(null);
         } else {
             setError(result.error);
@@ -109,5 +113,5 @@ export function useSession(): UseSession {
         };
     }, [check]);
 
-    return { session, loading, error };
+    return { session, inviteRequestUrl, loading, error };
 }

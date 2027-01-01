@@ -60,6 +60,7 @@ export function testConfig(overrides: Partial<AppConfig> = {}): AppConfig {
         cloudSubscriptionOrgIds: new Set(),
         providerCheckAllowedHosts: new Set(),
         operatorGithubIds: [],
+        inviteRequestUrl: null,
         driverCredentialBootstrap: null,
         ...overrides,
     };

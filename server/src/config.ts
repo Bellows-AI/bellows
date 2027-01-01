@@ -186,6 +186,12 @@ export interface AppConfig {
      */
     readonly operatorGithubIds: readonly number[];
     /**
+     * INVITE_REQUEST_URL: set, sign-up is invite-only — a GitHub account new to this board needs a one-time invite
+     * (`auth/invite-store.ts`) — and this is where the sign-in screen sends people to ask for one. Null is open
+     * sign-up; cloud mode only, since only a cloud board has the operator who issues invites.
+     */
+    readonly inviteRequestUrl: string | null;
+    /**
      * DRIVER_CREDENTIAL_SHA256: the SHA-256 of a pool driver credential the board records at boot, so a deployment
      * with no operator (self-hosted) can start its first driver. Only the hash is ever configured; a credential
      * already recorded under it — revoked or rotated included — is left as it is. Null records none.
@@ -220,6 +226,18 @@ function loadOperatorGithubIds(raw: string | undefined, deploymentMode: Deployme
         );
     }
     return ids.map(Number);
+}
+
+function loadInviteRequestUrl(raw: string | undefined, deploymentMode: DeploymentMode): string | null {
+    const url = raw?.trim();
+    if (!url) return null;
+    if (!/^https?:\/\//.test(url) || !URL.canParse(url)) {
+        throw new Error(`INVITE_REQUEST_URL must be an http(s) URL, got "${raw}"`);
+    }
+    if (deploymentMode !== CLOUD) {
+        throw new Error('INVITE_REQUEST_URL needs DEPLOYMENT_MODE=cloud: only a cloud board has an operator to invite');
+    }
+    return url;
 }
 
 const ORG_ID = /^\S+$/;
@@ -724,6 +742,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, injectedGitHub?
         cloudSubscriptionOrgIds: loadCloudSubscriptionOrgIds(env.CLOUD_SUBSCRIPTION_ORG_IDS, deploymentMode),
         providerCheckAllowedHosts: loadProviderCheckAllowedHosts(env.PROVIDER_CHECK_ALLOWED_HOSTS, deploymentMode),
         operatorGithubIds: loadOperatorGithubIds(env.OPERATOR_GITHUB_IDS, deploymentMode),
+        inviteRequestUrl: loadInviteRequestUrl(env.INVITE_REQUEST_URL, deploymentMode),
         driverCredentialBootstrap: loadDriverCredentialBootstrap(env.DRIVER_CREDENTIAL_SHA256),
         mcp: loadMcpConfig(
             env,
