@@ -157,6 +157,30 @@ describe('the claude-code turn count: summary and error paths', () => {
         const cut = said('b'.repeat(9000)).finalMessage as string;
         expect(cut).toHaveLength(8000);
         expect(cut).toMatch(/b\n\[cut: the message is longer\]$/);
+        // A cut inside a surrogate pair would leave text that no jsonb column takes.
+        for (const text of [`a${'😀'.repeat(9000)}`, '😀'.repeat(9000)]) {
+            const { summary, finalMessage } = said(text);
+            expect(Buffer.from(`${summary}${finalMessage}`).toString()).toBe(`${summary}${finalMessage}`);
+            expect(finalMessage).toMatch(/😀\n\[cut/);
+        }
+    });
+
+    it('joins the entries of one message: Claude writes each content block as an entry of its own', () => {
+        const entry = (id: string, text: string) =>
+            JSON.stringify({ type: 'assistant', message: { id, content: [{ type: 'text', text }] } });
+        const findings = `Findings: ${'a'.repeat(500)}`;
+        writeSessionJsonl(fx.dir(), SESSION_ID, [
+            entry('msg_1', 'looking'),
+            entry('msg_2', findings),
+            JSON.stringify({
+                type: 'assistant',
+                message: { id: 'msg_2', content: [{ type: 'tool_use', name: 'Bash' }] },
+            }),
+            entry('msg_2', 'Done.'),
+        ]);
+        const { answer } = fx.run(fx.dir());
+        expect(answer.finalMessage).toBe(`${findings}\nDone.`);
+        expect(answer.summary).toMatch(/^Findings: a+$/);
     });
 
     it('answers a null summary when no assistant entry carries text', () => {

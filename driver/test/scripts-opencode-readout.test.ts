@@ -271,7 +271,8 @@ describe.skipIf(!hasNodeSqlite())('the opencode session readout: run summary', (
     });
 
     it('gives the whole final message, line breaks kept, when the summary had to cut it', () => {
-        const long = `Findings\n\n- ${'a'.repeat(500)}\n- the last one`;
+        // The emoji straddle the summary's cut: half of one would be text that no jsonb column takes.
+        const long = `Findings\n\n- ${'😀'.repeat(500)}\n- the last one`;
         const db = new DatabaseSync(fx.dbPath());
         db.exec('create table part (id integer primary key, message_id text, session_id text, data text)');
         const said = db
@@ -286,7 +287,9 @@ describe.skipIf(!hasNodeSqlite())('the opencode session readout: run summary', (
 
         const { answer } = fx.run(fx.dbPath(), MINE);
         expect(answer.finalMessage).toBe(long);
-        expect(answer.summary).toHaveLength(400);
+        const summary = answer.summary as string;
+        expect([...summary]).toHaveLength(400);
+        expect(Buffer.from(summary).toString()).toBe(summary);
     });
 
     // The blocked marker counts only as the final message's last line — read before the collapse.

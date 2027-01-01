@@ -43,14 +43,19 @@ const SUMMARY_MAX_CHARS = 400;
 const FINAL_MESSAGE_MAX_CHARS = 8000;
 const CUT_NOTE = '\n[cut: the message is longer]';
 
+// The first `max` characters, by code point: half a surrogate pair is text the board's jsonb columns refuse.
+/** @param {string} text @param {number} max */
+const cutTo = (text, max) => [...text].slice(0, max).join('');
+
 // The whole final message, line breaks kept, for the task that asked; null when the summary already says all of it.
 /** @param {string} text */
 const finalMessageOf = (text) => {
     const whole = text.trim();
-    if (whole.replace(/\s+/g, ' ').length <= SUMMARY_MAX_CHARS) return null;
-    return whole.length <= FINAL_MESSAGE_MAX_CHARS
+    const line = whole.replace(/\s+/g, ' ');
+    if (cutTo(line, SUMMARY_MAX_CHARS) === line) return null;
+    return cutTo(whole, FINAL_MESSAGE_MAX_CHARS) === whole
         ? whole
-        : whole.slice(0, FINAL_MESSAGE_MAX_CHARS - CUT_NOTE.length) + CUT_NOTE;
+        : cutTo(whole, FINAL_MESSAGE_MAX_CHARS - CUT_NOTE.length) + CUT_NOTE;
 };
 const BLOCKED_MARKER = 'FACTORY_BLOCKED:';
 
@@ -64,9 +69,7 @@ const blockedOf = (text) => {
             .map((line) => line.trim())
             .filter(Boolean)
             .pop() ?? '';
-    return last.startsWith(BLOCKED_MARKER)
-        ? last.slice(BLOCKED_MARKER.length).trim().slice(0, SUMMARY_MAX_CHARS)
-        : null;
+    return last.startsWith(BLOCKED_MARKER) ? cutTo(last.slice(BLOCKED_MARKER.length).trim(), SUMMARY_MAX_CHARS) : null;
 };
 
 const EXPORT_LIMIT_BYTES = Number(process.env.EXPORT_LIMIT_BYTES);
@@ -101,7 +104,7 @@ const authRefusalOf = (error, message) => {
     if (!explicit && !INVALID_KEY.test(text)) return null;
     return {
         status: explicit ? status : HTTP_UNAUTHORIZED,
-        message: text.slice(0, SUMMARY_MAX_CHARS),
+        message: cutTo(text, SUMMARY_MAX_CHARS),
     };
 };
 
@@ -349,7 +352,7 @@ try {
             for (let i = assistantIds.length - 1; i >= 0; i -= 1) {
                 const text = texts.get(assistantIds[i]);
                 if (!text) continue;
-                summary = text.replace(/\s+/g, ' ').trim().slice(0, SUMMARY_MAX_CHARS);
+                summary = cutTo(text.replace(/\s+/g, ' ').trim(), SUMMARY_MAX_CHARS);
                 finalMessage = finalMessageOf(text);
                 blocked = blockedOf(text);
                 break;
