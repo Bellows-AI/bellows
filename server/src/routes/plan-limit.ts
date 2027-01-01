@@ -13,9 +13,9 @@ const MESSAGE: Record<PlanLimitError['limit'], (max: number) => string> = {
 };
 
 /** A create or upload the organization's plan refuses: 429 `PLAN_LIMIT`, naming the limit and its value. */
-export function sendPlanLimit(reply: FastifyReply, { limit, max }: PlanLimitError): FastifyReply {
+export function sendPlanLimit(reply: FastifyReply, { limit, max }: PlanLimitError, message?: string): FastifyReply {
     return reply.code(HTTP_TOO_MANY_REQUESTS).send({
-        error: MESSAGE[limit](max),
+        error: message ?? MESSAGE[limit](max),
         code: ERROR_CODES.PLAN_LIMIT,
         limit,
         max,

@@ -1865,6 +1865,53 @@ describe.skipIf(!enabled)('published artifact versions — database', () => {
             expect((await waitsOf(parent.id)).filter((w) => w.state === 'pending')).toHaveLength(1);
         });
 
+        it('a task whose newest run waits is running and in progress to get_task and get_task_result, until the wait ends', async () => {
+            const r = await rig();
+            const parent = await r.run();
+            const a = await ask(r.url, parent.token);
+            const registered = await wait(r.url, parent.token, { requestIds: [a] });
+            await settle(parent.id, 'succeeded');
+
+            const task = await call(r.url, 'alice', 'get_task', { taskId: parent.id });
+            expect(task.data).toMatchObject({ status: 'succeeded', state: 'running' });
+            expect(task.data.runs).toEqual([expect.objectContaining({ state: 'succeeded' })]);
+            expect(JSON.stringify((task as { content?: unknown }).content)).toMatch(/waiting for 1 answers/);
+            const result = await call(r.url, 'alice', 'get_task_result', { taskId: parent.id });
+            expect(result.data).toMatchObject({
+                status: 'succeeded',
+                state: 'running',
+                outcome: 'in_progress',
+                waitingFor: [{ waitId: registered.data.waitId, requestId: parent.id, answered: 0, expected: 1 }],
+            });
+
+            // The wait ended (resolved): the run that only registered it is finished again.
+            await sql`update task_wait set state = 'resolved', how = 'complete', settled_at = now()
+                      where org_id = ${ORG} and id = ${registered.data.waitId as string}`;
+            const ended = await call(r.url, 'alice', 'get_task_result', { taskId: parent.id });
+            expect(ended.data).toMatchObject({ state: 'succeeded', outcome: 'final' });
+            expect(ended.data.waitingFor).toBeUndefined();
+            expect((await call(r.url, 'alice', 'get_task', { taskId: parent.id })).data.state).toBe('succeeded');
+        });
+
+        it('a cancelled wait no longer holds the task, and a person’s follow-up that finished reads finished', async () => {
+            const r = await rig();
+            const parent = await r.run();
+            const a = await ask(r.url, parent.token);
+            const registered = await wait(r.url, parent.token, { requestIds: [a] });
+            await settle(parent.id, 'succeeded');
+            const followed = await call(r.url, 'alice', 'follow_up_task', { jobId: parent.id, command: 'more' });
+            await finish(followed.data.id as string);
+            // The older request still waits, but the newest run is another request.
+            expect((await call(r.url, 'alice', 'get_task_result', { taskId: parent.id })).data).toMatchObject({
+                runId: followed.data.id,
+                state: 'succeeded',
+                outcome: 'final',
+            });
+            await sql`update task_wait set state = 'cancelled', cancel_reason = 'closed', settled_at = now()
+                      where org_id = ${ORG} and id = ${registered.data.waitId as string}`;
+            expect((await call(r.url, 'alice', 'get_task', { taskId: parent.id })).data.state).toBe('succeeded');
+        });
+
         it('a failed read is 503 and stores nothing', async () => {
             // The read of the answers inside the registration fails, after the checks and the replace were written.
             const failingSql = new Proxy(sql, {

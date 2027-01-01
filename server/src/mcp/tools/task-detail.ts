@@ -12,6 +12,8 @@ import {
     questionsOpen,
     RunStateSchema,
     stateOfRun,
+    unfinishedWhileWaiting,
+    waitsOnOwnRequest,
     type BoardRun,
     WaitingForSchema,
 } from './run-state.js';
@@ -79,13 +81,25 @@ export const stateOf = (run: Pick<LenientRun, 'status' | 'questions' | 'integrat
           })
         : ('inconclusive' as const);
 
+/** The task's state: the head run's, except that a task whose newest run waits for tasks it started has not finished. */
+const taskStateOf = (head: LenientRun) => unfinishedWhileWaiting(stateOf(head), waitsOnOwnRequest(head));
+
+/** The answers a waiting head still expects, for a one-line summary; zero when it does not wait. */
+const answersOpen = (head: LenientRun): number =>
+    waitsOnOwnRequest(head)
+        ? (head.waitingFor ?? []).reduce(
+              (n, w) => (w.requestId === head.requestId ? n + Math.max(0, w.expected - w.answered) : n),
+              0
+          )
+        : 0;
+
 /** The newest run is the task's present tense; the thread read is never empty (`min(1)`). */
 export const headOf = (jobs: LenientRun[]): LenientRun => jobs.at(-1) as LenientRun;
 
 export const getTask = defineTool({
     name: 'get_task',
     description:
-        "Read one task (a thread of runs) by id, from any run of it: the head run's status and shared `state`, repo, branches, time markers, pull request, open questions and integration requirements, every run in order, and attachment metadata (name, type, size, hash; never content or links). Another organization's id is the board's not-found. For the verdict alone use get_task_result; for logs and gate output use investigate_job and read_job_log.",
+        "Read one task (a thread of runs) by id, from any run of it: the head run's status and shared `state` (`running` while the newest run waits for tasks it started, see `waitingFor`), repo, branches, time markers, pull request, open questions and integration requirements, every run in order, and attachment metadata (name, type, size, hash; never content or links). Another organization's id is the board's not-found. For the verdict alone use get_task_result; for logs and gate output use investigate_job and read_job_log.",
     scope: 'factory:read',
     routes: [['GET', '/api/jobs/:id/thread']],
     annotations: READ_ONLY,
@@ -163,7 +177,7 @@ export const getTask = defineTool({
             taskId: head.rootJobId,
             headRunId: head.id,
             status: head.status,
-            state: stateOf(own),
+            state: unfinishedWhileWaiting(stateOf(own), waitsOnOwnRequest(head)),
             markedDone: head.doneAt !== null,
             command: command.text ?? '',
             commandTruncated: command.cut,
@@ -192,7 +206,13 @@ export const getTask = defineTool({
             })),
             attachments: jobs.flatMap((run) => (run.attachments ?? []).map((a) => ({ ...a, runId: run.id }))),
         };
-        return { outcome: 'ok', result: success(data, `${data.taskId}: ${data.state}, ${jobs.length} runs`) };
+        return {
+            outcome: 'ok',
+            result: success(
+                data,
+                `${data.taskId}: ${data.state}, ${jobs.length} runs${waitsOnOwnRequest(head) ? `, waiting for ${answersOpen(head)} answers of tasks it started` : ''}`
+            ),
+        };
     },
 });
 
@@ -221,6 +241,12 @@ export const TaskResultSchema = z.object({
     status: z.string(),
     state: RunStateSchema,
     outcome: z.enum(['final', 'in_progress', 'needs_attention', 'inconclusive']),
+    waitingFor: z
+        .array(WaitingForSchema)
+        .optional()
+        .describe(
+            'Only while the newest run waits for tasks it started (await_children): what each wait waits for. The outcome is then in_progress, not final.'
+        ),
     summary: z.string().optional(),
     sourceChanged: z
         .enum(SOURCE_CHANGED_ANSWERS)
@@ -267,7 +293,8 @@ const errorOf = (head: LenientRun) => {
 
 /** The verified result of a task from its head run alone: what `get_task_result` and a settled `wait_task` both say. */
 export const taskResultOf = (head: LenientRun) => {
-    const state = stateOf(head);
+    const waits = waitsOnOwnRequest(head);
+    const state = taskStateOf(head);
     const integrationRequirements = requirementsOf(head);
     const openQuestions = (head.questions ?? []).filter((q) => q.status === 'pending' && q.answerable).length;
     const outcome = (
@@ -296,6 +323,7 @@ export const taskResultOf = (head: LenientRun) => {
         status: head.status,
         state,
         outcome,
+        ...(waits ? { waitingFor: (head.waitingFor ?? []).filter((w) => w.requestId === head.requestId) } : {}),
         ...(summary === null ? {} : { summary }),
         ...(isSourceChanged(head.sourceChanged) ? { sourceChanged: head.sourceChanged } : {}),
         ...(pullRequest === null ? {} : { pullRequest }),
@@ -310,7 +338,7 @@ export const taskResultOf = (head: LenientRun) => {
 export const getTaskResult = defineTool({
     name: 'get_task_result',
     description:
-        "The verified outcome of one task, judged on its head run from the board's own records, never from logs: `state` in the shared vocabulary (pending, running, succeeded, failed, cancelled, needs_attention; a status the board does not define is inconclusive), the run's summary, the pull request and branches, the gates as `checks` (a gate that is not known to have passed is never a pass), what a person must answer or connect, and for a failed run its kind, cause, exit code and `message`: the end of its output, where the reason is written. A field the board has no record of is absent. A read that cannot be confirmed is an inconclusive call, never a failed task. For detail use investigate_job.",
+        "The verified outcome of one task, judged on its head run from the board's own records, never from logs: `state` in the shared vocabulary (pending, running, succeeded, failed, cancelled, needs_attention; a status the board does not define is inconclusive; a task whose newest run waits for tasks it started is running, its `outcome` in_progress and its `waitingFor` says what for), the run's summary, the pull request and branches, the gates as `checks` (a gate that is not known to have passed is never a pass), what a person must answer or connect, and for a failed run its kind, cause, exit code and `message`: the end of its output, where the reason is written. A field the board has no record of is absent. A read that cannot be confirmed is an inconclusive call, never a failed task. For detail use investigate_job.",
     scope: 'factory:read',
     routes: [['GET', '/api/jobs/:id/thread']],
     annotations: READ_ONLY,

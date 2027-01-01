@@ -11,8 +11,9 @@ import { PlanLimitError, type PlanLimits, planLimits } from './plan-limits.js';
  * calendar month. Only delta token points with an org count; a cumulative point (no runner exports one) and a point
  * with no org are left out. A replay's points (its attempt or a session bound to a replay's execution) are left out.
  *
- * Storage: the bytes of the org's live attachments (pending, ready, bound) and of its run-log chunks. Uploads take
- * turns on one transaction lock per org, so two at once never both take the last bytes. A replay's run-log chunks are
+ * Storage: the bytes of the org's live attachments (pending, ready, bound), of its run-log chunks and of its published
+ * artifact versions. Uploads and publishes take turns on one transaction lock per org, so two at once never both take
+ * the last bytes. A replay's run-log chunks are
  * left out.
  *
  * Every read here throws on failure: an unconfirmed usage is never "under the allowance" and never a refusal.
@@ -168,13 +169,14 @@ export async function isReplayRoot(sql: Sql | TransactionSql, orgId: string, roo
     return row!.is_replay;
 }
 
-/** The bytes the org holds: live attachments plus run-log chunks. */
+/** The bytes the org holds: live attachments, run-log chunks and published artifact versions (`artifact_version_producer_idx` reaches the org's rows). */
 export async function storageUsed(sql: Sql | TransactionSql, orgId: string): Promise<number> {
     const [row] = await sql<{ bytes: string }[]>`
         select ((select coalesce(sum(size_bytes), 0) from input_attachment
                  where org_id = ${orgId} and state in ('pending', 'ready', 'bound'))
               + (select coalesce(sum(length), 0) from artifact_chunk where org_id = ${orgId}
-                   and not (root_job_id = any(array(select id::text from job where org_id = ${orgId} and is_replay)))))::text as bytes
+                   and not (root_job_id = any(array(select id::text from job where org_id = ${orgId} and is_replay))))
+              + (select coalesce(sum(size_bytes), 0) from artifact_version where org_id = ${orgId}))::text as bytes
     `;
     return Number(row!.bytes);
 }
@@ -196,7 +198,9 @@ export async function overStorageAllowance(
 
 /**
  * Refuses an upload of `size` bytes that would take the org past `max`, naming `storage`. The org's uploads take turns
- * on the transaction lock, so the check and the caller's insert in the same transaction are one step.
+ * on the transaction lock, so the check and the caller's insert in the same transaction are one step. Lock order: this
+ * lock is the last one a transaction takes. A publish holds its producer's root row and thread lock before it, an
+ * attachment upload holds nothing else; nothing takes either of those while holding this one.
  */
 export async function refuseOverStorage(
     tx: TransactionSql,

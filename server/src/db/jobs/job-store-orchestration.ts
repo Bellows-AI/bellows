@@ -16,7 +16,7 @@ export interface OrchestrationLimits {
     readonly maxTreeTokens?: number | undefined;
 }
 
-/** The caps, and whether the depth is checked: a subtask counts as a child and as a descendant, and not toward the depth (R12). */
+/** The caps, and whether the depth is checked: a subtask counts as a child and as a descendant, and not toward the configured depth (R12); the chain bound applies to it all the same. */
 export type OrchestrationCheck = OrchestrationLimits & { checkDepth?: boolean | undefined };
 
 export const DEFAULT_MAX_DESCENDANTS = 100;
@@ -35,6 +35,8 @@ export const ORCHESTRATION_DEFAULTS: OrchestrationLimits = {
  */
 export interface LimitDetail {
     readonly used: number;
+    /** A `depth` refusal because the board follows no more links above a task (`ORCHESTRATION_ANCESTOR_LIMIT`), not the configured depth. */
+    readonly chain?: true | undefined;
     readonly branch?: BudgetBranch | undefined;
 }
 
@@ -52,7 +54,7 @@ export class OrchestrationLimitError extends Error {
         readonly max: number,
         detail?: LimitDetail
     ) {
-        super(limitMessage(limit, max, detail?.used));
+        super(limitMessage(limit, max, detail?.used, detail?.chain === true));
         this.name = 'OrchestrationLimitError';
         this.used = detail?.used;
         this.branch = detail?.branch;
@@ -63,7 +65,10 @@ export type OrchestrationLimit = 'depth' | 'children' | 'descendants' | 'tokens'
 
 const GIVE_MORE_WORK = 'Give more work to a task you already started with follow_up_task, or do it yourself.';
 
-function limitMessage(limit: OrchestrationLimit, max: number, used?: number): string {
+function limitMessage(limit: OrchestrationLimit, max: number, used?: number, chain = false): string {
+    if (limit === 'depth' && chain) {
+        return `this task is too deep to start a task or a subtask: the board follows at most ${max} tasks above a task, so one started here could never be claimed. Do the check yourself instead.`;
+    }
     if (limit === 'depth') {
         // The walk stops at the cap, so `used` is a lower bound: a chain deeper than the cap (after it was lowered) reads the same.
         const at = used === undefined ? '' : ` and this task is at level ${used} or deeper`;
@@ -107,6 +112,15 @@ export class SubtaskSourceGoneError extends Error {
  * the roots above it `for share` (`holdCallerClaim`), so the answer cannot change under the create.
  */
 async function topRootOf(tx: Sql | TransactionSql, orgId: string, rootId: string): Promise<string> {
+    return (await chainOf(tx, orgId, rootId)).top;
+}
+
+/** `topRootOf`, and how many links lie above `rootId`: at most `ORCHESTRATION_ANCESTOR_LIMIT`, or it throws. */
+async function chainOf(
+    tx: Sql | TransactionSql,
+    orgId: string,
+    rootId: string
+): Promise<{ top: string; links: number }> {
     let top = rootId;
     // `walked` is the links followed so far; the row at the top of ORCHESTRATION_ANCESTOR_LIMIT links is still read.
     for (let walked = 0; ; walked += 1) {
@@ -118,7 +132,7 @@ async function topRootOf(tx: Sql | TransactionSql, orgId: string, rootId: string
         });
         if (rows[0] === undefined) throw new CallerClaimError(true);
         const { link } = rows[0];
-        if (link === null) return top;
+        if (link === null) return { top, links: walked };
         if (typeof link !== 'string') throw new CallerClaimError(true);
         top = link;
     }
@@ -138,7 +152,7 @@ export async function refuseOrchestrationLimits(
     parentRootId: string,
     limits: OrchestrationCheck
 ): Promise<void> {
-    const top = await topRootOf(tx, orgId, parentRootId);
+    const { top, links } = await chainOf(tx, orgId, parentRootId);
     await waitAdvisoryXactLock(tx, `orchestration:tree:${orgId}:${top}`);
     await waitAdvisoryXactLock(tx, `orchestration:children:${orgId}:${parentRootId}`);
     // A parent the retention pass stamped takes no new child. The root is locked first and the stamp read by a LATER
@@ -146,6 +160,12 @@ export async function refuseOrchestrationLimits(
     await tx`select 1 from job where org_id = ${orgId} and id = ${parentRootId} and root_job_id = id for share`;
     const [stamp] = await tx`select 1 from thread_expiry where org_id = ${orgId} and root_job_id = ${parentRootId}`;
     if (stamp) throw new ParentExpiringError();
+    // A subtask is exempt from the configured depth, not from this: every walk above a task follows at most
+    // ORCHESTRATION_ANCESTOR_LIMIT links (the strictest are `topRootOf`, `holdRootsAbove` and `archiveAsk`), so a new root
+    // with more above it could never be claimed and would store no result.
+    if (links + 1 > ORCHESTRATION_ANCESTOR_LIMIT) {
+        throw new OrchestrationLimitError('depth', ORCHESTRATION_ANCESTOR_LIMIT, { used: links, chain: true });
+    }
     if (limits.checkDepth !== false) {
         const [chain] = await tx<{ depth: number }[]>`
             with recursive chain (id, depth) as (

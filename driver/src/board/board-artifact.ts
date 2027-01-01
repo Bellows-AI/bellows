@@ -8,6 +8,7 @@ import {
     BAD_RESULT_CODE,
     LEASE_LOST_CODE,
     NOT_FOUND_CODE,
+    PLAN_LIMIT_CODE,
     RESULT_NOT_SUBMITTABLE_CODE,
     RESULT_SUBMIT_STOPPING_CODE,
     RESULT_TOO_LARGE_CODE,
@@ -24,6 +25,7 @@ const HTTP_FORBIDDEN = 403;
 const HTTP_NOT_FOUND = 404;
 const HTTP_CONFLICT = 409;
 const HTTP_PAYLOAD_TOO_LARGE = 413;
+const HTTP_TOO_MANY_REQUESTS = 429;
 const HTTP_UNPROCESSABLE = 422;
 const HTTP_LOCKED = 423;
 const ERROR_BODY_PREVIEW_LENGTH = 200;
@@ -37,6 +39,7 @@ const REFUSAL_CODES: Readonly<Record<number, string>> = {
     [HTTP_FORBIDDEN]: ARTIFACT_VERSION_NOT_AUTHORIZED_CODE,
     [HTTP_PAYLOAD_TOO_LARGE]: ARTIFACT_VERSION_TOO_LARGE_CODE,
     [HTTP_UNPROCESSABLE]: ARTIFACT_VERSION_NOT_PUBLISHABLE_CODE,
+    [HTTP_TOO_MANY_REQUESTS]: PLAN_LIMIT_CODE,
 };
 /** The result route answers the same statuses with codes of its own; an unreadable artifact keeps the artifact code. */
 const RESULT_REFUSAL_CODES: Readonly<Record<number, string>> = {
@@ -47,6 +50,8 @@ const RESULT_REFUSAL_CODES: Readonly<Record<number, string>> = {
 };
 /** The statuses the routes answer on purpose beside 404 and 409, which `post` lets through itself. */
 const ANSWERED: readonly number[] = [...Object.keys(REFUSAL_CODES).map(Number), HTTP_LOCKED];
+/** The result route has no plan limit: a 429 there stays what the transport retries. */
+const RESULT_ANSWERED: readonly number[] = [...Object.keys(RESULT_REFUSAL_CODES).map(Number), HTTP_LOCKED];
 
 /** What a helper asks to publish. `key` is the helper's, chosen once: a repeat returns the version already written. */
 export interface ArtifactInput {
@@ -187,7 +192,7 @@ export function artifactVersionCalls(post: Post): ArtifactVersionBoard {
             let response: Response;
             try {
                 response = await post(`/api/jobs/${job.id}/result`, { leaseToken: job.leaseToken, ...input }, true, {
-                    allow: ANSWERED,
+                    allow: RESULT_ANSWERED,
                 });
             } catch (e) {
                 // A board with no such route answers its 404 uncoded: say so, instead of retrying a route that is not there.

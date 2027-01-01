@@ -24,6 +24,8 @@ export const BAD_ARTIFACT_VERSION_CODE = 'BAD_ARTIFACT_VERSION';
 export const ARTIFACT_VERSION_NOT_AUTHORIZED_CODE = 'ARTIFACT_VERSION_NOT_AUTHORIZED';
 export const ARTIFACT_VERSION_TOO_LARGE_CODE = 'ARTIFACT_VERSION_TOO_LARGE';
 export const ARTIFACT_VERSION_NOT_PUBLISHABLE_CODE = 'ARTIFACT_VERSION_NOT_PUBLISHABLE';
+/** The organization's plan refuses the publish (its storage is full): a 429, with the text still the agent's to keep. */
+export const PLAN_LIMIT_CODE = 'PLAN_LIMIT';
 /** The result submission route's codes (`POST /api/jobs/:id/result`); an unreadable artifact answers with `ARTIFACT_VERSION_NOT_AUTHORIZED`. */
 export const BAD_RESULT_CODE = 'BAD_RESULT';
 export const RESULT_TOO_LARGE_CODE = 'RESULT_TOO_LARGE';

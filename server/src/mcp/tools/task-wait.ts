@@ -9,7 +9,7 @@ import {
 } from '../bounded-wait.js';
 import { inconclusive, judge, success, type Tagged } from '../result.js';
 import { defineTool, READ_ONLY } from '../tool.js';
-import type { BOARD_STATUSES } from './run-state.js';
+import { type BOARD_STATUSES, waitsOnOwnRequest } from './run-state.js';
 import { jobPath } from './runs.js';
 import { headOf, TaskResultSchema, Thread, taskResultOf } from './task-detail.js';
 
@@ -164,7 +164,7 @@ export const waitTask = defineTool({
             // and answering `open` there would re-poll into the same answer without holding. Only a terminal poll
             // whose head has since moved on is waited on again.
             // A newest run that only registered a wait for others has not finished the task, whatever its status word.
-            const waits = (head.waitingFor ?? []).some((w) => w.requestId === head.requestId);
+            const waits = waitsOnOwnRequest(head);
             const result =
                 poll === 'terminal'
                     ? waits

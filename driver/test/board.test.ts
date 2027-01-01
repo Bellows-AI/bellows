@@ -1301,6 +1301,7 @@ describe('the runner’s artifact publish', () => {
         [413, 'ARTIFACT_VERSION_TOO_LARGE'],
         [422, 'ARTIFACT_VERSION_NOT_PUBLISHABLE'],
         [403, 'ARTIFACT_VERSION_NOT_AUTHORIZED'],
+        [429, 'PLAN_LIMIT'],
     ])('reads a %i with the artifact code %s as the board’s refusal, with its reason', async (status, code) => {
         const refused = recorder(() => Response.json({ error: 'too big', code }, { status }));
         expect(await boardOn(refused.fetch).publishArtifact(job, input)).toEqual({
