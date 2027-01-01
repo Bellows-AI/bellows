@@ -73,6 +73,12 @@ describe('scraping the session opencode used', () => {
         expect(line).toContain(`OPENCODE_DIR=${TASK_MOUNT}/bellows`);
     });
 
+    it('parses the full answer and drops one that is not text', () => {
+        const line = (answer: unknown) => JSON.stringify({ id: 'ses_x1', summary: 'One. Two.', answer });
+        expect(parseOpencodeRunOutcome(line('One.\n\nTwo.')).answer).toBe('One.\n\nTwo.');
+        expect(parseOpencodeRunOutcome(line(42)).answer).toBeUndefined();
+    });
+
     it('pulls the session id, finish reason and context stats out of the readout’s answer', () => {
         expect(
             parseOpencodeRunOutcome(

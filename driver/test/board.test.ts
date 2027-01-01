@@ -1018,6 +1018,17 @@ describe('the complete verdict: the request budget', () => {
         }
     );
 
+    it('sends the full answer with the verdict and leaves it off when there is none', async () => {
+        const { bodies, fetch } = rawRecorder();
+        const done = { status: 'succeeded', exitCode: 0, output: 'done' } as const;
+
+        await boardOn(fetch).complete(boardJob(), { ...done, answer: 'One.\n\nTwo.' });
+        await boardOn(fetch).complete(boardJob(), done);
+
+        expect(JSON.parse(bodies[0]!).answer).toBe('One.\n\nTwo.');
+        expect('answer' in JSON.parse(bodies[1]!)).toBe(false);
+    });
+
     it('sends an output under the limit byte for byte — the board truncates long fields itself', async () => {
         const { bodies, fetch } = rawRecorder();
         const output = 'a'.repeat(100_000);

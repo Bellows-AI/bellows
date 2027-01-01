@@ -614,6 +614,12 @@ describe('the close-time claude-code turn count', () => {
         expect(() => claudeTurnsArgs(loadDriverConfig({}), job, '../../etc/passwd', START)).toThrow(/not a uuid/);
     });
 
+    it('parses the full answer and drops one that is not text', () => {
+        const read = parseClaudeCloseRead(JSON.stringify({ turns: 1, summary: 'One. Two.', answer: 'One.\n\nTwo.' }));
+        expect(read.answer).toBe('One.\n\nTwo.');
+        expect(parseClaudeCloseRead(JSON.stringify({ turns: 1, summary: 'One. Two.', answer: 42 })).answer).toBeUndefined();
+    });
+
     it('parses the count and summary the script answered, and answers nulls for anything else', () => {
         expect(parseClaudeCloseRead('{"turns":11,"summary":"Fixed the failing gates"}\n')).toEqual({
             turns: 11,

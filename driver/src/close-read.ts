@@ -78,6 +78,8 @@ export interface OpencodeRunOutcome {
     agentTurns: number | null;
     /** The run's last assistant text, or null when the read answered none — unmeasured, never empty. */
     summary: string | null;
+    /** The full final text behind `summary`, line breaks kept; absent when the read answered none. */
+    answer?: string;
     /** `RunOutcome.blockedLine`: the final text's last line's blocked reason, or null. */
     blocked: string | null;
     /** `RunOutcome.providerAuthRefusal`: the run's final model call refused for its key; absent when none. */
@@ -187,6 +189,7 @@ export function parseOpencodeRunOutcome(stdout: string, headCut = false): Openco
         cost?: unknown;
         turns?: unknown;
         summary?: unknown;
+        answer?: unknown;
         blocked?: unknown;
         error?: unknown;
         authRefusal?: unknown;
@@ -213,6 +216,7 @@ export function parseOpencodeRunOutcome(stdout: string, headCut = false): Openco
         costUsd,
         agentTurns,
         summary,
+        ...(typeof parsed.answer === 'string' && parsed.answer ? { answer: parsed.answer } : {}),
         blocked,
         error,
         ...exportedOf(stdout, headCut),
@@ -299,6 +303,7 @@ export function mergeOpencodeOutcome(outcome: RunOutcome, scraped: OpencodeRunOu
     // session, already scoped by the parent_id-is-null selection the script makes.
     if (scraped.agentTurns !== null) outcome.agentTurns = scraped.agentTurns;
     if (scraped.summary) outcome.summary = scraped.summary;
+    if (scraped.answer) outcome.answer = scraped.answer;
     if (scraped.blocked !== null) outcome.blockedLine = scraped.blocked;
     if (scraped.authRefusal) outcome.providerAuthRefusal = scraped.authRefusal;
     if (scraped.error) outcome.providerError = scraped.error;
@@ -317,6 +322,8 @@ export function mergeOpencodeOutcome(outcome: RunOutcome, scraped: OpencodeRunOu
 export interface ClaudeCloseRead {
     turns: number | null;
     summary: string | null;
+    /** The full final text behind `summary`, line breaks kept; absent when the read answered none. */
+    answer?: string;
     blocked: string | null;
     providerAuthRefusal?: ProviderAuthRefusal;
     /** Per-model usage of the run's own messages; absent when the read answered none. */
@@ -341,6 +348,7 @@ export function parseClaudeCloseRead(stdout: string): ClaudeCloseRead {
     const parsed = parseLastJsonLine<{
         turns?: unknown;
         summary?: unknown;
+        answer?: unknown;
         blocked?: unknown;
         providerAuthRefusal?: unknown;
         usage?: unknown;
@@ -356,6 +364,7 @@ export function parseClaudeCloseRead(stdout: string): ClaudeCloseRead {
                 ? parsed.turns
                 : null,
         summary: typeof parsed.summary === 'string' && parsed.summary ? parsed.summary : null,
+        ...(typeof parsed.answer === 'string' && parsed.answer ? { answer: parsed.answer } : {}),
         blocked: typeof parsed.blocked === 'string' ? parsed.blocked : null,
     };
 }
@@ -364,6 +373,7 @@ export function parseClaudeCloseRead(stdout: string): ClaudeCloseRead {
 export function mergeClaudeCloseRead(outcome: RunOutcome, read: ClaudeCloseRead): void {
     outcome.agentTurns = read.turns;
     if (read.summary) outcome.summary = read.summary;
+    if (read.answer) outcome.answer = read.answer;
     if (read.blocked !== null) outcome.blockedLine = read.blocked;
     if (read.providerAuthRefusal) outcome.providerAuthRefusal = read.providerAuthRefusal;
     if (read.modelUsage) {
