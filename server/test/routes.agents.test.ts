@@ -5,7 +5,6 @@ import { createBaseApp } from '../src/app-base.js';
 import type { AppConfig } from '../src/config.js';
 import type { AgentDelegation } from '../src/db/agents/agent-bot.js';
 import type { AgentRefusal, AgentStore } from '../src/db/agents/agent-store.js';
-import type { WorkflowRecord, WorkflowStore } from '../src/db/workflows/workflow-store.js';
 import { staticRepoSource } from '../src/github/repo-source.js';
 import { UUID } from '../src/identifiers.js';
 import type { OrgRuntime } from '../src/orgs.js';
@@ -36,8 +35,6 @@ import { stubTelemetryClient } from './helpers-telemetry.js';
 
 const track = trackApps();
 
-const WF_ID = '99999999-9999-4999-8999-999999999999';
-const UNKNOWN_WF_ID = '88888888-8888-4888-8888-888888888888';
 const UNKNOWN_UUID = '77777777-7777-4777-8777-777777777777';
 const NOW = '2026-12-13T00:00:00.000Z';
 
@@ -57,8 +54,6 @@ const storedWrite: AgentWrite = {
     description: '',
     promptTemplate: 'Look at {{param.issue}}',
     params: [{ name: 'issue', type: 'string', required: true, untrusted: false }],
-    workflowId: null,
-    paramMap: null,
     repos: ['acme/web'],
     repo: 'acme/web',
     baseBranch: null,
@@ -68,11 +63,10 @@ const storedWrite: AgentWrite = {
 };
 
 const viewOf = (id: string, w: AgentWrite, enabled: boolean, createdBy: string | null): AgentView => {
-    const { workflowId, enabled: _enabled, ...rest } = w;
+    const { enabled: _enabled, ...rest } = w;
     return {
         ...rest,
         id,
-        workflow: workflowId === null ? null : { id: workflowId, name: null },
         botUserId: null,
         access: 'write',
         enabled,
@@ -156,35 +150,6 @@ function stubAgents(
     return stub as unknown as AgentStore & typeof stub;
 }
 
-const workflowRecord = {
-    id: WF_ID,
-    name: 'fix-issue',
-    scope: 'org',
-    userId: null,
-    repo: null,
-    params: [{ name: 'issue', pattern: '#\\d+', description: 'ref', example: '#1' }],
-    createdAt: NOW,
-    updatedAt: NOW,
-    definition: {
-        entry: 'a',
-        params: [{ name: 'issue', pattern: '#\\d+', description: 'ref', example: '#1' }],
-        nodes: [{ name: 'a', kind: 'agent', session: 'resume', prompt: 'work' }],
-        edges: [],
-    },
-} as unknown as WorkflowRecord;
-
-/** Only `getOrgLevel`: null for any id but `WF_ID`, which declares the parameter `issue`. */
-function stubWorkflows() {
-    const stub = {
-        lookups: [] as string[],
-        async getOrgLevel(id: string) {
-            stub.lookups.push(id);
-            return id === WF_ID ? workflowRecord : null;
-        },
-    };
-    return stub as unknown as WorkflowStore & typeof stub;
-}
-
 type ExecutorAnswer = { type: string; config: Record<string, unknown>; suspended: boolean } | null;
 
 /** `configFor` only, recording each `(userId, name, scope)`; answers come off the list in order, the last repeating. */
@@ -206,7 +171,6 @@ const suspended = { type: 'claude-code', config: {}, suspended: true };
 async function boot(
     parts: {
         agents?: AgentStore;
-        workflows?: WorkflowStore;
         userExecutors?: OrgRuntime['userExecutors'];
         config?: AppConfig;
         envVars?: OrgRuntime['envVars'];
@@ -221,7 +185,6 @@ async function boot(
     const registry = staticRegistry({
         config,
         agents: parts.agents,
-        workflows: parts.workflows ?? stubWorkflows(),
         userExecutors: parts.userExecutors,
         envVars: parts.envVars,
         repoSkills: parts.repoSkills,
@@ -312,7 +275,6 @@ describe('the agent routes', () => {
             [{ executor: 7 }, 'BAD_EXECUTOR'],
             [{ skills: 'one' }, 'BAD_SKILLS'],
             [{ baseBranch: 'bad..branch' }, 'BAD_BASE_BRANCH'],
-            [{ workflowId: 'not-a-uuid' }, 'BAD_WORKFLOW'],
         ];
         for (const [broken, code] of cases) {
             const response = await app.inject({
@@ -324,31 +286,6 @@ describe('the agent routes', () => {
             expect(response.statusCode, code).toBe(HTTP_BAD_REQUEST);
             expect(response.json().code).toBe(code);
         }
-        expect(agents.created).toEqual([]);
-    });
-
-    it('refuses an unknown or non-org workflow with UNKNOWN_WORKFLOW and an uncovered parameter with BAD_PARAM_MAP', async () => {
-        const agents = stubAgents();
-        const { app, adminCookie } = await boot({ agents });
-        const headers = { cookie: adminCookie };
-
-        const unknown = await app.inject({
-            method: 'POST',
-            url: '/api/agents',
-            payload: { ...validBody, workflowId: UNKNOWN_WF_ID },
-            headers,
-        });
-        expect(unknown.statusCode).toBe(HTTP_NOT_FOUND);
-        expect(unknown.json().code).toBe('UNKNOWN_WORKFLOW');
-
-        const uncovered = await app.inject({
-            method: 'POST',
-            url: '/api/agents',
-            payload: { ...validBody, workflowId: WF_ID, paramMap: {} },
-            headers,
-        });
-        expect(uncovered.statusCode).toBe(HTTP_BAD_REQUEST);
-        expect(uncovered.json().code).toBe('BAD_PARAM_MAP');
         expect(agents.created).toEqual([]);
     });
 
@@ -517,9 +454,8 @@ describe('the agent routes', () => {
     it('enables and disables an agent with PATCH without re-validating it', async () => {
         const agents = stubAgents();
         const { id } = (await agents.create(storedWrite, null)) as { id: string };
-        const workflows = stubWorkflows();
         const userExecutors = stubExecutors(suspended);
-        const { app, adminCookie } = await boot({ agents, workflows, userExecutors });
+        const { app, adminCookie } = await boot({ agents, userExecutors });
         const headers = { cookie: adminCookie };
 
         const off = await app.inject({
@@ -546,7 +482,6 @@ describe('the agent routes', () => {
         ]);
         expect(agents.updated).toEqual([]);
         expect(userExecutors.calls).toEqual([]);
-        expect(workflows.lookups).toEqual([]);
     });
 
     it('refuses a PATCH body that is not exactly enabled and an unknown agent', async () => {

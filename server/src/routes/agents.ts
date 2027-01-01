@@ -5,9 +5,8 @@ import type { Caller } from '../auth/store.js';
 import type { AgentStore } from '../db/agents/agent-store.js';
 import { UUID } from '../identifiers.js';
 import type { OrgRegistry } from '../orgs.js';
-import { finishAgentWrite, parseAgentBody } from './agent-input.js';
+import { parseAgentBody } from './agent-input.js';
 import { bad, body } from './helpers.js';
-import { workflowsFor } from './jobs/job-context.js';
 import { launchableSelection } from './jobs/launch-checks.js';
 
 const BYTES_PER_KIB = 1024;
@@ -58,7 +57,7 @@ async function agentRoute(orgs: OrgRegistry, request: FastifyRequest, reply: Fas
 
 /**
  * The create and replace body, parsed and put through the launch validation of `POST /api/jobs`, in its order: shapes,
- * the workflow (organization level only) and its parameter map, the repo list, the organization executor and its
+ * the repo list, the organization executor and its
  * model key, the base branch, the skills. Null once a refusal has landed on `reply`.
  */
 async function checkedWrite(
@@ -72,27 +71,7 @@ async function checkedWrite(
         bad(reply, draft.code, draft.message);
         return null;
     }
-    let workflowParams: string[] | null = null;
-    if (draft.value.workflowId !== null) {
-        const workflows = await workflowsFor(orgs, request);
-        const found = workflows ? await workflows.getOrgLevel(draft.value.workflowId) : null;
-        if (!found) {
-            bad(
-                reply,
-                ERROR_CODES.UNKNOWN_WORKFLOW,
-                `"${draft.value.workflowId}" is not an organization workflow`,
-                HTTP_NOT_FOUND
-            );
-            return null;
-        }
-        workflowParams = found.definition.params.map((p) => p.name);
-    }
-    const finished = finishAgentWrite(draft.value, workflowParams);
-    if (!finished.ok) {
-        bad(reply, finished.code, finished.message);
-        return null;
-    }
-    const write = finished.value;
+    const write = draft.value;
     const { repos, repo, baseBranch, executor, skills } = write;
     const selection = await launchableSelection(orgs, request, reply, {
         repos,

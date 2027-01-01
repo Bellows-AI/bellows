@@ -54,7 +54,6 @@ export interface NotificationEventRow {
     jobId: string;
     rootJobId: string;
     repo: string | null;
-    workflow: string | null;
     command: string;
     reason: string | null;
     prUrl: string | null;
@@ -77,7 +76,6 @@ export interface NotificationEvent {
     jobId: string;
     threadId: string;
     repo: string | null;
-    workflow: string | null;
     title: string;
     reason: string | null;
     prUrl: string | null;
@@ -99,7 +97,6 @@ export function notificationEventOf(row: NotificationEventRow, publicUrl: string
         jobId: row.jobId,
         threadId: row.rootJobId,
         repo: row.repo,
-        workflow: row.workflow,
         title: taskTitleFromCommand(row.command),
         reason: row.reason,
         prUrl: row.prUrl,

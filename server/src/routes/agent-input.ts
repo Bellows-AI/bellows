@@ -8,7 +8,6 @@ import {
     AGENT_NAME_LIMIT,
     AGENT_PARAM_DEFAULT_LENGTH,
     AGENT_PARAM_DESCRIPTION_LIMIT,
-    AGENT_PARAM_MAP_VALUE_LIMIT,
     AGENT_PARAM_MAX_LENGTH,
     AGENT_PARAM_NAME,
     AGENT_PARAM_PATTERN_LIMIT,
@@ -22,7 +21,6 @@ import {
     type AgentWrite,
     agentParamNamesOf,
     isAgentAccess,
-    READ_ONLY_WORKFLOW_MESSAGE,
 } from '@factory-ai/core/contract';
 import { isSafePattern } from '../db/workflows/workflow-pattern.js';
 import { UUID } from '../identifiers.js';
@@ -42,9 +40,6 @@ const fail = (code: string, message: string): { ok: false; code: string; message
     message,
 });
 const ok = <T>(value: T): Parsed<T> => ({ ok: true, value });
-
-/** `AgentWrite` before `paramMap` is checked against its workflow's declared parameters. */
-export type AgentDraft = Omit<AgentWrite, 'paramMap'> & { rawParamMap: unknown };
 
 const PARAM_KEYS = new Set(['name', 'type', 'required', 'untrusted', 'description', 'maxLength', 'pattern', 'values']);
 
@@ -190,49 +185,6 @@ export function checkPromptTemplate(raw: unknown, params: readonly AgentParam[])
     return ok(raw);
 }
 
-/** The refusal message of one `paramMap` entry, or null when its value is a legal string over declared trusted parameters. */
-function paramMapEntryReason(key: string, value: unknown, params: readonly AgentParam[]): string | null {
-    if (typeof value !== 'string' || !value.trim() || value.length > AGENT_PARAM_MAP_VALUE_LIMIT) {
-        return `paramMap.${key} must be a non-empty string of at most ${AGENT_PARAM_MAP_VALUE_LIMIT} characters`;
-    }
-    const found = agentParamNamesOf(value);
-    if ('bad' in found) return `paramMap.${key}: ${found.bad} is not a placeholder: write {{param.name}}`;
-    const unknown = found.names.find((n) => !params.some((p) => p.name === n));
-    if (unknown !== undefined) return `paramMap.${key}: {{param.${unknown}}} is not a declared parameter`;
-    const untrusted = found.names.find((n) => params.find((p) => p.name === n)?.untrusted === true);
-    if (untrusted !== undefined) {
-        return `paramMap.${key}: {{param.${untrusted}}} is untrusted text and cannot fill a workflow parameter`;
-    }
-    return null;
-}
-
-/**
- * `workflowParams` is the workflow's declared parameter names, null when the agent has no workflow. Coverage is
- * exact; each value is a non-empty string of at most 512 characters whose placeholders are declared agent parameters.
- */
-export function checkParamMap(
-    raw: unknown,
-    workflowParams: readonly string[] | null,
-    params: readonly AgentParam[]
-): Parsed<Record<string, string> | null> {
-    const code = ERROR_CODES.BAD_PARAM_MAP;
-    if (workflowParams === null) {
-        return raw === undefined || raw === null ? ok(null) : fail(code, 'paramMap requires workflowId');
-    }
-    const map = raw === undefined || raw === null ? {} : raw;
-    if (typeof map !== 'object' || Array.isArray(map)) return fail(code, 'paramMap must be an object of strings');
-    for (const [key, value] of Object.entries(map as Record<string, unknown>)) {
-        if (!workflowParams.includes(key)) {
-            return fail(code, `paramMap names "${key}", which the workflow does not declare`);
-        }
-        const reason = paramMapEntryReason(key, value, params);
-        if (reason !== null) return fail(code, reason);
-    }
-    const missing = workflowParams.find((name) => !Object.hasOwn(map, name));
-    if (missing !== undefined) return fail(code, `paramMap must cover the workflow parameter "${missing}"`);
-    return ok(map as Record<string, string>);
-}
-
 function checkRepos(raw: unknown): Parsed<string[]> {
     const code = ERROR_CODES.BAD_AGENT_REPOS;
     if (!Array.isArray(raw) || raw.length < 1 || raw.length > AGENT_MAX_REPOS) {
@@ -284,13 +236,12 @@ function checkRepoTarget(fields: Record<string, unknown>): Parsed<{ repos: strin
 
 type Launch = Pick<AgentWrite, 'baseBranch' | 'executor' | 'skills' | 'model' | 'enabled'>;
 
-/** `access`, absent as it is (the store keeps its own), and never `read` beside a workflow. */
-function checkAccess(raw: unknown, workflowId: string | null): Parsed<AgentAccess | undefined> {
+/** `access`, absent as it is (the store keeps its own). */
+function checkAccess(raw: unknown): Parsed<AgentAccess | undefined> {
     if (raw === undefined) return ok(undefined);
     if (!isAgentAccess(raw)) {
         return fail(ERROR_CODES.BAD_AGENT_ACCESS, `access must be one of: ${AGENT_ACCESSES.join(', ')}`);
     }
-    if (raw === 'read' && workflowId !== null) return fail(ERROR_CODES.BAD_WORKFLOW, READ_ONLY_WORKFLOW_MESSAGE);
     return ok(raw);
 }
 
@@ -320,18 +271,14 @@ function checkLaunchFields(fields: Record<string, unknown>): Parsed<Launch> {
 }
 
 /** Shape-checks a create or replacement body with the launch validators; the store-dependent checks follow in the route. */
-export function parseAgentBody(fields: Record<string, unknown>): Parsed<AgentDraft> {
+export function parseAgentBody(fields: Record<string, unknown>): Parsed<AgentWrite> {
     const identity = checkIdentity(fields);
     if (!identity.ok) return identity;
     const params = checkAgentParams(fields.params);
     if (!params.ok) return params;
     const promptTemplate = checkPromptTemplate(fields.promptTemplate, params.value);
     if (!promptTemplate.ok) return promptTemplate;
-    const rawWorkflow = fields.workflowId ?? null;
-    if (rawWorkflow !== null && (typeof rawWorkflow !== 'string' || !UUID.test(rawWorkflow))) {
-        return fail(ERROR_CODES.BAD_WORKFLOW, 'workflowId must be a workflow id');
-    }
-    const access = checkAccess(fields.access, rawWorkflow);
+    const access = checkAccess(fields.access);
     if (!access.ok) return access;
     const target = checkRepoTarget(fields);
     if (!target.ok) return target;
@@ -341,18 +288,8 @@ export function parseAgentBody(fields: Record<string, unknown>): Parsed<AgentDra
         ...identity.value,
         promptTemplate: promptTemplate.value,
         params: params.value,
-        workflowId: rawWorkflow,
-        rawParamMap: fields.paramMap,
         ...target.value,
         ...launch.value,
         access: access.value,
     });
-}
-
-/** Completes a draft once the workflow (if any) is resolved: `workflowParams` is its declared parameter names, or null. */
-export function finishAgentWrite(draft: AgentDraft, workflowParams: readonly string[] | null): Parsed<AgentWrite> {
-    const paramMap = checkParamMap(draft.rawParamMap, workflowParams, draft.params);
-    if (!paramMap.ok) return paramMap;
-    const { rawParamMap: _raw, ...rest } = draft;
-    return ok({ ...rest, paramMap: paramMap.value });
 }

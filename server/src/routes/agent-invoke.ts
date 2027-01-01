@@ -24,17 +24,14 @@ import { guard } from '../error-handler.js';
 import { UUID } from '../identifiers.js';
 import type { OrgRegistry } from '../orgs.js';
 import { parseInvokeBody } from './agent-invoke-input.js';
-import { checkParamMap } from './agent-input.js';
 import { bad, body, checkReposVisible } from './helpers.js';
-import { buildWorkflowSelection, validateBaseBranchField, validateCommandField } from './jobs/job-field-validation.js';
+import { validateBaseBranchField, validateCommandField } from './jobs/job-field-validation.js';
 import { guardKeyed } from './jobs/job-idempotency.js';
 import { launchableSelection } from './jobs/launch-checks.js';
 
 /** The route-layer validators the funnel runs, handed over so `agents/` imports nothing from `routes/`. */
 export const INVOKE_CHECKS: InvokeChecks = {
-    checkParamMap,
     checkReposVisible,
-    buildWorkflowSelection,
     validateCommandField,
     validateBaseBranchField,
 };

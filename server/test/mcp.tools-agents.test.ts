@@ -126,7 +126,6 @@ const agent = (slug: string) => ({
     executor: 'default',
     model: null,
     skills: [],
-    workflow: null,
     params: [{ name: 'issue', type: 'string', required: true }],
     promptTemplate: 'secret prompt',
     paramMap: null,
@@ -198,7 +197,6 @@ describe('the agent tools over POST /api/mcp', () => {
                 'repos',
                 'skills',
                 'slug',
-                'workflow',
             ].sort()
         );
     });

@@ -215,7 +215,7 @@ describe.skipIf(!enabled)('the request a run belongs to — database', () => {
             const made = await store.invokeAgent({
                 agentId: view.id,
                 agentUpdatedAt: view.updatedAt,
-                snapshot: snapshotOf(view, null),
+                snapshot: snapshotOf(view),
                 source: 'github_comment',
                 sourceRef: `${REPO}#12`,
                 dedupeKey: randomUUID(),
@@ -227,7 +227,6 @@ describe.skipIf(!enabled)('the request a run belongs to — database', () => {
                 command: 'Fix it',
                 repo: REPO,
                 baseBranch: null,
-                workflow: null,
                 link: ISSUE,
             });
             if (made.kind !== 'created') throw new Error(`invoke refused: ${JSON.stringify(made)}`);

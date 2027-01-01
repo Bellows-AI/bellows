@@ -7,15 +7,8 @@ import { createAgentStore } from '../src/db/agents/agent-store.js';
 import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
 import { threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js';
 import { titleMethods } from '../src/db/jobs/job-store-title.js';
-import type { WorkflowDefinition } from '../src/db/workflows/workflow-schema.js';
-import { createWorkflowStore } from '../src/db/workflows/workflow-store.js';
-import { checkParamMap } from '../src/routes/agent-input.js';
 import { checkReposVisible } from '../src/routes/helpers.js';
-import {
-    buildWorkflowSelection,
-    validateBaseBranchField,
-    validateCommandField,
-} from '../src/routes/jobs/job-field-validation.js';
+import { validateBaseBranchField, validateCommandField } from '../src/routes/jobs/job-field-validation.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
 import { agentWrite } from './fixtures-agents.js';
 import { useTestDb } from './harness.js';
@@ -34,9 +27,8 @@ let tracked = [WEB, API];
 let readError: string | null = null;
 
 const deps = () => ({
-    checks: { checkParamMap, checkReposVisible, buildWorkflowSelection, validateCommandField, validateBaseBranchField },
+    checks: { checkReposVisible, validateCommandField, validateBaseBranchField },
     jobs: jobStoreOf({ sql: db.sql, orgId: ORG }),
-    workflows: createWorkflowStore({ sql: db.sql, orgId: ORG }),
     repos: { detail: async () => ({ repos: tracked, error: readError }), invalidate: () => undefined } as never,
 });
 
@@ -78,21 +70,6 @@ const invocationCount = async (agentId: string) => {
     `;
     return row!.n;
 };
-
-const planDefinition = (param: string): WorkflowDefinition => ({
-    entry: 'first',
-    params: [{ name: param }],
-    nodes: [
-        {
-            name: 'first',
-            kind: 'agent',
-            session: 'fresh',
-            prompt: `Plan: {{command}} ({{param.${param}}})`,
-            publish: true,
-        },
-    ],
-    edges: [],
-});
 
 describe.skipIf(!enabled)('agent invoke funnel', () => {
     it('refuses a disabled agent and an agent without a bot', async () => {
@@ -161,51 +138,6 @@ describe.skipIf(!enabled)('agent invoke funnel', () => {
             readError = null;
         }
         expect(await invocationCount(agent.id)).toBe(0);
-    });
-
-    it('renders a workflow agent and refuses a removed or incompatible workflow', async () => {
-        const workflows = createWorkflowStore({ sql: db.sql, orgId: ORG });
-        const made = await workflows.create({
-            name: `plan-${randomUUID().slice(0, 8)}`,
-            scope: { kind: 'org' },
-            definition: planDefinition('area'),
-            createdBy: null,
-        });
-        if ('refused' in made) throw new Error(`workflow refused: ${made.code}`);
-        const agent = await newAgent({
-            workflowId: made.id,
-            paramMap: { area: '{{param.where}}' },
-            promptTemplate: 'Look at {{param.issue}}',
-            params: [
-                { name: 'issue', type: 'string', required: true, untrusted: false },
-                { name: 'where', type: 'string', required: false, untrusted: false },
-            ],
-        });
-        const input = { issue: 'x', where: 'main' };
-        const first = await invokeAgent(deps(), req(agent, { input }));
-        if (first.kind !== 'created') throw new Error(`expected created, got ${JSON.stringify(first)}`);
-        const job = await jobOf(first.taskId);
-        expect(job.command).toBe('Plan: Look at x (main)');
-        expect(job.workflow_id).toBe(made.id);
-        expect(job.workflow_snapshot).not.toBeNull();
-        const stored = (await workflows.get(made.id))!;
-        expect((job.agent_snapshot as { workflow: { definition: unknown } }).workflow.definition).toEqual(
-            stored.definition
-        );
-
-        const updated = await workflows.update(made.id, { name: stored.name, definition: planDefinition('other') });
-        expect(updated).not.toHaveProperty('refused');
-        expect(await invokeAgent(deps(), req(agent, { input }))).toMatchObject({
-            kind: 'refused',
-            status: 409,
-            code: 'AGENT_MISCONFIGURED',
-        });
-        expect(await workflows.remove(made.id)).toBe(true);
-        expect(await invokeAgent(deps(), req(agent, { input }))).toMatchObject({
-            kind: 'refused',
-            status: 409,
-            code: 'AGENT_MISCONFIGURED',
-        });
     });
 
     it('validates the Action run url against the allowlist', async () => {

@@ -73,7 +73,6 @@ interface FactsRow {
     pr_url: string | null;
     question_open: boolean;
     questions: string[];
-    continues: boolean;
 }
 
 interface StateRow {
@@ -157,14 +156,7 @@ export function createAgentReplyStore({
                              and qj.status = 'running' and qj.lease_token = q.lease_token
                              and qj.cancel_requested_at is null
                            order by q.asked_at, t.n
-                       ) as questions,
-                       exists (
-                           select 1 from workflow_round r
-                           join workflow_wait w
-                             on w.org_id = r.org_id and w.root_job_id = r.root_job_id and w.reason = r.workflow_node
-                           where r.org_id = i.org_id and r.root_job_id = i.root_job_id and r.woken_at is null
-                             and w.completed_at is null and w.cancelled_at is null
-                       ) as continues
+                       ) as questions
                 from agent_invocation i
                 join agent a on a.org_id = i.org_id and a.id = i.agent_id
                 left join lateral (
@@ -183,7 +175,6 @@ export function createAgentReplyStore({
                 head: row.head_status === null ? null : { status: row.head_status, failureKind: row.failure_kind },
                 questionOpen: row.question_open,
                 questions: row.questions,
-                continues: row.continues,
                 summary: row.summary,
                 prUrl: row.pr_url,
             };

@@ -34,7 +34,6 @@ const BoardTask = z.object({
     executor: nullableText,
     author: z.object({ login: z.string() }).nullish(),
     summary: nullableText,
-    waitReason: nullableText,
     needsAnswer: z.boolean(),
     /** An older board sends none. */
     waitsForTasks: z.boolean().optional(),
@@ -84,7 +83,6 @@ export const listTasks = defineTool({
                 executor: z.string().nullable(),
                 author: z.string().nullable(),
                 summary: z.string().nullable(),
-                waitReason: z.string().nullable(),
                 needsAnswer: z.boolean(),
                 createdAt: z.string(),
                 activityAt: z.string(),
@@ -108,7 +106,6 @@ export const listTasks = defineTool({
             executor: t.executor,
             author: t.author?.login ?? null,
             summary: cut(t.summary, MAX_TEXT_CHARS).text,
-            waitReason: t.waitReason,
             needsAnswer: t.needsAnswer,
             createdAt: t.createdAt,
             activityAt: t.activityAt,

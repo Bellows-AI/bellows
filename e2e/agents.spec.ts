@@ -14,14 +14,11 @@ const PHONE = { width: 390, height: 844 };
 const EXECUTOR = 'e2e-org-executor';
 const AGENT_ROUTE = /\/api\/agents(\/[^/?]+)?$/;
 
-type AgentBody = Omit<AgentView, 'workflow' | 'botUserId' | 'createdBy' | 'createdAt' | 'updatedAt' | 'id'> & {
-    workflowId: null;
-};
+type AgentBody = Omit<AgentView, 'botUserId' | 'createdBy' | 'createdAt' | 'updatedAt' | 'id'>;
 
 const viewOf = (id: string, body: AgentBody): AgentView => ({
     ...body,
     id,
-    workflow: null,
     botUserId: null,
     createdBy: null,
     createdAt: '2026-12-01T00:00:00.000Z',
@@ -91,7 +88,7 @@ async function stubBoard(page: Page): Promise<AgentView[]> {
             await route.fulfill({ status: 201, json: created });
         } else if (method === 'PUT' && found) {
             const body = request.postDataJSON() as AgentBody;
-            Object.assign(found, body, { workflow: null });
+            Object.assign(found, body);
             await route.fulfill({ json: found });
         } else if (method === 'PATCH' && found) {
             found.enabled = (request.postDataJSON() as { enabled: boolean }).enabled;
@@ -191,8 +188,6 @@ test('a read-only agent stays read-only over a reload', async ({ page }) => {
         description: '',
         promptTemplate: 'Look at it',
         params: [],
-        workflowId: null,
-        paramMap: null,
         repos: ['acme/web'],
         repo: 'acme/web',
         baseBranch: null,

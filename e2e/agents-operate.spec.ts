@@ -20,8 +20,6 @@ const AGENT: AgentView = {
     description: '',
     promptTemplate: 'Look at {{param.issue}}',
     params: [{ name: 'issue', type: 'string', required: true, untrusted: false }],
-    workflow: null,
-    paramMap: null,
     repos: ['acme/web'],
     repo: 'acme/web',
     baseBranch: null,

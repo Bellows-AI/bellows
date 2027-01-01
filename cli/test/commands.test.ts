@@ -30,9 +30,6 @@ const job = (overrides: Record<string, unknown> = {}) => ({
     executor: 'my-claude',
     followUpTo: null,
     rootJobId: 'job-1',
-    workflowNode: null,
-    workflowName: null,
-    mode: 'objective',
     doneAt: null,
     cancelRequestedAt: null,
     workspacePath: null,
@@ -41,9 +38,6 @@ const job = (overrides: Record<string, unknown> = {}) => ({
     finishedAt: null,
     wallClockMs: null,
     taskWallClockMs: null,
-    waitReason: null,
-    waitingSince: null,
-    waitTerminalReason: null,
     ...overrides,
 });
 
@@ -69,7 +63,7 @@ function clockOf(...stamps: readonly number[]): () => number {
 
 /** The board's answer to a settle long-poll: the explicit result, the thread identity, the run row. */
 const waitBody = (
-    result: 'terminal' | 'parked' | 'question' | 'timeout',
+    result: 'terminal' | 'question' | 'timeout',
     jobOverrides: Record<string, unknown> = {},
     overrides: Record<string, unknown> = {}
 ) => ({
@@ -77,7 +71,6 @@ const waitBody = (
     rootJobId: 'job-1',
     headJobId: 'job-1',
     headStatus: result === 'terminal' ? 'succeeded' : 'running',
-    waitReason: null,
     job: job({ status: result === 'terminal' ? 'succeeded' : 'running', ...jobOverrides }),
     ...overrides,
 });
@@ -306,17 +299,6 @@ describe('bellows job investigate', () => {
         expect(plain.out.join('')).toMatch(/failure:\s+timeout\n/);
     });
 
-    it('prints the task mode in the detail block', async () => {
-        const detail = job({ mode: 'objective' });
-        const thread = { jobs: [detail] };
-        const { out, io } = harness(ENV, (index) => (index === 0 ? json(detail) : json(thread)));
-
-        const code = await run(['job', 'investigate', 'job-1'], io);
-
-        expect(code).toBe(0);
-        expect(out.join('')).toMatch(/mode:\s+objective/);
-    });
-
     it('prints { job, thread } with --json', async () => {
         const detail = job();
         const threadJobs = [detail];
@@ -361,7 +343,7 @@ describe('bellows job wait', () => {
         expect(calls[0]!.url).toBe('http://board/api/jobs/job-1?waitFor=terminal&timeout=50');
     });
 
-    it('does not treat a quick timeout result as parked', async () => {
+    it('does not treat a quick timeout result as settled', async () => {
         // The old rule read a hold that ended early as parked. The board's result is the only
         // signal now: a `timeout` that came back instantly is simply re-issued.
         const { calls, io } = harness(
@@ -399,7 +381,6 @@ describe('bellows job wait', () => {
                 runId: 'job-1',
                 headRunId: 'job-9',
                 headStatus: 'failed',
-                waitReason: null,
                 questionId: null,
                 budgetSeconds: 300,
                 job: settled,
@@ -433,13 +414,6 @@ describe('bellows job wait', () => {
             stream: 'stdout',
         },
         {
-            label: 'parked',
-            body: waitBody('parked', {}, { waitReason: 'pr_review' }),
-            exitCode: 6,
-            outcome: 'needs_attention',
-            stream: 'stderr',
-        },
-        {
             label: 'an unanswered agent question',
             body: waitBody('question', {}, { questionId: 'toolu_1' }),
             exitCode: 6,
@@ -454,18 +428,6 @@ describe('bellows job wait', () => {
             exitCode: 4,
             outcome: 'failed',
             stream: 'stdout',
-        },
-        {
-            // No clock reads past the poll's own: the result says parked, so nothing about timing
-            // is consulted — a parked thread ends the wait at once, however fast it came back.
-            label: 'parked on a queued head within a longer budget',
-            body: waitBody('parked', {}, { headStatus: 'queued', waitReason: 'pr_review' }),
-            args: ['--timeout', '120'],
-            exitCode: 6,
-            outcome: 'needs_attention',
-            stream: 'stderr',
-            stderr: 'pr_review',
-            requests: 1,
         },
         {
             label: 'a spent budget',
@@ -951,7 +913,6 @@ const WAIT = {
     rootJobId: 'rep-1',
     headJobId: 'rep-1',
     headStatus: 'failed',
-    waitReason: null,
     job: { id: 'rep-1', status: 'failed', createdAt: '2026-01-01T00:00:00.000Z', repo: null, command: 'x' },
 };
 const STREAM = {

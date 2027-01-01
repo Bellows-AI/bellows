@@ -62,7 +62,7 @@ async function agentThread(link: AgentLinkInput | null, agentId?: string, org = 
     const input: AgentInvokeInput = {
         agentId: view.id,
         agentUpdatedAt: view.updatedAt,
-        snapshot: snapshotOf(view, null),
+        snapshot: snapshotOf(view),
         source: 'github_comment',
         sourceRef: `${REPO}#12`,
         dedupeKey: `comment-${randomUUID()}`,
@@ -74,7 +74,6 @@ async function agentThread(link: AgentLinkInput | null, agentId?: string, org = 
         command: 'Fix it',
         repo: REPO,
         baseBranch: null,
-        workflow: null,
         link,
     };
     const result = await org.jobs().invokeAgent(input);

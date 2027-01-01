@@ -1,6 +1,6 @@
 /**
  * Subagents: prompt files in the OpenCode agent format that tasks, subtasks and child tasks work by. Not the saved
- * agents of `agents.ts`, which are started for external work and hold a bot account, connections and a workflow.
+ * agents of `agents.ts`, which are started for external work and hold a bot account, and connections.
  */
 
 export const MAX_SUBAGENT_NAME_CHARS = 100;

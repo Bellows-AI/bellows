@@ -164,8 +164,6 @@ export const writeOf = (draft: AgentDraft): AgentWrite => {
         description: draft.description.trim(),
         promptTemplate: draft.promptTemplate,
         params: paramsOf(draft),
-        workflowId: null,
-        paramMap: null,
         repos: [...draft.repos],
         repo: draft.repo,
         baseBranch: draft.baseBranch === '' ? null : draft.baseBranch,

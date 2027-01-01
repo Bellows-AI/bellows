@@ -272,7 +272,6 @@ describe.skipIf(!enabled)('notification events — database', () => {
                     jobId: row!.job_id,
                     rootJobId: row!.root_job_id,
                     repo: row!.repo,
-                    workflow: row!.workflow,
                     command: row!.command,
                     reason: row!.reason,
                     prUrl: row!.pr_url,
