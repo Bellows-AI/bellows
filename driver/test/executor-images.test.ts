@@ -288,6 +288,24 @@ describe('the executor branch reporter', () => {
         await vi.waitFor(() => expect(printed.join('')).toBe('Running Bash.\nOne.\nRunning Bash.\nTwo.\n'));
     });
 
+    it('prints the escape boundary between two text messages, and none around a tool line', async () => {
+        const { run } = requireCjs(join(ROOT, CLAUDE_PROGRESS)) as {
+            run(input: NodeJS.ReadableStream, output: { write(chunk: string): void }): void;
+        };
+        const bash = { type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Bash', input: {} }] } };
+        const say = (text: string) => ({ type: 'assistant', message: { content: [{ type: 'text', text }] } });
+        const render = async (events: object[], expected: string) => {
+            const input = new PassThrough();
+            const printed: string[] = [];
+            run(input, { write: (chunk) => void printed.push(chunk) });
+            for (const event of events) input.write(`${JSON.stringify(event)}\n`);
+            input.end();
+            await vi.waitFor(() => expect(printed.join('')).toBe(expected));
+        };
+        await render([say('One.'), say('Two.')], 'One.\n\x1b[0m\nTwo.\n');
+        await render([say('One.'), bash, say('Two.')], 'One.\nRunning Bash.\nTwo.\n');
+    });
+
     // opencode mints its own session ids and tells nobody before the run starts — discovery
     // polls the session database live. The query must be the shipped readout's exact query:
     // the readout is what decided "newest root session in the run's own directory" means the

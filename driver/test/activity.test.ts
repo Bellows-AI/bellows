@@ -23,6 +23,10 @@ describe('currentActivity', () => {
         expect(currentActivity(COMMAND)).toBe('$ npm test');
     });
 
+    it('shows the second of two Claude text messages in a row, split by the escape boundary', () => {
+        expect(currentActivity(`One.\n${E}\nTwo.\n`)).toBe('Two.');
+    });
+
     it('cuts a long line after a whole word with an ellipsis', () => {
         const cut = currentActivity('word '.repeat(60))!;
         expect(cut.endsWith('word…')).toBe(true);
