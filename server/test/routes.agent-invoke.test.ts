@@ -184,16 +184,16 @@ describe('POST /api/agents/:id/invoke', () => {
         expect(writable.jobs.invoked[0]).toMatchObject({ revision: null });
     });
 
-    it('changes neither the workflow, the executor nor the access an invocation names', async () => {
+    it('changes neither the executor nor the access an invocation names', async () => {
         const on = await boot({ agents: [agentViewOf({ access: 'read' })] });
         const response = await on.app.inject({
             method: 'POST',
             url: invokePath(on.agent),
-            payload: { input: { issue: 'x' }, access: 'write', executor: 'other', workflow: 'w', workflowId: 'w' },
+            payload: { input: { issue: 'x' }, access: 'write', executor: 'other' },
             headers: { cookie: on.cookie },
         });
         expect(response.statusCode).toBe(HTTP_ACCEPTED);
-        expect(on.jobs.invoked[0]).toMatchObject({ workflow: null, snapshot: { executor: 'default', workflow: null } });
+        expect(on.jobs.invoked[0]).toMatchObject({ snapshot: { executor: 'default' } });
         expect(JSON.stringify(on.jobs.invoked[0])).not.toContain('other');
     });
 

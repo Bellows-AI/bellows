@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { COMMAND_LIMIT } from '@factory-ai/core/contract';
-import { gateOutputTail, renderFailedGates } from '../src/db/gate-report.js';
+import { gateOutputTail, INTERP_TAIL_LIMIT, renderFailedGates, TRUNCATION_MARKER } from '../src/db/gate-report.js';
 import type { GateReport } from '../src/db/jobs/job-store-job-types.js';
-import { INTERP_TAIL_LIMIT, TRUNCATION_MARKER } from '../src/db/workflows/workflow-schema.js';
 
 const gate = (name: string, status: GateReport['status'], output: string | null): GateReport => ({
     name,

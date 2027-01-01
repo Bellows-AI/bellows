@@ -6,15 +6,12 @@ import type { Sql } from 'postgres';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { createFilesystemStore } from '../src/artifacts/fs-store.js';
 import type { ObjectStore } from '../src/artifacts/object-store.js';
-import { insertWorkflowSuccessor } from '../src/db/jobs/job-store-rows.js';
 import { reviewRefOf, reviewMethods } from '../src/db/jobs/job-store-reviews.js';
 import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
 import type { ReviewerSpec } from '../src/db/jobs/job-store-reviews.js';
 import { createSkillStore, type SkillRecord, type SkillStore } from '../src/db/skill-store.js';
 import { createSkillCollector, findReferencedVersions } from '../src/skills/skill-collector.js';
 import { bundleFromSkillMd } from '../src/skills/skill-bundle.js';
-import { createWorkflowStore } from '../src/db/workflows/workflow-store.js';
-import type { WorkflowDefinition } from '../src/db/workflows/workflow-schema.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
 import { useTestDb } from './harness.js';
 import { jobSlices } from './job-slices.js';
@@ -267,76 +264,6 @@ describe.skipIf(!enabled)('the skill pin on a job row', () => {
         const again = await retry(c, root, ALICE.id);
 
         expect(await pinOf(again)).toEqual([pinned(added.skill)]);
-    });
-
-    describe('workflow successors (A2)', () => {
-        const walk: WorkflowDefinition = {
-            entry: 'implement',
-            params: [],
-            nodes: [
-                { name: 'implement', kind: 'agent', session: 'resume', prompt: 'implement' },
-                { name: 'review', kind: 'agent', session: 'fresh', publish: true, prompt: 'review the work' },
-            ],
-            edges: [{ from: 'implement', to: 'review', when: 'succeeded' }],
-        };
-
-        const workflowJob = async (c: Case) => {
-            const made = await createWorkflowStore({ sql, orgId: c.org }).create({
-                name: 'walk',
-                scope: { kind: 'org' },
-                definition: walk,
-                createdBy: null,
-            });
-            if (!('id' in made)) throw new Error(`workflow refused: ${JSON.stringify(made)}`);
-            const ref = await c.jobs.create('go', ALICE.id, {
-                repo: null,
-                executor: null,
-                skills: ['org-one'],
-                workflow: { id: made.id, name: 'walk', node: 'implement', snapshot: walk, params: {} },
-            });
-            if (typeof ref === 'string') throw new Error(`create refused: ${ref}`);
-            return ref.id;
-        };
-
-        it('gives a transition’s successor the predecessor’s pin, even after a new version', async () => {
-            const c = freshCase();
-            const org = await skillOf(c, null, 'org-one');
-            const root = await workflowJob(c);
-            await c.skills.addVersion(null, org.id, md('org-one', 'second'));
-            await finish(c, root);
-
-            const [successor] = await sql<{ id: string }[]>`
-                select id from job where org_id = ${c.org} and parent_job_id = ${root}
-            `;
-
-            expect(successor).toBeDefined();
-            expect(await pinOf(successor!.id)).toEqual([pinned(org)]);
-        });
-
-        it('gives a block-wait wake’s successor, made by the shared insert, the predecessor’s pin', async () => {
-            const c = freshCase();
-            const org = await skillOf(c, null, 'org-one');
-            const root = await workflowJob(c);
-
-            const made = await sql.begin((tx) =>
-                insertWorkflowSuccessor(tx, {
-                    orgId: c.org,
-                    command: 'wake',
-                    createdBy: ALICE.id,
-                    repo: null,
-                    executor: null,
-                    executorScope: 'user',
-                    parentJobId: root,
-                    sessionId: null,
-                    rootJobId: root,
-                    workflowId: null,
-                    workflowName: 'walk',
-                    workflowNode: 'review',
-                })
-            );
-
-            expect(await pinOf(made)).toEqual([pinned(org)]);
-        });
     });
 
     describe('reviewer jobs (F273-3)', () => {

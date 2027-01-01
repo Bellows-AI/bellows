@@ -27,7 +27,7 @@ describe('every insert into job', () => {
             }
         }
 
-        expect(found.length).toBeGreaterThanOrEqual(5);
+        expect(found.length).toBeGreaterThanOrEqual(4);
         const unnamed = (column: RegExp) =>
             found.filter((insert) => !column.test(insert.columns)).map((insert) => insert.file);
         expect(unnamed(/\bskill_pin\b/)).toEqual([]);

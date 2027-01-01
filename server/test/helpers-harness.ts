@@ -5,7 +5,6 @@ import type { AuthStore } from '../src/auth/store.js';
 import type { AppConfig, AuthConfig } from '../src/config.js';
 import type { EnvVarStore } from '../src/db/env-var-store.js';
 import type { UserExecutorStore } from '../src/db/user-executor-store.js';
-import type { WorkflowStore } from '../src/db/workflows/workflow-store.js';
 import type { OrgRuntime } from '../src/orgs.js';
 import { staticRepoSource } from '../src/github/repo-source.js';
 import { createStatsService } from '../src/stats-service.js';
@@ -53,8 +52,6 @@ export interface HarnessOptions {
      * database: every route reads the org its caller carries, and here every caller resolves.
      */
     orgsFor?: readonly string[];
-    /** Absent by default, which leaves the workflow routes answering 503. */
-    workflows?: WorkflowStore;
     /** Absent by default, which leaves the connection fields on executor rows null. */
     providerConnections?: OrgRuntime['providerConnections'];
 }
@@ -73,7 +70,6 @@ export async function harnessOver(
         appSlug,
         installationListing,
         orgsFor,
-        workflows,
         providerConnections,
     }: HarnessOptions = {}
 ) {
@@ -96,7 +92,6 @@ export async function harnessOver(
         telemetry,
         service,
         envVars,
-        workflows,
         userExecutors: executors,
         providerConnections,
         ...(orgsFor ? { orgsFor } : {}),

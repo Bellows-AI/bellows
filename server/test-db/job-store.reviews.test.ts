@@ -7,7 +7,7 @@ import { reviewRefOf, reviewMethods } from '../src/db/jobs/job-store-reviews.js'
 import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
 import type { ReviewerSpec } from '../src/db/jobs/job-store-reviews.js';
 import { GATEWAY_TOKEN_PATTERN, hashGatewayToken } from '../src/db/gateway-token.js';
-import { REVIEW_BLOCKERS_MARKER, REVIEW_VERDICT_MARKER } from '../src/db/workflows/workflow-templates.js';
+import { REVIEW_BLOCKERS_MARKER, REVIEW_VERDICT_MARKER } from '../src/db/review-markers.js';
 import { CallerClaimError } from '../src/db/jobs/caller-claim.js';
 import { linkBelow, stopFence, uncommittedStop } from './fixtures-stop.js';
 import { useTestDb } from './harness.js';
@@ -287,7 +287,6 @@ describe.runIf(enabled)('named reviewer invocation on the job store', () => {
         expect(review.env).toEqual({ JIRA_TOKEN: 'jira' });
         expect(review.gates).toBeUndefined();
         expect(review.policy).toBeUndefined();
-        expect(review.helperPlans).toBeUndefined();
         expect(review.reviewerProfiles).toBeUndefined();
         expect(review.masterPrompt).toContain('independent reviewer');
         expect(review.masterPrompt).toContain(SECURITY.instructions);

@@ -4,7 +4,6 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { publishArtifactVersion } from '../src/db/artifact-version-store.js';
 import { effectiveAttachments } from '../src/db/jobs/job-store-attachments.js';
 import { reviewRefOf, reviewMethods } from '../src/db/jobs/job-store-reviews.js';
-import { insertWorkflowSuccessor } from '../src/db/jobs/job-store-rows.js';
 import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
 import type { ReviewerSpec } from '../src/db/jobs/job-store-reviews.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
@@ -199,35 +198,6 @@ describe.runIf(enabled)('the claim attachment manifest', () => {
         expect(second.attachments).toEqual(first.attachments);
         expect(second.attachments.map((a) => a.sha256)).toEqual([rootFile.sha256, own.sha256]);
         await finish(second);
-    });
-
-    it('hands a workflow successor everything bound up to its own created_at', async () => {
-        const [rootFile, own] = [await file(), await file()];
-        const { root } = await finishedRoot([rootFile]);
-        const next = await followUp(root.id, [own]);
-        await finish(await claimNext());
-
-        const successor = await sql.begin((tx) =>
-            insertWorkflowSuccessor(tx, {
-                orgId: ORG,
-                command: 'next',
-                createdBy: ALICE.id,
-                repo: null,
-                executor: null,
-                executorScope: 'user',
-                parentJobId: next.id,
-                sessionId: null,
-                rootJobId: root.id,
-                workflowId: null,
-                workflowName: null,
-                workflowNode: 'n',
-            })
-        );
-        const claim = await claimNext();
-
-        expect(claim.id).toBe(successor);
-        expect(claim.attachments).toEqual([manifest(root.id, rootFile), manifest(next.id, own)]);
-        await finish(claim);
     });
 
     it('does not let a later follow-up change a re-claim of the earlier row', async () => {

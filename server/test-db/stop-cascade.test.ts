@@ -64,15 +64,11 @@ describe.skipIf(!process.env.DATABASE_URL)('the stop cascade — database', () =
     };
     const runningTop = () => craft({ status: 'running', lease: 'live' });
 
-    it('stops queued, running and waiting runs three levels down', async () => {
+    it('stops queued and running runs three levels down', async () => {
         const top = await runningTop();
         const one = await childOf(top);
         const two = await childOf(one, { status: 'running', lease: 'live' });
         const three = await childOf(two);
-        const waiting = await childOf(two, { status: 'succeeded', finishedMinutesAgo: 1 });
-        await db.sql`
-            insert into workflow_wait (org_id, root_job_id, reason, repo, pr_number)
-            values (${ORG}, ${waiting}, 'review', 'acme/widgets', 1)`;
         await store().stop(top, USER.id);
 
         const tally = await cascadeOf().run();
@@ -83,10 +79,6 @@ describe.skipIf(!process.env.DATABASE_URL)('the stop cascade — database', () =
         expect(running.status).toBe('running');
         expect(running.cancel_requested_at).not.toBeNull();
         expect(await statusOf(three)).toMatchObject({ status: 'stopped', stopped_by: USER.id });
-        const [wait] = await db.sql<{ cancelled_at: Date | null; terminal_reason: string | null }[]>`
-            select cancelled_at, terminal_reason from workflow_wait where org_id = ${ORG} and root_job_id = ${waiting}`;
-        expect(wait!.cancelled_at).not.toBeNull();
-        expect(wait!.terminal_reason).toBe('task stopped');
         expect((await fenceOf(top)).cascaded_at).not.toBeNull();
     });
 
@@ -221,42 +213,6 @@ describe.skipIf(!process.env.DATABASE_URL)('the stop cascade — database', () =
         expect((await statusOf(childReview)).status).toBe('stopped');
         expect((await statusOf(ownReview)).status).toBe('stopped');
         expect((await fenceOf(top)).cascaded_at).not.toBeNull();
-    });
-
-    it('keeps the new wait of a thread a person followed up while the old stop was working', async () => {
-        const top = await runningTop();
-        const thread = await childOf(top, { status: 'succeeded', finishedMinutesAgo: 1 });
-        await db.sql`
-            insert into workflow_wait (org_id, root_job_id, reason, repo, pr_number)
-            values (${ORG}, ${thread}, 'review', 'acme/widgets', 1)`;
-        await store().stop(top, USER.id);
-        // A transaction holds the thread's root, as a follow-up in flight does; the cascade has to wait for it.
-        let release!: () => void;
-        const held = new Promise<void>((resolve) => {
-            release = resolve;
-        });
-        let begun!: () => void;
-        const started = new Promise<void>((resolve) => {
-            begun = resolve;
-        });
-        const person = db.sql.begin(async (tx) => {
-            await tx`select id from job where org_id = ${ORG} and id = ${thread} for no key update`;
-            begun();
-            await held;
-            // The person's follow-up: a run created after the stop, now the newest of the thread.
-            await craftJob({ sql: tx, org: ORG, author: USER.id }, { parent: thread, status: 'queued' });
-        });
-        await started;
-
-        const pass = cascadeOf().run();
-        await new Promise((resolve) => setTimeout(resolve, 300));
-        release();
-        await person;
-        await pass;
-
-        const [wait] = await db.sql<{ cancelled_at: Date | null }[]>`
-            select cancelled_at from workflow_wait where org_id = ${ORG} and root_job_id = ${thread}`;
-        expect(wait!.cancelled_at).toBeNull();
     });
 
     it('tries a newer fence though older ones keep failing', async () => {
@@ -591,7 +547,7 @@ describe.skipIf(!process.env.DATABASE_URL)('the stop cascade — database', () =
             expect(await askerCascade().run()).toEqual({ stopped: 0, failed: 0 });
         });
 
-        it('ends when the asker’s workflow goes on with another step, or the coordinator is woken into a new run', async () => {
+        it('ends when the coordinator is woken into a new run', async () => {
             const source = await craft({ status: 'succeeded', finishedMinutesAgo: 1 });
             const first = await craft({ status: 'succeeded', finishedMinutesAgo: 1, root: source, parent: source });
             const sub = await subtaskOf(source, first);

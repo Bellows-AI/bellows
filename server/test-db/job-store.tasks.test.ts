@@ -139,12 +139,7 @@ describe.skipIf(!enabled)('listTasks', () => {
         expect(navigation.counts).toEqual({ running: 0, review: 1, past: 0, archived: 0 });
         const review = await store.listTasks({ state: 'review', sort: 'newest', limit: 30 });
         expect(review.page.items).toHaveLength(1);
-        expect(review.page.items[0]).toMatchObject({
-            id: root,
-            waitReason: 'review',
-            waitTerminalReason: null,
-        });
-        expect(review.page.items[0]!.waitingSince).not.toBeNull();
+        expect(review.page.items[0]).toMatchObject({ id: root });
     });
 
     it('a waiting task is listed as running', async () => {
@@ -187,11 +182,7 @@ describe.skipIf(!enabled)('listTasks', () => {
         // queued is not itself terminal, and the wait no longer overrides it — back to running.
         expect(navigation.counts).toEqual({ running: 1, review: 0, past: 0, archived: 0 });
         const running = await store.listTasks({ state: 'running', sort: 'newest', limit: 30 });
-        expect(running.page.items[0]).toMatchObject({
-            id: root,
-            waitReason: 'review',
-            waitTerminalReason: 'exhausted',
-        });
+        expect(running.page.items[0]).toMatchObject({ id: root });
     });
 
     it('buckets terminal heads by the head done stamp — review without it, past with it', async () => {
@@ -582,11 +573,6 @@ describe.skipIf(!enabled)('listTasks: organization-wide summary', () => {
             'title',
             'titleOrigin',
             'titleRevision',
-            // The PR-wait fields (036) ride the summary contract; this thread never waited, so all
-            // three read null.
-            'waitReason',
-            'waitTerminalReason',
-            'waitingSince',
             // A pending wait for other tasks (210): the thread waits, whatever its last run's status says.
             'waitsForTasks',
         ]);

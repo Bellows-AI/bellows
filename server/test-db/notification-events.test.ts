@@ -3,12 +3,10 @@ import { notificationEventOf } from '@factory-ai/core/contract';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Sql } from 'postgres';
 import { createPrLifecycleStore } from '../src/db/pr-lifecycle-store.js';
-import { sweepRuntimeWakes } from '../src/db/workflows/workflow-blocks/runtime.js';
 import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
 import { useTestDb } from './harness.js';
-import type { WorkflowDefinition } from '../src/db/workflows/workflow-schema.js';
 import { testOrg } from './fixtures-accounts.js';
-import { craftJob, mustCreate } from './fixtures-jobs.js';
+import { craftJob } from './fixtures-jobs.js';
 import { jobSlices } from './job-slices.js';
 import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
 import { claimMethods } from '../src/db/jobs/job-store-claim.js';
@@ -66,7 +64,6 @@ interface EventRow {
     job_id: string;
     root_job_id: string;
     repo: string | null;
-    workflow: string | null;
     command: string;
     reason: string | null;
     pr_url: string | null;
@@ -75,7 +72,7 @@ interface EventRow {
 
 const events = (id: string, org = ORG) =>
     sql<EventRow[]>`
-        select id, kind, org_id, job_id, root_job_id, repo, workflow, command, reason, pr_url, occurred_at
+        select id, kind, org_id, job_id, root_job_id, repo, command, reason, pr_url, occurred_at
         from notification_event where org_id = ${org} and job_id = ${id}
           and kind not in ('task.failed', 'task.canceled') order by kind
     `;
@@ -253,16 +250,15 @@ describe.skipIf(!enabled)('notification events — database', () => {
         expect(await events(id)).toHaveLength(0);
     });
 
-    it('snapshots the raw command, repo and workflow name', async () => {
+    it('snapshots the raw command and repo', async () => {
         const command = '  first line  \nsecond';
         const id = await queue(command, 'acme/widgets');
-        await sql`update job set workflow_name = 'my-flow' where org_id = ${ORG} and id = ${id}`;
         const c = await claim();
         await store.session(id, c.leaseToken, randomUUID());
         await store.complete(id, c.leaseToken, succeeded);
 
         const [row] = await events(id);
-        expect(row).toMatchObject({ command, repo: 'acme/widgets', workflow: 'my-flow' });
+        expect(row).toMatchObject({ command, repo: 'acme/widgets' });
         expect(
             notificationEventOf(
                 {
@@ -286,7 +282,7 @@ describe.skipIf(!enabled)('notification events — database', () => {
             )
         ).toMatchObject({ title: 'first line', link: `https://factory.example.com/tasks/${id}` });
 
-        // A follow-up copies the name without a workflow definition; the snapshot stays the name.
+        // A follow-up carries the thread's repo into its own snapshot.
         const followUp = await store.createFollowUp(id, 'adjust it', null);
         if (typeof followUp === 'string') throw new Error(followUp);
         await store.markDone(id, null);
@@ -294,14 +290,14 @@ describe.skipIf(!enabled)('notification events — database', () => {
         expect(f.id).toBe(followUp.id);
         await store.complete(f.id, f.leaseToken, succeeded);
         const [followRow] = await events(followUp.id);
-        expect(followRow).toMatchObject({ workflow: 'my-flow', root_job_id: id, repo: 'acme/widgets' });
+        expect(followRow).toMatchObject({ root_job_id: id, repo: 'acme/widgets' });
     });
 
-    it('a task with no workflow name and no repo carries nulls', async () => {
+    it('a task with no repo carries a null repo', async () => {
         const id = await queue();
         const c = await claim();
         await store.complete(id, c.leaseToken, succeeded);
-        expect((await events(id))[0]).toMatchObject({ repo: null, workflow: null });
+        expect((await events(id))[0]).toMatchObject({ repo: null });
     });
 
     it('an event survives the task’s removal', async () => {
@@ -462,152 +458,6 @@ describe.skipIf(!enabled)('notification events — database', () => {
             failureKind: 'timeout',
         });
         expect((await events(id)).map((r) => r.kind)).toEqual(['task.blocked']);
-    });
-
-    describe('workflow threads', () => {
-        const flow = (edges: WorkflowDefinition['edges']): WorkflowDefinition => ({
-            entry: 'work',
-            params: [],
-            nodes: [
-                { name: 'work', kind: 'agent', session: 'fresh', prompt: 'work' },
-                { name: 'repair', kind: 'agent', session: 'fresh', prompt: 'repair' },
-            ],
-            edges,
-        });
-        const queueFlow = async (definition: WorkflowDefinition): Promise<string> => {
-            const job = await mustCreate(
-                store.create('run the flow', null, {
-                    repo: null,
-                    executor: null,
-                    workflow: {
-                        id: randomUUID(),
-                        name: 'flow',
-                        node: definition.entry,
-                        snapshot: definition,
-                        params: {},
-                    },
-                })
-            );
-            return job.id;
-        };
-
-        it('a failure whose failed edge queues a successor emits nothing', async () => {
-            const root = await queueFlow(flow([{ from: 'work', to: 'repair', when: 'failed' }]));
-            const c = await claim();
-            await store.complete(root, c.leaseToken, { status: 'failed', exitCode: 1, output: 'no' });
-            expect(await events(root)).toHaveLength(0);
-            const rows = await sql<{ id: string }[]>`
-                select id from job where org_id = ${ORG} and root_job_id = ${root} and workflow_node = 'repair'`;
-            expect(rows).toHaveLength(1);
-            expect(await events(rows[0]!.id)).toHaveLength(0);
-        });
-
-        it('a step that reports itself blocked emits one task.blocked', async () => {
-            const root = await queueFlow(flow([{ from: 'work', to: 'repair', when: 'succeeded' }]));
-            const c = await claim();
-            await store.complete(root, c.leaseToken, {
-                status: 'failed',
-                exitCode: 1,
-                output: 'no',
-                failureKind: 'blocked',
-            });
-            const rows = await events(root);
-            expect(rows).toHaveLength(1);
-            expect(rows[0]).toMatchObject({ kind: 'task.blocked', reason: 'blocked' });
-        });
-
-        it('a failed step with no matching edge emits one task.blocked', async () => {
-            const root = await queueFlow(flow([{ from: 'work', to: 'repair', when: 'succeeded' }]));
-            const c = await claim();
-            await store.complete(root, c.leaseToken, { status: 'failed', exitCode: 1, output: 'no' });
-            expect((await events(root)).map((r) => r.kind)).toEqual(['task.blocked']);
-        });
-    });
-
-    it('a failed wait node whose failed edge re-parks emits nothing', async () => {
-        const REPO = 'acme/widgets';
-        const definition: WorkflowDefinition = {
-            entry: 'verify',
-            params: [],
-            nodes: [
-                { name: 'verify', kind: 'agent', session: 'fresh', publish: true, prompt: 'verify' },
-                {
-                    name: 'review',
-                    kind: 'agent',
-                    session: 'fresh',
-                    prompt: 'react to review',
-                    runtime: { runtime: 'pr-delivery-wait', block: 'fake/test-block', params: {} },
-                },
-            ],
-            edges: [
-                { from: 'verify', to: 'review', when: 'succeeded' },
-                { from: 'review', to: 'review', when: 'failed', max: 3 },
-            ],
-        };
-        const prs = createPrLifecycleStore({ sql, orgId: ORG });
-        const waiting = jobStoreOf({ sql, orgId: ORG, prs });
-        const root = (
-            await mustCreate(
-                waiting.create('start the thread', null, {
-                    repo: REPO,
-                    executor: null,
-                    workflow: { id: randomUUID(), name: 'park', node: 'verify', snapshot: definition, params: {} },
-                })
-            )
-        ).id;
-        const first = await waiting.claim(WORKER, LEASE_SECONDS);
-        await waiting.complete(root, first!.leaseToken, {
-            ...succeeded,
-            publication: {
-                repo: REPO,
-                prNumber: 11,
-                prUrl: `https://github.com/${REPO}/pull/11`,
-                headBranch: `factory/${root}`,
-                baseBranch: 'main',
-            },
-        });
-        await prs.recordDelivery({
-            deliveryId: randomUUID(),
-            event: 'pull_request_review',
-            action: 'submitted',
-            repo: REPO,
-            prNumber: 11,
-        });
-        await sweepRuntimeWakes({ sql, orgId: ORG, prs });
-        const woken = await waiting.claim(WORKER, LEASE_SECONDS);
-        const [node] = await sql<
-            { workflow_node: string }[]
-        >`select workflow_node from job where org_id = ${ORG} and id = ${woken!.id}`;
-        expect(node!.workflow_node).toBe('review');
-
-        await waiting.complete(woken!.id, woken!.leaseToken, { status: 'failed', exitCode: 1, output: 'no' });
-
-        const parked = await sql`select 1 from workflow_round where org_id = ${ORG} and root_job_id = ${root}
-            and workflow_node = 'review' and woken_at is null`;
-        expect(parked).toHaveLength(1);
-        expect(await events(woken!.id)).toHaveLength(0);
-    });
-
-    describe('a failure under a durable wait', () => {
-        const parkUnderWait = async (cancelled: boolean): Promise<string> => {
-            const root = await craftJob({ sql, org: ORG, author: '' }, { author: null, status: 'running' });
-            await sql.begin(async (tx) => {
-                await tx`insert into workflow_wait (org_id, root_job_id, reason, repo, pr_number, cancelled_at)
-                    values (${ORG}, ${root}, 'wait', 'acme/widgets', 1, ${cancelled ? new Date() : null})`;
-                await tx`insert into workflow_round (org_id, root_job_id, workflow_node, round, repo, pr_number, command, parent_job_id)
-                    values (${ORG}, ${root}, 'wait', 1, 'acme/widgets', 1, 'continue', ${root})`;
-                await tx`update job set status = 'failed', finished_at = now() where org_id = ${ORG} and id = ${root}`;
-            });
-            return root;
-        };
-
-        it('a failure that re-parks its thread into an open wait emits nothing', async () => {
-            expect(await events(await parkUnderWait(false))).toHaveLength(0);
-        });
-
-        it('a failure under a cancelled wait still emits task.blocked', async () => {
-            expect((await events(await parkUnderWait(true))).map((r) => r.kind)).toEqual(['task.blocked']);
-        });
     });
 
     it('events are scoped to the job’s org', async () => {

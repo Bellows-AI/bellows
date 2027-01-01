@@ -1016,8 +1016,8 @@ describe('get_task_result', () => {
         expect(data).not.toHaveProperty('error');
     });
 
-    it('judges a workflow successor as the head of the thread', async () => {
-        const { data } = await result({ id: FOLLOW_A, status: 'running', mode: 'workflow', followUpTo: JOB_A }, [
+    it('judges a follow-up as the head of the thread', async () => {
+        const { data } = await result({ id: FOLLOW_A, status: 'running', followUpTo: JOB_A }, [
             run(JOB_A, { status: 'succeeded' }),
         ]);
         expect(data).toMatchObject({ runId: FOLLOW_A, state: 'running' });

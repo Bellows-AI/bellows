@@ -7,7 +7,6 @@ import { testOrg, testUser } from './fixtures-accounts.js';
 import { SHA_A, SHA_B, SHA_C, readersAnswering, recordStart, unwrap as unwrapRef } from './replay-fixtures.js';
 import { OrgInactiveError } from '../src/db/org-status.js';
 import { bindingsOf, requirementsOf } from '../src/db/connection-bindings.js';
-import { createWorkflowStore } from '../src/db/workflows/workflow-store.js';
 import { oauthConnection } from './fixtures-connections.js';
 import { type CraftShape, craftJob, expireLease } from './fixtures-jobs.js';
 import { jobSlices } from './job-slices.js';
@@ -120,13 +119,13 @@ describe.skipIf(!enabled)('phase checkpoints', () => {
         const c = await claimed();
         await store.writePhaseCheckpoint(c.id, c.leaseToken, {
             runClaimSeq: c.claimSeq,
-            phase: 'post',
+            phase: 'gates',
             tree: null,
             result: null,
         });
         expect(await store.readPhaseCheckpoints(c.id, c.leaseToken, c.claimSeq)).toEqual({
             result: 'ok',
-            checkpoints: [{ phase: 'post', claimSeq: c.claimSeq, tree: null, result: null }],
+            checkpoints: [{ phase: 'gates', claimSeq: c.claimSeq, tree: null, result: null }],
         });
     });
 
@@ -157,10 +156,9 @@ describe.skipIf(!enabled)('phase checkpoints', () => {
 
     it('rewriting an earlier phase replaces it and drops the later phases of the same run', async () => {
         const c = await claimed();
-        const write = (phase: 'gates' | 'post' | 'publish', result: unknown) =>
+        const write = (phase: 'gates' | 'publish', result: unknown) =>
             store.writePhaseCheckpoint(c.id, c.leaseToken, { runClaimSeq: c.claimSeq, phase, tree: 'h:2', result });
         await write('gates', { n: 1 });
-        await write('post', { n: 1 });
         await write('publish', { n: 1 });
         await write('gates', { n: 2 });
         expect(await store.readPhaseCheckpoints(c.id, c.leaseToken, c.claimSeq)).toEqual({
@@ -626,31 +624,6 @@ describe.skipIf(!enabled)('replays', () => {
         const result = await created(source.id);
         expect(await bindingsOf(sql, REPLAY_ORG, result.id)).toEqual([]);
         expect(await requirementsOf(sql, REPLAY_ORG, result.id)).toEqual([]);
-    });
-
-    it('copies the frozen graph of a workflow source', async () => {
-        const definition = {
-            entry: 'a',
-            params: [],
-            nodes: [{ name: 'a', kind: 'agent', session: 'resume', publish: true, prompt: 'run a' }],
-            edges: [],
-        } as never;
-        const workflow = await createWorkflowStore({ sql, orgId: REPLAY_ORG }).create({
-            name: 'walk',
-            scope: { kind: 'org' },
-            definition,
-            createdBy: null,
-        });
-        expect(workflow).toHaveProperty('id');
-        const id = (workflow as { id: string }).id;
-        const source = await sourceRoot({
-            workflow: { id, name: 'walk', node: 'a', snapshot: definition, params: {} },
-        });
-        const result = await created(source.id);
-        const [copy, original] = [await rowOf(result.id), await rowOf(source.id)];
-        expect(copy).toMatchObject({ mode: 'workflow', workflow_id: id, workflow_name: 'walk', workflow_node: 'a' });
-        expect(copy.workflow_snapshot).toEqual(original.workflow_snapshot);
-        expect(copy.workflow_params).toEqual(original.workflow_params);
     });
 
     it('refuses a suspended cloud organization and writes no row', async () => {

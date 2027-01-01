@@ -1,8 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Sql } from 'postgres';
 import type { GateReport } from '../src/db/jobs/job-store-job-types.js';
-import { createWorkflowStore } from '../src/db/workflows/workflow-store.js';
-import type { WorkflowDefinition } from '../src/db/workflows/workflow-schema.js';
 import { useTestDb } from './harness.js';
 import { account, randomGithubId, testOrg } from './fixtures-accounts.js';
 import { lapseDeferral } from './fixtures-jobs.js';
@@ -35,17 +33,6 @@ beforeAll(async () => {
     sql = db.sql;
     store = jobStoreOf({ sql, orgId: ORG });
 });
-
-/** A saved workflow row for the job's snapshot to name. */
-const new_workflow = async (definition: WorkflowDefinition, name: string): Promise<string> => {
-    const created = await createWorkflowStore({ sql, orgId: ORG }).create({
-        name,
-        scope: { kind: 'org' },
-        definition,
-        createdBy: null,
-    });
-    return (created as { id: string }).id;
-};
 
 type PlanAnswer = {
     config: unknown;
@@ -159,33 +146,6 @@ describe.runIf(enabled)('the execution plan on the job store', () => {
         const claim = await reader.claim('driver-1', LEASE_SECONDS);
         expect(claim?.id).toBe(created.id);
         expect(claim?.planRefusal).toBeNull();
-    });
-
-    // A node that declared `gates: false` never uses the plan, so a broken `.bellows.yaml` must not
-    // fail it — and a gated node carries the refusal.
-    it.each([
-        { gates: false, expectRefusal: false },
-        { gates: true, expectRefusal: true },
-    ])('answers an unresolvable plan per the node (gates: $gates)', async ({ gates, expectRefusal }) => {
-        const userId = await account(sql, randomGithubId(), gates ? 'gate-owl' : 'gate-fox');
-        const REFUSAL = '.bellows.yaml line 3: unknown key "setup" inside environment';
-        const reader = plannedStore({ config: null, error: REFUSAL });
-        const definition: WorkflowDefinition = {
-            entry: 'collect',
-            params: [],
-            nodes: [{ name: 'collect', kind: 'agent', session: 'fresh', gates, prompt: 'collect' }],
-            edges: [],
-        };
-        const created = await new_workflow(definition, `plan-gates-${gates}`);
-        await reader.create('collect', userId, {
-            repo: 'acme/web',
-            executor: null,
-            workflow: { id: created, name: `plan-gates-${gates}`, node: 'collect', snapshot: definition, params: {} },
-        });
-
-        const claim = await reader.claim('driver-1', LEASE_SECONDS);
-
-        expect(claim?.planRefusal ?? null).toBe(expectRefusal ? REFUSAL : null);
     });
 
     it('replaces the gate state on every report, and answers the last one on read', async () => {

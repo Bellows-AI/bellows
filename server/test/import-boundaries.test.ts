@@ -18,7 +18,6 @@ describe('value-import boundaries', () => {
         ['config.ts', ['artifacts/', 'db/', 'routes/']],
         ['config-artifacts.ts', ['artifacts/', 'db/', 'routes/']],
         ['artifacts/keys.ts', ['config', 'db/']],
-        ['db/workflows/workflow-blocks/index.ts', ['db/jobs/']],
         ['routes/jobs/job-idempotency.ts', ['db/jobs/job-store-rows.ts']],
     ])('%s never reaches %j through value imports', (entry, forbidden) => {
         const reached = [...closureOf(`${SRC}${entry}`)].map((file) => file.slice(SRC.length));

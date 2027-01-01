@@ -7,8 +7,6 @@ import { reviewRefOf, reviewMethods } from '../src/db/jobs/job-store-reviews.js'
 import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
 import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
 import type { ReviewerSpec } from '../src/db/jobs/job-store-reviews.js';
-import { createWorkflowStore } from '../src/db/workflows/workflow-store.js';
-import type { WorkflowDefinition } from '../src/db/workflows/workflow-schema.js';
 import { useTestDb } from './harness.js';
 import { fingerprintOf } from '../src/db/jobs/job-store-receipts.js';
 import { account, randomGithubId, testOrg } from './fixtures-accounts.js';
@@ -51,56 +49,20 @@ const db = useTestDb({ max: 8, orgs: [ORG] });
 
 let sql: Sql;
 let store: JobSlices;
-let workflows: ReturnType<typeof createWorkflowStore>;
 
 beforeAll(() => {
     if (!enabled) return;
     sql = db.sql;
     store = jobStoreOf({ sql, orgId: ORG });
-    workflows = createWorkflowStore({ sql, orgId: ORG });
 });
 
 const succeeded = { status: 'succeeded', exitCode: 0, output: 'did the work' } as const;
 const failed = { status: 'failed', exitCode: 1, output: 'it broke' } as const;
 const PASSED: RecordedEvidence = { treeBefore: 'h:1', treeAfter: 'h:2', gates: 'passed' };
 
-/** A two-node graph: the entry's success inserts the review node. */
-const walk: WorkflowDefinition = {
-    entry: 'implement',
-    params: [],
-    nodes: [
-        { name: 'implement', kind: 'agent', session: 'resume', prompt: 'implement' },
-        { name: 'review', kind: 'agent', session: 'fresh', prompt: 'review the work' },
-    ],
-    edges: [{ from: 'implement', to: 'review', when: 'succeeded' }],
-};
-
 async function queue(on: JobSlices = store, repo: string | null = null): Promise<string> {
     const job = await on.create('do the thing', null, { repo, executor: null });
     if (typeof job === 'string') throw new Error(job);
-    return job.id;
-}
-
-async function queueWorkflow(): Promise<string> {
-    const created = await workflows.create({
-        name: `walk-${randomGithubId()}`,
-        scope: { kind: 'org' },
-        definition: walk,
-        createdBy: null,
-    });
-    const job = await mustCreate(
-        store.create('fix the thing', null, {
-            repo: null,
-            executor: null,
-            workflow: {
-                id: (created as { id: string }).id,
-                name: 'walk',
-                node: walk.entry,
-                snapshot: walk,
-                params: {},
-            },
-        })
-    );
     return job.id;
 }
 
@@ -227,7 +189,7 @@ describe.skipIf(!enabled)('staged conclusions — database', () => {
     });
 
     it('lets a Stop stamped while the lease lived stand behind the staged verdict, walking no further', async () => {
-        const root = await queueWorkflow();
+        const root = await queue();
         const c = await claim();
         await store.stageConclusion(root, c.leaseToken, succeeded, LEASE_SECONDS);
         expect(await store.stop(root, null)).toMatchObject({ result: 'requested' });
@@ -240,7 +202,7 @@ describe.skipIf(!enabled)('staged conclusions — database', () => {
     });
 
     it('a staged conclusion is committed by the stop, and its wait is cancelled', async () => {
-        const root = await queueWorkflow();
+        const root = await queue();
         const c = await claim();
         await sql`
             insert into task_wait (org_id, parent_root_job_id, parent_job_id, request_job_id, awaited, mode, deadline_at)
@@ -260,7 +222,7 @@ describe.skipIf(!enabled)('staged conclusions — database', () => {
 
     it('commits the staged verdict on a Stop after the expiry, answering its status as the conflict', async () => {
         const actor = await account(sql, randomGithubId(), 'stop-cat');
-        const root = await queueWorkflow();
+        const root = await queue();
         const c = await claim();
         await store.stageConclusion(root, c.leaseToken, succeeded, LEASE_SECONDS);
         await expireLease(sql, root);
@@ -390,7 +352,7 @@ describe.skipIf(!enabled)('staged conclusions — database', () => {
     });
 
     it('commits once when the driver’s complete races the claim’s commit', async () => {
-        const root = await queueWorkflow();
+        const root = await queue();
         const c = await claim();
         await store.stageConclusion(root, c.leaseToken, succeeded, LEASE_SECONDS);
         await expireLease(sql, root);
@@ -402,7 +364,7 @@ describe.skipIf(!enabled)('staged conclusions — database', () => {
 
         expect(completed).toMatchObject({ result: 'ok' });
         expect(await receipts(root)).toHaveLength(1);
-        expect(await threadOf(root)).toHaveLength(2);
+        expect(await threadOf(root)).toHaveLength(1);
     });
 
     it('removes a thread’s staged conclusions with the thread', async () => {
@@ -505,7 +467,7 @@ describe.skipIf(!enabled)('a staged conclusion against concurrent settles — da
 
     it('commits a staged attempt whose lease expired while its Stop waited on the row', async () => {
         const actor = await account(sql, randomGithubId(), 'race-cat');
-        const root = await queueWorkflow();
+        const root = await queue();
         const c = await claim();
         await store.stageConclusion(root, c.leaseToken, succeeded, LEASE_SECONDS);
         const held = await holdLock(

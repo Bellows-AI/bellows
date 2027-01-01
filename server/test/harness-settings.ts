@@ -13,7 +13,6 @@ import { registerRunnerCredentialsArea } from '../src/areas/runner-credentials.j
 import { registerSkillsArea } from '../src/areas/skills.js';
 import { registerStatsArea } from '../src/areas/stats.js';
 import { registerTasksArea } from '../src/areas/tasks.js';
-import { registerWorkflowsArea } from '../src/areas/workflows.js';
 import { readVersion } from '../src/version.js';
 
 /**
@@ -26,12 +25,6 @@ type AreaDeps<K extends keyof AppDeps> = BaseAppDeps & Pick<AppDeps, K>;
 export async function buildTasksApp(deps: AreaDeps<'orgs'>): Promise<FastifyInstance> {
     const app = await createBaseApp(deps);
     await registerTasksArea(app, deps);
-    return app;
-}
-
-export async function buildWorkflowsApp(deps: AreaDeps<'orgs'>): Promise<FastifyInstance> {
-    const app = await createBaseApp(deps);
-    await registerWorkflowsArea(app, deps);
     return app;
 }
 
