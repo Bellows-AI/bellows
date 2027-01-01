@@ -40,6 +40,24 @@ const path = require('node:path');
 
 const RUN_STARTED_MS = Date.parse(process.env.RUN_STARTED_AT ?? '');
 const SUMMARY_MAX_CHARS = 400;
+// The bound of a submitted answer's summary (core/src/task-results.ts), which this text stands in for.
+const FINAL_MESSAGE_MAX_CHARS = 8000;
+const CUT_NOTE = '\n[cut: the message is longer]';
+
+// The first `max` characters, by code point: half a surrogate pair is text the board's jsonb columns refuse.
+/** @param {string} text @param {number} max */
+const cutTo = (text, max) => [...text].slice(0, max).join('');
+
+// The whole final message, line breaks kept, for the task that asked; null when the summary already says all of it.
+/** @param {string} text */
+const finalMessageOf = (text) => {
+    const whole = text.trim();
+    const line = whole.replace(/\s+/g, ' ');
+    if (cutTo(line, SUMMARY_MAX_CHARS) === line) return null;
+    return cutTo(whole, FINAL_MESSAGE_MAX_CHARS) === whole
+        ? whole
+        : cutTo(whole, FINAL_MESSAGE_MAX_CHARS - CUT_NOTE.length) + CUT_NOTE;
+};
 // Written by docker/claude-executor/claude-bridge.cjs; the two must agree on the name and the line shape.
 const USAGE_LEDGER = 'factory-usage.jsonl';
 const SYNTHETIC_MODEL = '<synthetic>';
@@ -55,9 +73,7 @@ const blockedOf = (text) => {
             .map((/** @type {string} */ line) => line.trim())
             .filter(Boolean)
             .pop() ?? '';
-    return last.startsWith(BLOCKED_MARKER)
-        ? last.slice(BLOCKED_MARKER.length).trim().slice(0, SUMMARY_MAX_CHARS)
-        : null;
+    return last.startsWith(BLOCKED_MARKER) ? cutTo(last.slice(BLOCKED_MARKER.length).trim(), SUMMARY_MAX_CHARS) : null;
 };
 
 // The provider's auth refusal: an API-error assistant entry (the CLI writes the failure of a model call as one) that
@@ -198,11 +214,11 @@ const refusalMessage = (text) => {
     const json = text.slice(text.indexOf('{'));
     try {
         const message = JSON.parse(json)?.error?.message;
-        if (typeof message === 'string' && message) return message.slice(0, SUMMARY_MAX_CHARS);
+        if (typeof message === 'string' && message) return cutTo(message, SUMMARY_MAX_CHARS);
     } catch {
         // Not JSON: the text itself is the message.
     }
-    return text.replace(/\s+/g, ' ').trim().slice(0, SUMMARY_MAX_CHARS);
+    return cutTo(text.replace(/\s+/g, ' ').trim(), SUMMARY_MAX_CHARS);
 };
 /**
  * @param {any} entry
@@ -239,6 +255,9 @@ try {
 
     let turns = 0;
     let summary = null;
+    let finalMessage = null;
+    // The message the last text belongs to: Claude writes each content block of one message as an entry of its own.
+    let spoken = { id: '', text: '' };
     let blocked = null;
     let providerAuthRefusal = null;
     /** @type {Map<string, { model: string, usage: any }>} */
@@ -274,13 +293,16 @@ try {
                   : '';
         providerAuthRefusal = authRefusalOf(entry, text);
         if (text && text.trim()) {
-            summary = text.replace(/\s+/g, ' ').trim().slice(0, SUMMARY_MAX_CHARS);
-            blocked = blockedOf(text);
+            const id = typeof entry.message.id === 'string' ? entry.message.id : '';
+            spoken = { id, text: id && id === spoken.id ? `${spoken.text}\n${text}` : text };
+            summary = cutTo(spoken.text.replace(/\s+/g, ' ').trim(), SUMMARY_MAX_CHARS);
+            finalMessage = finalMessageOf(spoken.text);
+            blocked = blockedOf(spoken.text);
         }
     }
     bookSubagentUsage(found, messageUsage);
     const usage = usageOf(messageUsage, dir);
-    console.log(JSON.stringify({ turns, summary, blocked, providerAuthRefusal, usage }));
+    console.log(JSON.stringify({ turns, summary, finalMessage, blocked, providerAuthRefusal, usage }));
 } catch (e) {
     console.log(
         JSON.stringify({

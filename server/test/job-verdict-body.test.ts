@@ -8,6 +8,18 @@ const ORDINARY = { status: 'succeeded', exitCode: 0, output: 'done' };
 const BEFORE_THE_FIELD = 'd66fb04c0738d5e7711ab7c92b7becdfc3c1543efb907749de97fe4db9666af0';
 
 describe('the verdict body of a complete and a staged conclusion', () => {
+    it('takes the whole final message, bounded and without NUL, and adds no field when there is none', () => {
+        const value = (finalMessage: unknown) => {
+            const parsed = validateVerdict({ ...ORDINARY, finalMessage });
+            if (!parsed.ok) throw new Error(parsed.message);
+            return parsed.value;
+        };
+        expect(value('one\n\u0000two').finalMessage).toBe('one\ntwo');
+        expect(value('😀'.repeat(9000)).finalMessage).toBe('😀'.repeat(8000));
+        for (const none of [undefined, null, '', ' \n']) expect('finalMessage' in value(none)).toBe(false);
+        expect(validateVerdict({ ...ORDINARY, finalMessage: 42 })).toMatchObject({ ok: false, code: 'BAD_SUMMARY' });
+    });
+
     it('keeps the identity of a verdict that carries no sourceChanged', () => {
         const parsed = validateVerdict(ORDINARY);
         if (!parsed.ok) throw new Error(parsed.message);

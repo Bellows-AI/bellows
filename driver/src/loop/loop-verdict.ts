@@ -161,7 +161,7 @@ export async function reportFinish(ctx: AttemptCtx, finish: FinishCtx): Promise<
 /** What the run's close-time reads lifted; an unmeasured read stays off the report. */
 function runReadsOf(
     outcome: RunOutcome
-): Pick<VerdictBody, 'contextTokens' | 'contextCostUsd' | 'agentTurns' | 'summary' | 'modelUsage'> {
+): Pick<VerdictBody, 'contextTokens' | 'contextCostUsd' | 'agentTurns' | 'summary' | 'finalMessage' | 'modelUsage'> {
     return {
         contextTokens: outcome.contextTokens ?? null,
         contextCostUsd: outcome.costUsd ?? null,
@@ -171,6 +171,7 @@ function runReadsOf(
         ...(typeof outcome.agentTurns === 'number' ? { agentTurns: outcome.agentTurns } : {}),
         // The run's last words, when the close-time read lifted them; absent stays absent.
         ...(outcome.summary ? { summary: outcome.summary } : {}),
+        ...(outcome.finalMessage ? { finalMessage: outcome.finalMessage } : {}),
     };
 }
 

@@ -7,7 +7,7 @@ import type { JobReadStore } from '../../db/jobs/job-store-reads.js';
 import type { OrgRegistry } from '../../orgs.js';
 import { bad, body } from '../helpers.js';
 import { UUID } from '../../identifiers.js';
-import { cut, MAX_TEXT_CHARS } from '../../mcp/tools/run-state.js';
+import { lastWordsOf } from '../../mcp/tools/run-state.js';
 import { callerClaimOf } from './job-handlers-follow-up.js';
 import { storeFor } from './job-context.js';
 import { refuseOutsideSubtree, resolveLeasedRoute } from '../route-guards.js';
@@ -145,9 +145,10 @@ async function handleRead(orgs: OrgRegistry, request: FastifyRequest, reply: Fas
             requestId: read.value.requestId,
         });
     }
-    // The summary of the run that ended the request is cut to the length get_task_result shows.
-    const summary = cut(read.value.answer.summary, MAX_TEXT_CHARS).text;
-    return reply.send({ ...read.value.answer, summary, notice: RESULT_DATA_NOTICE });
+    // What get_task_result shows of the run that ended the request: its whole final message, not the list's cut of it.
+    const { answer, finalMessage } = read.value;
+    const summary = lastWordsOf({ summary: answer.summary, finalMessage });
+    return reply.send({ ...answer, summary, notice: RESULT_DATA_NOTICE });
 }
 
 export function requestResultRoutes({ orgs }: { orgs: OrgRegistry }): FastifyPluginAsync {

@@ -267,6 +267,29 @@ describe.skipIf(!hasNodeSqlite())('the opencode session readout: run summary', (
 
         const { answer } = fx.run(fx.dbPath(), MINE);
         expect(answer.summary).toBe('done — tests pass.');
+        expect(answer.finalMessage).toBeNull();
+    });
+
+    it('gives the whole final message, line breaks kept, when the summary had to cut it', () => {
+        // The emoji straddle the summary's cut: half of one would be text that no jsonb column takes.
+        const long = `Findings\n\n- ${'😀'.repeat(500)}\n- the last one`;
+        const db = new DatabaseSync(fx.dbPath());
+        db.exec('create table part (id integer primary key, message_id text, session_id text, data text)');
+        const said = db
+            .prepare('insert into message (session_id, data) values (?, ?)')
+            .run('ses_mine', JSON.stringify({ role: 'assistant', finish: 'stop' }));
+        db.prepare('insert into part (message_id, session_id, data) values (?, ?, ?)').run(
+            String(said.lastInsertRowid),
+            'ses_mine',
+            JSON.stringify({ type: 'text', text: long })
+        );
+        db.close();
+
+        const { answer } = fx.run(fx.dbPath(), MINE);
+        expect(answer.finalMessage).toBe(long);
+        const summary = answer.summary as string;
+        expect([...summary]).toHaveLength(400);
+        expect(Buffer.from(summary).toString()).toBe(summary);
     });
 
     // The blocked marker counts only as the final message's last line — read before the collapse.

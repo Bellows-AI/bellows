@@ -26,6 +26,8 @@ export interface CompleteResult {
     /** How long `environment.setup` ran before the agent; absent when none ran. */
     setupMs?: number;
     summary?: string | null;
+    /** The whole final message, only when `summary` is a cut of it. */
+    finalMessage?: string;
     /**
      * The structured terminal reason: why a failed run failed — the timeout
      * kill, a cache loss, a blocked agent, a failed gate, an unlanded publish,
@@ -74,6 +76,7 @@ function completeBody({
     agentTurns,
     setupMs,
     summary,
+    finalMessage,
     failureKind,
     failureCause,
     evidence,
@@ -92,6 +95,7 @@ function completeBody({
         ...(typeof agentTurns === 'number' ? { agentTurns } : {}),
         ...(typeof setupMs === 'number' ? { setupMs } : {}),
         ...(summary ? { summary } : {}),
+        ...(finalMessage ? { finalMessage } : {}),
         // The structured failure reason, when there is one; absent stays null.
         ...(failureKind ? { failureKind } : {}),
         ...(failureCause ? { failureCause } : {}),

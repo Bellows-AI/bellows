@@ -76,7 +76,8 @@ export async function submitResultInTx(tx: TransactionSql, input: SubmitInput): 
 
 /** What a read of a request's result found. */
 export type RequestResultRead =
-    | { result: 'ok'; answer: RequestResultAnswer }
+    /** `finalMessage`: the whole message that `answer.summary` is a cut of; null when it is none. */
+    | { result: 'ok'; answer: RequestResultAnswer; finalMessage: string | null }
     | { result: 'missing' }
     /** The id is a run that continues the request `requestId`: only a request's first run names it. */
     | { result: 'not-first'; requestId: string };
@@ -91,6 +92,7 @@ interface ResultRow {
     payload: RequestResultAnswer['payload'];
     created_at: string;
     summary: string | null;
+    final_message: string | null;
 }
 
 /**
@@ -112,7 +114,7 @@ export async function readRequestResult(
                -- No run changed its status when a wait was cancelled as stopped: the row says what the last run did.
                case when ${stoppedWhileWaiting(sql, 'q.org_id', 'q.request_job_id')} then 'stopped' else q.status end as status,
                q.state, q.reason, q.schema, q.payload,
-               q.created_at::text as created_at, j.summary
+               q.created_at::text as created_at, j.summary, j.final_message
         from request_result q
         -- The summary is the newest agent run's (the rule the submission follows); the status stays the last run's.
         left join job j on j.org_id = q.org_id and j.id = request_result_agent_run(q.org_id, q.request_job_id)
@@ -130,7 +132,7 @@ export async function readRequestResult(
             payload: null,
             createdAt: null,
         };
-        return { result: 'ok', answer: { requestId: id, state: 'pending', ...none } };
+        return { result: 'ok', answer: { requestId: id, state: 'pending', ...none }, finalMessage: null };
     }
     return {
         result: 'ok',
@@ -148,5 +150,6 @@ export async function readRequestResult(
             summary: row.state === 'submitted' ? null : row.summary,
             createdAt: row.created_at,
         },
+        finalMessage: row.state === 'submitted' ? null : row.final_message,
     };
 }

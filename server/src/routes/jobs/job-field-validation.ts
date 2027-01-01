@@ -35,6 +35,7 @@ import {
     PR_URL_LIMIT,
     STATUSES,
     SUMMARY_LIMIT,
+    FINAL_MESSAGE_LIMIT,
     WAIT_TIMEOUT_DEFAULT_S,
     WAIT_TIMEOUT_MAX_S,
     WORKER_NAME_LIMIT,
@@ -199,6 +200,8 @@ export interface CompleteFields {
     agentTurns: number | null;
     setupMs: number | null;
     summary: string | null;
+    /** Present only when the request carries one: an absent field keeps the verdict's fingerprint (as `sourceChanged`). */
+    finalMessage?: string;
     failureKind: FailureKind | null;
     failureCause: FailureCause | null;
     evidence: RecordedEvidence | null;
@@ -315,6 +318,9 @@ function closingFieldRefusal(fields: Record<string, unknown>): { code: string; m
     if (badSummaryField(fields.summary)) {
         return { code: ERROR_CODES.BAD_SUMMARY, message: 'summary must be a string or null' };
     }
+    if (badSummaryField(fields.finalMessage)) {
+        return { code: ERROR_CODES.BAD_SUMMARY, message: 'finalMessage must be a string or null' };
+    }
     if (badFailureKind(fields.failureKind)) {
         return {
             code: ERROR_CODES.BAD_FAILURE_KIND,
@@ -396,6 +402,12 @@ function measuredFieldRefusal(fields: Record<string, unknown>): { code: string; 
 const summaryValue = (summary: unknown): string | null =>
     typeof summary === 'string' && summary.trim() ? [...summary.trim()].slice(0, SUMMARY_LIMIT).join('') : null;
 
+/** The whole final message with its line breaks; without NUL, which no text column holds. */
+function finalMessageValue(message: unknown): { finalMessage?: string } {
+    const whole = typeof message === 'string' ? message.replaceAll('\u0000', '').trim() : '';
+    return whole ? { finalMessage: [...whole].slice(0, FINAL_MESSAGE_LIMIT).join('') } : {};
+}
+
 /** The validated record, rebuilt field by field so no extra key rides into the row. */
 function evidenceValue(evidence: unknown): RecordedEvidence | null {
     if (typeof evidence !== 'object' || evidence === null) return null;
@@ -423,6 +435,7 @@ export function validateCompleteFields(
             agentTurns: (agentTurns as number | undefined) ?? null,
             setupMs: (fields.setupMs as number | undefined) ?? null,
             summary: summaryValue(summary),
+            ...finalMessageValue(fields.finalMessage),
             failureKind: (failureKind as FailureKind | undefined) ?? null,
             failureCause: (fields.failureCause as FailureCause | undefined) ?? null,
             evidence: evidenceValue(fields.evidence),

@@ -194,7 +194,7 @@ export async function threadOf(ctx: JobStoreContext, id: string): Promise<Job[] 
                -- scoped: every member carries the total, so the view reads it off any of
                -- them. A sum over all-null banks is null — nothing measurable, never zero.
                sum(wall_clock_ms) over () as task_wall_clock_ms,
-               wall_clock_ms, agent_turns, setup_ms, interruptions, summary, failure_kind, failure_cause, source_changed,
+               wall_clock_ms, agent_turns, setup_ms, interruptions, summary, final_message, failure_kind, failure_cause, source_changed,
                ph.hold_reason, ph.hold_name,
                ${threadBaseBranchFragment(sql)} as base_branch,
                ${threadTitleColumnsFragment(sql)}
@@ -310,7 +310,7 @@ export async function getJob(ctx: JobStoreContext, id: string): Promise<Job | nu
         select job.id, command, ${readStatusFragment(sql)} as status, ${requestIdFragment(sql, 'job')} as request_id, attempts, max_attempts, claimed_by, created_by,
                session_id, exit_code, output, gates, runtime, repo, executor, executor_scope, agent_model, run_model,
                parent_job_id, root_job_id, done_at, job.archived_at, cancel_requested_at, job.created_at, started_at, finished_at,
-               summary, wall_clock_ms, agent_turns, setup_ms, interruptions, failure_kind, failure_cause, source_changed,
+               summary, final_message, wall_clock_ms, agent_turns, setup_ms, interruptions, failure_kind, failure_cause, source_changed,
                -- The thread's publication, served by the detail reads on the same thread-wide rule
                -- thread() follows — the per-run lists answer null.
                ph.hold_reason, ph.hold_name,

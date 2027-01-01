@@ -1,4 +1,4 @@
-import { ERROR_CODES, EXECUTOR_TYPES } from '@factory-ai/core/contract';
+import { ERROR_CODES, EXECUTOR_TYPES, MAX_RESULT_SUMMARY_CHARS } from '@factory-ai/core/contract';
 import type { FastifyReply } from 'fastify';
 import type {
     JobStatus,
@@ -126,6 +126,8 @@ export const INT4_MAX = 2_147_483_647;
  * the route is the boundary past which a stream cannot enter the list payload.
  */
 export const SUMMARY_LIMIT = 512;
+/** The whole final message, for the task that asked: as long as the summary of an answer it could have submitted. */
+export const FINAL_MESSAGE_LIMIT = MAX_RESULT_SUMMARY_CHARS;
 
 /** The workspace's ten-service cap, and the name/state shapes the driver's parser enforces. */
 const SERVICES_MAX = 10;

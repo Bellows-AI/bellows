@@ -146,6 +146,19 @@ describe('merging the readout onto the outcome', () => {
         expect(outcome).toMatchObject({ agentTurns: 9, summary: 'Fixed the flaky test', blockedLine: 'b' });
     });
 
+    it('rides the whole final message on the outcome from either agent, and nothing when there is none', async () => {
+        const line = { id: 'ses_x1', finish: 'stop', turns: 9, summary: 'cut', finalMessage: 'the\nwhole' };
+        const { outcome } = await readAndMerge([JSON.stringify(line)]);
+        expect(outcome.finalMessage).toBe('the\nwhole');
+
+        const claude = { exitCode: 0, started: true } as RunOutcome;
+        mergeClaudeCloseRead(claude, parseClaudeCloseRead(JSON.stringify(line)));
+        expect(claude.finalMessage).toBe('the\nwhole');
+        const short = { exitCode: 0, started: true } as RunOutcome;
+        mergeClaudeCloseRead(short, parseClaudeCloseRead(JSON.stringify({ ...line, finalMessage: null })));
+        expect('finalMessage' in short).toBe(false);
+    });
+
     it('lands nothing but the reason from a failed read', () => {
         const outcome = { exitCode: 0, started: true } as RunOutcome;
         mergeOpencodeOutcome(outcome, opencodeReadFailed('the readout container failed: refused'), 'refused');
