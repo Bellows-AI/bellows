@@ -9,8 +9,8 @@ its UI, CLI or built-in MCP server, including from the chat interface you alread
 
 ![The Bellows task list: one task split into six, four of them running, one waiting for an answer and one finished](docs/images/task-tree.png)
 
-One task can split a goal into smaller tasks, wait for them and read their results. You see the
-whole tree in one place, including the task that needs an answer from you.
+One task can split a goal into smaller tasks across several repositories, wait for them and read
+their results. You see the whole tree in one place, including the task that needs an answer from you.
 
 Getting an agent to write code is one part of the job. As more people on a team use agents,
 the surrounding work matters too: setting up environments, providing access to tools, agreeing
