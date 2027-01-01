@@ -18,7 +18,7 @@ import { type OutcomeTally, reportCommitted, withTally } from './job-store-outco
 import { ignoresPublication, sourceChangedFragment } from './job-store-read-only.js';
 import { recordReportedSession, recordRunEnvironment, type SessionEvidence } from './job-store-provenance.js';
 import { answeredQuestionsOf } from './job-store-questions.js';
-import { fingerprintOf, missedSettle, recordReceipt, type SettleKey } from './job-store-receipts.js';
+import { missedSettle, recordReceipt, type SettleKey, verdictFingerprintOf } from './job-store-receipts.js';
 import { stagedFingerprint } from './job-store-staged.js';
 import { exists, insertWorkflowSuccessor, runtimePatch, stopReviewsOf } from './job-store-rows.js';
 import { liveVerdictReclaim, verdictReclaimOf } from './job-store-reclaim-queue.js';
@@ -472,7 +472,13 @@ export async function completeInTx(
     } = verdictPatchOf(tx, result);
     // The settle receipt's fingerprint: the whole store input, so only the identical
     // verdict replays the answer this attempt's conclusion recorded.
-    const key: SettleKey = { orgId, jobId: id, leaseToken, operation: 'complete', fingerprint: fingerprintOf(result) };
+    const key: SettleKey = {
+        orgId,
+        jobId: id,
+        leaseToken,
+        operation: 'complete',
+        fingerprint: verdictFingerprintOf(result),
+    };
     // Without a staged policy this is the driver's complete: a conclusion it staged binds it.
     if (!staged && (await stagedApart(tx, key))) return { result: 'conflict' };
     const rows = await tx<

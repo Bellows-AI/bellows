@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fingerprintOf } from '../src/db/jobs/job-store-receipts.js';
+import { fingerprintOf, verdictFingerprintOf } from '../src/db/jobs/job-store-receipts.js';
 import { validateVerdictBody } from '../src/routes/jobs/job-field-validation.js';
 import { validateVerdict } from '../src/routes/jobs/job-verdict-body.js';
 
@@ -14,6 +14,12 @@ describe('the verdict body of a complete and a staged conclusion', () => {
         expect('sourceChanged' in parsed.value).toBe(false);
         expect(parsed.value).toEqual((validateVerdictBody(ORDINARY) as { value: object }).value);
         expect(fingerprintOf(parsed.value)).toBe(BEFORE_THE_FIELD);
+    });
+
+    it('fingerprints a verdict that carries an answer as the one without', () => {
+        const parsed = validateVerdict({ ...ORDINARY, answer: 'One.\n\nTwo.' });
+        if (!parsed.ok) throw new Error(parsed.message);
+        expect(verdictFingerprintOf(parsed.value)).toBe(BEFORE_THE_FIELD);
     });
 
     it('carries the answer when the request has it, and refuses any other value', () => {

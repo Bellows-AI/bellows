@@ -16,6 +16,15 @@ export function fingerprintOf(input: unknown): string {
     return createHash('sha256').update(canonical(input)).digest('hex');
 }
 
+/**
+ * A verdict's identity, without its `answer`: a verdict staged by a board that did not know the field keeps its
+ * identity on one that does, and the other way round, so an upgrade or a rollback never refuses a staged verdict.
+ */
+export function verdictFingerprintOf(result: object): string {
+    const { answer: _answer, ...rest } = result as { answer?: unknown };
+    return fingerprintOf(rest);
+}
+
 /** One attempt's conclusion: the attempt (its lease token), the settle, and the request's fingerprint. */
 export interface SettleKey {
     orgId: string;

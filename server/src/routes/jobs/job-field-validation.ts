@@ -18,7 +18,7 @@ import type {
     JobStatus,
     ModelUsage,
 } from '../../db/jobs/job-store-job-types.js';
-import { answerValue, badSummaryField, summaryValue } from './job-closing-text.js';
+import { answerFieldOf, badSummaryField, summaryValue } from './job-closing-text.js';
 import { validateModelUsage } from './job-model-usage.js';
 import {
     type ParamValues,
@@ -257,7 +257,7 @@ export interface CompleteFields {
     agentTurns: number | null;
     setupMs: number | null;
     summary: string | null;
-    answer: string | null;
+    answer?: string;
     failureKind: FailureKind | null;
     failureCause: FailureCause | null;
     evidence: RecordedEvidence | null;
@@ -477,7 +477,7 @@ export function validateCompleteFields(
             agentTurns: (agentTurns as number | undefined) ?? null,
             setupMs: (fields.setupMs as number | undefined) ?? null,
             summary: summaryValue(summary),
-            answer: answerValue(fields.answer),
+            ...answerFieldOf(fields.answer),
             failureKind: (failureKind as FailureKind | undefined) ?? null,
             failureCause: (fields.failureCause as FailureCause | undefined) ?? null,
             evidence: evidenceValue(fields.evidence),

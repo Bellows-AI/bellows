@@ -431,6 +431,16 @@ describe.skipIf(!enabled)('a staged conclusion binds the attempt — database', 
         expect(await rowOf(id)).toMatchObject({ status: 'succeeded', output: 'did the work' });
     });
 
+    it('takes the same verdict with a full answer as the staged one, which carried none', async () => {
+        const id = await queue();
+        const c = await claim();
+        await store.stageConclusion(id, c.leaseToken, succeeded, LEASE_SECONDS);
+
+        const answered = { ...succeeded, answer: 'One.\n\nTwo.' };
+        expect(await store.complete(id, c.leaseToken, answered)).toMatchObject({ result: 'ok' });
+        expect(await rowOf(id)).toMatchObject({ status: 'succeeded', interruptions: [] });
+    });
+
     it('takes the identical complete as the ordinary verdict', async () => {
         const id = await queue();
         const c = await claim();
