@@ -40,7 +40,7 @@ RUN npm install -g npm@${NPM_VERSION} && npm cache clean --force
 # npm ${NPM_VERSION} bundles tar, glob and minimatch releases with known findings, and no npm release ships the fixed
 # ones. patch-npm-deps.sh replaces them in place, tar 8 behind an adapter for the tar 7 API npm calls; path-scurry and
 # nonrecursive-glob-match are what the fixed glob and minimatch need. Drop a spec once NPM_VERSION bundles its fix.
-ARG NPM_PATCHES="tar@8.0.2 glob@14.0.6 minimatch@11.0.8 path-scurry@3.0.3 @isaacs/nonrecursive-glob-match@1.1.0"
+ARG NPM_PATCHES="tar@8.1.9 glob@14.0.6 minimatch@11.0.8 path-scurry@3.0.3 @isaacs/nonrecursive-glob-match@1.1.0"
 COPY --from=common npm-tar-adapter.cjs /tmp/npm-patch/npm-tar-adapter.cjs
 COPY --from=common patch-npm-deps.sh /tmp/npm-patch/patch-npm-deps.sh
 RUN sh /tmp/npm-patch/patch-npm-deps.sh /tmp/npm-patch/npm-tar-adapter.cjs ${NPM_PATCHES} \
