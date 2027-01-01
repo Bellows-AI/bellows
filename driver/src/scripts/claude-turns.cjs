@@ -40,6 +40,17 @@ const path = require('node:path');
 
 const RUN_STARTED_MS = Date.parse(process.env.RUN_STARTED_AT ?? '');
 const SUMMARY_MAX_CHARS = 400;
+const ANSWER_MAX_CHARS = 16_000;
+
+// Cut by code point after a whole word, ending in an ellipsis: never mid-word, never half a surrogate pair.
+/** @param {string} text @param {number} max */
+const clip = (text, max) => {
+    const points = [...text];
+    if (points.length <= max) return text;
+    const head = points.slice(0, max - 1).join('');
+    const space = head.search(/\s\S*$/);
+    return `${(space > 0 ? head.slice(0, space) : head).replace(/[\s,;:.!?]+$/, '')}…`;
+};
 // Written by docker/claude-executor/claude-bridge.cjs; the two must agree on the name and the line shape.
 const USAGE_LEDGER = 'factory-usage.jsonl';
 const SYNTHETIC_MODEL = '<synthetic>';
@@ -239,6 +250,7 @@ try {
 
     let turns = 0;
     let summary = null;
+    let answer = null;
     let blocked = null;
     let providerAuthRefusal = null;
     /** @type {Map<string, { model: string, usage: any }>} */
@@ -274,18 +286,20 @@ try {
                   : '';
         providerAuthRefusal = authRefusalOf(entry, text);
         if (text && text.trim()) {
-            summary = text.replace(/\s+/g, ' ').trim().slice(0, SUMMARY_MAX_CHARS);
+            summary = clip(text.replace(/\s+/g, ' ').trim(), SUMMARY_MAX_CHARS);
+            answer = clip(text.trim(), ANSWER_MAX_CHARS);
             blocked = blockedOf(text);
         }
     }
     bookSubagentUsage(found, messageUsage);
     const usage = usageOf(messageUsage, dir);
-    console.log(JSON.stringify({ turns, summary, blocked, providerAuthRefusal, usage }));
+    console.log(JSON.stringify({ turns, summary, answer, blocked, providerAuthRefusal, usage }));
 } catch (e) {
     console.log(
         JSON.stringify({
             turns: null,
             summary: null,
+            answer: null,
             blocked: null,
             providerAuthRefusal: null,
             usage: null,

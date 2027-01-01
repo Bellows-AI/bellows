@@ -269,6 +269,35 @@ describe.skipIf(!hasNodeSqlite())('the opencode session readout: run summary', (
         expect(answer.summary).toBe('done — tests pass.');
     });
 
+    const lastAssistantText = (text: string) => {
+        const db = new DatabaseSync(fx.dbPath());
+        db.exec('create table part (id integer primary key, message_id text, session_id text, data text)');
+        const m = db
+            .prepare('insert into message (session_id, data) values (?, ?)')
+            .run('ses_mine', JSON.stringify({ role: 'assistant', finish: 'stop' }));
+        db.prepare('insert into part (message_id, session_id, data) values (?, ?, ?)').run(
+            String(m.lastInsertRowid),
+            'ses_mine',
+            JSON.stringify({ type: 'text', text })
+        );
+        db.close();
+    };
+
+    it('cuts a long summary after a whole word and keeps the whole answer', () => {
+        const text = `${'word '.repeat(100)}end`;
+        lastAssistantText(text);
+        const { answer } = fx.run(fx.dbPath(), MINE);
+        expect(answer.summary).toBe(`${'word '.repeat(78)}word…`);
+        expect(answer.answer).toBe(text);
+    });
+
+    it('keeps the answer with its line breaks beside the one-line summary', () => {
+        lastAssistantText('First paragraph.\n\nSecond  line.');
+        const { answer } = fx.run(fx.dbPath(), MINE);
+        expect(answer.answer).toBe('First paragraph.\n\nSecond  line.');
+        expect(answer.summary).toBe('First paragraph. Second line.');
+    });
+
     // The blocked marker counts only as the final message's last line — read before the collapse.
     it.each([
         [

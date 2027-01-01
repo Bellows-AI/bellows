@@ -126,6 +126,33 @@ describe('the claude-code turn count: summary and error paths', () => {
         expect(answer.summary).toBe('all green. pushed.');
     });
 
+    const lastText = (text: string) =>
+        writeSessionJsonl(fx.dir(), SESSION_ID, [
+            JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text }] } }),
+        ]);
+
+    it('cuts a long summary after a whole word and keeps the whole answer', () => {
+        const text = `${'word '.repeat(100)}end`;
+        lastText(text);
+        const { answer } = fx.run(fx.dir());
+        expect(answer.summary).toBe(`${'word '.repeat(78)}word…`);
+        expect(answer.answer).toBe(text);
+    });
+
+    it('keeps the answer with its line breaks beside the one-line summary', () => {
+        lastText('First paragraph.\n\nSecond  line.');
+        const { answer } = fx.run(fx.dir());
+        expect(answer.answer).toBe('First paragraph.\n\nSecond  line.');
+        expect(answer.summary).toBe('First paragraph. Second line.');
+    });
+
+    it('bounds the answer by code point and never splits a surrogate pair', () => {
+        lastText('😀'.repeat(16_500));
+        const { answer } = fx.run(fx.dir());
+        expect(answer.answer).toBe(`${'😀'.repeat(15_999)}…`);
+        expect(answer.summary).toBe(`${'😀'.repeat(399)}…`);
+    });
+
     // The blocked marker counts only as the final message's last line — read before the collapse.
     it.each([
         [

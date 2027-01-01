@@ -39,6 +39,17 @@ const { DatabaseSync } = require('node:sqlite');
 
 const RUN_STARTED_MS = Number(process.env.RUN_STARTED_MS);
 const SUMMARY_MAX_CHARS = 400;
+const ANSWER_MAX_CHARS = 16_000;
+
+// Cut by code point after a whole word, ending in an ellipsis: never mid-word, never half a surrogate pair.
+/** @param {string} text @param {number} max */
+const clip = (text, max) => {
+    const points = [...text];
+    if (points.length <= max) return text;
+    const head = points.slice(0, max - 1).join('');
+    const space = head.search(/\s\S*$/);
+    return `${(space > 0 ? head.slice(0, space) : head).replace(/[\s,;:.!?]+$/, '')}…`;
+};
 const BLOCKED_MARKER = 'FACTORY_BLOCKED:';
 
 // The agent's blocked report: the final text's LAST non-empty line, when it starts with the
@@ -323,6 +334,7 @@ try {
             authRefusal = authRefusalOf(d.error, message);
         }
         let summary = null;
+        let answer = null;
         let blocked = null;
         try {
             const texts = new Map();
@@ -335,18 +347,20 @@ try {
             for (let i = assistantIds.length - 1; i >= 0; i -= 1) {
                 const text = texts.get(assistantIds[i]);
                 if (!text) continue;
-                summary = text.replace(/\s+/g, ' ').trim().slice(0, SUMMARY_MAX_CHARS);
+                summary = clip(text.replace(/\s+/g, ' ').trim(), SUMMARY_MAX_CHARS);
+                answer = clip(text.trim(), ANSWER_MAX_CHARS);
                 blocked = blockedOf(text);
                 break;
             }
         } catch {
             summary = null;
+            answer = null;
             blocked = null;
         }
         if (Number.isFinite(EXPORT_LIMIT_BYTES) && EXPORT_LIMIT_BYTES > 0) printExport(db);
         const usage = [...perModel].sort(([a], [b]) => (a < b ? -1 : 1)).map(([model, held]) => ({ model, ...held }));
         console.log(
-            JSON.stringify({ id: s.id, finish, tokens, cost, turns, summary, blocked, error, authRefusal, usage })
+            JSON.stringify({ id: s.id, finish, tokens, cost, turns, summary, answer, blocked, error, authRefusal, usage })
         );
     } else {
         console.log(JSON.stringify({ error: `no session ran in ${dir}` }));
