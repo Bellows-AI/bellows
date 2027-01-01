@@ -307,20 +307,6 @@ describe.skipIf(!hasNodeSqlite())('the opencode session readout: run summary', (
         db.close();
     };
 
-    const lastAssistantText = (text: string) => {
-        const db = new DatabaseSync(fx.dbPath());
-        db.exec('create table part (id integer primary key, message_id text, session_id text, data text)');
-        const m = db
-            .prepare('insert into message (session_id, data) values (?, ?)')
-            .run('ses_mine', JSON.stringify({ role: 'assistant', finish: 'stop' }));
-        db.prepare('insert into part (message_id, session_id, data) values (?, ?, ?)').run(
-            String(m.lastInsertRowid),
-            'ses_mine',
-            JSON.stringify({ type: 'text', text })
-        );
-        db.close();
-    };
-
     it('cuts a long summary after a whole word and keeps the whole message', () => {
         const text = `${'word '.repeat(100)}end`;
         lastAssistantText(text);
