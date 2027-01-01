@@ -1,5 +1,5 @@
 # What a running task may do to other tasks through the board, and what a saved agent may not. Checked by
-# scripts/spec-requirements.mjs. The format is explained at the head of specs/task-volume/requirements.yaml.
+# `contract.sh check`. The format is explained at the head of specs/task-volume/requirements.yaml.
 #
 # attempt.seen is what the gate read when the request came in; attempt.at_commit is the same question asked again in the
 # transaction that writes.

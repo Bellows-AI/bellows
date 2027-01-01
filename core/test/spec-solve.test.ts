@@ -21,11 +21,16 @@ interface Finding {
     message: string;
 }
 const load = async (script: string) =>
-    await import(/* @vite-ignore */ new URL(`../../scripts/${script}`, import.meta.url).href);
-const { checkContract, readRepoFile } = (await load('spec-requirements.mjs')) as {
+    await import(
+        /* @vite-ignore */ new URL(`../../plugins/dev-toolkit/skills/spec-contract/scripts/${script}`, import.meta.url)
+            .href
+    );
+const { checkContract, readerFor } = (await load('spec-requirements.mjs')) as {
     checkContract: (text: string, read: (path: string) => string | null) => { contract: Contract | null };
-    readRepoFile: (path: string) => string | null;
+    readerFor: (contractFile: string) => (path: string) => string | null;
 };
+/** Reads what a contract of this repository cites. */
+const readRepoFile = readerFor(fileURLToPath(import.meta.url));
 const { main, solveContract, solverVersion, stopSolver } = (await load('spec-solve.mjs')) as {
     main: (files: string[], print: (line: string) => void, options?: { rlimit?: number }) => Promise<number>;
     solveContract: (
@@ -89,7 +94,7 @@ function byEnumeration(contract: Contract) {
 
 afterAll(() => stopSolver());
 
-describe('scripts/spec-solve.mjs', () => {
+describe('spec-solve.mjs', () => {
     it('names the input no row covers and the rows that come closest', async () => {
         const { findings } = await solveContract(read(fixture('gap')));
         expect(findings).toMatchObject([
@@ -168,7 +173,9 @@ describe('scripts/spec-solve.mjs', () => {
         const gap = await run([fixture('gap')]);
         expect(gap.code).toBe(1);
         expect(gap.text).toContain('door.state=jammed door.locked=false');
-        expect(gap.text).toContain('replay: node scripts/spec-solve.mjs core/test/fixtures/spec-solve/gap.yaml');
+        expect(gap.text).toContain(
+            'replay: sh plugins/dev-toolkit/skills/spec-contract/contract.sh solve core/test/fixtures/spec-solve/gap.yaml'
+        );
         expect((await run([])).code).toBe(2);
         expect((await run([`${fixture('gap')}.none`])).code).toBe(2);
         const invalid = await run([pathOf('./fixtures/spec-requirements/valid.yaml')]);
@@ -178,7 +185,7 @@ describe('scripts/spec-solve.mjs', () => {
     });
 
     it('exits 3 when the solver cannot start', () => {
-        const script = pathOf('../../scripts/spec-solve.mjs');
+        const script = pathOf('../../plugins/dev-toolkit/skills/spec-contract/scripts/spec-solve.mjs');
         const { status, stdout } = spawnSync(process.execPath, ['--jitless', script, fixture('complete')], {
             encoding: 'utf8',
         });

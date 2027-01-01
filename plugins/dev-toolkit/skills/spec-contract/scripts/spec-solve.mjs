@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Asks Z3 whether the decision table of a requirements contract (specs/<name>/requirements.yaml) holds together.
-//   node scripts/spec-solve.mjs <requirements.yaml>...
+//   sh contract.sh solve <requirements.yaml>...
 // Per actor that has actions: every permitted input has a row (gap), no two rows that share an input name different
 // outcomes (conflict), every row has a permitted input (unreachable), no row allows what a guarantee forbids or
 // leaves out what it demands (guarantee), and each scenario's outcome is one its row allows (scenario).
@@ -11,9 +11,8 @@ import { readFileSync, realpathSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { init } from 'z3-solver';
-import { checkContract, readRepoFile } from './spec-requirements.mjs';
+import { checkContract, commandFor, quoted, readerFor, rootOf } from './spec-requirements.mjs';
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 /** Work allowed per question. A count of solver steps, not a time, so a slow host gets the same answer. */
 const RLIMIT = 10_000_000;
 
@@ -38,9 +37,10 @@ export async function stopSolver() {
 }
 
 const listOf = (value) => (value === undefined ? [] : [value].flat());
-/** A path as one shell word. */
-const quoted = (path) => (/^[\w./-]+$/.test(path) ? path : `'${path.replaceAll("'", "'\\''")}'`);
-const sameSet = (a, b) => new Set(a).symmetricDifference(new Set(b)).size === 0;
+function sameSet(a, b) {
+    const [left, right] = [new Set(a), new Set(b)];
+    return left.size === right.size && [...left].every((value) => right.has(value));
+}
 const showInput = (input) => Object.entries(input).map(([id, value]) => `${id}=${value}`).join(' ');
 
 /**
@@ -183,7 +183,7 @@ export async function solveContract(contract, { rlimit = RLIMIT } = {}) {
 /** The command: prints through `print` and answers the exit code. */
 export async function main(files, print = console.log, options = {}) {
     if (files.length === 0) {
-        print('usage: node scripts/spec-solve.mjs <requirements.yaml>...');
+        print('usage: contract.sh solve <requirements.yaml>...');
         return 2;
     }
     const codes = new Set();
@@ -196,7 +196,7 @@ export async function main(files, print = console.log, options = {}) {
             codes.add(2);
             continue;
         }
-        const { errors, contract } = checkContract(text, readRepoFile);
+        const { errors, contract } = checkContract(text, readerFor(file));
         if (!contract) {
             for (const { line, col, message } of errors) print(`${file}:${line}:${col}: error: ${message}`);
             codes.add(2);
@@ -215,8 +215,10 @@ export async function main(files, print = console.log, options = {}) {
         if (findings.length > 0) codes.add(1);
         else if (unknown.length > 0) codes.add(3);
         else print(`${about} has no gap, no conflict and no unreachable row (Z3 ${await solverVersion()})`);
-        if (findings.length + unknown.length > 0)
-            print(`  replay: node scripts/spec-solve.mjs ${quoted(relative(ROOT, realpathSync(file)))}`);
+        if (findings.length + unknown.length > 0) {
+            const root = rootOf(file);
+            print(`  replay: ${commandFor('solve', root)} ${quoted(relative(root, realpathSync(file)))}`);
+        }
     }
     // What was not read outranks what was found, and a finding outranks a question left unanswered.
     return [2, 1, 3].find((code) => codes.has(code)) ?? 0;

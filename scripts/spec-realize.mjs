@@ -16,7 +16,7 @@
 import { readFileSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
-import { checkContract, readRepoFile } from './spec-requirements.mjs';
+import { checkContract, readerFor } from '../plugins/dev-toolkit/skills/spec-contract/scripts/spec-requirements.mjs';
 
 /** What the game was written from. A contract that says something else must be read again, not solved. */
 const PREMISE = { 'volume.state': 'unclaimed', 'thread.status': ['finalized', 'removed'], 'thread.idle': 'bound' };
@@ -300,7 +300,7 @@ export function main(files, print = console.log) {
     const [file] = files;
     let result;
     try {
-        const { errors, contract } = checkContract(readFileSync(file, 'utf8'), readRepoFile);
+        const { errors, contract } = checkContract(readFileSync(file, 'utf8'), readerFor(file));
         if (!contract) {
             for (const { line, col, message } of errors) print(`${file}:${line}:${col}: error: ${message}`);
             return 2;
