@@ -157,11 +157,7 @@ test.describe('the tree of a task', () => {
         await expect(path.getByRole('link')).toHaveText([/^Top /, /^Child /]);
         // Its conversation and output are readable.
         await expect(page.locator('.task-conversation')).toContainText(/Grandchild \S+ [0-9a-f]{8}/);
-        await page
-            .getByText('Raw output')
-            .first()
-            .click()
-            .catch(() => undefined);
+        await page.locator('.task-conversation').getByRole('button', { name: 'Show more' }).first().click();
         await expect(page.locator('.task-conversation')).toContainText('the cache has two backends');
         await shoot(page, 'nested');
 

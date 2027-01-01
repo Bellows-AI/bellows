@@ -2,11 +2,13 @@
  * Not themes: both blocks sit unlayered so they outrank every layer above them. */
 
 @media (prefers-reduced-motion: reduce) {
-    /* The lamp is the one ambient motion, and this stills it at full strength — running and
-       stopping stay live through their text, the dot shape and the static halo. No transition
-       exists to quiet: every state change on the page is already instantaneous. */
+    /* The lamp and the dots of a live run are the ambient motion, and this stills them at full
+       strength — running and stopping stay live through their text, the dot shape and the static
+       halo, and a live run through its hidden status. No transition exists to quiet: every state
+       change on the page is already instantaneous. */
     .sidenav-dot-running,
-    .sidenav-dot-stopping {
+    .sidenav-dot-stopping,
+    .run-dots > i {
         animation: none;
     }
 }

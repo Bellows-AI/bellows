@@ -40,52 +40,76 @@ describe('TaskRun', () => {
         expect(html).toContain('<textarea');
     });
 
-    it('shows each finished run’s response and keeps its raw output behind one disclosure per run', () => {
-        const html = renderDetail({
-            jobs: [
-                { ...root, summary: 'first answer', output: 'first log' },
-                child({ summary: 'second answer', output: 'second log' }),
-            ],
-        });
-        expect(html.match(/<details class="run-output"(?! open)/g)?.length).toBe(2);
-        expect(html.match(/View raw output/g)?.length).toBe(2);
-        expect(html).toContain('first answer');
-        expect(html).toContain('second answer');
-    });
-
-    it('a live run offers the same disclosure, expanded, beside its activity', () => {
-        const live = articleOf(
+    it('keeps the failure note after the response and its output, and leaves status and exit to the rail', () => {
+        const html = articleOf(
             renderDetail({
-                jobs: [job({ status: 'running', output: 'tail', runtime: runtime({ activity: '→ Bash npm test' }) })],
+                jobs: [job({ status: 'failed', exitCode: 2, failureKind: 'timeout', output: 'raw lines' })],
             }),
             '<article'
         );
-        expect(live).toMatch(/<details class="run-output" open="">/);
-        expect(live).toContain('View raw output');
-        expect(live.indexOf('→ Bash npm test')).toBeLessThan(live.indexOf('View raw output'));
+        expect(html.indexOf('raw lines')).toBe(-1);
+        expect(html).toContain('timed out');
+        expect(html).not.toContain('exit 2');
     });
 
-    it('a live follow-up collapses independently of the finished run before it', () => {
-        const html = renderDetail({
-            jobs: [
-                { ...root, summary: 'first answer', output: 'first log' },
-                child({ status: 'running', output: 'second log' }),
-            ],
-        });
-        const [first, second] = html.split('<article').slice(1);
-        expect(first).not.toMatch(/<details[^>]*open/);
-        expect(second).toMatch(/<details class="run-output" open="">/);
+    it('a running run with activity reads the activity sentence, not a verdict', () => {
+        const html = articleOf(
+            renderDetail({ jobs: [job({ status: 'running', runtime: runtime({ activity: '→ Bash npm test' }) })] }),
+            '<article'
+        );
+        expect(html).toContain('→ Bash npm test');
     });
 
-    it('a live run without output keeps the waiting message and offers no disclosure', () => {
-        const html = articleOf(renderDetail({ jobs: [job({ status: 'queued', output: null })] }), '<article');
-        expect(html).toContain('Waiting for the executor…');
-        expect(html).not.toContain('View raw output');
+    it('a terminal run renders its stored summary as flowing prose, the primary response', () => {
+        const html = articleOf(renderDetail({ jobs: [job({ summary: 'Fixed the login retry.' })] }), '<article');
+        expect(html).toContain('run-response');
+        expect(html).toContain('Fixed the login retry.');
+        expect(html).not.toContain('<pre');
     });
 
-    it('does not say it waits for the executor while it waits for a person', () => {
-        const asking = job({ status: 'running', output: null, questions: [question()] });
-        expect(renderDetail({ jobs: [asking] })).not.toContain('Waiting for the executor…');
+    it('a terminal run without a summary says so, and keeps its log behind Show more', () => {
+        const html = articleOf(renderDetail({ jobs: [job({ output: 'raw lines' })] }), '<article');
+        expect(html).toContain('No agent summary was captured.');
+        expect(html).toContain('Show more');
+        expect(html).not.toContain('raw lines');
+    });
+
+    it('an answer that was not cut has no Show more', () => {
+        const whole = articleOf(
+            renderDetail({
+                jobs: [job({ summary: 'One. Two.', finalMessage: 'One.\n\nTwo.', output: 'log' })],
+            }),
+            '<article'
+        );
+        expect(whole).not.toContain('Show more');
+        expect(whole.match(/<p>/g)?.length).toBe(2);
+        const old = articleOf(renderDetail({ jobs: [job({ summary: 'Only summary.' })] }), '<article');
+        expect(old).toContain('Only summary.');
+        expect(old).not.toContain('Show more');
+    });
+
+    it('a finished turn is plain text, with no log well', () => {
+        const html = articleOf(renderDetail({ jobs: [job({ summary: 'Done.', output: 'raw lines' })] }), '<article');
+        expect(html).toContain('Done.');
+        expect(html).not.toContain('<pre');
+        expect(html).not.toContain('<details');
+    });
+
+    it('a queued or running run without output shows the dots and a hidden status', () => {
+        const queued = articleOf(
+            renderDetail({ jobs: [job({ status: 'queued', startedAt: null, finishedAt: null, output: null })] }),
+            '<article'
+        );
+        expect(queued.match(/class="run-dots"/g)?.length).toBe(1);
+        expect(queued).toContain('visually-hidden');
+        expect(queued).toContain('>Queued<');
+        const running = articleOf(renderDetail({ jobs: [job({ status: 'running', output: null })] }), '<article');
+        expect(running).toContain('class="run-dots"');
+        expect(running).toContain('>Working<');
+        expect(running).not.toContain('Waiting for the executor');
+    });
+
+    it('shows no dots while the run waits for a person, a provider or other tasks', () => {
         const connecting = job({
             status: 'running',
             output: null,
@@ -101,83 +125,19 @@ describe('TaskRun', () => {
                 },
             ],
         });
-        expect(renderDetail({ jobs: [connecting] })).not.toContain('Waiting for the executor…');
-        // Answered: nobody is being waited for any more, so the executor line returns.
-        const answered = question({ status: 'answered', answerable: false, answers: { 'Which database?': 'SQLite' } });
-        expect(renderDetail({ jobs: [job({ status: 'running', output: null, questions: [answered] })] })).toContain(
-            'Waiting for the executor…'
-        );
-    });
-
-    it('keeps the failure note after the response and its output, and leaves status and exit to the rail', () => {
-        const html = articleOf(
-            renderDetail({
-                jobs: [job({ status: 'failed', exitCode: 2, failureKind: 'timeout', output: 'raw lines' })],
+        const held = [
+            job({ status: 'running', output: null, questions: [question()] }),
+            connecting,
+            job({ status: 'queued', output: null, providerHold: { reason: 'key_rejected', message: 'refused' } }),
+            job({
+                status: 'queued',
+                output: null,
+                waitingFor: [{ id: 'x' }] as unknown as NonNullable<Job['waitingFor']>,
             }),
-            '<article'
-        );
-        expect(html.indexOf('</details>')).toBeLessThan(html.indexOf('timed out'));
-        expect(html).not.toContain('exit 2');
-    });
-
-    it('a running run with activity reads the activity sentence, not a verdict', () => {
-        const html = articleOf(
-            renderDetail({ jobs: [job({ status: 'running', runtime: runtime({ activity: '→ Bash npm test' }) })] }),
-            '<article'
-        );
-        expect(html).toContain('→ Bash npm test');
-    });
-
-    it('a running run with output renders it live and bounded, after the activity', () => {
-        const html = articleOf(
-            renderDetail({
-                jobs: [
-                    job({
-                        status: 'running',
-                        runtime: runtime({ activity: 'reading logs' }),
-                        output: 'tail line\nnewer tail line',
-                    }),
-                ],
-            }),
-            '<article'
-        );
-        expect(html).toContain('<pre class="chat-output"');
-        expect(html).toContain('newer tail line');
-        expect(html.indexOf('reading logs')).toBeLessThan(html.indexOf('<pre'));
-    });
-
-    it('a queued or running run without output is waiting for the executor', () => {
-        expect(renderDetail({ jobs: [job({ status: 'queued', startedAt: null, finishedAt: null })] })).toContain(
-            'Waiting for the executor…'
-        );
-        expect(renderDetail({ jobs: [job({ status: 'running', output: null })] })).toContain(
-            'Waiting for the executor…'
-        );
-    });
-
-    it('a terminal run renders its stored summary as flowing prose, the primary response', () => {
-        const html = articleOf(renderDetail({ jobs: [job({ summary: 'Fixed the login retry.' })] }), '<article');
-        expect(html).toContain('run-summary');
-        expect(html).toContain('Fixed the login retry.');
-        expect(html).not.toContain('<pre');
-    });
-
-    it('a terminal run with summary and output shows the summary first, output collapsed', () => {
-        const html = articleOf(
-            renderDetail({ jobs: [job({ summary: 'Fixed the login retry.', output: 'raw lines' })] }),
-            '<article'
-        );
-        expect(html.indexOf('Fixed the login retry.')).toBeLessThan(html.indexOf('View raw output'));
-        const output = html.slice(html.indexOf('<details'));
-        expect(output).toContain('run-output');
-        expect(output).not.toMatch(/<details[^>]*open/);
-    });
-
-    it('a terminal run without a summary says so, and shows its output expanded', () => {
-        const html = articleOf(renderDetail({ jobs: [job({ output: 'raw lines' })] }), '<article');
-        expect(html).toContain('No agent summary was captured.');
-        expect(html.slice(html.indexOf('No agent summary'))).toMatch(/<details[^>]*open/);
-        expect(html).toContain('raw lines');
+        ];
+        for (const one of held) {
+            expect(renderDetail({ jobs: [one] })).not.toContain('class="run-dots"');
+        }
     });
 
     it('a terminal run with neither summary nor output carries the explanatory copy', () => {
@@ -263,14 +223,6 @@ describe('TaskRun — footer attribution, prompt and output wells', () => {
         const start = html.indexOf(marker);
         return html.slice(start, html.indexOf('</article>', start));
     };
-    const runtime = (over: Partial<RuntimeVitals> = {}): RuntimeVitals => ({
-        cpuPercent: null,
-        memUsedMb: null,
-        memPercent: null,
-        activity: null,
-        sampledAt: '2026-09-01T12:02:00.000Z',
-        ...over,
-    });
 
     it('carries the stop and done attributions in the footer', () => {
         const stopped = articleOf(
@@ -313,37 +265,24 @@ describe('TaskRun — footer attribution, prompt and output wells', () => {
         expect(article).toContain('line two');
     });
 
-    it('keeps summary and output as untrusted text', () => {
+    it('keeps summary as untrusted text', () => {
         const html = renderDetail({
             jobs: [job({ summary: '**bold** and <script>alert(1)</script>', output: '<script>alert(1)</script>' })],
         });
         expect(html).not.toContain('<script>');
         expect(html).toContain('&lt;script&gt;');
-        expect(html).toContain('<pre');
     });
 
-    it('output wells are keyboard scrollable, and the live well carries a label', () => {
-        // A clipped well nobody can focus is a log nobody can read: the pre itself is the
-        // focusable scroll target, and the live one — whose only visible label sits above it —
-        // is named by its wrapping region.
-        const live = renderDetail({
-            jobs: [job({ status: 'running', output: 'tail', runtime: runtime({ activity: 'working' }) })],
+    it('a gate output well is keyboard scrollable and labelled', () => {
+        const html = renderDetail({
+            jobs: [
+                job({
+                    output: 'raw lines',
+                    gates: [{ name: 'test', status: 'passed', exitCode: 0, output: 'gate log' }],
+                }),
+            ],
         });
-        expect(live).toMatch(/<section[^>]*class="run-well"[^>]*aria-label="Raw output"[^>]*>\s*<pre[^>]*tabindex="0"/);
-
-        const finished = articleOf(
-            renderDetail({
-                jobs: [
-                    job({
-                        output: 'raw lines',
-                        gates: [{ name: 'test', status: 'passed', exitCode: 0, output: 'gate log' }],
-                    }),
-                ],
-            }),
-            '<article'
-        );
-        // The run's own raw output well; the gate's well is Verification's, outside the article.
-        expect(finished.match(/tabindex="0"/g)?.length).toBe(1);
+        expect(html).toMatch(/<section[^>]*aria-label="Output of test"[^>]*>\s*<pre[^>]*tabindex="0"/);
     });
 });
 
@@ -373,7 +312,7 @@ describe('TaskRun — questions (issue #534)', () => {
         return html.slice(start, html.indexOf('</article>', start));
     };
 
-    it('renders a run’s questions after its response and before its raw output, in askedAt order', () => {
+    it('renders a run’s questions after its response, in askedAt order', () => {
         const later = question({
             id: 'toolu_02',
             askedAt: '2026-09-01T12:03:00.000Z',
@@ -386,38 +325,9 @@ describe('TaskRun — questions (issue #534)', () => {
             }),
             'fix the flaky login test'
         );
-        const order = ['the answer', 'Which database?', 'Second ask?', 'View raw output'].map((text) =>
-            html.indexOf(text)
-        );
+        const order = ['the answer', 'Which database?', 'Second ask?'].map((text) => html.indexOf(text));
         expect(order.every((at) => at > -1)).toBe(true);
         expect(order).toEqual([...order].sort((a, b) => a - b));
-    });
-
-    it('a live run’s question sits after its activity line and before its raw output', () => {
-        const html = articleOf(
-            renderDetail({
-                jobs: [
-                    job({
-                        status: 'running',
-                        finishedAt: null,
-                        exitCode: null,
-                        output: 'tail',
-                        runtime: {
-                            cpuPercent: null,
-                            memUsedMb: null,
-                            memPercent: null,
-                            activity: 'asking a question',
-                            sampledAt: '2026-09-01T12:02:00.000Z',
-                        },
-                        questions: [question()],
-                    }),
-                ],
-            }),
-            'fix the flaky login test'
-        );
-        expect(html.indexOf('asking a question')).toBeLessThan(html.indexOf('Which database?'));
-        expect(html.indexOf('Which database?')).toBeLessThan(html.indexOf('View raw output'));
-        expect(html).toContain('Claude is waiting for your answer');
     });
 });
 
@@ -493,16 +403,23 @@ describe('TaskRun close phase', () => {
 
     afterEach(() => vi.useRealTimers());
 
-    it('a running run with gates says Running checks with a spinner in the turn, and leaves the gates to the tile', () => {
+    it('the live line carries the activity, then Running checks, beside the dots', () => {
+        const working = turn(
+            renderDetail({
+                jobs: [
+                    job({ status: 'running', output: null, runtime: { ...liveRuntime, activity: '→ Bash npm test' } }),
+                ],
+            })
+        );
+        expect(working).toContain('class="run-dots"');
+        expect(working).toContain('→ Bash npm test');
         const html = renderDetail({
             jobs: [liveJob(closing(), { runtime: { ...liveRuntime, activity: '→ Bash npm test' } })],
         });
         const article = turn(html);
-        expect(article).toMatch(
-            /<p class="chat-activity run-checking" role="status"><span class="run-spinner"[^>]*><\/span>Running checks<\/p>/
-        );
-        expect(article.indexOf('Running checks')).toBeLessThan(article.indexOf('View raw output'));
-        // The checks line replaces the agent's activity; no gate, pill or count is drawn in the turn.
+        expect(article).toContain('class="run-dots"');
+        expect(article).toContain('class="run-pulse-text">Running checks<');
+        expect(article).not.toContain('run-spinner');
         expect(article).not.toContain('→ Bash npm test');
         for (const gateText of ['lint', 'prettier', 'gates passed', '>pending<', 'Agent finished']) {
             expect(article).not.toContain(gateText);

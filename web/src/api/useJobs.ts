@@ -212,6 +212,8 @@ export interface Job {
      * records what was asked, this records what was done.
      */
     summary: string | null;
+    /** The whole final message behind `summary`, line breaks kept; absent when `summary` says all of it. */
+    finalMessage?: string;
     /**
      * The checks this run has run or is running, from the job's `.bellows.yaml`. Absent on list
      * responses (the list select omits it, like `output`) and null on any run whose repository

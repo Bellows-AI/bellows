@@ -1,6 +1,6 @@
-import { type ReactNode, type Ref, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import type { GateResult } from '@factory-ai/core/contract';
-import { isTerminal, type GateCheck, type Job } from '../api/useJobs.js';
+import { isTerminal, waitsForTasks, type GateCheck, type Job } from '../api/useJobs.js';
 import type { AnswerOutcome } from '../api/answer-question.js';
 import { Icon } from '../components/Icon.js';
 import { clockText, elapsedSeconds, gateRanMs } from '../format.js';
@@ -11,6 +11,7 @@ import { TaskConnect } from './TaskConnect.js';
 import { TaskQuestion } from './TaskQuestion.js';
 import { TaskSection } from './TaskSection.js';
 import { ScrollRegion } from '../components/ScrollRegion.js';
+import { outputParts, paragraphsOf, plainOutput, type TextPart } from '../run-output.js';
 
 /**
  * One output well: a clipped log a keyboard user can actually reach. The wrapping section names
@@ -18,62 +19,108 @@ import { ScrollRegion } from '../components/ScrollRegion.js';
  * scroll chains walk up from the focused element, never down into a descendant. `gate` is a
  * verification gate's variant: sunken, lines kept whole and scrolled.
  */
-function OutputWell({
-    text,
-    label,
-    gate = false,
-    liveRef,
-}: {
-    text: string;
-    label?: string;
-    gate?: boolean;
-    liveRef?: Ref<HTMLPreElement> | undefined;
-}) {
+export function OutputWell({ text, label, gate = false }: { text: string; label?: string; gate?: boolean }) {
     return (
         <section className="run-well" aria-label={label}>
-            <ScrollRegion as="pre" className={gate ? 'chat-output gate-output' : 'chat-output'} ref={liveRef}>
+            <ScrollRegion as="pre" className={gate ? 'chat-output gate-output' : 'chat-output'}>
                 {text}
             </ScrollRegion>
         </section>
     );
 }
 
-/**
- * The one raw-output disclosure every run shares, live or finished. Controlled by the run's own
- * `open` state, so polling and the live-to-finished transition keep the reader's choice; the well
- * stays mounted while collapsed, so a live log keeps updating. Opening a live run lands on its
- * newest line.
- */
-function RawOutput({
-    text,
-    open,
-    live,
-    onOpenChange,
-    liveRef,
-}: {
-    text: string;
-    open: boolean;
-    live: boolean;
-    onOpenChange: (open: boolean) => void;
-    liveRef?: Ref<HTMLPreElement> | undefined;
-}) {
+function MoreButton({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
     return (
-        <details
-            className="run-output"
-            open={open}
-            onToggle={(e) => {
-                const details = e.currentTarget;
-                onOpenChange(details.open);
-                const log = details.querySelector('pre');
-                if (details.open && live && log) log.scrollTop = log.scrollHeight;
-            }}
-        >
-            <summary>View raw output</summary>
-            <OutputWell text={text} label="Raw output" liveRef={liveRef} />
-        </details>
+        <button type="button" className="run-more" aria-expanded={open} onClick={() => onOpenChange(!open)}>
+            {open ? 'Show less' : 'Show more'}
+        </button>
     );
 }
 
+/** Text parts as paragraphs; `end` sits inline after the last one. */
+function TextParts({ parts, end }: { parts: TextPart[]; end?: ReactNode }) {
+    return parts.map((part, index) => (
+        <p key={part.at} className={part.kind === 'tool' ? 'run-tool' : undefined}>
+            {part.text}
+            {end && index === parts.length - 1 ? <> {end}</> : null}
+        </p>
+    ));
+}
+
+/** Nothing works on a queued run its provider holds, or whose thread waits for other tasks. */
+const isHeld = (job: Job): boolean => job.status === 'queued' && (job.providerHold != null || waitsForTasks(job));
+
+/**
+ * A live run: one line with pulsing dots and what the agent does, which opens into everything written so far.
+ * Only the phase is a live region; the activity changes too often to be read out.
+ */
+function LiveResponse({ job, open, onOpenChange }: { job: Job; open: boolean; onOpenChange: (open: boolean) => void }) {
+    const checking = inClosePhase(job);
+    const unfolded = open && job.output !== null;
+    const activity = job.status === 'running' && !checking && !unfolded ? (job.runtime?.activity ?? null) : null;
+    const phase = job.status === 'queued' ? 'Queued' : 'Working';
+    return (
+        <div className="run-response">
+            {unfolded ? <TextParts parts={outputParts(job.output!)} /> : null}
+            <div className="run-pulse">
+                <span className="run-dots" aria-hidden="true">
+                    <i />
+                    <i />
+                    <i />
+                </span>
+                <span role="status" className={checking ? 'run-pulse-text' : 'visually-hidden'}>
+                    {checking ? 'Running checks' : phase}
+                </span>
+                {activity !== null ? <span className="run-pulse-text">{activity}</span> : null}
+                {job.output !== null ? <MoreButton open={open} onOpenChange={onOpenChange} /> : null}
+            </div>
+        </div>
+    );
+}
+
+const oneLine = (text: string): string => text.replace(/\s+/g, ' ').trim();
+
+/** A finished run: its answer, cut or whole; without one, a sentence and the log behind Show more. */
+function FinishedResponse({
+    job,
+    open,
+    onOpenChange,
+}: {
+    job: Job;
+    open: boolean;
+    onOpenChange: (open: boolean) => void;
+}) {
+    const more = <MoreButton open={open} onOpenChange={onOpenChange} />;
+    if (job.summary !== null) {
+        const answer = job.finalMessage ?? null;
+        const cut = answer !== null && oneLine(answer) !== job.summary;
+        const text = answer !== null && (open || !cut) ? answer : job.summary;
+        return (
+            <div className="run-response">
+                <TextParts parts={paragraphsOf(text)} end={cut ? more : undefined} />
+            </div>
+        );
+    }
+    if (job.output === null) {
+        return (
+            <div className="run-response">
+                <p className="muted">
+                    This run finished without a captured agent response. Check its exit status and checks below.
+                </p>
+            </div>
+        );
+    }
+    return (
+        <div className="run-response">
+            <p className="muted">No agent summary was captured. {open ? null : more}</p>
+            {open ? (
+                <p className="run-tool">
+                    {plainOutput(job.output)} {more}
+                </p>
+            ) : null}
+        </div>
+    );
+}
 /** How the page answers a question: the board's answer POST, settled to the state it shows. */
 export type OnAnswer = (jobId: string, questionId: string, answers: Record<string, string>) => Promise<AnswerOutcome>;
 
@@ -110,83 +157,6 @@ function RunQuestions({
                     onAnswer={(questionId, answers) => onAnswer(job.id, questionId, answers)}
                 />
             ))}
-        </>
-    );
-}
-
-/**
- * The live run's one-line pulse: once the agent has finished and the declared gates are walking,
- * a spinner and "Running checks" (the gates themselves are the Verification tile's); before that,
- * the agent's own activity line. Nothing when neither is known.
- */
-function LiveActivity({ job }: { job: Job }) {
-    if (inClosePhase(job)) {
-        return (
-            <p className="chat-activity run-checking" role="status">
-                <span className="run-spinner" aria-hidden="true" />
-                Running checks
-            </p>
-        );
-    }
-    if (job.status !== 'running' || job.runtime?.activity == null) return null;
-    return <p className="chat-activity">{job.runtime.activity}</p>;
-}
-
-/**
- * The agent response/activity body: a terminal run's summary, or a live run's activity
- * line, then the run's questions, then the run's raw-output disclosure. Split out of `TaskRun` — the nested "which branch of
- * the run's life is this" choice was the bulk of its cognitive complexity.
- */
-function RunResponseBody({
-    terminal,
-    job,
-    open,
-    onOpenChange,
-    liveRef,
-    questions,
-    waitingForPerson,
-}: {
-    terminal: boolean;
-    job: Job;
-    open: boolean;
-    onOpenChange: (open: boolean) => void;
-    liveRef?: Ref<HTMLPreElement> | undefined;
-    questions: ReactNode;
-    /** A question or a connection request is open: the run is waiting for a member, not an executor. */
-    waitingForPerson: boolean;
-}) {
-    const hasOutput = job.output !== null;
-    if (!terminal) {
-        return (
-            <>
-                <LiveActivity job={job} />
-                {questions}
-                {hasOutput ? (
-                    <RawOutput text={job.output!} open={open} live onOpenChange={onOpenChange} liveRef={liveRef} />
-                ) : waitingForPerson ? null : (
-                    <p className="muted">Waiting for the executor…</p>
-                )}
-            </>
-        );
-    }
-    let lead: ReactNode;
-    if (job.summary !== null) {
-        // The agent's own last words, flowing text — never a log wall.
-        lead = <p className="run-summary">{job.summary}</p>;
-    } else if (hasOutput) {
-        lead = <p className="muted">No agent summary was captured.</p>;
-    } else {
-        lead = (
-            <p className="muted">
-                This run finished without a captured agent response. Check its exit status and checks below.
-            </p>
-        );
-    }
-    return (
-        <>
-            {lead}
-            {questions}
-            {hasOutput ? <RawOutput text={job.output!} open={open} live={false} onOpenChange={onOpenChange} /> : null}
         </>
     );
 }
@@ -235,17 +205,15 @@ function RunNotes({ job }: { job: Job }) {
 
 /**
  * One run of the conversation, as one article named `Run N` with a fixed reading order and no
- * section labels: the member's bubble, the agent's response (or its live activity), and a quiet
- * metadata footer last. The stored `summary`
- * is the terminal response; raw output is untrusted text in a labelled, keyboard-scrollable well,
- * behind one `View raw output` disclosure per run — never a fabricated response. `liveRef` lands on the newest non-terminal run's output pre, so the page
- * can follow the tail — the ref and its effect live in the page's panel, not here. Verification
- * and published work are the task's, not a run's: `TaskDetail` renders them once, below.
+ * section labels: the member's bubble, the agent's response (a live run's one line, or a finished
+ * run's answer, which opens in place with Show more), the run's questions, and a quiet metadata
+ * footer last. Text is untrusted and always React text. The raw output of every run is the Task
+ * activity tile's. Verification and published work are the task's, not a run's: `TaskDetail`
+ * renders them once, below.
  */
 export function TaskRun({
     job,
     index,
-    liveRef,
     onAnswer,
     connect,
 }: {
@@ -253,34 +221,40 @@ export function TaskRun({
     job: Job;
     /** The run's 1-based position in the oldest-first chain — names the request. */
     index: number;
-    /** Ref for the newest non-terminal run's output pre; absent everywhere else. */
-    liveRef?: Ref<HTMLPreElement> | undefined;
     onAnswer: OnAnswer;
     /** Present on the newest run only: the thread's connection requirements render there. */
     connect?: ConnectContext | undefined;
 }) {
     const terminal = isTerminal(job.status);
-    // Live logs start expanded; a finished run's log starts collapsed behind its summary, and
-    // expanded when it is all there is. State is per mounted run (keyed by job id in
-    // `TaskDetail`), so polling, appended follow-ups and the live-to-finished transition keep it.
-    const [open, setOpen] = useState(!terminal || job.summary === null);
+    // Per mounted run (keyed by job id in `TaskDetail`), so polling, appended follow-ups and the
+    // live-to-finished transition keep the reader's choice.
+    const [open, setOpen] = useState(false);
+    const waitingForPerson =
+        job.questions.some((question) => question.answerable) ||
+        (connect !== undefined && job.integrationRequirements.length > 0);
+    const turn = useRef<HTMLElement>(null);
+    const refocus = useRef(false);
+    const toggle = (next: boolean) => {
+        refocus.current = true;
+        setOpen(next);
+    };
+    // The button sits at the end of the text, so opening mounts it anew: focus follows it, the page does not scroll.
+    useEffect(() => {
+        if (!refocus.current) return;
+        refocus.current = false;
+        turn.current?.querySelector<HTMLButtonElement>('.run-more')?.focus({ preventScroll: true });
+    }, [open]);
     return (
-        <article className="chat-exchange" aria-label={`Run ${index}`}>
+        <article ref={turn} className="chat-exchange" aria-label={`Run ${index}`}>
             {/* The member's words are a chat bubble on the right: prose, not code, line breaks kept. */}
             <p className="msg-user">{job.command}</p>
             <AttachmentHistory attachments={job.attachments} />
-            <RunResponseBody
-                terminal={terminal}
-                job={job}
-                open={open}
-                onOpenChange={setOpen}
-                liveRef={liveRef}
-                questions={<RunQuestions job={job} onAnswer={onAnswer} connect={connect} />}
-                waitingForPerson={
-                    job.questions.some((question) => question.answerable) ||
-                    (connect !== undefined && job.integrationRequirements.length > 0)
-                }
-            />
+            {terminal ? (
+                <FinishedResponse job={job} open={open} onOpenChange={toggle} />
+            ) : waitingForPerson || isHeld(job) ? null : (
+                <LiveResponse job={job} open={open} onOpenChange={toggle} />
+            )}
+            <RunQuestions job={job} onAnswer={onAnswer} connect={connect} />
             <RunNotes job={job} />
         </article>
     );

@@ -104,9 +104,6 @@ function scrollBox(el: HTMLElement, box: { clientHeight: number; scrollHeight: n
     return state;
 }
 
-const withOutput = (jobs: readonly ThreadJob[], output: string): ThreadJob[] =>
-    jobs.map((job, i) => (i === jobs.length - 1 ? { ...job, output } : job));
-
 describe('Task detail: the conversation scrolls on its own, the follow-up composer stays put', () => {
     it('names the conversation as its own region, separate from the follow-up form', () => {
         render(detail(followUpThread));
@@ -176,24 +173,6 @@ describe('Task detail: the conversation scrolls on its own, the follow-up compos
         expect(screen.queryByRole('button', { name: 'Jump to latest' })).toBeNull();
     });
 
-    it('the live raw-output well keeps its position when a reader scrolled up and follows when at its tail', () => {
-        const view = render(detail(runningThread));
-        const well = document.querySelector<HTMLElement>('.run-output pre.chat-output')!;
-        const box = scrollBox(well, { clientHeight: 320, scrollHeight: 4000, scrollTop: 500 });
-        fireEvent.scroll(well);
-
-        box.scrollHeight = 4200;
-        view.rerender(detail(withOutput(runningThread, `${runningThread[0]!.output}\nstep 82 running`)));
-        expect(box.scrollTop).toBe(500);
-
-        // Back at the tail: the next line is followed.
-        box.scrollTop = 3880;
-        fireEvent.scroll(well);
-        box.scrollHeight = 4400;
-        view.rerender(detail(withOutput(runningThread, `${runningThread[0]!.output}\nstep 82 running\nstep 83`)));
-        expect(box.scrollTop).toBe(4400);
-    });
-
     it('stops listening when it unmounts', () => {
         const view = render(detail(followUpThread));
         const conversation = screen.getByRole('region', { name: 'Conversation' });
@@ -230,13 +209,13 @@ describe('Task detail: the conversation scrolls on its own, the follow-up compos
             expect(screen.queryByRole('button', { name: 'Jump to latest' })).toBeNull();
         });
 
-        it('offers Jump to latest when output grows only inside the capped live well', () => {
+        it('offers Jump to latest when a folded live run writes more', () => {
             const view = render(detail(running('a')));
             const conversation = screen.getByRole('region', { name: 'Conversation' });
             const box = scrollBox(conversation, { clientHeight: 400, scrollHeight: 2000, scrollTop: 300 });
             fireEvent.scroll(conversation);
 
-            // The well is at its cap: the outer scroll height does not move.
+            // The run is folded: its output grows, the outer scroll height does not move.
             view.rerender(detail(running('a\nb\nc')));
 
             expect(box.scrollTop).toBe(300);

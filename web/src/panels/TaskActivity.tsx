@@ -4,6 +4,7 @@ import type { AuthorRef, Job } from '../api/useJobs.js';
 import { PulseChart } from '../charts/PulseChart.js';
 import { KeyValues } from '../components/KeyValues.js';
 import { RelativeTime } from '../components/RelativeTime.js';
+import { RawOutputDialog } from './RawOutputDialog.js';
 import { TaskStatsDialog } from './TaskStatsDialog.js';
 import { figure, precisionMark, TOKEN_TYPE_LABELS, USAGE_TOKEN_TYPES } from '../components/usage/usage-format.js';
 import { wallClock } from '../format.js';
@@ -114,6 +115,7 @@ function Interruptions({ interruptions, runs }: { interruptions: ThreadInterrupt
  */
 export function TaskActivity({ jobs, activity }: { jobs: Job[]; activity: ThreadActivity }) {
     const [open, setOpen] = useState(false);
+    const [rawOpen, setRawOpen] = useState(false);
     const stats = taskStats(jobs, activity);
     const latest = stats.latest!;
     const buckets = latest.activity?.buckets ?? [];
@@ -173,6 +175,19 @@ export function TaskActivity({ jobs, activity }: { jobs: Job[]; activity: Thread
                 </span>
             </button>
             <TaskStatsDialog open={open} stats={stats} onClose={() => setOpen(false)} />
+            {jobs.some((job) => job.output !== null) ? (
+                <>
+                    <button
+                        type="button"
+                        className="chat-resume task-raw-output"
+                        aria-haspopup="dialog"
+                        onClick={() => setRawOpen(true)}
+                    >
+                        Raw output
+                    </button>
+                    <RawOutputDialog open={rawOpen} jobs={jobs} onClose={() => setRawOpen(false)} />
+                </>
+            ) : null}
         </TaskSection>
     );
 }

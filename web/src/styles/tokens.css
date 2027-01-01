@@ -86,7 +86,6 @@
     --brand-openai-compatible: oklch(0.869 0.020 253);
 
     --user-bubble: color-mix(in oklab, var(--accent) 16%, var(--surface-raised)); /* the member's chat bubble */
-    --user-bubble-border: color-mix(in oklab, var(--accent) 35%, var(--surface-raised));
     /* Depth: the dark theme casts none; the light block below carries the shadows. */
     --shadow-hairline: none;
     --shadow-soft: none;
@@ -174,8 +173,7 @@
     --brand-subscription: oklch(0.520 0.140 40);
     --brand-openai-compatible: oklch(0.372 0.039 257);
 
-    --user-bubble: oklch(0.955 0.025 262); /* the member's chat bubble */
-    --user-bubble-border: oklch(0.900 0.045 262);
+    --user-bubble: oklch(0.925 0.040 262); /* the member's chat bubble */
     /* Depth: panels, cards and secondary buttons carry the hairline, the composer the soft one. */
     --shadow-hairline: 0 1px 2px color-mix(in oklab, var(--ink) 6%, transparent);
     --shadow-soft: 0 1px 2px color-mix(in oklab, var(--ink) 5%, transparent),
