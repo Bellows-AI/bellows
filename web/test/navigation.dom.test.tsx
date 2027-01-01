@@ -137,6 +137,38 @@ describe('the task inbox poll', () => {
     });
 });
 
+describe('a list opened again', () => {
+    const counted = (review: number) => ({
+        counts: { running: 0, review, past: 0, archived: 0 },
+        running: [],
+        review: [],
+        open: null,
+    });
+
+    it('has its rows at once, under the counts that are on screen and not the older ones it was read with', async () => {
+        let silent = false;
+        stubFetch((call) => {
+            if (call.url === '/api/auth/me') return OPEN_BOARD_SESSION;
+            if (!call.url.startsWith('/api/tasks')) return;
+            if (silent) return new Promise(() => {}) as never;
+            return call.url.includes('state=past')
+                ? treeAnswer({ navigation: counted(6) })
+                : treeAnswer({ navigation: counted(7), page: { items: [summary(1)], nextCursor: null } });
+        });
+        const { container, router } = renderApp('/tasks');
+        const sidebar = () => container.querySelector('.sidenav')?.textContent ?? '';
+        await waitFor(() => expect(container.querySelectorAll('.inbox-row')).toHaveLength(1));
+        expect(sidebar()).toContain('(7)');
+        await act(() => router.navigate('/tasks?state=past'));
+        await waitFor(() => expect(sidebar()).toContain('(6)'));
+
+        silent = true;
+        await act(() => router.navigate('/tasks'));
+        expect(container.querySelectorAll('.inbox-row')).toHaveLength(1);
+        expect(sidebar()).toContain('(6)');
+    });
+});
+
 describe('the task poll names the open task page', () => {
     it('opening a task sends open; going back shows the rows at once', async () => {
         const user = userEvent.setup();

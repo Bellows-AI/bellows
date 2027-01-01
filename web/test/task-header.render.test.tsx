@@ -2,6 +2,8 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
+import { listedTitle } from '../src/task-title.js';
+import { taskLine, taskTree, treeAnswer } from './fixtures.js';
 import { describe, expect, it } from 'vitest';
 import type { JobAgent } from '../src/api/useJobs.js';
 import { archiveDialogBody, archiveDialogTitle, archivePreviewSentence } from '../src/components/TaskArchiveDialog.js';
@@ -41,6 +43,24 @@ describe('the task page header', () => {
         const html = renderHeader({ jobs: null, knownTitle: 'Upgrade Node' });
         expect(html).toMatch(/<h1[^>]*>Upgrade Node<\/h1>/);
         expect(html).not.toContain('>Tasks<');
+    });
+
+    it('finds that name in every place the list shows a task', () => {
+        const named = (id: string, title: string) => taskTree({ id, title, titleOrigin: 'user' });
+        const row = taskTree({ below: { total: 1, lines: [taskLine({ id: 'line', title: 'Below a row' })] } });
+        const asking = taskTree({
+            id: 'asks',
+            title: 'Asks',
+            titleOrigin: 'user',
+            below: { total: 1, lines: [taskLine({ id: 'asks-line', title: 'Below an asking row' })] },
+        });
+        const lists = {
+            items: [row, named('row', 'A row')],
+            asking: { total: 1, items: [asking] },
+            navigation: { ...treeAnswer().navigation, running: [named('nav', 'In the sidebar')] },
+        };
+        const names = ['row', 'line', 'asks', 'asks-line', 'nav', 'unknown'].map((id) => listedTitle(lists, id));
+        expect(names).toEqual(['A row', 'Below a row', 'Asks', 'Below an asking row', 'In the sidebar', null]);
     });
 
     it('says a rejected key as Provider key rejected, linking to the providers page', () => {

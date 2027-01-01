@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type Dispatch, type SetStateAction, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import type { TaskTitleOrigin } from '@factory-ai/core/contract';
 import { type AnswerOutcome, postAnswer } from './answer-question.js';
@@ -264,7 +264,7 @@ interface PollLifecycleContext {
     depthRef: { current: number };
     stopChain: () => void;
     start: () => void;
-    setNavigation: (navigation: TaskNavigation | null) => void;
+    setNavigation: Dispatch<SetStateAction<TaskNavigation | null>>;
     setItems: (items: TaskTreeRow[] | null) => void;
     setAsking: (asking: TaskListResponse['asking']) => void;
     setNextCursor: (cursor: string | null) => void;
@@ -300,7 +300,8 @@ function runOrgPollLifecycle(enabled: boolean, query: string, ctx: PollLifecycle
         return undefined;
     }
     const held = recall<Awaited<ReturnType<typeof fetchDepthPages>>>(listKey(query));
-    if (held !== null) ctx.setNavigation(held.navigation);
+    // The navigation is the organization's, not the query's: what is on screen is newer than a remembered one.
+    if (held !== null) ctx.setNavigation((current) => current ?? held.navigation);
     ctx.setItems(held?.items ?? null);
     ctx.setAsking(held?.asking ?? null);
     ctx.setNextCursor(held?.nextCursor ?? null);

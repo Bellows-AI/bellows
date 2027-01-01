@@ -23,10 +23,10 @@ export function taskTitleText(task: TitledTask): string {
 
 /** The name the loaded task list and side navigation show for `id`, top task or a line below one; null when neither holds it. */
 export function listedTitle(
-    { items, navigation }: Pick<UseTasks, 'items' | 'navigation'>,
+    { items, asking, navigation }: Pick<UseTasks, 'items' | 'asking' | 'navigation'>,
     id: string | null
 ): string | null {
-    const rows = items ?? [];
+    const rows = [...(asking?.items ?? []), ...(items ?? [])];
     const top = [...rows, ...(navigation?.running ?? []), ...(navigation?.review ?? [])].find((task) => task.id === id);
     if (top !== undefined) return taskTitleText(top);
     return rows.flatMap((row) => row.below.lines).find((line) => line.id === id)?.title ?? null;
