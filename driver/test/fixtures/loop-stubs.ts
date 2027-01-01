@@ -32,7 +32,6 @@ import type { GateResult } from '../../src/gates/gate-result.js';
 import type { GateClaim, GateServer } from '../../src/gates/gates.js';
 import type { FinishRelay } from '../../src/control-channel.js';
 import { measuredRun } from '../../src/gates/gate-record.js';
-import type { HelperResult } from '../../src/supervisor/helpers.js';
 import { createLoop, type Loop } from '../../src/loop/loop.js';
 import type { GateStack, LoopRuntime } from '../../src/loop/loop-types.js';
 import type { PublishOptions, PublishResult, ReclaimResult, SyncResult, TreeProbe } from '../../src/publish/publish.js';
@@ -730,9 +729,6 @@ export function stubRunner(
         },
         async snapshotTree(): Promise<SnapshotResult> {
             return { ok: false, reason: 'no snapshot scripted' };
-        },
-        async runHelper(): Promise<HelperResult> {
-            throw new Error('no helper scripted');
         },
         // The gate stack is stubbed whole in this suite; the runner's own gate step never runs here.
         async runGate(): Promise<StepResult> {

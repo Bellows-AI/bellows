@@ -21,7 +21,6 @@ one created by hand. Checkout, gates and publish are driver machinery, never nod
 | Sessions; stop/done/archive on a thread | `server/src/db/jobs/job-store-thread-actions.ts` | `server/test-db/job-store.workflow.test.ts` |
 | Columns and the frozen snapshot; `165` removes the retired `gate-failed` edges and `{{gate.*}}` tokens from stored definitions and snapshots | `server/migrations/027_workflows.sql`, `030_workflow_params.sql`, `033_job_workflow_name.sql`, `165_strip_gate_failed_edges.sql` | `server/test-db/job-store.workflow.test.ts` |
 | `review: true` node as review evidence | `server/src/db/evidence-policy.ts` | `server/test/evidence-policy.test.ts` |
-| Agent-less nodes, merge-conflict probe | `driver/src/loop/loop-agentless.ts`, `driver/src/scripts/merge-conflict-probe.cjs` | `driver/test/loop/`, `merge-conflict-probe-script.test.ts` |
 | Composer and settings UI, hidden and unrouted | `web/src/panels/TaskComposer.tsx`, `web/src/panels/WorkflowsPanel.tsx`, `web/src/api/useWorkflows.ts` | `web/test/task-composer.render.test.tsx`, `workflows-panel.render.test.tsx` |
 | A workflow walked by the driver's board client on the real board | `driver/src/board/board.ts`, `server/src/db/workflows/workflow-engine.ts` | `server/test-db/driver-client.test.ts` |
 

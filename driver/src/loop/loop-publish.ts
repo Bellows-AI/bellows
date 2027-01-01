@@ -17,8 +17,7 @@ import type { PublishRelay, PublishVerdict } from '../publish/publish-control.js
  * attempt publishes nothing, checked before the fresh credential is asked for and again after it.
  * A Stop that is only draining refuses too — the agent was told to finish, not to ship. The push
  * itself is not abortable (a push cannot be recalled), so the control token a lost lease closes is
- * what stops the NEXT call. A workflow task's board reserves publication for its publish node
- * (`job.publish === false`) and the route says so.
+ * what stops the NEXT call. A claim with `publish: false` (a sealed replay) may not publish, and the route says so.
  */
 export function createPublishRelay(rt: LoopRuntime, job: BoardJob, state: JobState): PublishRelay {
     const gone = (): boolean => state.phase === 'ended' || settling(state) || down(state);

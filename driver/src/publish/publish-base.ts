@@ -3,7 +3,7 @@ import { containerScript as script } from '../container-scripts.js';
 import { parseLastJsonLine } from '../json-parse.js';
 
 /**
- * The values of the publish workflow that stand alone — the PR summary's script and parse, the
+ * The values of the publish procedure that stand alone — the PR summary's script and parse, the
  * branch-name check, the claim's base branch and the push's credential helper — below both
  * `publish.ts` (which re-exports them) and `publish-pr.ts`, so neither imports the other's values.
  */

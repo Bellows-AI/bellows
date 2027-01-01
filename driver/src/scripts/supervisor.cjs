@@ -15,7 +15,7 @@
 //   <root>/review  supervisor <-> reviewer container: the same layout, served beside the gates
 //
 // The group lives for the whole attempt, not just the agent's run. The driver submits STEPS to it —
-// the startup sync, the tree probe, the review snapshot, the publish steps, the allowlisted helpers
+// the startup sync, the tree probe, the review snapshot, the publish steps
 // and the terminal reclaim — and the supervisor pulls them (`GET /step`, a long poll), runs each as
 // a child process of its own container over the task volume it mounts, and answers (`POST /step/:id`).
 // A `gate` step (the declared gates and setup) is not a child of this container: it is handed to the
@@ -112,7 +112,7 @@ const { pipeline, Transform } = require('node:stream');
 /** @typedef {{ status: number, json: any }} Answer */
 /** @typedef {{ body?: any, bytes?: Uint8Array, holdMs?: number, abort?: AbortSignal | null, onContact?: (() => void) | null }} CallOptions */
 /** @typedef {'gate' | 'review'} LaneKind */
-/** @typedef {'sync' | 'reclaim' | 'probe' | 'snapshot' | 'publish' | 'helper' | 'gate' | 'review' | 'restart' | 'go' | 'finish'} StepKind */
+/** @typedef {'sync' | 'reclaim' | 'probe' | 'snapshot' | 'publish' | 'gate' | 'review' | 'restart' | 'go' | 'finish'} StepKind */
 /** @typedef {{ argv: string[], cwd?: string, env?: Record<string, string>, timeoutMs: number, parallel?: boolean, tokenless?: true, github?: true, cancellable?: true }} SpawnSpec */
 /** @typedef {SpawnSpec & { id: string, invocation: string, kind: StepKind }} Step */
 /** @typedef {Step & { kind: LaneKind }} GateStep */
@@ -226,19 +226,7 @@ const FILES = {
     relay: 'control.sock',
 };
 /** The supervised steps, by kind; the two last are the group's own orders (`STEP_KINDS` of supervisor-contract.ts). */
-const STEP_KINDS = [
-    'sync',
-    'reclaim',
-    'probe',
-    'snapshot',
-    'publish',
-    'helper',
-    'gate',
-    'review',
-    'restart',
-    'go',
-    'finish',
-];
+const STEP_KINDS = ['sync', 'reclaim', 'probe', 'snapshot', 'publish', 'gate', 'review', 'restart', 'go', 'finish'];
 /** The gate mailbox's layout (`GATE_FILES` of supervisor-contract.ts; scripts/gate-loop.sh spells the same). */
 const GATE_FILES = {
     staging: 'staging',
@@ -885,7 +873,7 @@ const keepTail = (text) => (text.length <= STEP_OUTPUT_LIMIT ? text : text.slice
 /**
  * The control endpoint and its bearer, for the steps that ask for them: the checkpoint restore (RESTORE_FEED=1,
  * issue #775) reads the thread's checkpoint through the driver's `/checkpoint/restore` route, and the input fetch
- * (INPUT_FEED=1) reads the task's files through `/input`. A step that sets neither — every publish, helper and
+ * (INPUT_FEED=1) reads the task's files through `/input`. A step that sets neither — every publish and
  * other sync — never sees the supervisor's token.
  * @param {Run} run
  * @param {SpawnSpec} step

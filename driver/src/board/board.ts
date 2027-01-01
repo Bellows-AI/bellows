@@ -18,7 +18,6 @@ import type { TaskRestore } from '../task-restore.js';
 import type { EvidencePolicy, GatesOutcome, ReviewEvidence } from '../evidence-policy.js';
 import type { ExecutorType } from '../executors.js';
 import { CONTENT_TYPE_HEADER, JSON_CONTENT_TYPE, LEASE_LOST_CODE, NOT_FOUND_CODE } from '../http.js';
-import type { HelperPlan } from '../supervisor/helpers.js';
 import type { ServiceSpec } from '../services/services.js';
 import { logger } from '../log.js';
 import type { ClaimPollOutcome } from '../driver-metrics.js';
@@ -295,26 +294,17 @@ export interface BoardJob extends ClaimSkills, ClaimAccess, ClaimSource {
     setupFailure?: { exitCode: number | null; output: string } | null;
     /**
      * Whether the driver may publish after this run's succeeded gated run. The BOARD's decision —
-     * on a workflow task only the graph's publish node may push (docs/workflows.md), so a mid-loop
-     * review success never does. Read defensively like every board field: ABSENT means a board
+     * a sealed replay never pushes. Read defensively like every board field: ABSENT means a board
      * that predates the flag, which published every succeeded gated run — so absent is read as
      * "publish", and every claim without the field behaves byte-identically to before it existed.
      */
     publish?: boolean;
     /**
-     * `false` when the claimed workflow node launches no agent: the loop runs the
-     * node's helpers, gates and publish without a runner session. Absent means an agent node.
+     * `false` for a supervisor-only group: the driver sets it on its own copy of the job when it
+     * needs a group for the sync, the publish or the reclaim with no agent in it. Never read from
+     * the claim; absent means an agent.
      */
     agent?: false;
-    /**
-     * Declared pre/post block-helper steps for this row's node — an expanded
-     * workflow `block` node's runtime plan, when its compiler produced one. Read defensively like
-     * every board field added after launch: absent on a board that predates the field, and on
-     * every claim of a workflow-less or `agent`-node task, which is the ordinary case — nothing
-     * here is populated by any producer yet (docs/workflows.md), so this stays empty on every real
-     * claim until a future issue threads a real plan through the compiler and the claim.
-     */
-    helperPlans?: HelperPlan[];
 }
 
 /** Whether the board still recognises this worker as the holder of the job. */
@@ -437,7 +427,7 @@ export interface ReviewReport {
 
 /**
  * How the board took a review request or read: the review (`created` when the request started a
- * new one), a `refused` with the board's own reason (an undeclared profile, a workflow task, a bad
+ * new one), a `refused` with the board's own reason (an undeclared profile, a bad
  * ref, no such key), or the lease verdicts `lost` and `removed`.
  */
 export type ReviewAnswer =
@@ -457,7 +447,6 @@ export type FailureKind =
     | 'blocked'
     | 'gate'
     | 'publish'
-    | 'helper'
     | 'services'
     | 'config'
     | 'policy'
@@ -467,7 +456,7 @@ export type FailureKind =
     | 'runner_error';
 
 /**
- * What lies under a `gate`, `publish` or `helper` failure, stored as
+ * What lies under a `gate` or `publish` failure, stored as
  * `job.failure_cause`: the board recovers by it — a conflict or a failed check is repaired, a
  * transport loss or an environment fault retried, a refusal or bad configuration left to a person,
  * `unknown` never guessed. Copied here rather than imported because this package depends on nothing.

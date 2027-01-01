@@ -4,19 +4,7 @@ import type { BoardJob } from '../board/board.js';
 import { claimEnv, runTimeoutMs } from '../claim.js';
 import { isReadOnly, needsTree, startPin } from '../start-pin.js';
 import type { DriverConfig } from '../config.js';
-import { orgKeyOf } from '../gates/gate-identity.js';
 import { serviceRestartArgv } from '../container-scripts.js';
-import { withHelperReceipt } from './helper-receipts.js';
-import {
-    HELPER_TIMEOUT_MS,
-    type HelperCall,
-    type HelperDescriptor,
-    type HelperPlan,
-    type HelperResult,
-    helperInputValue,
-    lookupHelper,
-    parseHelperOutput,
-} from './helpers.js';
 import { parseLastJsonLine } from '../json-parse.js';
 import { type Bound, pollFor, type Sleep, timeLeft } from '../poll.js';
 import {
@@ -38,13 +26,12 @@ import {
 } from '../publish/publish.js';
 import { snapshotTree } from '../review/review-snapshot.js';
 import type { Runner } from '../runner.js';
-import { noStepChannel, StepTimedOut, type StepSink, stepLost } from '../step-control.js';
+import { noStepChannel, StepTimedOut, type StepSink } from '../step-control.js';
 import { SUPERVISOR_ENV, type StepKind, type StepRequest, type StepResult } from '../supervisor-contract.js';
 
 /**
  * The executor-neutral half of the supervised steps: what the startup sync, the
- * terminal reclaim, the tree probe, the review snapshot, the publish steps and the allowlisted
- * helpers ask of an attempt's task supervisor, and how its answers read. Both executors hand the
+ * terminal reclaim, the tree probe, the review snapshot, the publish steps ask of an attempt's task supervisor, and how its answers read. Both executors hand the
  * same requests to the same channel (`step-control.ts`); the supervisor (`scripts/supervisor.cjs`)
  * runs each as a child process of its own container, in the executor image, over the task volume it
  * mounts. Nothing here creates a Job or a container.
@@ -211,19 +198,17 @@ export const stepRequest = (
 
 /**
  * The publish-shaped steps (publish, tree probe, review snapshot) as a `RunPublishStep` over the
- * supervisor: the workflows in `publish.ts` and `review-snapshot.ts` decide WHAT runs; this is
+ * supervisor: the procedures in `publish.ts` and `review-snapshot.ts` decide WHAT runs; this is
  * their transport. A step carrying a publication operation (`PublishStep.op`) has an identity
  * derived from it — a push that landed is answered, not rerun, however often it is asked — and
  * every other step gets a fresh one, since a probe must read the tree as it is now. Each call is a
  * new invocation: a caller that asks the same push again (the stale-lease recovery, after it
- * refreshed the remote) runs it unless it landed. A helper's receipt steps (`helper-receipts.ts`)
- * ride it as `helper` steps.
- */
+ * refreshed the remote) runs it unless it landed. */
 export function supervisedStepRunner(
     host: StepHost,
     job: BoardJob,
     options: {
-        kind: 'publish' | 'probe' | 'snapshot' | 'helper';
+        kind: 'publish' | 'probe' | 'snapshot';
         signal?: AbortSignal | undefined;
     }
 ): RunPublishStep {
@@ -335,72 +320,6 @@ export async function runReadoutStep(
     );
 }
 
-/**
- * One block-helper step: an allowlisted, board-owned script, run in the task worktree
- * with its bounded input as a literal. Only a github-writing helper gets the claim env; an unknown id fails before anything is submitted. A
- * receipted helper given its effect runs bracketed by its receipt (`helper-receipts.ts`, issue
- * #826). A lost supervisor is thrown (`stepLost`): no verdict on the helper, the attempt's loss.
- */
-export async function runHelperStep(
-    host: StepHost,
-    job: BoardJob,
-    plan: HelperPlan,
-    { signal, effectId }: HelperCall = {}
-): Promise<HelperResult> {
-    const descriptor = lookupHelper(plan.helperId);
-    if (!descriptor) {
-        return {
-            ok: false,
-            reason: 'unknown_helper',
-            message: `no allowlisted helper is registered as "${plan.helperId}"`,
-        };
-    }
-    const worktree = checkoutDir(job);
-    // The receipt's MAC key, the claim's organization key: the same on the claim that adopts this one. With
-    // none, a receipt anyone could forge is never kept at all.
-    const key = orgKeyOf(job);
-    const run = () => submitHelper(host, job, { plan, descriptor }, { signal });
-    if (!descriptor.receipted || !effectId || !worktree || !key) return run();
-    const ledger = supervisedStepRunner(host, job, { kind: 'helper', signal });
-    return withHelperReceipt(ledger, { worktree, key, effectId }, run);
-}
-
-async function submitHelper(
-    host: StepHost,
-    job: BoardJob,
-    { plan, descriptor }: { plan: HelperPlan; descriptor: HelperDescriptor },
-    { signal }: HelperCall
-): Promise<HelperResult> {
-    try {
-        const result = await submitStep(
-            host,
-            job,
-            stepRequest(job, 'helper', {
-                id: randomUUID(),
-                argv: ['node', '-e', descriptor.scriptBody],
-                cwd: checkoutDir(job),
-                env: {
-                    ...(plan.githubWriting ? claimStepEnv(job) : {}),
-                    HELPER_INPUT: helperInputValue(plan),
-                },
-                timeoutMs: HELPER_TIMEOUT_MS,
-                ...(plan.githubWriting ? { github: true as const } : {}),
-            }),
-            signal
-        );
-        if (result.timedOut) {
-            return { ok: false, reason: 'timeout', message: `the helper exceeded its ${HELPER_TIMEOUT_MS}ms bound` };
-        }
-        if (result.exitCode !== 0) {
-            return { ok: false, reason: 'runner_error', message: detailOf(result, HELPER_TIMEOUT_MS) };
-        }
-        return parseHelperOutput(descriptor, result.stdout);
-    } catch (e) {
-        if (stepLost(e)) throw e;
-        return { ok: false, reason: 'runner_error', message: (e as Error).message };
-    }
-}
-
 /** One declared gate (or the setup) as the gate container runs it: the command, in the worktree, with its env. */
 export interface GateStepRequest {
     command: string;
@@ -506,14 +425,12 @@ export interface SupervisedGroups {
     hasGroup(job: BoardJob): boolean;
     /** Creates the attempt's group; a refusal rejects. */
     createGroup(job: BoardJob): Promise<unknown>;
-    /** A refused group, as a failed helper's message. */
-    errorDetail(e: unknown): string;
 }
 
 /**
  * The step host of an attempt whose first step is not its sync — an adopted run, whose agent
  * already ended under an earlier claim: a group is created for it on demand, a supervisor and no
- * agent, because the gates' probe, the helpers and the publish are still its steps. A group the
+ * agent, because the gates' probe and the publish are still its steps. A group the
  * sync already created is simply answered.
  */
 async function stepHostFor(groups: SupervisedGroups, job: BoardJob): Promise<StepHost> {
@@ -522,19 +439,13 @@ async function stepHostFor(groups: SupervisedGroups, job: BoardJob): Promise<Ste
 }
 
 /**
- * The supervised steps both executors run the same way: the publish (`publishCheckout`, the one
- * workflow), the post-gate tree probe, the review snapshot and the allowlisted helpers, each over
+ * The supervised steps both executors run the same way: the publish (`publishCheckout`), the post-gate tree probe and the review snapshot, each over
  * the attempt's supervisor. The probe and the review snapshot need no claim env; a stand-down ends
- * the wait for the answer, never the supervisor. An unknown helper id creates nothing
- * (`runHelperStep` refuses it first), and a group the executor refuses is a failed helper; only a
- * lost supervisor (`stepLost`) is thrown.
+ * the wait for the answer, never the supervisor.
  */
 export function supervisedStepMembers(
     groups: SupervisedGroups
-): Pick<
-    Runner,
-    'publishGit' | 'probeTree' | 'probeGateTree' | 'probeNoChange' | 'snapshotTree' | 'runHelper' | 'scanSource'
-> {
+): Pick<Runner, 'publishGit' | 'probeTree' | 'probeGateTree' | 'probeNoChange' | 'snapshotTree' | 'scanSource'> {
     return {
         scanSource: async (job, signal) =>
             scanSourceTree(job, supervisedStepRunner(await stepHostFor(groups, job), job, { kind: 'probe', signal })),
@@ -563,15 +474,6 @@ export function supervisedStepMembers(
                 key,
                 supervisedStepRunner(await stepHostFor(groups, job), job, { kind: 'snapshot', signal })
             ),
-        runHelper: async (job, plan, call = {}) => {
-            if (!lookupHelper(plan.helperId)) return runHelperStep(groups.host, job, plan, call);
-            try {
-                return await runHelperStep(await stepHostFor(groups, job), job, plan, call);
-            } catch (e) {
-                if (stepLost(e)) throw e;
-                return { ok: false, reason: 'runner_error', message: groups.errorDetail(e) };
-            }
-        },
     };
 }
 

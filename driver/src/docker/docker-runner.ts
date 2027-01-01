@@ -70,9 +70,7 @@ import { applyCloseTimeReadout, dockerAdopt } from './docker-close-read.js';
 import { armRunTimers } from './docker-run-timers.js';
 import { createRunner } from './docker-create-runner.js';
 import {
-    ERROR_DETAIL_MAX_CHARS,
     assertJobNotKilled,
-    dockerErrorDetail,
     tellAgentOver,
     dockerRunVerdict,
     readDocker,
@@ -674,8 +672,6 @@ export function createDockerRunner(
             host: stepHostOf(deps),
             hasGroup: (job) => deps.groups.has(job.leaseToken),
             createGroup: (job) => ensureGroup(deps, job, null),
-            // A group the daemon refuses fails the helper in the daemon's own words, bounded.
-            errorDetail: (e) => dockerErrorDetail(e).slice(0, ERROR_DETAIL_MAX_CHARS),
         }),
         runGate: (job, gate, signal) => runDockerGate(gateDeps(deps, job), job, gate, signal),
         resizeGate: async () => false, // no in-place resize: the gate container keeps its GATE_* sizing

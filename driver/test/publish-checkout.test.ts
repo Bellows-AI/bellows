@@ -18,7 +18,7 @@ import {
 import { attachmentsDir, TASK_MOUNT } from '../src/task-volume.js';
 
 /**
- * The publish workflow both executors run (`publishCheckout`), over a fake transport: every
+ * The publish procedure both executors run (`publishCheckout`), over a fake transport: every
  * decision — step order, branch, commit, push, PR reuse, draft, the no-ops, the stale refusal and
  * the failure causes — is pinned here once. docker/ and k8s/ keep one end-to-end
  * publish each plus what only their transport decides (`docker run` argv and env file; step Jobs
@@ -146,7 +146,7 @@ const publish = (t: ReturnType<typeof transport>, options?: PublishOptions, job:
 
 const flag = (args: string[], name: string) => args[args.indexOf(name) + 1];
 
-describe('the publish workflow', () => {
+describe('the publish procedure', () => {
     it('never stages the task inputs: their directory lies outside the checkout and no step names it', async () => {
         const t = transport(DIRTY_ON_MAIN);
         await publish(t);

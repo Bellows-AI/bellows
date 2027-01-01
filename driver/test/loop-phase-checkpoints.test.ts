@@ -1,5 +1,5 @@
 /**
- * Issue #829 (G6): the post-run phases — gates, post-run helpers, publish — leave a phase
+ * Issue #829 (G6): the post-run phases — gates, publish — leave a phase
  * checkpoint on the board, and an attempt that adopts a finished runner or takes a live one over
  * resumes after the last phase that finished instead of running every one again. An unconfirmed
  * read is never an empty one: any checkpoint the driver cannot vouch for runs its phase again.
@@ -9,7 +9,6 @@ import type { BoardJob } from '../src/board/board.js';
 import type { GateRun } from '../src/gates/gate-manager.js';
 import type { PhaseCheckpoint } from '../src/board/board-phase-checkpoints.js';
 import { PHASE_CHECKPOINT_READ_MS } from '../src/loop/loop-phase-checkpoints.js';
-import type { HelperPlan } from '../src/supervisor/helpers.js';
 import type { PublishResult } from '../src/publish/publish.js';
 import type { AdoptedRun, DeadService, LiveRun } from '../src/runner.js';
 import { drive, gatedJob, ok, stubBoard, stubGateStack, stubRunner } from './fixtures/loop-stubs.js';
@@ -26,8 +25,6 @@ const deadMongo: DeadService = {
     logTail: 'killed',
 };
 const GATEWAY_TOKEN = 'gwt_' + 'K'.repeat(43);
-
-const postPlan: HelperPlan = { helperId: 'notify', phase: 'post', input: null, githubWriting: false };
 
 const published: PublishResult = {
     ok: true,
@@ -61,13 +58,6 @@ const gatesCp = (over: Partial<PhaseCheckpoint> = {}): PhaseCheckpoint => ({
     result: gatesResult,
     ...over,
 });
-const postCp = (over: Partial<PhaseCheckpoint> = {}): PhaseCheckpoint => ({
-    phase: 'post',
-    claimSeq: 1,
-    tree: null,
-    result: { failure: null },
-    ...over,
-});
 const publishCp = (over: Partial<PhaseCheckpoint> = {}): PhaseCheckpoint => ({
     phase: 'publish',
     claimSeq: 1,
@@ -84,7 +74,6 @@ interface Scene {
     write?: 'ok' | 'lost' | 'rejected' | 'throw';
     probeTree?: string | null;
     gated?: boolean;
-    post?: boolean;
     publishResult?: PublishResult;
     leaseGone?: () => boolean;
     setupFailure?: BoardJob['setupFailure'];
@@ -103,7 +92,6 @@ async function run(scene: Scene = {}) {
         attempts: 2,
         claimSeq: 3,
         supervisorEnv: { SUPERVISOR_GATEWAY_TOKEN: GATEWAY_TOKEN, SUPERVISOR_GATEWAY_URL: 'http://gateway.test:8081' },
-        ...(scene.post === false ? {} : { helperPlans: [postPlan] }),
         ...(scene.setupFailure ? { setupFailure: scene.setupFailure } : {}),
         ...(scene.policy ? { policy: scene.policy } : {}),
     } as BoardJob;
@@ -121,7 +109,6 @@ async function run(scene: Scene = {}) {
             return answers.shift() ?? null;
         };
     }
-    const helperRuns: string[] = [];
     const runner = stubRunner(async () => ok(), {
         sync: { ok: true, reason: null, fingerprint: 'h:before' },
         probeTree: scene.probeTree === undefined ? TREE : scene.probeTree,
@@ -135,13 +122,9 @@ async function run(scene: Scene = {}) {
         ...(scene.deadServices ? { deadServices: async () => scene.deadServices! } : {}),
     });
     if (scene.probe) runner.probeTree = async (_job, signal) => scene.probe!(signal as AbortSignal);
-    runner.runHelper = async (_job, plan) => {
-        helperRuns.push(plan.helperId);
-        return { ok: true, output: null };
-    };
     const logs: string[] = [];
     await drive({ ...board, runner, gates: stack.gates, log: (m) => logs.push(m) });
-    return { board: board.board, stack: stack.stack, runner, helperRuns, claimed, logs };
+    return { board: board.board, stack: stack.stack, runner, claimed, logs };
 }
 
 const adopted: AdoptedRun = { outcome: ok({ output: 'the adopted run' }), claimSeq: 1 };
@@ -246,14 +229,12 @@ describe('resuming an adopted run from its phase checkpoints', () => {
     });
 
     it('b: runs the gates again for a checkpoint on another tree, and ignores the later phases', async () => {
-        const r = await run({ adopted, checkpoints: [gatesCp({ tree: 'h:other' }), postCp(), publishCp()] });
+        const r = await run({ adopted, checkpoints: [gatesCp({ tree: 'h:other' }), publishCp()] });
 
         expect(gatesRan(r)).toBe(true);
-        expect(r.helperRuns).toEqual(['notify']);
         expect(r.runner.published).toHaveLength(1);
         expect(r.board.phaseCheckpointsWritten.map((w) => [w.phase, w.tree])).toEqual([
             ['gates', TREE],
-            ['post', null],
             ['publish', null],
         ]);
     });
@@ -262,24 +243,21 @@ describe('resuming an adopted run from its phase checkpoints', () => {
         const r = await run({ adopted, checkpoints: null });
 
         expect(gatesRan(r)).toBe(true);
-        expect(r.helperRuns).toEqual(['notify']);
         expect(r.runner.published).toHaveLength(1);
     });
 
-    it('d: resumes after the gates and post checkpoints: only the publish runs, and writes its own', async () => {
-        const r = await run({ adopted, checkpoints: [gatesCp(), postCp()] });
+    it('d: resumes after the gates checkpoint: only the publish runs, and writes its own', async () => {
+        const r = await run({ adopted, checkpoints: [gatesCp()] });
 
         expect(gatesRan(r)).toBe(false);
-        expect(r.helperRuns).toEqual([]);
         expect(r.runner.published).toHaveLength(1);
         expect(r.board.phaseCheckpointsWritten.map((w) => w.phase)).toEqual(['publish']);
     });
 
-    it('e: with all three checkpoints runs nothing and reports the checkpointed publication', async () => {
-        const r = await run({ adopted, checkpoints: [gatesCp(), postCp(), publishCp()] });
+    it('e: with both checkpoints runs nothing and reports the checkpointed publication', async () => {
+        const r = await run({ adopted, checkpoints: [gatesCp(), publishCp()] });
 
         expect(gatesRan(r)).toBe(false);
-        expect(r.helperRuns).toEqual([]);
         expect(r.runner.published).toEqual([]);
         expect(r.board.phaseCheckpointsWritten).toEqual([]);
         expect(r.board.completed[0]).toMatchObject({
@@ -356,14 +334,12 @@ describe('resuming an adopted run from its phase checkpoints', () => {
     });
 
     it('j: a tree that cannot be read runs the gates, records a gates row bound to no tree, and ignores the later ones', async () => {
-        const r = await run({ adopted, probeTree: null, checkpoints: [gatesCp(), postCp(), publishCp()] });
+        const r = await run({ adopted, probeTree: null, checkpoints: [gatesCp(), publishCp()] });
 
         expect(gatesRan(r)).toBe(true);
-        expect(r.helperRuns).toEqual(['notify']);
         // The null-tree row never resumes, and writing it makes the board drop the stale later rows.
         expect(r.board.phaseCheckpointsWritten.map((w) => [w.phase, w.tree])).toEqual([
             ['gates', null],
-            ['post', null],
             ['publish', null],
         ]);
     });
@@ -376,10 +352,9 @@ describe('resuming an adopted run from its phase checkpoints', () => {
         ],
         ['a gates result with no skip reason field', gatesCp({ result: { failure: null } })],
     ])('runs the gates again for %s', async (_what, cp) => {
-        const r = await run({ adopted, checkpoints: [cp, postCp(), publishCp()] });
+        const r = await run({ adopted, checkpoints: [cp, publishCp()] });
 
         expect(gatesRan(r)).toBe(true);
-        expect(r.helperRuns).toEqual(['notify']);
     });
 
     it('runs the publish again for a checkpoint that is not a publication', async () => {
@@ -387,7 +362,6 @@ describe('resuming an adopted run from its phase checkpoints', () => {
             adopted,
             checkpoints: [
                 gatesCp(),
-                postCp(),
                 publishCp({ result: { published: { ok: true, published: 'yes' }, revision: null } }),
             ],
         });
@@ -429,7 +403,6 @@ describe('resuming an adopted run from its phase checkpoints', () => {
         expect(r.runner.deadServiceProbes).toBe(0);
         expect(r.runner.restartedServices).toEqual([]);
         expect(r.runner.resized).toEqual([]);
-        expect(r.helperRuns).toEqual([]);
         expect(r.runner.published).toEqual([]);
         expect(r.board.phaseCheckpointsWritten).toEqual([]);
         expect(r.board.completed).toEqual([]);
@@ -451,7 +424,6 @@ describe('resuming an adopted run from its phase checkpoints', () => {
 
         expect(r.board.gatesReported).toEqual([]);
         expect(r.stack.ran.names).toEqual([]);
-        expect(r.helperRuns).toEqual([]);
         expect(r.runner.published).toEqual([]);
         expect(r.board.phaseCheckpointsWritten).toEqual([]);
         expect(r.board.completed).toEqual([]);
@@ -475,7 +447,6 @@ describe('resuming an adopted run from its phase checkpoints', () => {
         expect(r.runner.deadServiceProbes).toBe(0);
         expect(r.runner.restartedServices).toEqual([]);
         expect(r.runner.resized).toEqual([]);
-        expect(r.helperRuns).toEqual([]);
         expect(r.runner.published).toEqual([]);
         expect(r.board.phaseCheckpointsWritten).toEqual([]);
         expect(r.board.completed).toEqual([]);
@@ -497,7 +468,6 @@ describe('resuming an adopted run from its phase checkpoints', () => {
             });
 
             expect(gatesRan(r)).toBe(true);
-            expect(r.helperRuns).toEqual(['notify']);
             expect(r.runner.published).toHaveLength(1);
         } finally {
             spy.mockRestore();
@@ -506,7 +476,7 @@ describe('resuming an adopted run from its phase checkpoints', () => {
 });
 
 describe('writing the phase checkpoints', () => {
-    it('f: a fresh run reads nothing and writes gates, post, publish in order under its own lease', async () => {
+    it('f: a fresh run reads nothing and writes gates, publish in order under its own lease', async () => {
         const r = await run({ adopted: null });
 
         expect(r.board.phaseCheckpointReads).toEqual([]);
@@ -533,14 +503,6 @@ describe('writing the phase checkpoints', () => {
                 id: r.claimed.id,
                 leaseToken: r.claimed.leaseToken,
                 runClaimSeq: 3,
-                phase: 'post',
-                tree: null,
-                result: { failure: null },
-            },
-            {
-                id: r.claimed.id,
-                leaseToken: r.claimed.leaseToken,
-                runClaimSeq: 3,
                 phase: 'publish',
                 tree: null,
                 result: { published, revision: null },
@@ -558,24 +520,17 @@ describe('writing the phase checkpoints', () => {
         }
     );
 
-    it('m: a gates write the board did not take leaves no post or publish checkpoint behind it', async () => {
+    it('m: a gates write the board did not take leaves no publish checkpoint behind it', async () => {
         const r = await run({ adopted: null, write: 'rejected' });
 
         expect(r.board.phaseCheckpointsWritten.map((w) => w.phase)).toEqual(['gates']);
         expect(r.runner.published).toHaveLength(1);
     });
 
-    it('n: with no gates, a post write the board did not take leaves no publish checkpoint', async () => {
-        const r = await run({ adopted: null, gated: false, write: 'rejected' });
-
-        expect(r.board.phaseCheckpointsWritten.map((w) => w.phase)).toEqual(['post']);
-        expect(r.runner.published).toHaveLength(1);
-    });
-
     it('o: a publish checkpoint binds the revision its evidence authorised', async () => {
         const r = await run({
             adopted,
-            checkpoints: [gatesCp(), postCp(), publishCp({ result: { published, revision: 'h:stale' } })],
+            checkpoints: [gatesCp(), publishCp({ result: { published, revision: 'h:stale' } })],
         });
 
         expect(r.runner.published).toHaveLength(1);
@@ -585,7 +540,7 @@ describe('writing the phase checkpoints', () => {
         const r = await run({
             adopted,
             policy: { gates: true },
-            checkpoints: [gatesCp(), postCp(), publishCp({ result: { published, revision: TREE } })],
+            checkpoints: [gatesCp(), publishCp({ result: { published, revision: TREE } })],
         });
 
         expect(r.runner.published).toEqual([]);
@@ -603,7 +558,7 @@ describe('writing the phase checkpoints', () => {
         };
         const r = await run({ adopted: null, publishResult: failed });
 
-        expect(r.board.phaseCheckpointsWritten.map((w) => w.phase)).toEqual(['gates', 'post']);
+        expect(r.board.phaseCheckpointsWritten.map((w) => w.phase)).toEqual(['gates']);
     });
 
     it('k: no checkpoint body carries the attempt’s gateway token', async () => {
@@ -644,7 +599,6 @@ describe('the setup outcome an adopted or taken-over run carries', () => {
         async (_h, how, before) => {
             const r = await run({
                 adopted: how,
-                post: false,
                 checkpoints: [setupCp({ exitCode: 7, output: 'npm ERR! registry down' })],
                 setupOnly: { setups: [...before, SETUP_FAILED] },
             });
@@ -658,7 +612,6 @@ describe('the setup outcome an adopted or taken-over run carries', () => {
     it.each(holders)('a %s run whose setup outcome cannot be read runs its end pass too', async (_h, how, before) => {
         const r = await run({
             adopted: how,
-            post: false,
             checkpoints: null,
             setupOnly: { setups: [...before, SETUP_OK] },
         });
@@ -670,7 +623,6 @@ describe('the setup outcome an adopted or taken-over run carries', () => {
     it.each(holders)('a %s run whose setup stood recorded as passed skips the end pass', async (_h, how, before) => {
         const r = await run({
             adopted: how,
-            post: false,
             checkpoints: [setupCp(null)],
             setupOnly: { setups: [...before] },
         });
@@ -680,14 +632,14 @@ describe('the setup outcome an adopted or taken-over run carries', () => {
     });
 
     it('a fresh run records the setup outcome before the agent starts, failed or passed', async () => {
-        const failed = await run({ post: false, setupOnly: { setups: [SETUP_FAILED, SETUP_OK] } });
+        const failed = await run({ setupOnly: { setups: [SETUP_FAILED, SETUP_OK] } });
         expect(failed.board.phaseCheckpointsWritten[0]).toMatchObject({
             phase: 'setup',
             tree: null,
             runClaimSeq: 3,
             result: { failure: { exitCode: 7, output: 'npm ERR! registry down' } },
         });
-        const passed = await run({ post: false, setupOnly: { setups: [SETUP_OK] } });
+        const passed = await run({ setupOnly: { setups: [SETUP_OK] } });
         expect(passed.board.phaseCheckpointsWritten[0]).toMatchObject({ phase: 'setup', result: { failure: null } });
     });
 });

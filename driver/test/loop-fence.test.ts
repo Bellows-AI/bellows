@@ -36,11 +36,6 @@ const FAULT: SetupHalt = {
     verdict: { status: 'failed', exitCode: null, output: 'nope', failureKind: 'runner_error' },
 };
 const LEAVE: SetupHalt = { halt: 'leave', log: 'checkout sync threw, leaving it to the lease' };
-const CONCLUDED: SetupHalt = {
-    halt: 'concluded',
-    log: 'pre-run helper "lint" concluded the job without launching the agent',
-    verdict: { status: 'succeeded', exitCode: 0, output: '{"decided":"up-to-date"}' },
-};
 
 /**
  * One attempt's fence, stubbed down to the calls it owns: the checkout-claim release, the group's
@@ -237,20 +232,14 @@ describe('the attempt fences have exactly one owner (issue #472)', () => {
 
     // Issue #821 (D1): a verdict is staged under the lease, then completed, and only then does the
     // attempt give the claim back and tear its group down — the heartbeat stops between the two.
-    it.each([
-        ['a fault', FAULT],
-        ['a conclusion', CONCLUDED],
-    ] satisfies readonly (readonly [string, SetupHalt])[])(
-        'stages and completes %s before the claim goes back and the group ends',
-        async (_what, halt) => {
-            const { ctx, calls, lines } = fencedAttempt();
+    it('stages and completes a fault before the claim goes back and the group ends', async () => {
+        const { ctx, calls, lines } = fencedAttempt();
 
-            await end(ctx, setupDecision(halt));
+        await end(ctx, setupDecision(FAULT));
 
-            expect(calls).toEqual(['log', 'stage:job-1', 'complete:job-1', ...TEARDOWN]);
-            expect(lines.join('\n')).toContain(halt.log);
-        }
-    );
+        expect(calls).toEqual(['log', 'stage:job-1', 'complete:job-1', ...TEARDOWN]);
+        expect(lines.join('\n')).toContain(FAULT.log);
+    });
 
     // A source that never became usable within its wait is no failure either: the run never started.
     describe('a source volume that was not usable within its wait', () => {

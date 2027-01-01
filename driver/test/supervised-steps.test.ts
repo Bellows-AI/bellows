@@ -17,7 +17,6 @@ import {
     orderFinish,
     orderGo,
     runGateStep,
-    runHelperStep,
     runServiceGenerationStep,
     runSyncStep,
     type SupervisedGroups,
@@ -34,10 +33,9 @@ import {
     type StepRequest,
     type StepResult,
 } from '../src/supervisor-contract.js';
-import { type HelperPlan, lookupHelper } from '../src/supervisor/helpers.js';
 
 /**
- * The supervised steps: what the sync, the probe, the publish, the helpers and the
+ * The supervised steps: what the sync, the probe, the publish and the
  * reclaim ask of an attempt's supervisor, and the one rule about credentials — they ride the step,
  * and the agent container's spec never names, mounts or carries one.
  */
@@ -292,7 +290,7 @@ describe('the publish steps over the supervisor', () => {
     });
 });
 
-describe('the sync and the helpers over the supervisor', () => {
+describe('the sync over the supervisor', () => {
     it('syncs a starting claim with the checkout and the remote and no GitHub credential', async () => {
         const s = sink(() => ok('{"ok":true,"reason":null,"fingerprint":"fp"}\n'));
         const result = await runSyncStep(s.host, job);
@@ -380,63 +378,12 @@ describe('the sync and the helpers over the supervisor', () => {
         expect(s.submitted).toEqual([]);
     });
 
-    it('gives a helper the claim env and no GitHub token, whether or not it writes to GitHub', async () => {
-        const descriptor = lookupHelper('merge-conflict-probe');
-        expect(descriptor).toBeTruthy();
-        const reading = sink(() => ok('{}'));
-        await runHelperStep(reading.host, job, {
-            phase: 'pre',
-            helperId: 'merge-conflict-probe',
-            input: {},
-            githubWriting: false,
-        } as never);
-        expect(reading.submitted[0]!.env.GITHUB_TOKEN).toBeUndefined();
-        expect(reading.submitted[0]!.env.GH_TOKEN).toBeUndefined();
-        expect(reading.submitted[0]!.env.HELPER_INPUT).toBeDefined();
-
-        const writing = sink(() => ok('{}'));
-        await runHelperStep(writing.host, job, {
-            phase: 'pre',
-            helperId: 'merge-conflict-probe',
-            input: {},
-            githubWriting: true,
-        } as never);
-        expect(writing.submitted[0]!.env.GITHUB_TOKEN).toBeUndefined();
-        expect(writing.submitted[0]!.env.GH_TOKEN).toBeUndefined();
-        expect(writing.submitted[0]!.env.HELPER_INPUT).toBeDefined();
-        expect(writing.submitted[0]!.cwd).toBe(WORKTREE);
-    });
-
-    it('marks the publish step and a github-writing helper as github steps, and nothing else', async () => {
+    it('marks the publish step as a github step, and nothing else', async () => {
         const s = sink();
         await supervisedStepRunner(s.host, job, { kind: 'publish' })(publishStep());
         await supervisedStepRunner(s.host, job, { kind: 'probe' })(publishStep({ env: false, inRepo: false }));
         expect(s.submitted[0]!.github).toBe(true);
         expect(s.submitted[1]).not.toHaveProperty('github');
-
-        const helper = async (githubWriting: boolean) => {
-            const h = sink(() => ok('{}'));
-            await runHelperStep(h.host, job, {
-                phase: 'pre',
-                helperId: 'merge-conflict-probe',
-                input: {},
-                githubWriting,
-            } as never);
-            return h.submitted[0]!;
-        };
-        expect((await helper(true)).github).toBe(true);
-        expect(await helper(false)).not.toHaveProperty('github');
-    });
-
-    it('answers an unknown helper before anything is submitted', async () => {
-        const s = sink();
-        expect(await runHelperStep(s.host, job, { phase: 'pre', helperId: 'rm-rf', input: {} } as never)).toMatchObject(
-            {
-                ok: false,
-                reason: 'unknown_helper',
-            }
-        );
-        expect(s.submitted).toEqual([]);
     });
 
     it('releases the agent with what is left of the run budget, and ends the group by order', async () => {
@@ -505,8 +452,6 @@ describe('the declared gates over the supervisor (issue #773)', () => {
 });
 
 describe('the supervised-step members both executors share', () => {
-    const NOOP: HelperPlan = { phase: 'pre', helperId: 'noop', input: {}, githubWriting: false };
-
     /** An executor's groups stood in: whether the attempt has one, and every group it was asked to create. */
     function groupsOver(s: ReturnType<typeof sink>, opts: { has?: boolean; refuse?: Error } = {}) {
         const created: BoardJob[] = [];
@@ -519,7 +464,6 @@ describe('the supervised-step members both executors share', () => {
                 if (opts.refuse) throw opts.refuse;
                 has = true;
             },
-            errorDetail: (e) => `in the executor's words: ${(e as Error).message}`,
         };
         return { members: supervisedStepMembers(groups), created };
     }
@@ -579,34 +523,6 @@ describe('the supervised-step members both executors share', () => {
             { has: true }
         );
         expect((await members.probeGateTree(job, 5)).content).toBeNull();
-    });
-
-    it('creates nothing and submits nothing for an unknown helper id', async () => {
-        const s = sink();
-        const { members, created } = groupsOver(s);
-        expect(await members.runHelper(job, { ...NOOP, helperId: 'rm-rf' })).toMatchObject({
-            ok: false,
-            reason: 'unknown_helper',
-        });
-        expect(created).toEqual([]);
-        expect(s.submitted).toEqual([]);
-    });
-
-    it('fails a helper whose group is refused in the executor’s words, and throws a lost supervisor', async () => {
-        const refused = sink();
-        const { members } = groupsOver(refused, { refuse: new Error('the group was refused') });
-        expect(await members.runHelper(job, NOOP)).toEqual({
-            ok: false,
-            reason: 'runner_error',
-            message: "in the executor's words: the group was refused",
-        });
-        expect(refused.submitted).toEqual([]);
-
-        const lost = groupsOver(
-            sink(() => new StepChannelClosed('the helper')),
-            { has: true }
-        );
-        await expect(lost.members.runHelper(job, NOOP)).rejects.toBeInstanceOf(StepChannelClosed);
     });
 
     it('throws a refused group from the publish, the probe and the snapshot, submitting nothing', async () => {

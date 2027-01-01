@@ -521,7 +521,7 @@ describe('publishing the produced work', () => {
         expect(JSON.stringify(steps.steps())).not.toContain('t0k-3n');
     });
 
-    // Executor parity for the publish flag (docs/workflows.md): the flag is read in exactly ONE
+    // Executor parity for the publish flag: the flag is read in exactly ONE
     // place — the loop, shared by both executors — so this transport must have no opinion of its
     // own. The loop tests pin that a publish:false claim never reaches publishGit; this pins the
     // other half, that the docker transport grew no gate of its own to drift against.

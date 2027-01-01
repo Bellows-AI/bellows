@@ -3,7 +3,6 @@ import type { BoardJob } from '../../src/board/board.js';
 import { loadDriverConfig } from '../../src/config.js';
 import { ctlVolumeName } from '../../src/docker/docker-mailbox.js';
 import { dockerArgs, opencodeSessionReadoutArgs } from '../../src/docker/docker.js';
-import { TASK_MOUNT } from '../../src/task-volume.js';
 import { claudeTurnsArgs, opencodeCacheProbeArgs } from '../../src/docker/docker-close-read.js';
 import type { createDockerRunner } from '../../src/docker/docker-runner.js';
 import {
@@ -13,19 +12,10 @@ import {
     supervisorCreateArgs,
 } from '../../src/docker/docker-group.js';
 import { supervisorName } from '../../src/docker/docker-mailbox.js';
-import { HELPER_TIMEOUT_MS, lookupHelper, type HelperPlan } from '../../src/supervisor/helpers.js';
 import { serviceRunArgs } from '../../src/services/services.js';
 import type { RunnerFiles } from '../../src/docker/docker-runner-support.js';
-import {
-    createStepBroker,
-    StepChannelClosed,
-    stepLost,
-    type StepSink,
-    type SupervisorEndpoint,
-} from '../../src/step-control.js';
-import { REVIEW_REPLY_PROBE_ID } from '../../src/review/review-helpers.js';
-import { receiptedAnswer, receiptOrder } from '../fixtures/helper-receipt-steps.js';
-import { MAILBOXES, type StepRequest, type StepResult, type SupervisorReport } from '../../src/supervisor-contract.js';
+import { createStepBroker, stepLost, type SupervisorEndpoint } from '../../src/step-control.js';
+import { MAILBOXES, type SupervisorReport } from '../../src/supervisor-contract.js';
 import {
     BOARD,
     CONTROL_TOKEN,
@@ -55,170 +45,6 @@ function reclaimEndpoint() {
     };
     return { endpoint, closed };
 }
-
-describe('the block-helper transport (issue #207)', () => {
-    const NOOP_SCRIPT = lookupHelper('noop')!.scriptBody;
-    const NOOP_VERDICT = JSON.stringify({ schema: 'helper-noop/v1', version: 1, ok: true, output: { echoed: true } });
-    const repoJob: BoardJob = { ...job, repo: 'Bellows-AI/bellows', env: { GITHUB_TOKEN: 'claim-token' } };
-    const plan = (over: Partial<HelperPlan> = {}): HelperPlan => ({
-        helperId: 'noop',
-        phase: 'pre',
-        input: { a: 1 },
-        githubWriting: false,
-        ...over,
-    });
-
-    /** A runner whose supervisor answers each helper step with `answer`; the daemon's every argv is kept. */
-    const helperRunner = (
-        answer: (step: StepRequest) => StepResult | Promise<StepResult> = () => ok(NOOP_VERDICT),
-        env: Record<string, string> = {}
-    ) => {
-        const docker: string[][] = [];
-        const supervised = fakeSteps(answer);
-        const exec = vitest.fn(async (args: string[]) => {
-            docker.push(args);
-            return { stdout: args[0] === 'wait' ? '0\n' : '' };
-        }) as unknown as (args: string[]) => Promise<{ stdout: string }>;
-        return { docker, supervised, runner: dockerRunner(exec, { env, steps: supervised.sink }) };
-    };
-
-    // Issue #826: the same receipt bracket and the same loss rule as the kubernetes runner.
-    it('brackets a receipted helper with its receipt in the task worktree, and throws a lost supervisor', async () => {
-        // The receipt's MAC key is the claim's organization key: a claim without one keeps no receipt.
-        const { supervised, runner } = helperRunner(receiptedAnswer);
-        const keyed = { ...repoJob, orgKey: 'org-key' };
-        await runner.runHelper(keyed, plan({ helperId: REVIEW_REPLY_PROBE_ID, githubWriting: true }), {
-            effectId: 'effect-1',
-        });
-        expect(receiptOrder(supervised.steps())).toEqual(['read', 'started', 'helper', 'done']);
-        expect(supervised.steps()[0]!.env.LEDGER).toBe(`${TASK_MOUNT}/bellows/.factory/helpers.json`);
-
-        const lost = helperRunner(async () => {
-            throw new StepChannelClosed('the helper');
-        });
-        await expect(lost.runner.runHelper(repoJob, plan())).rejects.toBeInstanceOf(StepChannelClosed);
-    });
-
-    it('fails an unknown helper id before any step is submitted', async () => {
-        const { supervised, runner } = helperRunner();
-        const result = await runner.runHelper(job, plan({ helperId: 'not-a-real-helper' }));
-        expect(result).toEqual({
-            ok: false,
-            reason: 'unknown_helper',
-            message: expect.stringContaining('not-a-real-helper'),
-        });
-        expect(supervised.steps()).toEqual([]);
-    });
-
-    // A group the daemon refuses is a failed helper in the daemon's own words, bounded — never a throw.
-    it('fails a helper whose group the daemon refuses with the first 300 chars of its stderr', async () => {
-        const stderr = `  Error response from daemon: ${'x'.repeat(400)}  \n`;
-        const supervised = fakeSteps(() => ok(NOOP_VERDICT));
-        const exec = (async (args: string[]) => {
-            if (args[0] === 'create') throw Object.assign(new Error('Command failed: docker create'), { stderr });
-            return { stdout: '' };
-        }) as unknown as (args: string[]) => Promise<{ stdout: string }>;
-        const runner = dockerRunner(exec, { steps: supervised.sink });
-
-        const result = await runner.runHelper(repoJob, plan());
-
-        expect(result).toEqual({ ok: false, reason: 'runner_error', message: stderr.trim().slice(0, 300) });
-        expect(supervised.steps()).toEqual([]);
-    });
-
-    it('runs the noop helper end to end, as one supervised step with node and the script by content', async () => {
-        const { docker, supervised, runner } = helperRunner();
-        const result = await runner.runHelper(repoJob, plan());
-
-        expect(result).toEqual({ ok: true, output: { echoed: true } });
-        const [step] = supervised.ofKind('helper');
-        // Submitted to the attempt's supervisor, under the token only it holds.
-        expect(supervised.submitted.map((entry) => entry.token)).toEqual([CONTROL_TOKEN]);
-        expect(step?.argv).toEqual(['node', '-e', NOOP_SCRIPT]);
-        expect(step?.timeoutMs).toBe(HELPER_TIMEOUT_MS);
-        // Each call is its own operation: a helper is never replayed from an earlier answer.
-        expect(step?.id).toMatch(/^helper-[0-9a-f]{16}-/);
-        // The task worktree, when the job names a repo — the same tree the agent run edits.
-        expect(step?.cwd).toBe(`/task/bellows`);
-        // A read-only helper (githubWriting: false) gets its bounded input and nothing of the claim env.
-        expect(step?.env).toEqual({ HELPER_INPUT: JSON.stringify({ a: 1 }) });
-        // No container of its own: the daemon never saw the helper.
-        expect(docker.some((a) => a[0] === 'run')).toBe(false);
-    });
-
-    it('maps a step the supervisor timed out to a named timeout failure', async () => {
-        const { runner } = helperRunner(() => ({ exitCode: null, stdout: '', stderr: '', timedOut: true }));
-        const result = await runner.runHelper(job, plan());
-        expect(result).toEqual({ ok: false, reason: 'timeout', message: expect.stringContaining('ms bound') });
-    });
-
-    it('hands the stand-down signal to the step, and a cancelled helper is no timeout (issue #488)', async () => {
-        const controller = new AbortController();
-        const seen: (AbortSignal | undefined)[] = [];
-        const sink: StepSink = {
-            submit: async (_token, _step, signal) => {
-                seen.push(signal);
-                controller.abort();
-                throw new Error('step was cancelled');
-            },
-            awaitReport: () => Promise.resolve(FINALIZED),
-            agentEnded: () => undefined,
-            contacted: () => true,
-            release: () => undefined,
-            attach: () => undefined,
-            cancel: () => undefined,
-        };
-        const runner = dockerRunner(emptyDaemon, { steps: sink });
-
-        const result = await runner.runHelper(job, plan(), { signal: controller.signal });
-
-        expect(seen).toEqual([controller.signal]);
-        expect(result).toMatchObject({ ok: false, reason: 'runner_error' });
-    });
-
-    it('carries no GitHub token in a github-writing helper’s step env, and marks it a github step', async () => {
-        const { supervised, runner } = helperRunner();
-        const result = await runner.runHelper(repoJob, plan({ githubWriting: true }));
-
-        expect(result).toEqual({ ok: true, output: { echoed: true } });
-        const [step] = supervised.ofKind('helper');
-        // The gateway pair is the supervisor's to add; a claim value under the name never rides along.
-        expect(step?.env.GITHUB_TOKEN).toBeUndefined();
-        expect(step?.env.GH_TOKEN).toBeUndefined();
-        expect(step?.github).toBe(true);
-        expect(JSON.stringify(step)).not.toContain('claim-token');
-    });
-
-    it('never puts a claim token in the daemon’s argv or the helper step’s', async () => {
-        const { docker, supervised, runner } = helperRunner();
-        await runner.runHelper(repoJob, plan({ githubWriting: true }));
-        expect(docker.flat().some((a) => a.includes('claim-token'))).toBe(false);
-        const [step] = supervised.ofKind('helper');
-        expect(step?.argv.some((a) => a.includes('claim-token'))).toBe(false);
-        expect(step?.env.GITHUB_TOKEN).toBeUndefined();
-    });
-
-    it('maps any other failure to runner_error, using the tool own output', async () => {
-        const { runner } = helperRunner(() => ({
-            exitCode: 1,
-            stdout: '',
-            stderr: 'permission denied while running the helper',
-            timedOut: false,
-        }));
-        const result = await runner.runHelper(job, plan());
-        expect(result).toEqual({
-            ok: false,
-            reason: 'runner_error',
-            message: expect.stringContaining('permission denied'),
-        });
-    });
-
-    it('runs a command-only job (no repo) at the member root, with no working directory', async () => {
-        const { supervised, runner } = helperRunner();
-        await runner.runHelper(job, plan());
-        expect(supervised.ofKind('helper')[0]).not.toHaveProperty('cwd');
-    });
-});
 
 /*
  * Issue #382, the docker half. Kubernetes is the primary executor, but a hardening that exists on
@@ -320,11 +146,6 @@ describe('every container the driver runs is hardened (#382)', () => {
     };
 
     it.each([
-        [
-            'a block helper',
-            (r: ReturnType<typeof createDockerRunner>) =>
-                r.runHelper(job, { helperId: 'noop', phase: 'pre', input: { a: 1 }, githubWriting: false }),
-        ],
         [
             'the publish path',
             (r: ReturnType<typeof createDockerRunner>) => r.publishGit({ ...job, repo: 'Bellows-AI/bellows' }),

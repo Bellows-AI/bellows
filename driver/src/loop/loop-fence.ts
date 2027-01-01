@@ -223,7 +223,7 @@ const requirementDecision = (state: JobState, beforeInterrupt?: () => Promise<vo
 });
 
 /**
- * A setup conclusion as the ending it decides: a fault or a conclusion lands its verdict, an
+ * A setup conclusion as the ending it decides: a fault lands its verdict, an
  * interrupt hands the attempt back as an interruption, a leave leaves it to the lease.
  */
 export function setupDecision(halt: SetupHalt): EndDecision {
@@ -239,7 +239,6 @@ export function setupDecision(halt: SetupHalt): EndDecision {
                 ...(halt.nodeLoss ? { nodeLoss: true } : {}),
             };
         case 'fault':
-        case 'concluded':
             return { kind: 'verdict', verdict: halt.verdict, log: halt.log };
         default:
             return { kind: halt.halt, log: halt.log };

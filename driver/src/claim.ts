@@ -484,7 +484,7 @@ export function supervisorEnvFileBody(job: BoardJob, pairs: readonly { name: str
  */
 export function envFileBody(job: BoardJob, config?: DriverConfig): string {
     // The reserved-agent overlay only ever applies to the real runner — every aux container
-    // (sync, gates, publish, block-helpers) calls this with no config and gets the plain claim env.
+    // (sync, gates, publish) calls this with no config and gets the plain claim env.
     const lines = Object.entries(config ? runnerClaimEnv(job) : claimEnv(job)).map(([name, value]) =>
         envLine(job, name, value)
     );

@@ -203,7 +203,8 @@ export function claimOf(
     // `undefined` to this optional property directly — the conditional spread below is
     // the only way to represent "absent".
     const {
-        helperPlans,
+        // Never read from a claim: `agent: false` is the driver's own mark of a supervisor-only group.
+        agent: _agent,
         turnContext,
         services,
         reviewerProfiles,
@@ -222,7 +223,6 @@ export function claimOf(
         ...(claimed as BoardJob),
         ...skillPinFields(skillPin),
         ...skillHiddenFields(skillHidden),
-        ...(Array.isArray(helperPlans) ? { helperPlans } : {}),
         ...(plan.services ? { services: plan.services } : {}),
         ...reviewerProfilesOf(reviewerProfiles),
         ...connectionOutcomesOf(connectionOutcomes),

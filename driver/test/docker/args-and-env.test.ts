@@ -703,7 +703,7 @@ describe('an opencode runner', () => {
         });
 
         it('never merges into an aux container’s env (no config argument)', () => {
-            // Sync, gates, publish and block-helper containers never run the agent CLI, so they
+            // Sync, gates and publish containers never run the agent CLI, so they
             // must never carry the reserved agent — and calling with no `config` must not throw
             // even though the claim's masterPrompt-dependent merge would otherwise need one.
             expect(envFileBody(opencodeJob)).not.toContain('OPENCODE_CONFIG_CONTENT');

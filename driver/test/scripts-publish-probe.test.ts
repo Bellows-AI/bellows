@@ -116,13 +116,13 @@ describe.skipIf(!hasGit())('the publish probe script', () => {
     });
 
     it('reads a tree dirty only under .factory/ as clean, and the publisher never stages it', () => {
-        // A state file an older commit already tracks (how merge-conflict-probe.json leaked into
+        // A state file an older commit already tracks (the way a state file leaked into
         // main): rewriting it is not publishable work, and staging it again re-spreads the leak.
         mkdirSync(join(repo, '.factory'), { recursive: true });
-        writeFileSync(join(repo, '.factory', 'merge-conflict-probe.json'), '{"verdict":"up-to-date"}\n');
+        writeFileSync(join(repo, '.factory', 'probe-state.json'), '{"verdict":"up-to-date"}\n');
         git(repo, 'add', '.factory');
         git(repo, 'commit', '-m', 'leaked state');
-        writeFileSync(join(repo, '.factory', 'merge-conflict-probe.json'), '{"verdict":"rebased"}\n');
+        writeFileSync(join(repo, '.factory', 'probe-state.json'), '{"verdict":"rebased"}\n');
         writeFileSync(join(repo, '.factory', 'digest.json'), '{}\n');
 
         expect(probe().dirty).toBe(false);

@@ -5,17 +5,6 @@ import { describe, expect, it } from 'vitest';
 
 const SCRIPTS = fileURLToPath(new URL('../src/scripts/', import.meta.url));
 
-/**
- * Fragments the driver concatenates into one script at load time (`review/review-helpers.ts`): each reads names
- * its neighbours declare, so none type-checks alone. Stated limit: they join the check when the scripts are built from TS.
- */
-const FRAGMENTS = [
-    'review-collect-probe-postlude.cjs',
-    'review-collect-probe-prelude.cjs',
-    'review-reply-probe-middle.cjs',
-    'review-reply-probe-postlude.cjs',
-];
-
 const optedIn = (file: string): boolean =>
     readFileSync(join(SCRIPTS, file), 'utf8').split('\n', 3).includes('// @ts-check');
 
@@ -23,12 +12,7 @@ const optedIn = (file: string): boolean =>
 describe('driver container scripts carry // @ts-check', () => {
     const scripts = readdirSync(SCRIPTS).filter((file) => file.endsWith('.cjs'));
 
-    it.each(scripts.filter((file) => !FRAGMENTS.includes(file)))('%s opts in', (file) => {
+    it.each(scripts)('%s opts in', (file) => {
         expect(optedIn(file)).toBe(true);
-    });
-
-    it.each(FRAGMENTS)('%s is listed only while it does not opt in', (file) => {
-        expect(scripts).toContain(file);
-        expect(optedIn(file)).toBe(false);
     });
 });

@@ -38,7 +38,6 @@ const IMPLEMENTED_BY: Record<keyof Runner, 'both' | 'kubernetes'> = {
     syncCheckout: 'both',
     finish: 'both',
     reclaimWorktree: 'both',
-    runHelper: 'both',
     runGate: 'both',
     resizeGate: 'both',
     resizeReviewer: 'both',

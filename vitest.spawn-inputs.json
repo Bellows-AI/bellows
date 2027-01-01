@@ -198,11 +198,10 @@
         "driver/test/fixtures/*",
         "scripts/"
     ],
-    "driver/test/docker/helper-and-hardening.test.ts": [
+    "driver/test/docker/hardening.test.ts": [
         ".claude/skills/",
         "driver/src/",
         "driver/test/fixtures/docker-suite.ts",
-        "driver/test/fixtures/helper-receipt-steps.ts",
         "driver/test/fixtures/task-volume-daemon.ts",
         "scripts/"
     ],
@@ -315,11 +314,6 @@
         "scripts/",
         "site/self-host/security.mdx"
     ],
-    "driver/test/helper-receipts.test.ts": [
-        ".claude/skills/",
-        "driver/src/",
-        "scripts/"
-    ],
     "driver/test/k8s-lane.test.ts": [
         "charts/factory/templates/driver-deployment.yaml",
         "charts/factory/values.yaml",
@@ -383,10 +377,6 @@
     "driver/test/loop-containment.test.ts": [
         "driver/test/fixtures/suspend-outage.ts"
     ],
-    "driver/test/merge-conflict-probe-script.test.ts": [
-        "driver/src/scripts/*",
-        "driver/test/fixtures/git-worktree-support.ts"
-    ],
     "driver/test/opencode-auth-refusal-tail.test.ts": [
         "docker/opencode-executor/Dockerfile",
         "docker/opencode-executor/auth-refusal-tail.cjs",
@@ -440,29 +430,6 @@
         "docker/executor-common/factory-tool.cjs",
         "docker/executor-common/gateway-client.cjs",
         "docker/executor-common/tool-bash.sh"
-    ],
-    "driver/test/review-collect-script.test.ts": [
-        "driver/src/container-scripts.ts",
-        "driver/src/review/review.ts",
-        "driver/src/scripts/",
-        "driver/src/supervisor-contract.ts",
-        "driver/test/fixtures/review-fixtures.ts",
-        "driver/test/fixtures/review-script-support.ts",
-        "scripts/"
-    ],
-    "driver/test/review-helpers.test.ts": [
-        "driver/src/",
-        "driver/test/fixtures/review-script-support.ts",
-        "scripts/"
-    ],
-    "driver/test/review-reply-script.test.ts": [
-        "driver/src/container-scripts.ts",
-        "driver/src/review/review.ts",
-        "driver/src/scripts/",
-        "driver/src/supervisor-contract.ts",
-        "driver/test/fixtures/review-fixtures.ts",
-        "driver/test/fixtures/review-script-support.ts",
-        "scripts/"
     ],
     "driver/test/run-async.test.ts": [
         "driver/test/fixtures/run-async.ts"

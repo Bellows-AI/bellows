@@ -724,7 +724,7 @@ describe('the supervisor run: supervised steps', () => {
     it('gives a step its own environment and never the supervisor’s credential', async () => {
         const driver = await startDriver();
         driver.order(
-            step('env-1', 'helper', ['node', '-e', 'console.log(JSON.stringify(process.env))'], {
+            step('env-1', 'probe', ['node', '-e', 'console.log(JSON.stringify(process.env))'], {
                 env: { GITHUB_TOKEN: 'publish-token-value', PLAIN: 'literal' },
             })
         );
@@ -744,7 +744,7 @@ describe('the supervisor run: supervised steps', () => {
     it('runs every step under umask 002', async () => {
         const driver = await startDriver();
         const before = process.umask();
-        driver.order(step('umask-1', 'helper', ['sh', '-c', 'umask']));
+        driver.order(step('umask-1', 'probe', ['sh', '-c', 'umask']));
         const supervised = run(driver);
         await until('the answer', () => driver.answers.has('umask-1'));
         expect(driver.answers.get('umask-1')?.stdout.trim()).toBe('0002');
@@ -755,7 +755,7 @@ describe('the supervisor run: supervised steps', () => {
 
     it('kills a step past its own timeout and says so', async () => {
         const driver = await startDriver();
-        driver.order(step('slow-1', 'helper', ['node', '-e', 'setTimeout(() => {}, 60000)'], { timeoutMs: 150 }));
+        driver.order(step('slow-1', 'probe', ['node', '-e', 'setTimeout(() => {}, 60000)'], { timeoutMs: 150 }));
         const supervised = run(driver);
         await until('the answer', () => driver.answers.has('slow-1'));
         expect(driver.answers.get('slow-1')).toMatchObject({ timedOut: true });
@@ -908,10 +908,10 @@ describe('the supervisor run: supervised steps', () => {
 
     it('refuses a malformed step without starting anything', async () => {
         const driver = await startDriver();
-        driver.order({ id: 'bad id!', invocation: 'i-1', kind: 'helper', argv: ['node'], env: {}, timeoutMs: 100 });
+        driver.order({ id: 'bad id!', invocation: 'i-1', kind: 'probe', argv: ['node'], env: {}, timeoutMs: 100 });
         driver.order({ id: 'no-such-kind', invocation: 'i-1', kind: 'shell', argv: ['sh'], env: {}, timeoutMs: 100 });
         // A step that does not say which call it is could be answered for another one.
-        driver.order({ id: 'anonymous', kind: 'helper', argv: ['node', '-e', ''], env: {}, timeoutMs: 100 });
+        driver.order({ id: 'anonymous', kind: 'probe', argv: ['node', '-e', ''], env: {}, timeoutMs: 100 });
         const supervised = run(driver);
         await until('the answer', () => driver.answers.has('anonymous'));
         expect(driver.answers.get('no-such-kind')).toMatchObject({ exitCode: 126, stderr: 'malformed step' });
@@ -1580,7 +1580,7 @@ describe('the supervisor run: gate steps through the gate mailbox', () => {
         const driver = await startDriver();
         const supervised = run(driver, GATED);
         const script = `process.stdout.write('\\x01'.repeat(${STEP_OUTPUT_LIMIT_BYTES}) + 'the tail')`;
-        driver.order(step('helper-1', 'helper', ['node', '-e', script], { timeoutMs: 30_000 }));
+        driver.order(step('helper-1', 'probe', ['node', '-e', script], { timeoutMs: 30_000 }));
         await until('the helper answer', () => driver.answers.has('helper-1'));
         const answer = driver.answers.get('helper-1');
         expect(answer?.stdout.endsWith('the tail')).toBe(true);
@@ -1635,7 +1635,7 @@ describe('the supervisor run: gate steps through the gate mailbox', () => {
         const loop = fakeGateLoop(supervised.box.gate, () => ({ exitCode: 0, output: '', holdMs: 60_000 }));
         driver.order(gateStep('gate-1', 'npm test', { timeoutMs: 60_000 }));
         await until('the gate to be taken', () => loop.seen.length === 1);
-        driver.order(step('helper-1', 'helper', ['node', '-e', 'setTimeout(() => {}, 60000)'], { timeoutMs: 60_000 }));
+        driver.order(step('helper-1', 'probe', ['node', '-e', 'setTimeout(() => {}, 60000)'], { timeoutMs: 60_000 }));
         await until('the helper to start', () =>
             existsSync(join(supervised.box.own, MAILBOX_FILES.steps, 'helper-1.json'))
         );

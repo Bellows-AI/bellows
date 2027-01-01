@@ -160,7 +160,7 @@ describe.each(EXECUTORS)('the finish pass on the %s executor', (_executor, env) 
         expect(r.board.gateRunsWritten.every((row) => row.source === 'finish')).toBe(true);
     });
 
-    it('a workflow-mode claim gates its finish the same way', async () => {
+    it('a claim that may not publish gates its finish the same way', async () => {
         const r = await run({
             job: claimedJob({ publish: false }),
             outcomes: { test: [1, 0] },

@@ -660,7 +660,7 @@ describe("takeover simulation, the agent's gate request", () => {
         }
     }, 40_000);
 
-    // A run with no gate environment (a repository with none, or a `gates: false` workflow node) answers exec "no gates".
+    // A run with no gate environment (a repository with none) answers exec "no gates".
     it('a job with no gate environment answers its agent\'s exec "no gates"', async () => {
         const s = new Sim(scaled(15));
         try {

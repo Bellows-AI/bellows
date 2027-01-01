@@ -239,8 +239,8 @@ describe('a lost supervisor under the gates and the setup', () => {
         interruptedOnly(board);
     });
 
-    it('interrupts an agent-less attempt whose setup lost its supervisor', async () => {
-        const board = stubBoard([{ ...setupJob(1), agent: false }]);
+    it('interrupts an attempt whose startup setup lost its supervisor', async () => {
+        const board = stubBoard([setupJob(1)]);
         const { stack, gates } = stubGateStack();
         stack.manager.runSetup = async () => {
             throw lost();

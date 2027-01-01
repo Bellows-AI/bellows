@@ -21,7 +21,7 @@
  * - A verdict's durable acknowledgement is its accepted stage (a recovering claim commits it),
  *   the complete only when nothing was staged.
  * - A Stop while the agent runs drains cooperatively: the run returns and the attempt parks.
- * - A plain pre-helper exception leaves the lease with a group the sync created but no agent run in
+ * - A plain exception before the launch leaves the lease with a group the sync created but no agent run in
  *   it: `Runner.adopt` takes only a FINISHED run (`runner.ts`), so there is nothing to retain and
  *   I6 does not apply.
  *
@@ -30,7 +30,6 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import type { BoardJob, HeartbeatVerdict } from '../src/board/board.js';
-import type { HelperPlan, HelperResult } from '../src/supervisor/helpers.js';
 import type { Loop } from '../src/loop/loop.js';
 import type { RunOutcome } from '../src/runner.js';
 import { StepChannelClosed } from '../src/step-control.js';
@@ -57,14 +56,12 @@ const BOUNDARIES = [
     'claim',
     'adopt',
     'sync',
-    'pre-helpers',
     'services',
     'gate setup',
     'run',
     'run tail',
     'probe',
     'gates',
-    'post-helpers',
     'publish',
     'conclusion',
     'settle',
@@ -77,7 +74,7 @@ type Conclusion = 'verdict' | 'suspend' | 'interrupt:release' | 'none';
 const CONCLUDING: readonly Boundary[] = ['conclusion', 'settle'];
 
 /** The boundaries at or after the agent's launch, where the runner is the next claim's to adopt. */
-const LAUNCHED: readonly Boundary[] = ['run', 'run tail', 'probe', 'gates', 'post-helpers', 'publish'];
+const LAUNCHED: readonly Boundary[] = ['run', 'run tail', 'probe', 'gates', 'publish'];
 
 interface Expected {
     conclusion: Conclusion;
@@ -234,8 +231,8 @@ interface Script {
     sync?: { ok: false; reason: string };
     /** The run's own outcome or throw, when not a clean exit. */
     run?: (scraped: string) => Promise<RunOutcome>;
-    /** A helper of this phase loses its supervisor (`StepChannelClosed`). */
-    helperLost?: HelperPlan['phase'];
+    /** The publish loses its supervisor (`StepChannelClosed`). */
+    publishLost?: boolean;
     /** That loss lands with a stop beat still in flight, which the interruption's settle awaits. */
     stopInFlight?: boolean;
     lastAttempt?: boolean;
@@ -246,7 +243,7 @@ const answerOf = (fault: 'stop' | 'lost' | 'removed'): HeartbeatVerdict =>
     fault === 'stop' ? { result: 'held', cancelRequested: true } : fault;
 
 /**
- * Runs one fresh attempt of a gated job with a pre- and a post-helper through the real loop, every
+ * Runs one fresh attempt of a gated job through the real loop, every
  * stub scripted to succeed except where `script` says otherwise, and answers what it observed once
  * the attempt has nothing left in flight.
  */
@@ -259,10 +256,6 @@ async function attempt(script: Script): Promise<Observed & { seams: Set<string> 
         userId,
         workspacePath: `bellows/${userId}`,
         lastAttempt: script.lastAttempt ?? false,
-        helperPlans: [
-            { helperId: 'noop', phase: 'pre', input: null, githubWriting: false },
-            { helperId: 'noop', phase: 'post', input: null, githubWriting: false },
-        ],
     };
     const fingerprint = randomUUID();
     const scraped = randomUUID();
@@ -421,25 +414,6 @@ async function attempt(script: Script): Promise<Observed & { seams: Set<string> 
             await hosted('sync');
             return sync(j, signal, runSession);
         };
-        runner.runHelper = async (_j, plan): Promise<HelperResult> => {
-            const at = plan.phase === 'pre' ? 'pre-helpers' : 'post-helpers';
-            if (script.helperLost === plan.phase) {
-                seams.add(at);
-                if (script.stopInFlight) {
-                    // The next beat is held in flight, and answers a stop only after the loss below.
-                    let release: (v: HeartbeatVerdict) => void = () => {};
-                    const beat = new Promise<HeartbeatVerdict>((resolve) => {
-                        release = resolve;
-                    });
-                    parked = { beat, release };
-                    if (!(await until(() => parkedBeat))) observed.setup.push(`${at}: no beat was in flight`);
-                    setTimeout(() => release({ result: 'held', cancelRequested: true }), 0);
-                }
-                throw new StepChannelClosed(`the ${plan.phase}-run helper`);
-            }
-            await hosted(at);
-            return { ok: true, output: null };
-        };
         const startServices = runner.startServices.bind(runner);
         runner.startServices = async (j, signal) => {
             await hosted('services');
@@ -457,6 +431,20 @@ async function attempt(script: Script): Promise<Observed & { seams: Set<string> 
         };
         const publishGit = runner.publishGit.bind(runner);
         runner.publishGit = async (j, options) => {
+            if (script.publishLost) {
+                seams.add('publish');
+                if (script.stopInFlight) {
+                    // The next beat is held in flight, and answers a stop only after the loss below.
+                    let release: (v: HeartbeatVerdict) => void = () => {};
+                    const beat = new Promise<HeartbeatVerdict>((resolve) => {
+                        release = resolve;
+                    });
+                    parked = { beat, release };
+                    if (!(await until(() => parkedBeat))) observed.setup.push('publish: no beat was in flight');
+                    setTimeout(() => release({ result: 'held', cancelRequested: true }), 0);
+                }
+                throw new StepChannelClosed('the publish');
+            }
             await hosted('publish');
             return publishGit(j, options);
         };
@@ -544,12 +532,10 @@ function expectedOf(boundary: Boundary, fault: Fault): Expected {
         // An unreadable earlier run is left to the lease, like a sync that threw (never a fresh run's sweep).
         case 'adopt':
         case 'sync':
-        case 'pre-helpers':
             return { conclusion: 'none', finishes: 1 };
         case 'services':
             return { conclusion: 'interrupt:release', finishes: 1 };
         case 'run':
-        case 'post-helpers':
             return { conclusion: 'none', finishes: 0, retain: true };
         default:
             return { conclusion: 'verdict', finishes: 1 };
@@ -569,14 +555,12 @@ describe('an attempt faulted at each phase boundary (#828)', () => {
         for (const seam of [
             'adopt',
             'sync',
-            'pre-helpers',
             'services',
             'gate setup',
             'run',
             'scraped session',
             'probe',
             'gates',
-            'post-helpers',
             'publish',
             'stage',
             'complete',
@@ -607,13 +591,8 @@ describe('an attempt faulted at each phase boundary (#828)', () => {
 
     describe('scripted endings', () => {
         cell(
-            'a pre-helper whose supervisor was lost is interrupted',
-            { at: null, helperLost: 'pre' },
-            { conclusion: 'interrupt:release', finishes: 1 }
-        );
-        cell(
-            'a post-helper whose supervisor was lost is interrupted',
-            { at: null, helperLost: 'post' },
+            'a publish whose supervisor was lost is interrupted',
+            { at: null, publishLost: true },
             { conclusion: 'interrupt:release', finishes: 1 }
         );
         cell(
@@ -639,17 +618,13 @@ describe('an attempt faulted at each phase boundary (#828)', () => {
         );
     });
 
-    // A stop beat still in flight when a helper's loss is interrupted: `end` memoises the first ending,
+    // A stop beat still in flight when the publish's loss is interrupted: `end` memoises the first ending,
     // so the beat the quiesce awaits cannot park an attempt already interrupted.
-    describe('a helper lost with a stop beat in flight', () => {
-        for (const phase of ['pre', 'post'] as const) {
-            cell(
-                `${phase}-run`,
-                { at: null, helperLost: phase, stopInFlight: true },
-                { conclusion: 'interrupt:release', finishes: 1 }
-            );
-        }
-    });
+    cell(
+        'a publish lost with a stop beat in flight',
+        { at: null, publishLost: true, stopInFlight: true },
+        { conclusion: 'interrupt:release', finishes: 1 }
+    );
 });
 
 describe('a drain never hands over an attempt whose end already started (#828)', () => {
