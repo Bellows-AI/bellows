@@ -143,6 +143,22 @@ describe('the claude-code turn count: summary and error paths', () => {
         expect(fx.run(fx.dir()).answer.blocked).toBe(blocked);
     });
 
+    it('gives the whole final message, line breaks kept, only when the summary had to cut it', () => {
+        const said = (text: string) => {
+            writeSessionJsonl(fx.dir(), SESSION_ID, [
+                JSON.stringify({ type: 'assistant', message: { content: text } }),
+            ]);
+            return fx.run(fx.dir()).answer;
+        };
+        const long = `Findings\n\n- ${'a'.repeat(500)}\n- the last one`;
+        expect(said(long)).toMatchObject({ finalMessage: long });
+        expect(said(long).summary).toHaveLength(400);
+        expect(said('short\nanswer')).toMatchObject({ summary: 'short answer', finalMessage: null });
+        const cut = said('b'.repeat(9000)).finalMessage as string;
+        expect(cut).toHaveLength(8000);
+        expect(cut).toMatch(/b\n\[cut: the message is longer\]$/);
+    });
+
     it('answers a null summary when no assistant entry carries text', () => {
         writeSessionJsonl(fx.dir(), SESSION_ID, [
             JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Bash' }] } }),

@@ -163,6 +163,8 @@ export interface JobWorkerStore {
              * agent's final text, already truncated by the driver and re-bounded by the route.
              */
             summary?: string | null;
+            /** The whole final message (218), only when `summary` is a cut of it. */
+            finalMessage?: string;
             /**
              * The structured terminal reason, validated at the route against the
              * seven known kinds. Null (or absent) is "not a failure" — the column keeps null, so
@@ -501,6 +503,7 @@ export async function completeInTx(
             -- Same overwrite rule (069): no setup on this verdict stores null.
             setup_ms = ${setupMs},
             summary = ${summaryPatch},
+            final_message = ${result.finalMessage ?? null},
             failure_kind = ${failureKindPatch},
             failure_cause = ${failureCausePatch},
             -- The attempt's evidence record, same overwrite rule: a retry never inherits the

@@ -1551,6 +1551,22 @@ describe.skipIf(!enabled)('published artifact versions — database', () => {
             });
         });
 
+        it('gives a parent the whole final message when the summary of a run is a cut of it', async () => {
+            const r = await rig();
+            const parent = await r.run();
+            const child = await requested(r, parent);
+            const message = `1. quoted line\n\n${'x'.repeat(3000)}\n\n3. the last finding`;
+            await withSummary(child.id, message.slice(0, 400));
+            await sql`update job set final_message = ${message} where org_id = ${ORG} and id = ${child.id}`;
+            await settle(child.id, 'succeeded');
+            expect((await read(r.url, parent.token, child.id)).data).toMatchObject({
+                submitted: false,
+                summary: message,
+            });
+            const task = await call(r.url, parent.token, 'get_task_result', { taskId: child.id });
+            expect(task.data.summary).toBe(message);
+        });
+
         it('limits the summary to the length get_task_result shows', async () => {
             const r = await rig();
             const parent = await r.run();

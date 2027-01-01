@@ -40,6 +40,19 @@ const path = require('node:path');
 
 const RUN_STARTED_MS = Date.parse(process.env.RUN_STARTED_AT ?? '');
 const SUMMARY_MAX_CHARS = 400;
+// The bound of a submitted answer's summary (core/src/task-results.ts), which this text stands in for.
+const FINAL_MESSAGE_MAX_CHARS = 8000;
+const CUT_NOTE = '\n[cut: the message is longer]';
+
+// The whole final message, line breaks kept, for the task that asked; null when the summary already says all of it.
+/** @param {string} text */
+const finalMessageOf = (text) => {
+    const whole = text.trim();
+    if (whole.replace(/\s+/g, ' ').length <= SUMMARY_MAX_CHARS) return null;
+    return whole.length <= FINAL_MESSAGE_MAX_CHARS
+        ? whole
+        : whole.slice(0, FINAL_MESSAGE_MAX_CHARS - CUT_NOTE.length) + CUT_NOTE;
+};
 // Written by docker/claude-executor/claude-bridge.cjs; the two must agree on the name and the line shape.
 const USAGE_LEDGER = 'factory-usage.jsonl';
 const SYNTHETIC_MODEL = '<synthetic>';
@@ -239,6 +252,7 @@ try {
 
     let turns = 0;
     let summary = null;
+    let finalMessage = null;
     let blocked = null;
     let providerAuthRefusal = null;
     /** @type {Map<string, { model: string, usage: any }>} */
@@ -275,12 +289,13 @@ try {
         providerAuthRefusal = authRefusalOf(entry, text);
         if (text && text.trim()) {
             summary = text.replace(/\s+/g, ' ').trim().slice(0, SUMMARY_MAX_CHARS);
+            finalMessage = finalMessageOf(text);
             blocked = blockedOf(text);
         }
     }
     bookSubagentUsage(found, messageUsage);
     const usage = usageOf(messageUsage, dir);
-    console.log(JSON.stringify({ turns, summary, blocked, providerAuthRefusal, usage }));
+    console.log(JSON.stringify({ turns, summary, finalMessage, blocked, providerAuthRefusal, usage }));
 } catch (e) {
     console.log(
         JSON.stringify({

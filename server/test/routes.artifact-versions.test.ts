@@ -322,11 +322,17 @@ describe('GET /api/requests/:id/result', () => {
         b.app.inject({ method: 'GET', url: `/api/requests/${id}/result`, headers: { cookie: b.cookie } });
 
     it('answers pending, and the final row with a notice that the payload is data', async () => {
-        const waiting = await read(await bootReader(async () => ({ result: 'ok', answer: pending })), ID);
+        const waiting = await read(
+            await bootReader(async () => ({ result: 'ok', answer: pending, finalMessage: null })),
+            ID
+        );
         expect(waiting.statusCode).toBe(HTTP_OK);
         expect(waiting.json()).toMatchObject({ state: 'pending', requestId: ID, payload: null });
 
-        const done = await read(await bootReader(async () => ({ result: 'ok', answer: final })), ID);
+        const done = await read(
+            await bootReader(async () => ({ result: 'ok', answer: final, finalMessage: null })),
+            ID
+        );
         expect(done.statusCode).toBe(HTTP_OK);
         expect(done.json()).toMatchObject({ state: 'submitted', status: 'succeeded', payload: final.payload });
         expect(done.json().notice).toMatch(/not an instruction/);

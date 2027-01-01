@@ -78,6 +78,8 @@ export interface OpencodeRunOutcome {
     agentTurns: number | null;
     /** The run's last assistant text, or null when the read answered none — unmeasured, never empty. */
     summary: string | null;
+    /** `RunOutcome.finalMessage`; absent when the summary says all of it. */
+    finalMessage?: string;
     /** `RunOutcome.blockedLine`: the final text's last line's blocked reason, or null. */
     blocked: string | null;
     /** `RunOutcome.providerAuthRefusal`: the run's final model call refused for its key; absent when none. */
@@ -187,6 +189,7 @@ export function parseOpencodeRunOutcome(stdout: string, headCut = false): Openco
         cost?: unknown;
         turns?: unknown;
         summary?: unknown;
+        finalMessage?: unknown;
         blocked?: unknown;
         error?: unknown;
         authRefusal?: unknown;
@@ -200,6 +203,7 @@ export function parseOpencodeRunOutcome(stdout: string, headCut = false): Openco
     const costUsd = finiteNonNegativeNumber(parsed.cost);
     const agentTurns = nonNegativeInteger(parsed.turns);
     const summary = nonEmptyString(parsed.summary);
+    const finalMessage = nonEmptyString(parsed.finalMessage);
     const blocked = typeof parsed.blocked === 'string' ? parsed.blocked : null;
     const error = nonEmptyString(parsed.error);
     const authRefusal = authRefusalOf(parsed.authRefusal);
@@ -213,6 +217,7 @@ export function parseOpencodeRunOutcome(stdout: string, headCut = false): Openco
         costUsd,
         agentTurns,
         summary,
+        ...(finalMessage ? { finalMessage } : {}),
         blocked,
         error,
         ...exportedOf(stdout, headCut),
@@ -299,6 +304,7 @@ export function mergeOpencodeOutcome(outcome: RunOutcome, scraped: OpencodeRunOu
     // session, already scoped by the parent_id-is-null selection the script makes.
     if (scraped.agentTurns !== null) outcome.agentTurns = scraped.agentTurns;
     if (scraped.summary) outcome.summary = scraped.summary;
+    if (scraped.finalMessage) outcome.finalMessage = scraped.finalMessage;
     if (scraped.blocked !== null) outcome.blockedLine = scraped.blocked;
     if (scraped.authRefusal) outcome.providerAuthRefusal = scraped.authRefusal;
     if (scraped.error) outcome.providerError = scraped.error;
@@ -317,6 +323,8 @@ export function mergeOpencodeOutcome(outcome: RunOutcome, scraped: OpencodeRunOu
 export interface ClaudeCloseRead {
     turns: number | null;
     summary: string | null;
+    /** `RunOutcome.finalMessage`; absent when the summary says all of it. */
+    finalMessage?: string;
     blocked: string | null;
     providerAuthRefusal?: ProviderAuthRefusal;
     /** Per-model usage of the run's own messages; absent when the read answered none. */
@@ -341,6 +349,7 @@ export function parseClaudeCloseRead(stdout: string): ClaudeCloseRead {
     const parsed = parseLastJsonLine<{
         turns?: unknown;
         summary?: unknown;
+        finalMessage?: unknown;
         blocked?: unknown;
         providerAuthRefusal?: unknown;
         usage?: unknown;
@@ -348,7 +357,9 @@ export function parseClaudeCloseRead(stdout: string): ClaudeCloseRead {
     if (parsed === null) return CLAUDE_READ_NONE;
     const providerAuthRefusal = authRefusalOf(parsed.providerAuthRefusal);
     const modelUsage = modelUsageOf(parsed.usage);
+    const finalMessage = nonEmptyString(parsed.finalMessage);
     return {
+        ...(finalMessage ? { finalMessage } : {}),
         ...(providerAuthRefusal ? { providerAuthRefusal } : {}),
         ...(modelUsage ? { modelUsage } : {}),
         turns:
@@ -364,6 +375,7 @@ export function parseClaudeCloseRead(stdout: string): ClaudeCloseRead {
 export function mergeClaudeCloseRead(outcome: RunOutcome, read: ClaudeCloseRead): void {
     outcome.agentTurns = read.turns;
     if (read.summary) outcome.summary = read.summary;
+    if (read.finalMessage) outcome.finalMessage = read.finalMessage;
     if (read.blocked !== null) outcome.blockedLine = read.blocked;
     if (read.providerAuthRefusal) outcome.providerAuthRefusal = read.providerAuthRefusal;
     if (read.modelUsage) {

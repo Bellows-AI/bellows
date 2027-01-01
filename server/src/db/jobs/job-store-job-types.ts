@@ -280,6 +280,8 @@ export interface Job {
      * the command above records what was ASKED; this records what was done.
      */
     summary: string | null;
+    /** The whole final message (218), line breaks kept; absent when `summary` says all of it. */
+    finalMessage?: string;
     /**
      * The structured terminal reason — why a FAILED run failed: the timeout kill, a
      * prompt-cache loss, an agent reporting itself blocked, a failed gate, an unlanded publish, a

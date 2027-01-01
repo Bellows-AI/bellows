@@ -1011,9 +1011,10 @@ describe('the complete verdict: the request budget', () => {
         const { bodies, fetch } = rawRecorder();
         const output = 'a'.repeat(100_000);
 
-        await boardOn(fetch).complete(boardJob(), { status: 'failed', exitCode: 1, output, summary: 's' });
+        const words = { summary: 's', finalMessage: 'the\nwhole' };
+        await boardOn(fetch).complete(boardJob(), { status: 'failed', exitCode: 1, output, ...words });
 
-        expect(JSON.parse(bodies[0]!)).toMatchObject({ output, summary: 's' });
+        expect(JSON.parse(bodies[0]!)).toMatchObject({ output, ...words });
     });
 });
 

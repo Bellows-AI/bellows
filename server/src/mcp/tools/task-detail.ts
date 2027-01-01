@@ -7,6 +7,7 @@ import {
     BoardRunSchema,
     BoardStatusSchema,
     cut,
+    lastWordsOf,
     MAX_TEXT_CHARS,
     ownRequirements,
     questionsOpen,
@@ -305,7 +306,7 @@ export const taskResultOf = (head: LenientRun) => {
             inconclusive: 'inconclusive',
         } as const
     )[state];
-    const summary = cut(head.summary, MAX_TEXT_CHARS).text;
+    const summary = lastWordsOf(head);
     const pullRequest = pullRequestOf(head);
     const gates = (head.gates ?? []).map(({ name, status, exitCode }) => ({
         name,
