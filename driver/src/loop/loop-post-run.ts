@@ -79,6 +79,9 @@ export async function runPublish(
 } | null> {
     const { job } = ctx;
     const phases = await phasesOf(ctx);
+    // A Stop, lost lease or Remove that landed while the gates checkpoint was written ends the attempt
+    // here, before any early return below reports a verdict.
+    if (await endIfDown(ctx, 'its publish')) return null;
     const ledger = ledgerOf({ ...outcome, published: null });
     const mode = publishModeOf(job, ledger);
     if (mode === null) return { published: null, policyRefusal: null };

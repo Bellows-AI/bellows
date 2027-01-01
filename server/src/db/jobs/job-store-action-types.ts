@@ -217,7 +217,7 @@ export interface JobActionStore {
     /**
      * The user's archive, which replaces the remove: the thread leaves the active list and its runs, logs, PR links
      * and attachments stay readable. Every live member is stopped first (the stop a Stop does), then the stamp lands
-     * on the whole thread; the thread's open PR wait is cancelled. Idempotent.
+     * on the whole thread. Idempotent.
      * An archived thread takes no follow-up or retry until `unarchiveThread`, and plan retention skips it.
      * `archivedBy` is the authenticated caller's id, passed by the route. The archive also records the person's act and the
      * stop fence, always, for the tasks below the thread (`task_archive`, 207).

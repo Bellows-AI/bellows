@@ -56,6 +56,34 @@ describe('a stand-down after the gates (issue #427)', () => {
             fired = true;
         };
     }
+    it.each([
+        ['publishes nothing', { ...gatedJob(1), publish: false }, {}],
+        ['is refused by the evidence policy', { ...gatedJob(1), policy: { gates: true } }, { test: 1 }],
+    ] as const)(
+        'a stop landing while the gates checkpoint is written, for a run that %s, parks the run',
+        async (_n, claim, failing) => {
+            const board = stubBoard([claim]);
+            const fire = armHeartbeat(board.board, 'stop');
+            const write = board.board.phaseCheckpoint.bind(board.board);
+            board.board.phaseCheckpoint = async (claimed, checkpoint) => {
+                if (checkpoint.phase === 'gates') {
+                    fire();
+                    await ticks();
+                }
+                return write(claimed, checkpoint);
+            };
+            const runner = stubRunner(async () => ok(), { publish: landed });
+            const stack = stubGateStack(failing);
+
+            await drive({ ...board, runner, gates: stack.gates });
+
+            expect(board.board.phaseCheckpointsWritten.some((c) => c.phase === 'gates')).toBe(true);
+            expect(runner.published).toEqual([]);
+            expect(board.board.completed).toEqual([]);
+            expect(board.board.suspended).toEqual([job(1).id]);
+        }
+    );
+
     it('G5 parks a stopped run even when the killed run() rejects', async () => {
         const board = stubBoard([job(1)]);
         const fire = armHeartbeat(board.board, 'stop');

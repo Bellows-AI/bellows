@@ -591,7 +591,7 @@ export async function markJobDone(
 /**
  * The user's archive: the thread leaves the active list and stays readable. A live member is stopped first (as the Stop
  * button does), then, under the thread's root row and lock, the stamp, the act and the stop fence are written
- * (`archiveLockedThreadInTx`); a repeat is idempotent and the thread's open PR wait is cancelled.
+ * (`archiveLockedThreadInTx`); a repeat is idempotent.
  */
 export async function archiveJobThread(
     ctx: JobStoreContext,

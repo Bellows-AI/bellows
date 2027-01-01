@@ -377,7 +377,7 @@ const ArchivedSchema = z.object({ id: z.string(), archived: z.boolean() });
 export const archiveTask = defineTool({
     name: 'archive_task',
     description:
-        'Archive a task: it leaves the active list, and its thread, runs, logs, PR links and attachments stay readable (list_tasks with state archived). A queued or running task is stopped first, and its open PR wait is cancelled. Everything below it is archived with it, at any depth (the tasks it started, and theirs), and their unfinished runs are stopped, also when the task itself had none; the board counts them before an archive (GET /api/jobs/:id/archive-preview), the dashboard and the CLI say how many. Archived tasks are not subject to plan retention, and take no follow-up or retry until unarchived (unarchive_task). A repeat changes nothing. Requires confirm: true because it stops running tasks.',
+        'Archive a task: it leaves the active list, and its thread, runs, logs, PR links and attachments stay readable (list_tasks with state archived). A queued or running task is stopped first. Everything below it is archived with it, at any depth (the tasks it started, and theirs), and their unfinished runs are stopped, also when the task itself had none; the board counts them before an archive (GET /api/jobs/:id/archive-preview), the dashboard and the CLI say how many. Archived tasks are not subject to plan retention, and take no follow-up or retry until unarchived (unarchive_task). A repeat changes nothing. Requires confirm: true because it stops running tasks.',
     scope: 'factory:write',
     routes: [['POST', '/api/jobs/:id/archive']],
     annotations: { ...DESTRUCTIVE, idempotentHint: true },

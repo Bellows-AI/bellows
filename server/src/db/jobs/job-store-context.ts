@@ -107,7 +107,7 @@ export interface CreateJobStoreDeps {
     /** The provider connection store's claim-time reader (`ClaimConnectionReader`); absent, a profile naming a connection is refused at claim. */
     providerConnections?: ClaimConnectionReader;
     /**
-     * The PR lifecycle store, when the deployment records publications and PR waits (036).
+     * The PR lifecycle store, when the deployment records publications (036).
      * Declared inline like `env`, because only the completion surface (the publication upsert),
      * the stop/remove sweep (wait cancellation) and the read model (the thread's wait) touch it —
      * the rest of the job store has no opinion of it. Present in main.ts under `withStores`,

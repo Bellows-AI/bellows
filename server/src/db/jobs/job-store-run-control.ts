@@ -52,7 +52,7 @@ export async function stopJob(
 
 /**
  * The stop the cascade (`orchestration/stop-cascade.ts`) applies to a run below a stopped task: the body of `stopJob`
- * with no fence of its own, so the staged verdicts, reviews, PR waits and merge closure stay the same, and a run that
+ * with no fence of its own, so the staged verdicts, reviews and merge closure stay the same, and a run that
  * already carries a stop request is left alone, so two replicas stop one run once.
  */
 export function stopBelowJob(ctx: JobStoreContext, id: string, stoppedBy: string | null): Promise<StopJobResult> {

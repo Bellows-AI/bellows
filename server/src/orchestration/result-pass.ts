@@ -3,7 +3,7 @@ import { logger } from '../log.js';
 
 /**
  * The leftovers of the final result of a request (205, docs/request-results.md): a request at rest that no run settles again.
- * Its PR wait was cancelled, its last wake was dropped, or the trigger gave way to an error that passes, so nothing fires
+ * Its last wake was dropped, or the trigger gave way to an error that passes, so nothing fires
  * the trigger that writes the row. The pass finds those requests from recorded state (a request a task asked for, and any
  * request that has a submission) and writes each row by the trigger's own rule
  * (`request_result_write`): a request that is not over is never a candidate, and one that is was written once, by whichever

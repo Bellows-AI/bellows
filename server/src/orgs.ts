@@ -81,7 +81,7 @@ export interface OrgRuntime {
     agentTriggers?: AgentTriggerStore | undefined;
     /** The comment trigger's GitHub calls over the org's installation; absent offline or uninstalled. */
     agentTriggerGitHub?: CommentTriggerGitHub | undefined;
-    /** The PR lifecycle (036): the thread's publication identity and its PR waits. */
+    /** The PR lifecycle (036): the thread's publication identity. */
     prs?: PrLifecycleStore | undefined;
     envVars?: EnvVarStore | undefined;
     /** A task must bring its own model credential (`modelKeyRequired`: cloud, no platform model); absent is false. */
