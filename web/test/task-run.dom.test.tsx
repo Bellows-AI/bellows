@@ -38,10 +38,11 @@ describe('TaskRun — text that opens in place', () => {
 
     it('opens the log of a run that left no answer', async () => {
         const user = userEvent.setup();
-        render(view(job({ summary: null, output: '\x1b[0mraw line' })));
+        render(view(job({ summary: null, output: '\x1b[0m<b>raw line</b>' })));
         expect(screen.getByText(/No agent summary was captured\./)).toBeTruthy();
         await user.click(screen.getByRole('button', { name: 'Show more' }));
-        expect(screen.getByText(/raw line/).textContent).toBe('raw line Show less');
+        expect(screen.getByText(/raw line/).textContent).toBe('<b>raw line</b> Show less');
+        expect(document.querySelector('.chat-exchange b')).toBeNull();
     });
 
     it('opens live output in place and stays open across polls', async () => {
@@ -52,7 +53,10 @@ describe('TaskRun — text that opens in place', () => {
         await user.click(screen.getByRole('button', { name: 'Show more' }));
         expect(screen.getByText('Running Bash.')).toBeTruthy();
         expect(screen.getByText('Fixed the loop.')).toBeTruthy();
-        expect(screen.getByText('Added a test.')).toBeTruthy();
+        const added = screen.getByText('Added a test.');
+        expect(added).toBeTruthy();
+        const dots = document.querySelector('.run-dots')!;
+        expect(added.compareDocumentPosition(dots) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
         expect(screen.getByRole('button', { name: 'Show less' })).toBeTruthy();
 
         rerender(view({ ...live, output: `${live.output}\n\nAnd a third step.` }));

@@ -390,9 +390,7 @@ export function TaskDetail({
 }) {
     const followUpAdd = useRef<((files: File[]) => void) | null>(null);
 
-    // The conversation continues on the newest run: the composer, the live-output tail and the
-    // Done verdict all belong to it. Computed before the early return, because the scroll effect
-    // below needs it on every render.
+    // The conversation continues on the newest run: the composer and the Done verdict belong to it.
     const latest = jobs === null || jobs.length === 0 ? null : jobs[jobs.length - 1];
 
     // The conversation follows what streams in while its reader is near the bottom, with a Jump to

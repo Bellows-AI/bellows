@@ -418,7 +418,7 @@ describe('TaskRun close phase', () => {
         });
         const article = turn(html);
         expect(article).toContain('class="run-dots"');
-        expect(article).toContain('>Running checks<');
+        expect(article).toContain('class="run-pulse-text">Running checks<');
         expect(article).not.toContain('run-spinner');
         expect(article).not.toContain('→ Bash npm test');
         for (const gateText of ['lint', 'prettier', 'gates passed', '>pending<', 'Agent finished']) {
