@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { mockedActivityOf, publishedThread } from '../../e2e/fixtures/threads.js';
 import type { TaskListResponse } from '../src/api/useTasks.js';
-import { taskTree } from './fixtures.js';
+import { taskLine, taskTree, treeAnswer } from './fixtures.js';
 import { renderApp } from './dom-app.js';
 import { inShell, OPEN_BOARD_SESSION, renderPage, stubFetch } from './dom.js';
 
@@ -159,6 +159,72 @@ describe('the task poll names the open task page', () => {
         expect(container.querySelector('.skeleton')).toBeNull();
         expect(rows()).toHaveLength(PAGE_SIZE);
     });
+});
+
+describe('the side navigation marks only the page that is open', () => {
+    const TOP = 'bbbbbbbb-0000-4000-8000-0000000000a1';
+    const NESTED = 'bbbbbbbb-0000-4000-8000-0000000000a2';
+    const OTHER = 'bbbbbbbb-0000-4000-8000-0000000000b1';
+    const top = taskTree({ id: TOP, command: 'the top task', state: 'running', below: { lines: [] } });
+    const other = taskTree({ id: OTHER, command: 'the other task', state: 'running' });
+    const line = taskLine({
+        id: NESTED,
+        parentTaskId: TOP,
+        title: 'the nested task',
+        status: 'running',
+        finished: false,
+    });
+    const withLine = { ...top, below: { total: 1, finished: 0, asking: 0, lines: [line] } };
+
+    function serve(mode: { read: 'ok' | 'hold' | 'fail' }) {
+        stubFetch((call) => {
+            if (call.url === '/api/auth/me') return OPEN_BOARD_SESSION;
+            if (/\/api\/jobs\/[^/]+\/thread/.test(call.url)) return { jobs: publishedThread };
+            if (/\/api\/jobs\/[^/]+\/activity/.test(call.url)) return mockedActivityOf(publishedThread);
+            if (!call.url.startsWith('/api/tasks')) return;
+            if (mode.read === 'hold') return new Promise(() => undefined);
+            if (mode.read === 'fail') return { status: 503, body: { error: 'down' } };
+            const open = new URL(call.url, 'http://x').searchParams.get('open');
+            const nested = open === NESTED;
+            return treeAnswer({
+                navigation: {
+                    counts: { running: 2, review: 0, past: 0, archived: 0 },
+                    running: [top, other],
+                    review: [],
+                    open: nested
+                        ? { tree: top, line }
+                        : open === null
+                          ? null
+                          : { tree: open === TOP ? top : other, line: null },
+                },
+                page: { items: [nested ? withLine : top, other], nextCursor: null },
+            });
+        });
+    }
+    const current = (container: HTMLElement) =>
+        [...container.querySelectorAll('.sidenav [aria-current="page"]')].map((el) => el.textContent);
+
+    for (const read of ['hold', 'fail'] as const) {
+        it(`drops the nested row when the page changes, before the next read lands (${read})`, async () => {
+            const mode: { read: 'ok' | 'hold' | 'fail' } = { read: 'ok' };
+            serve(mode);
+            const { container, router } = renderApp(`/tasks/${NESTED}`);
+            await waitFor(() => expect(container.querySelector('.sidenav-child')).not.toBeNull());
+            expect(current(container).some((text) => text?.includes('the nested task'))).toBe(true);
+            for (const target of ['/tasks', `/tasks/${TOP}`, `/tasks/${OTHER}`]) {
+                mode.read = 'ok';
+                await act(() => router.navigate(`/tasks/${NESTED}`));
+                await waitFor(() => expect(container.querySelector('.sidenav-child')).not.toBeNull());
+                mode.read = read;
+                await act(() => router.navigate(target));
+                expect(container.querySelector('.sidenav-child'), target).toBeNull();
+                expect(
+                    current(container).some((text) => text?.includes('the nested task')),
+                    target
+                ).toBe(false);
+            }
+        });
+    }
 });
 
 describe('the drawer and the desktop column', () => {

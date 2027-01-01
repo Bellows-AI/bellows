@@ -126,7 +126,7 @@ export const getTask = defineTool({
             ),
         hasTasksBelow: z
             .boolean()
-            .describe('Whether any task was started below this task. The tasks themselves are read with list_tasks.'),
+            .describe('Whether any task was started below this task. The tasks below are not listed by this tool.'),
         runs: z.array(
             z.object({
                 id: z.string(),

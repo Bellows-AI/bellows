@@ -392,7 +392,18 @@
         flex: none;
         font-size: var(--text-sm);
         gap: var(--space-1);
+        height: 20px;
+        line-height: 20px;
+        min-height: 0;
         padding: 0 var(--space-1);
+        position: relative;
+    }
+
+    /* The target reaches beyond the 20px line, so the number never makes the title line taller. */
+    .inbox-fold::after {
+        content: '';
+        inset: calc(-1 * var(--space-2)) calc(-1 * var(--space-1));
+        position: absolute;
     }
 
     .inbox-fold.is-open svg {
@@ -423,7 +434,7 @@
         column-gap: var(--space-3);
         display: grid;
         font-size: var(--text-sm);
-        grid-template-columns: 12px minmax(8rem, 1fr) 200px minmax(0, 180px) 0 96px;
+        grid-template-columns: 12px minmax(8rem, 1fr) 200px minmax(0, 180px) minmax(0, 144px) 96px;
         min-height: 32px;
         padding: 0 var(--space-4) 0 var(--space-2);
     }
@@ -447,7 +458,7 @@
         color: var(--ink-muted);
     }
 
-    /* No author on a line: its track stays, so the time stands under the row's. */
+    /* No author on a line: its track stays and has the row's width, so status, repository and time stand under the row's. */
     .inbox-line .inbox-when {
         grid-column: 6;
     }
@@ -528,6 +539,11 @@
 
         .inbox-line .inbox-when {
             grid-column: auto;
+        }
+
+        /* On a phone the number is a 44px target of its own. */
+        .inbox-fold {
+            height: auto;
         }
 
         .inbox-below {

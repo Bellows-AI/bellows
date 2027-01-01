@@ -68,6 +68,8 @@ export interface TaskNavigation {
     review: TaskTreeItem[];
     /** The tree of the open task page and, when that task is nested in it, its line. */
     open: { tree: TaskTreeItem; line: TaskTreeLine | null } | null;
+    /** Client side: the task page `open` was asked for. An answer's open task counts only while that page is the current one. */
+    askedOpen?: string | null;
 }
 
 export interface TaskListResponse {
@@ -129,8 +131,8 @@ export function inboxFiltersFromSearch(search: string): InboxFilters {
 }
 
 /**
- * The query string a filter set polls with — the defaults omitted, so the default inbox asks for
- * exactly `GET /api/tasks` and a link that shares a view carries only what makes it that view.
+ * The query string a filter set polls with — the defaults omitted, so a link that shares a view
+ * carries only what makes it that view. The poll adds `view=tree` itself (`taskPages.ts`); a shared link never does.
  */
 export function inboxQueryString(filters: InboxFilters): string {
     const params = new URLSearchParams();
@@ -192,6 +194,32 @@ const TASK_PAGE_PATH = /^\/tasks\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
 
 /** The task a `/tasks/<id>` page shows, or null anywhere else (the composer's `/tasks/new` included). */
 export const openTaskId = (pathname: string): string | null => TASK_PAGE_PATH.exec(pathname)?.[1] ?? null;
+
+/**
+ * The poll's mutable state: its timer and controllers, the keyset depth every refresh rebuilds, the latest `enabled`, and
+ * what the current question asks (the filters, and the open task page kept apart from the query: a change of the query
+ * clears the rows, going back from a task must not).
+ */
+function usePollRefs(enabled: boolean, query: string, open: string | null) {
+    const enabledRef = useRef(enabled);
+    enabledRef.current = enabled;
+    const askRef = useRef({ query, open });
+    askRef.current = { query, open };
+    return {
+        timer: useRef<number | null>(null),
+        controller: useRef<AbortController | null>(null),
+        moreController: useRef<AbortController | null>(null),
+        depthRef: useRef(1),
+        enabledRef,
+        askRef,
+    };
+}
+
+/** A navigation answer remembers the task page it was asked for (`open`), so a later page never reads it as its own. */
+const answeredFor =
+    (set: (navigation: TaskNavigation) => void, asked: string | null) =>
+    (answer: TaskNavigation): void =>
+        set({ ...answer, askedOpen: asked });
 
 /** The poll's query with the open task page named, which the tree read answers the navigation's tree for. */
 const withOpen = (query: string, open: string | null): string =>
@@ -313,18 +341,7 @@ function useOrgTaskPoll(enabled: boolean, query: string, openId: string | null):
     const [refreshError, setRefreshError] = useState<string | null>(null);
     const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
 
-    const timer = useRef<number | null>(null);
-    const controller = useRef<AbortController | null>(null);
-    const moreController = useRef<AbortController | null>(null);
-    /** The keyset pages loaded: the depth every refresh rebuilds. */
-    const depthRef = useRef(1);
-    /** Bound at the latest render: the callbacks below re-arm the current chain. */
-    const enabledRef = useRef(enabled);
-    enabledRef.current = enabled;
-    /** What the current question asks: the filters, and the open task page, kept apart from the query (a change of the
-     * query clears the rows; going back from a task must not). */
-    const askRef = useRef({ query, open: openId });
-    askRef.current = { query, open: openId };
+    const { timer, controller, moreController, depthRef, enabledRef, askRef } = usePollRefs(enabled, query, openId);
 
     const stopChain = () => {
         if (timer.current !== null) window.clearTimeout(timer.current);
@@ -335,6 +352,7 @@ function useOrgTaskPoll(enabled: boolean, query: string, openId: string | null):
         if (signal.aborted) return;
         // Read off the refs at tick time, so a re-armed chain asks the CURRENT question.
         setRefreshing(true);
+        const asked = askRef.current.open;
         try {
             const rebuilt = await fetchDepthPages(
                 (url) => fetchTaskPage(url, signal),
@@ -344,7 +362,12 @@ function useOrgTaskPoll(enabled: boolean, query: string, openId: string | null):
             // The chain can complete after the area was left or the filters moved; landing it
             // would paint one question's answer onto another.
             if (signal.aborted) return;
-            landRebuild(rebuilt, depthRef, { setNavigation, setItems, setAsking, setNextCursor });
+            landRebuild(rebuilt, depthRef, {
+                setNavigation: answeredFor(setNavigation, asked),
+                setItems,
+                setAsking,
+                setNextCursor,
+            });
             setRefreshError(null);
             setLoadMoreError(null);
             setRefreshing(false);
@@ -407,8 +430,9 @@ function useOrgTaskPoll(enabled: boolean, query: string, openId: string | null):
         moreController.current = own;
         setLoadingMore(true);
         setLoadMoreError(null);
-        void loadMoreTasksPage(withOpen(askRef.current.query, askRef.current.open), cursor, own.signal, {
-            setNavigation,
+        const asked = askRef.current.open;
+        void loadMoreTasksPage(withOpen(askRef.current.query, asked), cursor, own.signal, {
+            setNavigation: answeredFor(setNavigation, asked),
             setItems,
             setNextCursor,
             setLoadMoreError,

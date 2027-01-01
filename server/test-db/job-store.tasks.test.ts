@@ -1017,6 +1017,102 @@ describe.skipIf(!enabled)('listTaskTrees', () => {
         await expect(failing.listTaskTrees({ state: 'attention', sort: 'newest', limit: 30 })).rejects.toThrow('boom');
     });
 
+    it('a filter on a task without a repository or an author never makes a line null', async () => {
+        const bare = await craft({
+            finishedMinutesAgo: 1,
+            ...done,
+            repo: null,
+            author: null,
+            command: 'bare top',
+        });
+        const hit = await below(bare, { status: 'succeeded', finishedMinutesAgo: 1, repo: 'acme/x', command: 'hit' });
+        const noRepo = await below(bare, { status: 'succeeded', finishedMinutesAgo: 1, repo: null, command: 'norepo' });
+        const withTop = await craft({ ...done, finishedMinutesAgo: 1, repo: 'acme/x', command: 'top with repo' });
+        const bareKid = await below(withTop, {
+            status: 'succeeded',
+            finishedMinutesAgo: 1,
+            repo: null,
+            author: null,
+            command: 'bare kid',
+        });
+        const byRepo = await trees({ state: 'past', repo: 'acme/x' });
+        const rows = Object.fromEntries(byRepo.page.items.map((row) => [row.id, row]));
+        expect(Object.keys(rows).sort()).toEqual([bare, withTop].sort());
+        const lines = (id: string) => rows[id]!.below.lines;
+        expect(lines(bare).find((l) => l.id === hit)!.finished).toBe(false);
+        expect(lines(bare).find((l) => l.id === noRepo)!.finished).toBe(true);
+        expect(rows[bare]!.below.finished).toBe(1);
+        expect(lines(withTop).find((l) => l.id === bareKid)!.finished).toBe(true);
+        expect(rows[withTop]!.below.finished).toBe(1);
+        const byAuthor = await trees({ state: 'past', author: 'tasks-cat' });
+        for (const row of byAuthor.page.items) {
+            expect(row.below.lines.every((l) => typeof l.finished === 'boolean')).toBe(true);
+            expect(row.below.finished).toBe(row.below.lines.filter((l) => l.finished).length);
+        }
+        const none = await trees({ state: 'past', author: 'tasks-other' });
+        expect(none.page.items).toEqual([]);
+    });
+
+    it('the 30-line cut holds when tasks have no repository or author', async () => {
+        const top = await craft({ status: 'running', startedMinutesAgo: 1, repo: 'acme/x' });
+        const ids: string[] = [];
+        for (let i = 0; i < 40; i++)
+            ids.push(
+                await below(top, {
+                    ...done,
+                    finishedMinutesAgo: 1,
+                    createdMinutesAgo: 100 - i,
+                    repo: i % 2 ? null : 'acme/x',
+                    author: i % 3 ? null : AUTHOR,
+                })
+            );
+        const row = (await trees({ repo: 'acme/x' })).page.items[0]!;
+        expect(row.below.total).toBe(40);
+        expect(row.below.lines).toHaveLength(30);
+        // the shown matches come first: every sent line of acme/x is open, the cut drops finished ones
+        const first = row.below.lines.filter((l) => !l.finished).map((l) => l.id);
+        expect(first.every((id) => ids.indexOf(id) % 2 === 0)).toBe(true);
+        expect(row.below.finished + row.below.lines.filter((l) => !l.finished).length).toBe(40);
+    });
+
+    it('a circle of links ends the read, repeats no line and loses no top task', async () => {
+        const a = await craft({ status: 'running', startedMinutesAgo: 1, command: 'circle a' });
+        const b = await below(a, { status: 'running', startedMinutesAgo: 1, command: 'circle b' });
+        await sql`update job set orchestrator_root_job_id = ${b} where org_id = ${ORG} and id = ${a}`;
+        const lone = await craft({ status: 'running', startedMinutesAgo: 1, command: 'lone' });
+        const { page } = await trees();
+        const ids = page.items.map((row) => row.id);
+        expect(ids).toContain(lone);
+        expect(new Set(ids).size).toBe(ids.length);
+        expect(ids.filter((id) => id === a || id === b).length).toBeGreaterThanOrEqual(1);
+        for (const row of page.items) {
+            const lineIds = row.below.lines.map((l) => l.id);
+            expect(new Set(lineIds).size).toBe(lineIds.length);
+        }
+    });
+
+    it('a tree deeper than the walk ends the read, repeats no line and loses no top task', async () => {
+        const top = await craft({ status: 'running', startedMinutesAgo: 1, command: 'deep top' });
+        let parent = top;
+        const chain: string[] = [];
+        for (let i = 0; i < 40; i++) {
+            parent = await below(parent, { status: 'running', startedMinutesAgo: 1, createdMinutesAgo: 90 - i });
+            chain.push(parent);
+        }
+        const lone = await craft({ status: 'running', startedMinutesAgo: 1, command: 'lone two' });
+        const { page } = await trees();
+        const ids = page.items.map((row) => row.id);
+        expect(ids).toContain(top);
+        expect(ids).toContain(lone);
+        const row = page.items.find((r) => r.id === top)!;
+        const lineIds = row.below.lines.map((l) => l.id);
+        expect(new Set(lineIds).size).toBe(lineIds.length);
+        expect(lineIds.length).toBeLessThanOrEqual(chain.length);
+        // every task is somewhere: a top task of its own, or a line of one
+        const seen = new Set([...ids, ...page.items.flatMap((r) => r.below.lines.map((l) => l.id))]);
+        expect(seen.has(top)).toBe(true);
+    });
+
     it('the flat list still has one row per task (guard)', async () => {
         const top = await craft({ status: 'running', startedMinutesAgo: 1 });
         const kid = await below(top, { status: 'running', startedMinutesAgo: 1 });

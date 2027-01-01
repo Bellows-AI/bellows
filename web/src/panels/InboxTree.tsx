@@ -128,12 +128,13 @@ function LineStatus({ line }: { line: TaskTreeLine }) {
 
 function Line({ line }: { line: TaskTreeLine }) {
     const status = lineStatus(line);
-    const tone = taskTone(status);
+    // An archived task says "Archived" and wears nothing of its last run, as the top row does.
+    const tone = line.archivedAt !== null ? 'stopped' : taskTone(status);
     const hot = tone === 'answer' || tone === 'failed';
     return (
         <div className="inbox-line row-link">
             <span className="inbox-mark" aria-hidden="true">
-                <RowMark tone={tone} dot={taskDotClass(status)} />
+                <RowMark tone={tone} dot={line.archivedAt !== null ? '' : taskDotClass(status)} />
             </span>
             <span className="inbox-title">
                 <Link
@@ -190,7 +191,7 @@ function Fold({
     buttonRef: RefObject<HTMLButtonElement | null>;
 }) {
     const { total, asking } = row.below;
-    const label = `${total} ${total === 1 ? 'task' : 'tasks'} below ${name}${asking > 0 ? `, ${asking} needs an answer` : ''}`;
+    const label = `${total} ${total === 1 ? 'task' : 'tasks'} below ${name}${asking > 0 ? `, ${asking} ${asking === 1 ? 'needs' : 'need'} an answer` : ''}`;
     return (
         <button
             ref={buttonRef}
@@ -325,11 +326,13 @@ export function InboxTreeItem({
                     <RowMark tone={tone} dot={taskDotClass(status)} />
                 </span>
                 <span className="inbox-title">
-                    {total > 0 ? (
-                        <span className="inbox-head">
-                            <Link className="row-link-target" to={`/tasks/${row.id}`} title={name}>
-                                {name}
-                            </Link>
+                    {/* One structure with or without tasks below: the title link keeps its place, and its focus, when
+                        a poll adds the first task or takes the last one away. Only the number comes and goes. */}
+                    <span className="inbox-head">
+                        <Link className="row-link-target" to={`/tasks/${row.id}`} title={name}>
+                            {name}
+                        </Link>
+                        {total > 0 ? (
                             <Fold
                                 row={row}
                                 name={name}
@@ -338,12 +341,8 @@ export function InboxTreeItem({
                                 onToggle={() => memory.setOpen(row.id, !shape.open)}
                                 buttonRef={foldRef}
                             />
-                        </span>
-                    ) : (
-                        <Link className="row-link-target" to={`/tasks/${row.id}`} title={name}>
-                            {name}
-                        </Link>
-                    )}
+                        ) : null}
+                    </span>
                     {summary !== null ? (
                         <span className={live ? 'inbox-summary is-live' : 'inbox-summary'} title={summary}>
                             {summary}

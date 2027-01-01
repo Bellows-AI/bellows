@@ -276,21 +276,74 @@ test.describe('the task list as trees', () => {
         await shoot(page, 'past-folded');
     });
 
-    test('Load more with a tree that starts to ask between the pages: every title once', async ({ page }) => {
+    test('Load more with a tree that starts to ask between the pages: every seeded title once', async ({ page }) => {
         const asker = await seedTask({ title: 'Echo asker', minutesAgo: 600 });
-        const bulk: string[] = [];
-        for (let i = 0; i < 32; i++)
-            bulk.push(await seedTask({ title: `Echo bulk ${String(i).padStart(2, '0')}`, minutesAgo: 400 - i }));
+        const wanted = [name('Echo asker')];
+        for (let i = 0; i < 32; i++) {
+            const title = `Echo bulk ${String(i).padStart(2, '0')}`;
+            await seedTask({ title, minutesAgo: 400 - i });
+            wanted.push(name(title));
+        }
         await page.goto('/tasks');
         await expect(rowOf(page, 'Echo bulk 31')).toBeVisible(POLL_SETTLE);
         await seedQuestion(asker);
-        await page.getByRole('button', { name: 'Load more' }).click();
-        await expect(page.getByRole('button', { name: 'Load more' })).toBeEnabled();
-        const titles = await page.locator('.inbox-row .inbox-title a').allTextContents();
-        const ours = titles.filter((title) => title.endsWith(RUN) && title.startsWith('Echo'));
-        expect(new Set(ours).size, 'every title once').toBe(ours.length);
+        const more = page.getByRole('button', { name: 'Load more' });
+        while (await more.isVisible()) {
+            await more.click();
+            await expect(page.getByRole('button', { name: 'Loading…' })).toHaveCount(0);
+        }
+        // The asking tree stands under Needs answer, the rest in the pages: nothing lost, nothing twice.
         await expect(page.locator('.inbox-row', { hasText: name('Echo asker') })).toHaveCount(1, POLL_SETTLE);
-        expect(ours.length).toBeGreaterThanOrEqual(1);
+        const titles = await page.locator('.inbox-row .inbox-title a').allTextContents();
+        for (const title of wanted)
+            expect(
+                titles.filter((t) => t === title),
+                title
+            ).toHaveLength(1);
+    });
+
+    test('the last finished task going while its button has focus moves focus to the number', async ({ page }) => {
+        const { top, menu, quiet, other } = await seedSplit('Kilo');
+        await page.goto('/tasks');
+        const row = rowOf(page, 'Kilo top');
+        await expect(row).toBeVisible(POLL_SETTLE);
+        await row.locator('.inbox-more').click();
+        await expect(row.locator('.inbox-more')).toHaveText('Hide 2 finished');
+        await expect(row.locator('.inbox-more')).toBeFocused();
+        await sql`delete from task_wait where parent_root_job_id = ${top}`;
+        await sql`delete from job where id = any(${[quiet, other]}::uuid[])`;
+        await expect(foldOf(page, 'Kilo top')).toBeFocused(POLL_SETTLE);
+        await expect(row.locator('.inbox-more')).toHaveCount(0);
+        expect(menu).toBeTruthy();
+    });
+
+    test("the columns of a line stand under the row's, and the number does not stretch the title line", async ({
+        page,
+    }) => {
+        await seedSplit('Lima');
+        const single = await seedTask({ title: 'Lima single', status: 'succeeded', minutesAgo: 25 });
+        await page.setViewportSize({ width: 1440, height: 900 });
+        await page.goto('/tasks');
+        const row = rowOf(page, 'Lima top');
+        await expect(row).toBeVisible(POLL_SETTLE);
+        const left = async (locator: Locator) => Math.round((await locator.first().boundingBox())!.x);
+        const line = row.locator('.inbox-line').first();
+        for (const column of ['.inbox-state', '.inbox-repo', '.inbox-when']) {
+            const top = await row.locator(`.inbox-row ${column}`).first().boundingBox();
+            const nested = await line.locator(column).boundingBox();
+            expect(Math.round(nested!.x), `${column} of a line`).toBe(Math.round(top!.x));
+            expect(await left(row.locator(`.inbox-row ${column}`)), column).toBe(Math.round(top!.x));
+        }
+        // Title to summary: the same distance with and without tasks below.
+        const gap = async (container: Locator) => {
+            const link = (await container.locator('.inbox-title a').first().boundingBox())!;
+            const summary = (await container.locator('.inbox-summary').first().boundingBox())!;
+            return Math.round(summary.y - link.y);
+        };
+        const withBelow = await gap(row.locator('.inbox-row'));
+        const alone = await gap(page.locator('.inbox-row', { hasText: name('Lima single') }));
+        expect(withBelow).toBe(alone);
+        expect(single).toBeTruthy();
     });
 
     test('390px: 44px targets, no sideways scroll; dark and light', async ({ page }) => {

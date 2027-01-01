@@ -19,6 +19,8 @@ export const TREE_LINES_MAX = 30;
 /** Trees sent under "Needs answer". */
 export const ASKING_TREES_MAX = 50;
 const SHORT_ID_LENGTH = 8;
+/** The characters of a command a line reads: a title is its first line, cut at 80 characters. */
+const COMMAND_READ_MAX = 2000;
 
 /** The task page that is open: its tree and the task itself are named in the navigation. */
 export type TaskTreeFilters = TaskListFilters & { open?: string | undefined };
@@ -134,7 +136,8 @@ function treeCursorWhere(sql: Sql, cursor: TaskCursor | null, newest: boolean): 
 
 /** The task filters of one task: search, repository and author hold on the SAME task. */
 function matchFragment(sql: Sql, filters: TaskListFilters): Fragment {
-    return sql`(true ${taskQWhere(sql, filters.q)} ${taskRepoWhere(sql, filters.repo)} ${taskAuthorWhere(sql, filters.author)})`;
+    // Always true or false: a task without a repository or an author compares null, which is neither.
+    return sql`coalesce(true ${taskQWhere(sql, filters.q)} ${taskRepoWhere(sql, filters.repo)} ${taskAuthorWhere(sql, filters.author)}, false)`;
 }
 
 function treeCursorOf(filters: TaskTreeFilters): TaskCursor | null {
@@ -275,11 +278,11 @@ async function linesOf(
             from walk w
             join job j on j.org_id = ${orgId} and j.orchestrator_root_job_id = w.id and j.id = j.root_job_id
                       and j.review_of is null and not j.is_replay
-            where w.depth <= ${ORCHESTRATION_ANCESTOR_LIMIT + 1}
+            where w.depth <= ${ORCHESTRATION_ANCESTOR_LIMIT + 1} and not j.id = any(w.path)
         ),
         ${taskSetFragment(sql, orgId, undefined, sql`select id from walk`)},
         node as (
-            select w.id, w.parent, w.top, w.depth, w.path, t.title, t.title_origin, t.command, t.repo, t.status,
+            select w.id, w.parent, w.top, w.depth, w.path, t.title, t.title_origin, left(t.command, ${COMMAND_READ_MAX}) as command, t.repo, t.status,
                    t.cancel_requested_at, t.done_at, t.archived_at, t.wait_reason, t.wait_terminal_reason,
                    t.waits_for_tasks, t.needs_answer, t.activity_at, t.created_at,
                    ${taskOpenFragment(sql, 't')} as open, ${matchFragment(sql, filters)} as matches
@@ -305,14 +308,19 @@ async function linesOf(
                                       order by f.match_below desc, f.asks_below desc, f.open_below desc,
                                                s.depth, s.created_at, s.id) as rn
             from shown s join flags f on f.id = s.id
+        ),
+        counted as (
+            -- The totals are taken over every task of the tree, before the cut below.
+            select l.*,
+                   (count(*) filter (where l.depth > 0) over (partition by l.top))::text as total,
+                   (count(*) filter (where l.depth > 0 and l.finished) over (partition by l.top))::text as finished_n,
+                   (count(*) filter (where l.depth > 0 and l.needs_answer) over (partition by l.top))::text as asking_n
+            from lines l
         )
-        select l.*,
-               (count(*) filter (where l.depth > 0) over (partition by l.top))::text as total,
-               (count(*) filter (where l.depth > 0 and l.finished) over (partition by l.top))::text as finished_n,
-               (count(*) filter (where l.depth > 0 and l.needs_answer) over (partition by l.top))::text as asking_n
-        from lines l
-        order by l.top, l.depth, l.created_at, l.id
-    `.then((rows) => rows.filter((row) => row.depth === 0 || Number(row.rn) <= TREE_LINES_MAX || row.id === openTask));
+        select c.* from counted c
+        where c.depth = 0 or c.rn <= ${TREE_LINES_MAX} or c.id = ${openTask}::uuid
+        order by c.top, c.depth, c.created_at, c.id
+    `;
 }
 
 function titleOf(

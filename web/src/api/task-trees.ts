@@ -72,16 +72,45 @@ function isLine(value: unknown): value is TaskTreeLine {
     );
 }
 
+/** An author as the inbox draws it: a person with a login, or none. */
+function isAuthor(value: unknown): boolean {
+    return (
+        value === null ||
+        (isObject(value) &&
+            isText(value.id) &&
+            isText(value.login) &&
+            isNullableText(value.name) &&
+            isNullableText(value.avatarUrl))
+    );
+}
+
+const TITLE_ORIGINS: readonly string[] = ['user', 'agent'];
+
+/** Every field of a top task that the inbox and the side navigation read. */
 function isItem(value: unknown): value is TaskTreeItem {
     return (
         isObject(value) &&
         isText(value.id) &&
         isText(value.command) &&
+        isNullableText(value.title) &&
+        (value.titleOrigin === null || (isText(value.titleOrigin) && TITLE_ORIGINS.includes(value.titleOrigin))) &&
         isText(value.status) &&
         STATUSES.includes(value.status) &&
+        isNullableText(value.cancelRequestedAt) &&
+        isNullableText(value.doneAt) &&
+        isNullableText(value.archivedAt) &&
+        isNullableText(value.repo) &&
+        isNullableText(value.executor) &&
+        isAuthor(value.author) &&
+        isNullableText(value.activity) &&
+        isNullableText(value.summary) &&
+        isNullableText(value.waitReason) &&
+        isNullableText(value.waitingSince) &&
+        isNullableText(value.waitTerminalReason) &&
+        typeof value.needsAnswer === 'boolean' &&
+        typeof value.waitsForTasks === 'boolean' &&
         isText(value.createdAt) &&
         isText(value.activityAt) &&
-        typeof value.needsAnswer === 'boolean' &&
         isText(value.state) &&
         TREE_STATES.includes(value.state) &&
         typeof value.asks === 'boolean' &&

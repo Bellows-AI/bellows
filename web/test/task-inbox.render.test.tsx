@@ -384,7 +384,7 @@ describe('TaskInboxPage rows', () => {
         for (const row of rowsOf(html)) {
             expect((row.match(/<a /g) ?? []).length).toBe(1);
             expect(row).toMatch(
-                /^<div class="inbox-row[^"]*"><span class="inbox-mark"[^>]*>.*?<\/span><span class="inbox-title"><a class="row-link-target"/
+                /^<div class="inbox-row[^"]*"><span class="inbox-mark"[^>]*>.*?<\/span><span class="inbox-title"><span class="inbox-head"><a class="row-link-target"/
             );
         }
     });
@@ -527,7 +527,8 @@ describe('TaskInboxPage a task with nothing below', () => {
         const html = renderInbox({ navigation: navigation({ review: 1 }), items: [taskSummary()], initial: false });
         expect(html).not.toContain('inbox-fold');
         expect(html).not.toContain('inbox-below');
-        expect(html).not.toContain('inbox-head');
+        // The title link has the same structure with and without tasks below; only the number is conditional.
+        expect(html).toMatch(/<span class="inbox-head"><a class="row-link-target"/);
         expect(html).toMatch(/<div class="inbox-row row-link">/);
     });
 });

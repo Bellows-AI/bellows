@@ -396,6 +396,12 @@ function InboxChips({ filters }: { filters: InboxFilters }) {
     );
 }
 
+/** What stands under "Needs answer" when more trees ask than are sent. */
+const moreAsking = (n: number): string =>
+    n === 1
+        ? '1 more needs an answer. It is in the list below.'
+        : `${n} more need an answer. They are in the list below.`;
+
 /** An empty list: the tab itself when nothing narrows it, else the filters that matched nothing. */
 function InboxEmpty({ filters }: { filters: InboxFilters }) {
     const narrowed = filters.q !== null || filters.repo !== null || filters.author !== null;
@@ -471,7 +477,7 @@ function InboxSections({
             {askingRows.length > 0 ? (
                 <InboxSection
                     heading="Needs answer"
-                    note={unseen > 0 ? `${unseen} more need an answer. They are in the list below.` : null}
+                    note={unseen > 0 ? moreAsking(unseen) : null}
                     rows={askingRows}
                     state={state}
                     memory={memory}
@@ -640,7 +646,7 @@ export function TaskInboxPage() {
     };
 
     const tracked = trackedRepos(repos);
-    const authorOptions = authorOptionsFor(tasks.items, filters.author);
+    const authorOptions = authorOptionsFor([...(tasks.asking?.items ?? []), ...(tasks.items ?? [])], filters.author);
     const counts = tasks.navigation?.counts ?? null;
     const noTasksAtAll =
         tasks.items !== null &&

@@ -220,7 +220,8 @@ export function sidenavPreview(navigation: TaskNavigation | null, activeId: stri
     const reviewSlots = PREVIEW_ROWS - running.length;
     const review = navigation.review.slice(0, reviewSlots);
     const rows = [...running, ...review];
-    const open = navigation.open;
+    // An answer's open task counts only while the page it was asked for is the current one.
+    const open = navigation.askedOpen === activeId ? navigation.open : null;
     const openTop = open?.tree.id ?? activeId;
 
     if (openTop !== null && !rows.some((task) => task.id === openTop)) {

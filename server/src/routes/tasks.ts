@@ -111,8 +111,7 @@ function parseLimit(query: Record<string, unknown>): number | QueryError {
     return limit;
 }
 
-/** A cursor is only ever spent under the exact query that minted it — decode against the
- * normalized filters before the store ever sees it. */
+/** `view=tree` asks for the list as trees; anything else, or a repeated key, is refused. */
 function parseView(query: Record<string, unknown>): 'tree' | undefined | QueryError {
     if (query.view === undefined) return undefined;
     if (query.view !== TREE_VIEW) return { code: ERROR_CODES.BAD_QUERY, message: `view must be ${TREE_VIEW}` };
@@ -138,6 +137,8 @@ function parseShape(
     return { view, open };
 }
 
+/** A cursor is only ever spent under the exact query that minted it — decode against the
+ * normalized filters before the store ever sees it. */
 function parseCursor(query: Record<string, unknown>, expected: TaskCursorFilters): string | undefined | QueryError {
     if (query.cursor === undefined) return undefined;
     const raw = query.cursor;

@@ -387,7 +387,7 @@ describe('sidenavPreview', () => {
         });
         const hidden = review(FOURTH);
         const line = taskLine({ id: '20000000-0000-4000-8000-000000000001', parentTaskId: hidden.id });
-        const preview = sidenavPreview({ ...nav, open: { tree: hidden, line } }, line.id);
+        const preview = sidenavPreview({ ...nav, open: { tree: hidden, line }, askedOpen: line.id }, line.id);
         expect(preview.rows.map((task) => task.id)).toEqual([
             running(1).id,
             running(2).id,
@@ -399,14 +399,26 @@ describe('sidenavPreview', () => {
         // Counted by id and state: the injected review tree is shown, so two of the three are hidden no longer.
         expect(preview.moreReview).toBe(1);
         // The open task itself being the top task names no child.
-        expect(sidenavPreview({ ...nav, open: { tree: hidden, line: null } }, hidden.id).child).toBeNull();
+        expect(
+            sidenavPreview({ ...nav, open: { tree: hidden, line: null }, askedOpen: hidden.id }, hidden.id).child
+        ).toBeNull();
+    });
+
+    it("ignores an answer's open task when it was asked for another page", () => {
+        const nav = navigation({ running: [running(1)], review: [review(1)] });
+        const top = running(1);
+        const line = taskLine({ id: '20000000-0000-4000-8000-000000000009', parentTaskId: top.id });
+        const answer = { ...nav, open: { tree: top, line }, askedOpen: line.id };
+        expect(sidenavPreview(answer, line.id).child).toBe(line);
+        for (const now of [null, top.id, review(1).id, '99999999-9999-4999-8999-999999999999'])
+            expect(sidenavPreview(answer, now).child, String(now)).toBeNull();
     });
 
     it('does not list a past or archived tree, and names no child for it', () => {
         const nav = navigation({ running: [running(1)], review: [review(1)] });
         const past = summary({ id: '30000000-0000-4000-8000-000000000001', state: 'past' });
         const line = taskLine({ parentTaskId: past.id });
-        const preview = sidenavPreview({ ...nav, open: { tree: past, line } }, line.id);
+        const preview = sidenavPreview({ ...nav, open: { tree: past, line }, askedOpen: line.id }, line.id);
         expect(preview.rows.map((task) => task.id)).toEqual([running(1).id, review(1).id]);
         expect(preview.child).toBeNull();
     });

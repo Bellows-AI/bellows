@@ -370,6 +370,89 @@ describe('the tasks below a task', () => {
         ]);
     });
 
+    it('a poll that adds the first task below, or takes the last away, keeps focus on the title', async () => {
+        vi.useFakeTimers({ shouldAdvanceTime: true });
+        let next: unknown = answer([taskTree({ id: TOP, command: 'Ship the filters', state: 'review' })]);
+        const { container } = mountTree('/tasks', () => next);
+        const titleLink = async () =>
+            (await screen.findByRole('link', { name: 'Ship the filters' })) as HTMLAnchorElement;
+        const before = await titleLink();
+        before.focus();
+        expect(document.activeElement).toBe(before);
+        next = answer([tree([open('Build the menu')])]);
+        await act(() => vi.advanceTimersByTimeAsync(POLL_MS));
+        await screen.findByRole('list', { name: 'Tasks below Ship the filters' });
+        expect(await titleLink()).toBe(before);
+        expect(document.activeElement).toBe(before);
+        expect(container.querySelectorAll('.inbox-head > a')).toHaveLength(1);
+        next = answer([taskTree({ id: TOP, command: 'Ship the filters', state: 'review' })]);
+        await act(() => vi.advanceTimersByTimeAsync(POLL_MS));
+        await waitFor(() => expect(container.querySelector('.inbox-below')).toBeNull());
+        expect(document.activeElement).toBe(before);
+    });
+
+    it('says one and many with the right verb', async () => {
+        const one = tree([open('Build the menu', { needsAnswer: true })], { asks: true });
+        const two = taskTree({
+            id: 'cccccccc-0000-4000-8000-000000000002',
+            command: 'Second',
+            asks: true,
+            below: { lines: [open('A', { needsAnswer: true }), open('B', { needsAnswer: true })] },
+        });
+        const { unmount } = mountTree('/tasks', () => answer([one, two], { asking: { total: 2, items: [one, two] } }));
+        await screen.findByRole('button', { name: '1 task below Ship the filters, 1 needs an answer' });
+        expect(screen.getByRole('button', { name: '2 tasks below Second, 2 need an answer' })).toBeTruthy();
+        unmount();
+        for (const [total, text] of [
+            [2, '1 more needs an answer. It is in the list below.'],
+            [4, '3 more need an answer. They are in the list below.'],
+        ] as const) {
+            const view = mountTree('/tasks', () => answer([one], { asking: { total, items: [one] } }));
+            expect(await screen.findByText(text)).toBeTruthy();
+            view.unmount();
+        }
+    });
+
+    it('an archived failed line says Archived and keeps no failure colour or mark', async () => {
+        const { container } = mountTree('/tasks', () =>
+            answer([tree([open('Gone', { status: 'failed', archivedAt: stamp, finished: false })])])
+        );
+        await screen.findByRole('list', { name: 'Tasks below Ship the filters' });
+        const line = container.querySelector('.inbox-line')!;
+        expect(line.querySelector('.task-status span')!.textContent).toBe('Archived');
+        expect(line.querySelector('.is-failed')).toBeNull();
+        expect(line.querySelector('a.is-hot')).toBeNull();
+        expect(line.querySelector('.sidenav-dot')).toBeNull();
+    });
+
+    it('offers the authors of the trees under Needs answer, not only of the rows', async () => {
+        const user = userEvent.setup();
+        const asker = taskTree({
+            id: 'cccccccc-0000-4000-8000-000000000003',
+            command: 'Asks',
+            asks: true,
+            author: { id: 'u9', login: 'only-asking', name: null, avatarUrl: null },
+        });
+        const { container } = mountTree('/tasks', () =>
+            answer([], {
+                asking: { total: 1, items: [asker] },
+                navigation: {
+                    counts: { running: 1, review: 0, past: 0, archived: 0 },
+                    running: [],
+                    review: [],
+                    open: null,
+                },
+            })
+        );
+        await screen.findByRole('heading', { name: 'Needs answer' });
+        await user.click(
+            within(container.querySelector<HTMLElement>('.inbox-toolbar')!).getByRole('button', {
+                name: 'Author: Anyone',
+            })
+        );
+        expect(await screen.findByRole('button', { name: 'only-asking' })).toBeTruthy();
+    });
+
     it('a failed or malformed refresh keeps rows and lines under the warning', async () => {
         vi.useFakeTimers({ shouldAdvanceTime: true });
         let next: unknown = answer([tree([open('Build the menu')])]);

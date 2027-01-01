@@ -203,7 +203,7 @@ export function SideNav({
                             <TaskPreview
                                 navigation={navigation}
                                 preview={preview}
-                                openTop={navigation.open?.tree.id ?? null}
+                                openTop={preview.child === null ? null : (navigation.open?.tree.id ?? null)}
                                 open={previewOpen}
                                 onToggle={setPreviewOpen}
                                 onNavigate={onNavigate}

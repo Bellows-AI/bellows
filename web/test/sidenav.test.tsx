@@ -354,7 +354,11 @@ describe('SideNav task preview', () => {
             status: 'running',
             finished: false,
         });
-        const nav = { ...navigation([top], []), open: { tree: { ...top, state: 'running' as const }, line } };
+        const nav = {
+            ...navigation([top], []),
+            open: { tree: { ...top, state: 'running' as const }, line },
+            askedOpen: line.id,
+        };
         const html = render(`/tasks/${line.id}`, nav);
         const child = anchorWith(html, 'the nested task');
         expect(child).toContain('class="sidenav-task sidenav-child is-active"');
@@ -377,7 +381,7 @@ describe('SideNav task preview', () => {
     it('a past tree is not listed, nested open task or not', () => {
         const past = summary({ command: 'a past tree', state: 'past' });
         const line = taskLine({ parentTaskId: past.id, title: 'a nested past task' });
-        const nav = { ...navigation([], []), open: { tree: past, line } };
+        const nav = { ...navigation([], []), open: { tree: past, line }, askedOpen: line.id };
         const html = render(`/tasks/${line.id}`, nav);
         expect(html).not.toContain('a past tree');
         expect(html).not.toContain('a nested past task');
