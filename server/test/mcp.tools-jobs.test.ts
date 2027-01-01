@@ -1,10 +1,13 @@
 import { createServer } from 'node:net';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import type { McpCaller, OAuthStore } from '../src/auth/oauth-store.js';
 import { hashToken } from '../src/auth/session.js';
 import type { ArtifactStore } from '../src/db/artifact-store.js';
 import type { TaskListFilters } from '../src/db/jobs/job-store-reads.js';
+import { BoardRunSchema, stateOfTask } from '../src/mcp/tools/run-state.js';
+import { stateOf, taskResultOf } from '../src/mcp/tools/task-detail.js';
 import { decodeCursor, encodeCursor } from '../src/db/task-summary.js';
 import { staticRepoSource } from '../src/github/repo-source.js';
 import type { OrgRegistry } from '../src/orgs.js';
@@ -1056,5 +1059,39 @@ describe('get_task_result', () => {
         );
         expect(garbled.isError).toBe(true);
         expect(garbled.data).toMatchObject({ outcome: 'inconclusive' });
+    });
+});
+
+describe('a task whose newest run waits for tasks it started', () => {
+    const head = (over: Record<string, unknown> = {}) =>
+        BoardRunSchema.extend({ status: z.string() }).parse({ ...run(JOB_A), requestId: JOB_A, ...over });
+    const wait = (requestId: string) => ({
+        waitId: 'w1',
+        requestId,
+        answered: 0,
+        expected: 2,
+        mode: 'all',
+        deadlineAt: '2026-01-01T00:00:00.000Z',
+    });
+
+    it('is in progress with its waits; a missing waitingFor, an ended wait or another request is finished', () => {
+        expect(taskResultOf(head({ waitingFor: [wait(JOB_A)] }))).toMatchObject({
+            state: 'running',
+            outcome: 'in_progress',
+            waitingFor: [{ waitId: 'w1' }],
+        });
+        for (const over of [{}, { waitingFor: [] }, { waitingFor: [wait(JOB_B)] }]) {
+            const finished = taskResultOf(head(over));
+            expect(finished).toMatchObject({ state: 'succeeded', outcome: 'final' });
+            expect(finished).not.toHaveProperty('waitingFor');
+        }
+    });
+
+    it('keeps an open question as needs_attention, and a list row that waits is running', () => {
+        const asked = { questions: [{ id: 'q1', attempt: 1, questions: [], status: 'pending', answerable: true, answeredBy: null, workAskedBy: 'person', askedAt: '2026-01-01T00:00:00.000Z', answeredAt: null }], waitingFor: [wait(JOB_A)] };
+        expect(stateOf(head(asked))).toBe('needs_attention');
+        expect(stateOfTask('succeeded', false, true)).toBe('running');
+        expect(stateOfTask('succeeded', false)).toBe('succeeded');
+        expect(stateOfTask('queued', false, true)).toBe('pending');
     });
 });

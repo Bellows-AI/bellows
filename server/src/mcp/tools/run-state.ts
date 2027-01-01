@@ -52,9 +52,21 @@ export function stateOfRun({ status, questionOpen, integrationOpen }: RunFacts):
     return OF_STATUS[status];
 }
 
+/**
+ * Whether the newest run registered a wait for other tasks that has not ended: the run ended, the task did not. An
+ * ended wait (answered, cancelled, replaced) is no longer in `waitingFor`; a follow-up whose request is another one
+ * than the waiting request is not held by it.
+ */
+export const waitsOnOwnRequest = (run: { requestId?: string | null; waitingFor?: readonly { requestId: string }[] }) =>
+    (run.waitingFor ?? []).some((w) => w.requestId === run.requestId);
+
+/** A task that waits is not finished: a finished word becomes `running`, the shared vocabulary's only other one. */
+export const unfinishedWhileWaiting = (state: RunState, waits: boolean): RunState =>
+    waits && (state === 'succeeded' || state === 'failed' || state === 'cancelled') ? 'running' : state;
+
 /** A task list row knows only the thread-wide `needsAnswer`; the head run's status is the rest. */
-export const stateOfTask = (status: BoardStatus, needsAnswer: boolean): RunState =>
-    stateOfRun({ status, questionOpen: needsAnswer, integrationOpen: false });
+export const stateOfTask = (status: BoardStatus, needsAnswer: boolean, waitsForTasks = false): RunState =>
+    unfinishedWhileWaiting(stateOfRun({ status, questionOpen: needsAnswer, integrationOpen: false }), waitsForTasks);
 
 /** The characters of free text a row may carry; a longer text is cut and the row says so. */
 export const MAX_TEXT_CHARS = 2000;

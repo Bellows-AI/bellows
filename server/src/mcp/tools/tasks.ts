@@ -36,6 +36,8 @@ const BoardTask = z.object({
     summary: nullableText,
     waitReason: nullableText,
     needsAnswer: z.boolean(),
+    /** An older board sends none. */
+    waitsForTasks: z.boolean().optional(),
     createdAt: z.string(),
     activityAt: z.string(),
 });
@@ -49,7 +51,7 @@ const BoardTasks = z.object({
 export const listTasks = defineTool({
     name: 'list_tasks',
     description:
-        "List tasks (one per conversation) one row each, tasks started by a task included. `state` filters the list: attention (default), running, review, past or archived (archive_task's shelf; the other states never list an archived task). Each row carries the head run's status and a `state` in the shared vocabulary (pending, running, succeeded, failed, cancelled, needs_attention); a task with an open question is needs_attention. A task waiting on an integration connection shows only its status here; investigate_job shows the requirement. Pass `nextCursor` back as `cursor` with the same filters until it is null.",
+        "List tasks (one per conversation) one row each, tasks started by a task included. `state` filters the list: attention (default), running, review, past or archived (archive_task's shelf; the other states never list an archived task). Each row carries the head run's status and a `state` in the shared vocabulary (pending, running, succeeded, failed, cancelled, needs_attention); a task with an open question is needs_attention; a task waiting for tasks it started is running. A task waiting on an integration connection shows only its status here; investigate_job shows the requirement. Pass `nextCursor` back as `cursor` with the same filters until it is null.",
     scope: 'factory:read',
     routes: [['GET', '/api/tasks']],
     annotations: READ_ONLY,
@@ -100,7 +102,7 @@ export const listTasks = defineTool({
             headRunId: t.headRunId,
             command: cut(t.command, MAX_TEXT_CHARS).text ?? '',
             status: t.status,
-            state: stateOfTask(t.status, t.needsAnswer),
+            state: stateOfTask(t.status, t.needsAnswer, t.waitsForTasks === true),
             done: t.doneAt !== null,
             repo: t.repo,
             executor: t.executor,
