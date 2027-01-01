@@ -640,7 +640,7 @@ describe('scripts/k8s-stub.sh factory-stub-change', () => {
     });
 });
 
-// The goal markers of the stub (BEL-961): a coordinator with a goal, the task that holds its start, a changed tree.
+// The goal markers of the stub: a coordinator with a goal, the task that holds its start, a changed tree.
 describe('scripts/k8s-stub.sh goal markers', () => {
     const stub = join(ROOT, 'scripts/k8s-stub.sh');
     const fixture = () => {

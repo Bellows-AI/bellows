@@ -101,7 +101,7 @@ commit message needs a force-push to fix.
 | `.github/workflows/*`, CI triggers, the release image build | [docs/ci.md](docs/ci.md) |
 | `server/src/commerce/*`, `server/src/db/commerce-*.ts`, `095_commerce.sql`, `routes/commerce.ts`, `COMMERCE_*` | [docs/commerce.md](docs/commerce.md) |
 | `core/src/notifications.ts`, `102_notification_event.sql`, `notification_event` | [docs/notifications.md](docs/notifications.md) |
-| `orchestrator_root_job_id`, `orchestration_wake`, `server/src/orchestration/*`, `ORCHESTRATION_MAX_*` | [docs/orchestration.md](docs/orchestration.md) |
+| `orchestrator_root_job_id`, `orchestration_wake`, `server/src/orchestration/*`, `ORCHESTRATION_MAX_*` | [docs/orchestration.md](docs/orchestration.md), [docs/orchestration-check.md](docs/orchestration-check.md) |
 | `server/migrations/204_subtask.sql`, `job.source_root_job_id`, `asked_by_job_id`, `server/src/orchestration/asker-cascade.ts`, `job-store-subtasks.ts`, `job-store-source.ts`, `start_subtask` | [docs/subtasks.md](docs/subtasks.md) |
 | `server/src/db/jobs/job-store-tree.ts`, `GET /api/jobs/:id/tree`, `web/src/panels/TasksBelow.tsx`, `QuestionsBelow.tsx`, `web/src/api/useTaskTree.ts`, `waitsForTasks`, "Waiting for tasks" | [docs/task-tree.md](docs/task-tree.md) |
 | `agent_reply`, `183_agent_reply.sql`, `core/src/agent-reply.ts`, `server/src/agent-replies/*`, `server/src/github/issue-comment.ts` | [docs/agent-replies.md](docs/agent-replies.md) |
