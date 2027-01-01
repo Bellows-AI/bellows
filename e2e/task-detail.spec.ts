@@ -395,7 +395,14 @@ test.describe('the task detail page', () => {
     });
 
     test('a task of an organization subagent names it, and the version on hover', async ({ page }) => {
-        const subagent = { name: 'planner', source: 'org', path: null, revision: 'v3', description: null, model: null };
+        const subagent = {
+            name: 'planner',
+            source: 'org',
+            path: null,
+            revision: 'v3',
+            description: null,
+            model: null,
+        } as const;
         const thread = publishedThread.map((job) => ({ ...job, subagent }));
         await routeThread(page, thread);
         await page.goto(`/tasks/${thread[0]!.id}`);
