@@ -7,7 +7,8 @@
 format: 1
 id: task-delegation
 revision: 17
-review: pending
+review: approved
+approval: sha256:448fe3a8a94332bd2e02b390389d4986b32582709c463804517c0313d4420032
 origin: >-
   A running task without a repository can start and steer other tasks, and any task of the organization can be stopped
   that way. A task with a repository cannot ask another one for a review. Saved agents are kept out only because each
