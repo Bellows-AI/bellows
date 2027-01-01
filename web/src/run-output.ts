@@ -5,12 +5,11 @@ export interface TextPart {
     text: string;
 }
 
-const ESC = String.fromCharCode(27);
-const BEL = String.fromCharCode(7);
-const ESCAPES = new RegExp(
-    `${ESC}\\[[0-9;?]*[A-Za-z]|${ESC}\\][^${BEL}${ESC}]*(?:${BEL}|${ESC}\\\\)|${ESC}.`,
-    'g'
-);
+const ESC_CODE = 27;
+const BEL_CODE = 7;
+const ESC = String.fromCharCode(ESC_CODE);
+const BEL = String.fromCharCode(BEL_CODE);
+const ESCAPES = new RegExp(`${ESC}\\[[0-9;?]*[A-Za-z]|${ESC}\\][^${BEL}${ESC}]*(?:${BEL}|${ESC}\\\\)|${ESC}.`, 'g');
 
 /** Terminal escapes removed: the page shows text, not a terminal. */
 export const plainOutput = (text: string): string => text.replace(ESCAPES, '');

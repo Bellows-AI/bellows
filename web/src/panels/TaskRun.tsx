@@ -19,15 +19,7 @@ import { outputParts, paragraphsOf, plainOutput, type TextPart } from '../run-ou
  * scroll chains walk up from the focused element, never down into a descendant. `gate` is a
  * verification gate's variant: sunken, lines kept whole and scrolled.
  */
-export function OutputWell({
-    text,
-    label,
-    gate = false,
-}: {
-    text: string;
-    label?: string;
-    gate?: boolean;
-}) {
+export function OutputWell({ text, label, gate = false }: { text: string; label?: string; gate?: boolean }) {
     return (
         <section className="run-well" aria-label={label}>
             <ScrollRegion as="pre" className={gate ? 'chat-output gate-output' : 'chat-output'}>
@@ -62,15 +54,7 @@ const isHeld = (job: Job): boolean => job.status === 'queued' && (job.providerHo
  * A live run: one line with pulsing dots and what the agent does, which opens into everything written so far.
  * Only the phase is a live region; the activity changes too often to be read out.
  */
-function LiveResponse({
-    job,
-    open,
-    onOpenChange,
-}: {
-    job: Job;
-    open: boolean;
-    onOpenChange: (open: boolean) => void;
-}) {
+function LiveResponse({ job, open, onOpenChange }: { job: Job; open: boolean; onOpenChange: (open: boolean) => void }) {
     const checking = inClosePhase(job);
     const unfolded = open && job.output !== null;
     const activity = job.status === 'running' && !checking && !unfolded ? (job.runtime?.activity ?? null) : null;

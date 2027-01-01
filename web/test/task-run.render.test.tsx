@@ -129,7 +129,11 @@ describe('TaskRun', () => {
             job({ status: 'running', output: null, questions: [question()] }),
             connecting,
             job({ status: 'queued', output: null, providerHold: { reason: 'key_rejected', message: 'refused' } }),
-            job({ status: 'queued', output: null, waitingFor: [{ id: 'x' }] as unknown as Job['waitingFor'] }),
+            job({
+                status: 'queued',
+                output: null,
+                waitingFor: [{ id: 'x' }] as unknown as NonNullable<Job['waitingFor']>,
+            }),
         ];
         for (const one of held) {
             expect(renderDetail({ jobs: [one] })).not.toContain('class="run-dots"');
@@ -321,13 +325,10 @@ describe('TaskRun — questions (issue #534)', () => {
             }),
             'fix the flaky login test'
         );
-        const order = ['the answer', 'Which database?', 'Second ask?'].map((text) =>
-            html.indexOf(text)
-        );
+        const order = ['the answer', 'Which database?', 'Second ask?'].map((text) => html.indexOf(text));
         expect(order.every((at) => at > -1)).toBe(true);
         expect(order).toEqual([...order].sort((a, b) => a - b));
     });
-
 });
 
 describe('follow-up composer', () => {
@@ -405,7 +406,9 @@ describe('TaskRun close phase', () => {
     it('the live line carries the activity, then Running checks, beside the dots', () => {
         const working = turn(
             renderDetail({
-                jobs: [job({ status: 'running', output: null, runtime: { ...liveRuntime, activity: '→ Bash npm test' } })],
+                jobs: [
+                    job({ status: 'running', output: null, runtime: { ...liveRuntime, activity: '→ Bash npm test' } }),
+                ],
             })
         );
         expect(working).toContain('class="run-dots"');
