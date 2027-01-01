@@ -57,7 +57,7 @@ export interface JobRow {
     output?: string | null;
     /** Absent from reads before 028 filled it; null is unmeasured, never empty. */
     summary?: string | null;
-    answer?: string | null;
+    final_message?: string | null;
     /** The structured terminal reason (044); null is "not a failure", never "unknown". */
     failure_kind?: string | null;
     failure_cause?: string | null;
@@ -227,9 +227,6 @@ const archiveOf = (row: JobRow): Pick<Job, 'archivedAt' | 'archivedBy'> => ({
 const providerHoldOfRow = (row: JobRow) =>
     row.hold_reason ? providerHoldOf(row.hold_name ?? '', row.hold_reason) : null;
 
-// The detail reads select the column; a list row carries no `answer` key at all, never a null.
-const answerOf = (row: JobRow) => (row.answer === undefined ? {} : { answer: row.answer });
-
 export function toJob(orgId: string, row: JobRow): Job {
     return {
         id: row.id,
@@ -251,7 +248,7 @@ export function toJob(orgId: string, row: JobRow): Job {
         exitCode: row.exit_code,
         output: row.output ?? null,
         summary: row.summary ?? null,
-        ...answerOf(row),
+        ...(row.final_message ? { finalMessage: row.final_message } : {}),
         ...failureOf(row),
         ...sourceChangedOf(row),
         gates: row.gates ?? null,

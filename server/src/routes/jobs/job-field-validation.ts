@@ -18,7 +18,6 @@ import type {
     JobStatus,
     ModelUsage,
 } from '../../db/jobs/job-store-job-types.js';
-import { answerFieldOf, badSummaryField, summaryValue } from './job-closing-text.js';
 import { validateModelUsage } from './job-model-usage.js';
 import {
     AGENT_TURNS_MAX,
@@ -35,6 +34,8 @@ import {
     PR_URL,
     PR_URL_LIMIT,
     STATUSES,
+    SUMMARY_LIMIT,
+    FINAL_MESSAGE_LIMIT,
     WAIT_TIMEOUT_DEFAULT_S,
     WAIT_TIMEOUT_MAX_S,
     WORKER_NAME_LIMIT,
@@ -199,7 +200,8 @@ export interface CompleteFields {
     agentTurns: number | null;
     setupMs: number | null;
     summary: string | null;
-    answer?: string;
+    /** Present only when the request carries one: an absent field keeps the verdict's fingerprint (as `sourceChanged`). */
+    finalMessage?: string;
     failureKind: FailureKind | null;
     failureCause: FailureCause | null;
     evidence: RecordedEvidence | null;
@@ -307,13 +309,17 @@ function badSetupMs(setupMs: unknown): boolean {
     return setupMs !== undefined && setupMs !== null && (!Number.isSafeInteger(setupMs) || (setupMs as number) < 0);
 }
 
+function badSummaryField(summary: unknown): boolean {
+    return summary !== undefined && summary !== null && typeof summary !== 'string';
+}
+
 /** The last scalar checks of a complete body — the close-time summary, the failure kind, the tree change. */
 function closingFieldRefusal(fields: Record<string, unknown>): { code: string; message: string } | null {
     if (badSummaryField(fields.summary)) {
         return { code: ERROR_CODES.BAD_SUMMARY, message: 'summary must be a string or null' };
     }
-    if (badSummaryField(fields.answer)) {
-        return { code: ERROR_CODES.BAD_ANSWER, message: 'answer must be a string or null' };
+    if (badSummaryField(fields.finalMessage)) {
+        return { code: ERROR_CODES.BAD_SUMMARY, message: 'finalMessage must be a string or null' };
     }
     if (badFailureKind(fields.failureKind)) {
         return {
@@ -391,6 +397,17 @@ function measuredFieldRefusal(fields: Record<string, unknown>): { code: string; 
     return null;
 }
 
+// Empty is none, the same contract the store and the docs state: null is unmeasured,
+// never an empty string. Bounded by codepoint, so the cap never splits a surrogate pair.
+const summaryValue = (summary: unknown): string | null =>
+    typeof summary === 'string' && summary.trim() ? [...summary.trim()].slice(0, SUMMARY_LIMIT).join('') : null;
+
+/** The whole final message with its line breaks; without NUL, which no text column holds. */
+function finalMessageValue(message: unknown): { finalMessage?: string } {
+    const whole = typeof message === 'string' ? message.replaceAll('\u0000', '').trim() : '';
+    return whole ? { finalMessage: [...whole].slice(0, FINAL_MESSAGE_LIMIT).join('') } : {};
+}
+
 /** The validated record, rebuilt field by field so no extra key rides into the row. */
 function evidenceValue(evidence: unknown): RecordedEvidence | null {
     if (typeof evidence !== 'object' || evidence === null) return null;
@@ -418,7 +435,7 @@ export function validateCompleteFields(
             agentTurns: (agentTurns as number | undefined) ?? null,
             setupMs: (fields.setupMs as number | undefined) ?? null,
             summary: summaryValue(summary),
-            ...answerFieldOf(fields.answer),
+            ...finalMessageValue(fields.finalMessage),
             failureKind: (failureKind as FailureKind | undefined) ?? null,
             failureCause: (fields.failureCause as FailureCause | undefined) ?? null,
             evidence: evidenceValue(fields.evidence),

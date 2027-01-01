@@ -90,8 +90,6 @@ export interface ThreadJob {
     exitCode: number | null;
     output: string | null;
     summary: string | null;
-    /** The full answer behind `summary`; null on every fixture here: they stand for runs older than the field. */
-    answer?: string | null;
     // The structured terminal reason; null on every fixture here — the seed writes
     // succeeded jobs, and a failed-with-kind run is a lane fixture's to add, never this file's
     // to retrofit.
@@ -260,7 +258,6 @@ function run(fields: RunFields): ThreadJob {
         exitCode: 0,
         output: null,
         summary: null,
-        answer: null,
         failureKind: null,
         failureCause: null,
         gates: null,

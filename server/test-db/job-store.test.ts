@@ -542,25 +542,6 @@ describe.skipIf(!enabled)('job store', () => {
         expect(await store.get(second.id)).toMatchObject({ summary: null });
     });
 
-    it('stores the full answer and serves it from the detail reads alone', async () => {
-        const first = await queue('echo hi');
-        const one = await store.claim('w1', LEASE_SECONDS);
-        await store.complete(first.id, one!.leaseToken, {
-            status: 'succeeded',
-            exitCode: 0,
-            output: 'done',
-            answer: 'One.\n\nTwo.',
-        });
-        const second = await queue('echo hi');
-        const two = await store.claim('w2', LEASE_SECONDS);
-        await store.complete(second.id, two!.leaseToken, { status: 'succeeded', exitCode: 0, output: 'done' });
-
-        expect((await store.get(first.id))?.answer).toBe('One.\n\nTwo.');
-        expect((await store.thread(first.id))?.[0]?.answer).toBe('One.\n\nTwo.');
-        expect((await store.get(second.id))?.answer).toBeNull();
-        for (const row of await store.list({ limit: 10 })) expect('answer' in row).toBe(false);
-    });
-
     it('stores the failure kind, serves it on every read, and keeps null when the report carries none', async () => {
         const first = await queue('echo hi');
         const one = await store.claim('w1', LEASE_SECONDS);

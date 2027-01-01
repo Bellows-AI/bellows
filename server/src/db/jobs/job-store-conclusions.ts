@@ -7,7 +7,7 @@
 
 import type { TransactionSql } from 'postgres';
 import type { EvidencePolicy } from '../evidence-policy.js';
-import { verdictFingerprintOf } from './job-store-receipts.js';
+import { fingerprintOf } from './job-store-receipts.js';
 import { exists } from './job-store-rows.js';
 import { stagedUnderLease } from './job-store-staged.js';
 import type { JobStore } from './job-store-types.js';
@@ -41,7 +41,7 @@ export async function stageConclusion(
 ): ReturnType<JobStore['stageConclusion']> {
     const { sql, orgId } = ctx;
     const { id, leaseToken } = attempt;
-    const fingerprint = verdictFingerprintOf(result);
+    const fingerprint = fingerprintOf(result);
     return sql.begin(async (tx) => {
         // The row lock orders the stage against the attempt's other settles and the board's commit.
         const [row] = await tx<{ claim_seq: string; policy: unknown; reviewers: unknown }[]>`

@@ -126,33 +126,6 @@ describe('the claude-code turn count: summary and error paths', () => {
         expect(answer.summary).toBe('all green. pushed.');
     });
 
-    const lastText = (text: string) =>
-        writeSessionJsonl(fx.dir(), SESSION_ID, [
-            JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text }] } }),
-        ]);
-
-    it('cuts a long summary after a whole word and keeps the whole answer', () => {
-        const text = `${'word '.repeat(100)}end`;
-        lastText(text);
-        const { answer } = fx.run(fx.dir());
-        expect(answer.summary).toBe(`${'word '.repeat(78)}word…`);
-        expect(answer.answer).toBe(text);
-    });
-
-    it('keeps the answer with its line breaks beside the one-line summary', () => {
-        lastText('First paragraph.\n\nSecond  line.');
-        const { answer } = fx.run(fx.dir());
-        expect(answer.answer).toBe('First paragraph.\n\nSecond  line.');
-        expect(answer.summary).toBe('First paragraph. Second line.');
-    });
-
-    it('bounds the answer by code point and never splits a surrogate pair', () => {
-        lastText('😀'.repeat(16_500));
-        const { answer } = fx.run(fx.dir());
-        expect(answer.answer).toBe(`${'😀'.repeat(15_999)}…`);
-        expect(answer.summary).toBe(`${'😀'.repeat(399)}…`);
-    });
-
     // The blocked marker counts only as the final message's last line — read before the collapse.
     it.each([
         [
@@ -168,6 +141,62 @@ describe('the claude-code turn count: summary and error paths', () => {
         ]);
 
         expect(fx.run(fx.dir()).answer.blocked).toBe(blocked);
+    });
+
+    it('cuts a long summary after a whole word, trailing punctuation stripped, and keeps the whole message', () => {
+        const text = `${'word '.repeat(100)}end`;
+        writeSessionJsonl(fx.dir(), SESSION_ID, [
+            JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text }] } }),
+        ]);
+        const { answer } = fx.run(fx.dir());
+        expect(answer.summary).toBe(`${'word '.repeat(78)}word…`);
+        expect(answer.finalMessage).toBe(text);
+    });
+
+    it('gives the whole final message, line breaks kept, unless the one-line summary says all of it', () => {
+        const said = (text: string) => {
+            writeSessionJsonl(fx.dir(), SESSION_ID, [
+                JSON.stringify({ type: 'assistant', message: { content: text } }),
+            ]);
+            return fx.run(fx.dir()).answer;
+        };
+        const long = `Findings\n\n- ${'a'.repeat(500)}\n- the last one`;
+        expect(said(long)).toMatchObject({ finalMessage: long });
+        const summary = said(long).summary as string;
+        expect(summary).toMatch(/…$/);
+        expect([...summary].length).toBeLessThanOrEqual(400);
+        expect(said('short answer')).toMatchObject({ summary: 'short answer', finalMessage: null });
+        expect(said('First paragraph.\n\nSecond  line.')).toMatchObject({
+            summary: 'First paragraph. Second line.',
+            finalMessage: 'First paragraph.\n\nSecond  line.',
+        });
+        const cut = said('b'.repeat(9000)).finalMessage as string;
+        expect(cut).toHaveLength(8000);
+        expect(cut).toMatch(/b\n\[cut: the message is longer\]$/);
+        // A cut inside a surrogate pair would leave text that no jsonb column takes.
+        for (const text of [`a${'😀'.repeat(9000)}`, '😀'.repeat(9000)]) {
+            const { summary, finalMessage } = said(text);
+            expect(Buffer.from(`${summary}${finalMessage}`).toString()).toBe(`${summary}${finalMessage}`);
+            expect(finalMessage).toMatch(/😀\n\[cut/);
+        }
+    });
+
+    it('joins the entries of one message: Claude writes each content block as an entry of its own', () => {
+        const entry = (id: string, text: string) =>
+            JSON.stringify({ type: 'assistant', message: { id, content: [{ type: 'text', text }] } });
+        const findings = `Findings: ${'a'.repeat(500)}`;
+        writeSessionJsonl(fx.dir(), SESSION_ID, [
+            entry('msg_1', 'looking'),
+            entry('msg_2', findings),
+            JSON.stringify({
+                type: 'assistant',
+                message: { id: 'msg_2', content: [{ type: 'tool_use', name: 'Bash' }] },
+            }),
+            entry('msg_2', 'Done.'),
+        ]);
+        const { answer } = fx.run(fx.dir());
+        expect(answer.finalMessage).toBe(`${findings}\nDone.`);
+        expect(answer.summary).toBe('Findings…');
     });
 
     it('answers a null summary when no assistant entry carries text', () => {

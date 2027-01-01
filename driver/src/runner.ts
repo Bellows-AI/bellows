@@ -136,8 +136,8 @@ export interface RunOutcome {
      * the recently-completed view shows what a task did without opening its output.
      */
     summary?: string | null;
-    /** The run's full final text behind `summary`, line breaks kept; absent when no read answered one. */
-    answer?: string;
+    /** The whole final message, line breaks kept, unless the one-line `summary` says all of it (short, no line break): what the task that asked reads. */
+    finalMessage?: string;
     /**
      * The agent's blocked report, read with `summary` but BEFORE its collapse: the text after
      * `FACTORY_BLOCKED:` when the final message's last line starts with it. Absent otherwise.

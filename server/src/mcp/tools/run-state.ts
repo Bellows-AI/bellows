@@ -79,6 +79,10 @@ export const cut = (text: string | null | undefined, max: number): { text: strin
     return text.length > max ? { text: text.slice(0, max), cut: true } : { text, cut: false };
 };
 
+/** What a run said last, for the task that asked: its whole final message, which is stored bounded, else its summary. */
+export const lastWordsOf = (run: { summary: string | null; finalMessage?: string | null }): string | null =>
+    run.finalMessage ?? cut(run.summary, MAX_TEXT_CHARS).text;
+
 const text = z
     .string()
     .nullish()
@@ -154,6 +158,7 @@ export const BoardRunSchema = z.object({
     // A subtask's answer to "did the files change" (204); absent for any other run.
     sourceChanged: z.string().optional(),
     summary: text,
+    finalMessage: text,
     output: text,
     providerHold: z
         .object({

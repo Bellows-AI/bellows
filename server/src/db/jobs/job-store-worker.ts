@@ -17,7 +17,7 @@ import { type OutcomeTally, reportCommitted, withTally } from './job-store-outco
 import { ignoresPublication, sourceChangedFragment } from './job-store-read-only.js';
 import { recordReportedSession, recordRunEnvironment, type SessionEvidence } from './job-store-provenance.js';
 import { answeredQuestionsOf } from './job-store-questions.js';
-import { completeKeyOf, missedSettle, recordReceipt, type SettleKey } from './job-store-receipts.js';
+import { fingerprintOf, missedSettle, recordReceipt, type SettleKey } from './job-store-receipts.js';
 import { stagedFingerprint } from './job-store-staged.js';
 import { exists, runtimePatch, stopReviewsOf } from './job-store-rows.js';
 import { liveVerdictReclaim, verdictReclaimOf } from './job-store-reclaim-queue.js';
@@ -163,8 +163,8 @@ export interface JobWorkerStore {
              * agent's final text, already truncated by the driver and re-bounded by the route.
              */
             summary?: string | null;
-            /** The agent's full final answer, line breaks kept; null is unmeasured. */
-            answer?: string | null;
+            /** The whole final message (218), unless the one-line `summary` says all of it (short, no line break). */
+            finalMessage?: string;
             /**
              * The structured terminal reason, validated at the route against the
              * seven known kinds. Null (or absent) is "not a failure" — the column keeps null, so
@@ -396,6 +396,7 @@ async function stagedApart(tx: TransactionSql, key: SettleKey): Promise<boolean>
 /** The verdict's column values, each by the overwrite rule its comment names. */
 function verdictPatchOf(tx: TransactionSql, result: CompleteResult) {
     const { contextTokens, contextCostUsd, modelUsage, agentTurns, setupMs = null, summary } = result;
+    const { failureKind, failureCause } = result;
     // The context stats ride the verdict and merge into the runtime vitals — the row keeps
     // its last CPU sample AND gains the context the run reached. The stats are stored
     // under the keys the task view reads (`contextTokens`, `costUsd`; the wire field is
@@ -421,9 +422,9 @@ function verdictPatchOf(tx: TransactionSql, result: CompleteResult) {
     // The structured terminal reason (044), same overwrite rule: the verdict is
     // the attempt's whole write, so an absent kind overwrites to null — a success and a
     // pre-column row read the same, "not a failure".
-    const failureKindPatch = result.failureKind ?? null;
+    const failureKindPatch = failureKind ?? null;
     // The cause under that kind (065), same overwrite rule.
-    const failureCausePatch = result.failureCause ?? null;
+    const failureCausePatch = failureCause ?? null;
     const evidencePatch = result.evidence ? tx.json(result.evidence as never) : null;
     const runtimeUpdate = context === null ? tx`runtime` : tx`coalesce(runtime, '{}'::jsonb) || ${context}`;
     return {
@@ -467,7 +468,7 @@ export async function completeInTx(
     } = verdictPatchOf(tx, result);
     // The settle receipt's fingerprint: the whole store input, so only the identical
     // verdict replays the answer this attempt's conclusion recorded.
-    const key = completeKeyOf(orgId, id, leaseToken, result);
+    const key: SettleKey = { orgId, jobId: id, leaseToken, operation: 'complete', fingerprint: fingerprintOf(result) };
     // Without a staged policy this is the driver's complete: a conclusion it staged binds it.
     if (!staged && (await stagedApart(tx, key))) return { result: 'conflict' };
     const rows = await tx<
@@ -502,7 +503,7 @@ export async function completeInTx(
             -- Same overwrite rule (069): no setup on this verdict stores null.
             setup_ms = ${setupMs},
             summary = ${summaryPatch},
-            answer = ${typeof result.answer === 'string' ? result.answer : null},
+            final_message = ${result.finalMessage ?? null},
             failure_kind = ${failureKindPatch},
             failure_cause = ${failureCausePatch},
             -- The attempt's evidence record, same overwrite rule: a retry never inherits the

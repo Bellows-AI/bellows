@@ -13,7 +13,6 @@ Values come from the Bellows code. Where a value is set by whoever runs Bellows,
 | Create or follow-up request body | 128 KiB | Refused |
 | Task title (when you set one) | 120 characters | Refused: `title exceeds 120 characters`. A blank title is refused too |
 | Fallback title | 80 characters | When you set no title, the first line of the prompt is shown, cut with `…` |
-| Final answer of a run | 16,000 characters (Unicode code points) | Cut with `…`. Only the reads of one run and of one task carry it; lists carry the short summary |
 | Skills per task | 16 | Refused: `skills holds at most 16 names` |
 | Connections per task | 8 | Refused: `connections takes at most 8 ids` |
 | Attachments per task | 10 | Refused: `attachments takes at most 10 ids` |

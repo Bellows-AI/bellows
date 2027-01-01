@@ -393,16 +393,6 @@ describe.skipIf(!enabled)('a staged conclusion binds the attempt — database', 
         expect(await rowOf(id)).toMatchObject({ status: 'succeeded', output: 'did the work' });
     });
 
-    it('takes the same verdict with a full answer as the staged one, which carried none', async () => {
-        const id = await queue();
-        const c = await claim();
-        await store.stageConclusion(id, c.leaseToken, succeeded, LEASE_SECONDS);
-
-        const answered = { ...succeeded, answer: 'One.\n\nTwo.' };
-        expect(await store.complete(id, c.leaseToken, answered)).toMatchObject({ result: 'ok' });
-        expect(await rowOf(id)).toMatchObject({ status: 'succeeded', interruptions: [] });
-    });
-
     it('takes the identical complete as the ordinary verdict', async () => {
         const id = await queue();
         const c = await claim();
@@ -609,11 +599,15 @@ describe.skipIf(!enabled)('a slow stage against the claim sweeps — database', 
             callerClaim: { jobId: caller.id, claimSeq: caller.claimSeq },
         });
         const run = await store.claim(WORKER, LEASE_SECONDS, { readOnlyRuns: true, subtasks: true });
-        await store.stageConclusion(sub.id, run!.leaseToken, { ...succeeded, sourceChanged: 'yes' }, LEASE_SECONDS);
+        const words = { summary: 'cut', finalMessage: 'the\nwhole' };
+        const verdict = { ...succeeded, ...words, sourceChanged: 'yes' as const };
+        await store.stageConclusion(sub.id, run!.leaseToken, verdict, LEASE_SECONDS);
         await expireLease(sql, sub.id);
         await store.claim(WORKER, LEASE_SECONDS, { readOnlyRuns: true, subtasks: true });
 
-        const [row] = await sql`select status, source_changed from job where org_id = ${ORG} and id = ${sub.id}`;
-        expect(row).toEqual({ status: 'succeeded', source_changed: 'yes' });
+        const [row] = await sql`
+            select status, source_changed, summary, final_message as "finalMessage" from job
+            where org_id = ${ORG} and id = ${sub.id}`;
+        expect(row).toEqual({ status: 'succeeded', source_changed: 'yes', ...words });
     });
 });

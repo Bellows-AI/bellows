@@ -267,6 +267,30 @@ describe.skipIf(!hasNodeSqlite())('the opencode session readout: run summary', (
 
         const { answer } = fx.run(fx.dbPath(), MINE);
         expect(answer.summary).toBe('done — tests pass.');
+        expect(answer.finalMessage).toBe('done —  tests\npass.');
+    });
+
+    it('gives the whole final message, line breaks kept, when the summary had to cut it', () => {
+        // The emoji straddle the summary's cut: half of one would be text that no jsonb column takes.
+        const long = `Findings\n\n- ${'😀'.repeat(500)}\n- the last one`;
+        const db = new DatabaseSync(fx.dbPath());
+        db.exec('create table part (id integer primary key, message_id text, session_id text, data text)');
+        const said = db
+            .prepare('insert into message (session_id, data) values (?, ?)')
+            .run('ses_mine', JSON.stringify({ role: 'assistant', finish: 'stop' }));
+        db.prepare('insert into part (message_id, session_id, data) values (?, ?, ?)').run(
+            String(said.lastInsertRowid),
+            'ses_mine',
+            JSON.stringify({ type: 'text', text: long })
+        );
+        db.close();
+
+        const { answer } = fx.run(fx.dbPath(), MINE);
+        expect(answer.finalMessage).toBe(long);
+        const summary = answer.summary as string;
+        expect(summary).toMatch(/…$/);
+        expect([...summary].length).toBeLessThanOrEqual(400);
+        expect(Buffer.from(summary).toString()).toBe(summary);
     });
 
     const lastAssistantText = (text: string) => {
@@ -283,19 +307,39 @@ describe.skipIf(!hasNodeSqlite())('the opencode session readout: run summary', (
         db.close();
     };
 
-    it('cuts a long summary after a whole word and keeps the whole answer', () => {
+    const lastAssistantText = (text: string) => {
+        const db = new DatabaseSync(fx.dbPath());
+        db.exec('create table part (id integer primary key, message_id text, session_id text, data text)');
+        const m = db
+            .prepare('insert into message (session_id, data) values (?, ?)')
+            .run('ses_mine', JSON.stringify({ role: 'assistant', finish: 'stop' }));
+        db.prepare('insert into part (message_id, session_id, data) values (?, ?, ?)').run(
+            String(m.lastInsertRowid),
+            'ses_mine',
+            JSON.stringify({ type: 'text', text })
+        );
+        db.close();
+    };
+
+    it('cuts a long summary after a whole word and keeps the whole message', () => {
         const text = `${'word '.repeat(100)}end`;
         lastAssistantText(text);
         const { answer } = fx.run(fx.dbPath(), MINE);
         expect(answer.summary).toBe(`${'word '.repeat(78)}word…`);
-        expect(answer.answer).toBe(text);
+        expect(answer.finalMessage).toBe(text);
     });
 
-    it('keeps the answer with its line breaks beside the one-line summary', () => {
+    it('answers no final message for a short one-line text', () => {
+        lastAssistantText('all done');
+        expect(fx.run(fx.dbPath(), MINE).answer).toMatchObject({ summary: 'all done', finalMessage: null });
+    });
+
+    it('keeps a short message with two paragraphs whole, line breaks included', () => {
         lastAssistantText('First paragraph.\n\nSecond  line.');
-        const { answer } = fx.run(fx.dbPath(), MINE);
-        expect(answer.answer).toBe('First paragraph.\n\nSecond  line.');
-        expect(answer.summary).toBe('First paragraph. Second line.');
+        expect(fx.run(fx.dbPath(), MINE).answer).toMatchObject({
+            summary: 'First paragraph. Second line.',
+            finalMessage: 'First paragraph.\n\nSecond  line.',
+        });
     });
 
     // The blocked marker counts only as the final message's last line — read before the collapse.

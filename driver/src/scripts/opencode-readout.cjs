@@ -39,9 +39,16 @@ const { DatabaseSync } = require('node:sqlite');
 
 const RUN_STARTED_MS = Number(process.env.RUN_STARTED_MS);
 const SUMMARY_MAX_CHARS = 400;
-const ANSWER_MAX_CHARS = 16_000;
+// The bound of a submitted answer's summary (core/src/task-results.ts), which this text stands in for.
+const FINAL_MESSAGE_MAX_CHARS = 8000;
+const CUT_NOTE = '\n[cut: the message is longer]';
 
-// Cut by code point after a whole word, ending in an ellipsis: never mid-word, never half a surrogate pair.
+// The first `max` characters, by code point: half a surrogate pair is text the board's jsonb columns refuse.
+/** @param {string} text @param {number} max */
+const cutTo = (text, max) => [...text].slice(0, max).join('');
+
+// The summary's cut: by code point after a whole word, trailing punctuation stripped, ending in an ellipsis,
+// within `max` code points in total. Never mid-word, never half a surrogate pair.
 /** @param {string} text @param {number} max */
 const clip = (text, max) => {
     const points = [...text];
@@ -49,6 +56,18 @@ const clip = (text, max) => {
     const head = points.slice(0, max - 1).join('');
     const space = head.search(/\s\S*$/);
     return `${(space > 0 ? head.slice(0, space) : head).replace(/[\s,;:.!?]+$/, '')}…`;
+};
+
+// The whole final message, line breaks kept, for the task that asked; null when the one-line summary already says
+// all of it: the text fits the summary untrimmed and holds no line break to lose.
+/** @param {string} text */
+const finalMessageOf = (text) => {
+    const whole = text.trim();
+    const line = whole.replace(/\s+/g, ' ');
+    if ([...line].length <= SUMMARY_MAX_CHARS && !/[\r\n]/.test(whole)) return null;
+    return cutTo(whole, FINAL_MESSAGE_MAX_CHARS) === whole
+        ? whole
+        : cutTo(whole, FINAL_MESSAGE_MAX_CHARS - CUT_NOTE.length) + CUT_NOTE;
 };
 const BLOCKED_MARKER = 'FACTORY_BLOCKED:';
 
@@ -62,9 +81,7 @@ const blockedOf = (text) => {
             .map((line) => line.trim())
             .filter(Boolean)
             .pop() ?? '';
-    return last.startsWith(BLOCKED_MARKER)
-        ? last.slice(BLOCKED_MARKER.length).trim().slice(0, SUMMARY_MAX_CHARS)
-        : null;
+    return last.startsWith(BLOCKED_MARKER) ? cutTo(last.slice(BLOCKED_MARKER.length).trim(), SUMMARY_MAX_CHARS) : null;
 };
 
 const EXPORT_LIMIT_BYTES = Number(process.env.EXPORT_LIMIT_BYTES);
@@ -99,7 +116,7 @@ const authRefusalOf = (error, message) => {
     if (!explicit && !INVALID_KEY.test(text)) return null;
     return {
         status: explicit ? status : HTTP_UNAUTHORIZED,
-        message: text.slice(0, SUMMARY_MAX_CHARS),
+        message: cutTo(text, SUMMARY_MAX_CHARS),
     };
 };
 
@@ -334,7 +351,7 @@ try {
             authRefusal = authRefusalOf(d.error, message);
         }
         let summary = null;
-        let answer = null;
+        let finalMessage = null;
         let blocked = null;
         try {
             const texts = new Map();
@@ -348,13 +365,13 @@ try {
                 const text = texts.get(assistantIds[i]);
                 if (!text) continue;
                 summary = clip(text.replace(/\s+/g, ' ').trim(), SUMMARY_MAX_CHARS);
-                answer = clip(text.trim(), ANSWER_MAX_CHARS);
+                finalMessage = finalMessageOf(text);
                 blocked = blockedOf(text);
                 break;
             }
         } catch {
             summary = null;
-            answer = null;
+            finalMessage = null;
             blocked = null;
         }
         if (Number.isFinite(EXPORT_LIMIT_BYTES) && EXPORT_LIMIT_BYTES > 0) printExport(db);
@@ -367,7 +384,7 @@ try {
                 cost,
                 turns,
                 summary,
-                answer,
+                finalMessage,
                 blocked,
                 error,
                 authRefusal,

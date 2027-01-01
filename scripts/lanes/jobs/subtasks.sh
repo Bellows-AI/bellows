@@ -190,9 +190,10 @@ st_subtasks_of() { # st_subtasks_of <root job id> -> the roots of its subtasks, 
 }
 st_await_subtasks() { # st_await_subtasks <root job id> <count> <seconds> -> its subtasks' ids once there are that many; what there is at the end
     local until=$(($(date +%s) + $3)) ids=""
-    while [ "$(date +%s)" -lt "$until" ]; do
+    while :; do # reads at least once: the limit is checked after the look
         ids="$(st_subtasks_of "$1")"
         [ "$(printf '%s\n' "$ids" | grep -c .)" -ge "$2" ] && break
+        [ "$(date +%s)" -lt "$until" ] || break
         sleep 1
     done
     printf '%s' "$ids"
@@ -236,8 +237,9 @@ st_step_uuid() { st_step_result "$1" "$2" uuid; }
 st_step_field() { st_step_result "$1" "$2" "field:$3"; }
 st_await_step() { # st_await_step <port> <n> <seconds> -> success once the result of step n came back
     local until=$(($(date +%s) + $3))
-    while [ "$(date +%s)" -lt "$until" ]; do
+    while :; do # reads at least once: the limit is checked after the look
         [ "$(st_step_error "$1" "$2")" != unread ] && return 0
+        [ "$(date +%s)" -lt "$until" ] || break
         sleep 1
     done
     return 1
@@ -259,18 +261,20 @@ st_psql() { # st_psql <sql> -> one value from the board's database; "unread" whe
 }
 st_await_extra_runs() { # st_await_extra_runs <root job id> <count> <seconds> -> the number of runs besides the root once it is at least count; what there is at the end
     local until=$(($(date +%s) + $3)) n=unread
-    while [ "$(date +%s)" -lt "$until" ]; do
+    while :; do # reads at least once: the limit is checked after the look
         n="$(st_extra_runs "$1")"
         case "$n" in unread) ;; *) [ "$n" -ge "$2" ] && break ;; esac
+        [ "$(date +%s)" -lt "$until" ] || break
         sleep 1
     done
     printf '%s' "$n"
 }
 st_await_idle() { # st_await_idle <root job id> <seconds> -> success once no run of the thread is queued or running; an unread count never counts as idle
     local until=$(($(date +%s) + $2)) n
-    while [ "$(date +%s)" -lt "$until" ]; do
+    while :; do # reads at least once: the limit is checked after the look
         n="$(st_psql "select count(*) from job where root_job_id = '$1' and status in ('queued','running')")"
         [ "$n" = 0 ] && return 0
+        [ "$(date +%s)" -lt "$until" ] || break
         sleep 1
     done
     return 1
@@ -278,19 +282,21 @@ st_await_idle() { # st_await_idle <root job id> <seconds> -> success once no run
 st_await_question() { # st_await_question <job id> <seconds> -> `true` once the task's question is on the board and no person answered it; the last value read otherwise
     # The board may have started the coordinator, which answers, before this reads the row: only who answered is judged, never `pending`.
     local until=$(($(date +%s) + $2)) value=unread
-    while [ "$(date +%s)" -lt "$until" ]; do
+    while :; do # reads at least once: the limit is checked after the look
         value="$(st_psql "select (answered_by is null)::text from job_question where job_id = '$1' order by asked_at limit 1")"
         case "$value" in true | false) break ;; esac
+        [ "$(date +%s)" -lt "$until" ] || break
         sleep 1
     done
     printf '%s' "$value"
 }
 st_revision() { # st_revision <job id> <seconds> -> the start revision the board recorded for it, once it is a commit; "unread" at the end
     local until=$(($(date +%s) + $2)) value=unread
-    while [ "$(date +%s)" -lt "$until" ]; do
+    while :; do # reads at least once: the limit is checked after the look
         value="$(st_psql "select start_revision from job where id = '$1'")"
         st_is_sha "$value" && break
         value=unread
+        [ "$(date +%s)" -lt "$until" ] || break
         sleep 1
     done
     printf '%s' "$value"
