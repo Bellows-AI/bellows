@@ -41,6 +41,8 @@ What each status means, and what to do when a run fails: [Task lifecycle](/guide
 
 ## Tasks below a task
 
+Example prompts for a task that starts others: [Split a goal across tasks](/use-cases/split-a-goal).
+
 A task that started others shows them on its page, in the **Tasks below** tile of the right column, directly under its controls. Every task page has the tile: on the top task it is the whole tree, on a nested task its own part. The tile has nothing to show, and is not drawn, for a task with nothing below it.
 
 - **Tabs.** **Open** is the default: the tasks that are queued, running, waiting, asking, or failed and not yet closed, nested under the task that started them. A task that has ended stays in that list while something below it is open, so no task hangs without its parent. **Questions** lists the tasks that ask, **Failed** the failed ones, **Finished** the rest (succeeded, stopped, done and archived). A tab with no tasks is not shown, except **Open**. The branch with a question comes first among its siblings.

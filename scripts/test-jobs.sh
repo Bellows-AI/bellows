@@ -767,6 +767,16 @@ LANE_GH_DIR='/task/.lane-gh'
 LANE_VOL=''
 LANE_MNT='/task'
 
+lane_gh_image() { # lane_gh_image <base image> <tag> -> builds <tag> from the executor image, its `gh` the lane's stand-in
+    # The agent's change is published, and the publish runs `gh pr create` in the executor image; the lane has no
+    # GitHub, so the stand-in the stub runners carry (scripts/lane-gh.sh) answers it. Nothing else differs.
+    local dir="$work/gh-image-$(printf '%s' "$2" | tr -c 'A-Za-z0-9.-' _)"
+    mkdir -p "$dir" && cp "$work/lane-gh.sh" "$dir/" &&
+        printf 'FROM %s\nUSER root\nCOPY lane-gh.sh /usr/local/bin/gh\nRUN chmod 0755 /usr/local/bin/gh\nUSER %s\n' \
+            "$1" "$(docker image inspect -f '{{.Config.User}}' "$1")" >"$dir/Dockerfile" &&
+        docker build -q -t "$2" "$dir" >/dev/null
+}
+
 lane_use() { # lane_use <job id> -> later lane_* calls read that job's task volume (a first job: its id is its thread's root)
     LANE_VOL="factory-task-$1-1"
     LANE_MNT=/task

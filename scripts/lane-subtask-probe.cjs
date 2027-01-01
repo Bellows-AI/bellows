@@ -12,6 +12,14 @@
 //                                                 after a timeout) and reads its result into /task/.lane-st-result;
 //                                                 `create` also asks for create_task and records the answer in
 //                                                 /task/.lane-st-create
+//                                                 `gated` writes {} to /task/.lane-st-parent and `up` to /task/.lane-st-up first and starts
+//                                                 the subtask only once /task/.lane-st-go-start exists; `refusals=<task id>,<repo>` then
+//                                                 calls get_task on that id and create_task in that repository and writes both answers,
+//                                                 { sibling, create }, each { error, text }, to /task/.lane-st-refused
+//   goal <lead repo> [<other repo>]               a coordinator with a goal, by what it finds in /task/.lane-goal: no file starts a task in
+//                                                 each repository (one repository: one task) and one wait for all of them; a pending
+//                                                 question of one of them is answered `Blue`; else every result is read. Prints
+//                                                 `goal probe: {"act":"start|answer|read|error",…}`
 //   coordinator-two <executor|-> <executor|-> <command>
 //                                                 the same with two subtasks, for a driver with one slot: writes
 //                                                 /task/.lane-st-up, waits for /task/.lane-st-go-start, starts both and
@@ -55,6 +63,8 @@ const RELAY_PORT = Number(process.env.LANE_ST_RELAY_PORT) || 18788;
 const CONTROL_PORT = 18799;
 const UP = `${SCRATCH}/.lane-st-up`;
 const GO_START = `${SCRATCH}/.lane-st-go-start`;
+const REFUSED = `${SCRATCH}/.lane-st-refused`;
+const GOAL = `${SCRATCH}/.lane-goal`;
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/;
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -91,13 +101,23 @@ async function callOnce(url, body, { key = true } = {}) {
         if (response.status === 0 || response.status === 502 || response.status === 503) return { retry: true, status: response.status };
         const lines = text.split('\n').filter((l) => l.startsWith('data:'));
         const data = lines.length > 0 ? lines[lines.length - 1].slice(5) : text;
-        const result = JSON.parse(data).result ?? {};
+        const parsed = JSON.parse(data);
+        const result = parsed.result ?? {};
+        // What the board said, whichever way: the message of a JSON-RPC error, else the text parts of the result.
+        const said =
+            typeof parsed.error?.message === 'string'
+                ? parsed.error.message
+                : (Array.isArray(result.content) ? result.content : [])
+                      .map((part) => (part && typeof part.text === 'string' ? part.text : ''))
+                      .join(' ');
         const id = result.structuredContent?.id ?? UUID.exec(JSON.stringify(result))?.[0] ?? '';
         return {
             status: response.status,
             id,
             structured: result.structuredContent ?? {},
             error: result.isError === true ? JSON.stringify(result).slice(0, 200) : '',
+            text: said,
+            failed: result.isError === true || parsed.error !== undefined,
         };
     } catch (e) {
         return { retry: true, status: 0, error: `unreachable: ${String(e && e.message).slice(0, 160)}` };
@@ -275,6 +295,75 @@ async function waitForResult(id) {
     return { waited: waited.result ?? 'unread', status: result.structured?.status ?? 'unread', sourceChanged: result.structured?.sourceChanged ?? 'unread' };
 }
 
+/** One refused call, as the lane judges it: whether it failed, and the board's own words. A call that did not answer has no text. */
+const refusal = (answer) => ({ error: answer.failed === true || answer.status === 0, text: typeof answer.text === 'string' ? answer.text : '' });
+
+/** The tasks of a goal, started once each (one idempotency key per call, kept across repeats), and one wait for all of them. */
+async function startGoal(leadRepo, otherRepo) {
+    const ids = [];
+    // The words after the sentence are the markers the kind stub (scripts/k8s-stub.sh) acts on.
+    const create = async (command, repo) => {
+        const answer = await callTool('create_task', {
+            command,
+            repo,
+            executor: 'claude',
+            idempotencyKey: `lane-goal-${crypto.randomUUID()}`,
+        });
+        if (!UUID.test(answer.id ?? '')) throw new Error(`create_task: ${answer.text || answer.error || 'no id'}`.slice(0, 160));
+        ids.push(answer.id);
+    };
+    if (otherRepo) {
+        await create('lane goal: the other repository factory-stub-pinned-head factory-stub-ask-0', otherRepo);
+        const name = leadRepo.split('/').pop();
+        await create(
+            `lane goal: the lead repository factory-stub-subtask-coordinator factory-stub-subtask-gated factory-stub-subtask-sibling=${ids[0]},${otherRepo} factory-stub-subtask-wait factory-stub-subtask-reponame=${name}`,
+            leadRepo
+        );
+    } else {
+        await create('lane goal: the change factory-stub-pinned-head', leadRepo);
+    }
+    const waited = await callTool('await_children', { requestIds: ids, timeoutSeconds: 1800 });
+    if (waited.failed || waited.structured?.result !== 'waiting') {
+        throw new Error(`await_children: ${waited.text || waited.error || JSON.stringify(waited.structured)}`.slice(0, 160));
+    }
+    fs.writeFileSync(GOAL, `${JSON.stringify({ ids })}\n`);
+    return { act: 'start', ids };
+}
+
+/** What a coordinator does on a run, by the state it finds: nothing known is an error, never "no question". */
+async function goal(leadRepo, otherRepo) {
+    let state = null;
+    try {
+        state = JSON.parse(fs.readFileSync(GOAL, 'utf8'));
+    } catch (e) {
+        if (!(e && e.code === 'ENOENT')) return { act: 'error', text: `goal file: ${String(e && (e.code || e.message)).slice(0, 120)}` };
+    }
+    if (state === null) return startGoal(leadRepo, otherRepo);
+    const ids = state.ids;
+    if (!Array.isArray(ids) || ids.length === 0 || !ids.every((id) => UUID.test(id))) return { act: 'error', text: 'goal file: no ids' };
+    const pending = [];
+    for (const jobId of ids) {
+        const listed = await callTool('list_questions', { jobId });
+        const questions = listed.structured?.questions;
+        if (listed.failed || !Array.isArray(questions)) return { act: 'error', text: `list_questions: ${listed.text || listed.error || 'no list'}`.slice(0, 160) };
+        for (const q of questions) if (q && q.status === 'pending') pending.push({ jobId, questionId: q.id });
+    }
+    if (pending.length > 0) {
+        const answers = [];
+        for (const { jobId, questionId } of pending) {
+            const answered = await callTool('answer_question', { jobId, questionId, answers: ['Blue'] });
+            answers.push(answered.failed ? `error: ${answered.text}`.slice(0, 120) : (answered.structured?.status ?? 'unread'));
+        }
+        return { act: 'answer', questions: pending.map((q) => q.questionId), answers };
+    }
+    const results = [];
+    for (const requestId of ids) {
+        const read = await callTool('read_result', { requestId });
+        results.push(read.failed ? `error: ${read.text}`.slice(0, 120) : (read.structured?.status ?? 'unread'));
+    }
+    return { act: 'read', results };
+}
+
 module.exports = { startSubtask };
 
 if (require.main === module) {
@@ -286,6 +375,18 @@ if (require.main === module) {
             const control = net.createServer((socket) => socket.destroy());
             control.on('error', () => {});
             control.listen(CONTROL_PORT, '0.0.0.0');
+            if (flags.includes('gated')) {
+                // Up, with no address yet: nothing is started until the lane releases it.
+                fs.writeFileSync(PARENT, '{}\n');
+                fs.writeFileSync(UP, 'up\n');
+                await holdUntil(GO_START);
+                // Never released: nothing is started, and the lane sees the missing subtask.
+                if (!fs.existsSync(GO_START)) {
+                    console.log(`subtask probe: ${JSON.stringify({ error: 'not released' })}`);
+                    control.close();
+                    return;
+                }
+            }
             // The address first: the subtask's reader looks for it as soon as it starts, before this call has returned.
             fs.writeFileSync(PARENT, `${JSON.stringify({ addr: ownAddress() })}\n`);
             const started = await startSubtask(executor, repo, command);
@@ -295,6 +396,13 @@ if (require.main === module) {
             if (flags.includes('create')) {
                 const created = await callTool('create_task', { command: 'lane: a task a coordinator asks for' }, { deadlineMs: 10_000 });
                 fs.writeFileSync(CREATED, `${JSON.stringify({ outcome: created.structured?.outcome ?? 'unread', code: created.structured?.code ?? 'unread' })}\n`);
+            }
+            const refusals = flags.find((flag) => flag.startsWith('refusals='));
+            if (refusals !== undefined) {
+                const [taskId, repo] = refusals.slice('refusals='.length).split(',');
+                const sibling = await callTool('get_task', { taskId }, { deadlineMs: 10_000 });
+                const create = await callTool('create_task', { command: 'lane: a task in another repository', repo }, { deadlineMs: 10_000 });
+                fs.writeFileSync(REFUSED, `${JSON.stringify({ sibling: refusal(sibling), create: refusal(create) })}\n`);
             }
             if (flags.includes('wait') && UUID.test(started.id)) {
                 fs.writeFileSync(RESULT, `${JSON.stringify(await waitForResult(started.id))}\n`);
@@ -323,13 +431,16 @@ if (require.main === module) {
             fs.writeFileSync(SUBTASK_ID, `${one.id}\n${two.id}\n`);
             console.log(`subtask probe: ${JSON.stringify([one, two])}`);
             await holdUntil(GO_COORDINATOR);
+        } else if (role === 'goal') {
+            console.log(`goal probe: ${JSON.stringify(await goal(rest[0], rest[1]))}`);
         } else if (role === 'reader') {
             console.log(`subtask probe: ${JSON.stringify(await reader(rest[0]))}`);
         } else {
             console.log(`subtask probe: ${JSON.stringify({ error: 'unknown role' })}`);
         }
     })().catch((e) => {
-        console.log(`subtask probe: ${JSON.stringify({ error: String(e && e.message).slice(0, 160) })}`);
+        const message = String(e && e.message).slice(0, 160);
+        console.log(process.argv[2] === 'goal' ? `goal probe: ${JSON.stringify({ act: 'error', text: message })}` : `subtask probe: ${JSON.stringify({ error: message })}`);
         // A listener left open would keep a failed probe alive, which looks like one that holds.
         process.exit(0);
     });

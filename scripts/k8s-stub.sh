@@ -47,6 +47,12 @@ case "$*" in
     # `factory-stub-subtask-wait`: the caller waits for the subtask within its run and reads its result.
     subtask_flags=''
     if printf '%s' "$*" | grep -q factory-stub-subtask-wait; then subtask_flags=wait; fi
+    # `factory-stub-subtask-gated`: up, but nothing is started until /task/.lane-st-go-start exists.
+    # `factory-stub-subtask-sibling=<task id>,<repo>`: after the start, one read of that task and one create in that repository,
+    # and what the board answered, in /task/.lane-st-refused.
+    if printf '%s' "$*" | grep -q factory-stub-subtask-gated; then subtask_flags="$subtask_flags gated"; fi
+    subtask_sibling="$(stub_word factory-stub-subtask-sibling "$*")"
+    if [ -n "$subtask_sibling" ]; then subtask_flags="$subtask_flags refusals=$subtask_sibling"; fi
     # The relay refuses a call without its key (the image entrypoint makes a random one); the probes read it from the environment.
     BELLOWS_RELAY_KEY=lane-relay-key
     export BELLOWS_RELAY_KEY
@@ -134,9 +140,37 @@ esac
 # skips its close-time gates, so a lane that counts gate runs needs an agent that leaves a change.
 case "$*" in
 *factory-stub-change*)
-    echo change >"$WORKDIR/lane-change"
+    # Once: a run that goes on in the same tree (a follow-up) finds the file as it was left and writes nothing.
+    [ -e "$WORKDIR/lane-change" ] || echo change >"$WORKDIR/lane-change"
     ;;
 esac
+# `factory-stub-goal-run` (or any run once /task/.lane-goal exists: the board's own follow-up carries no marker of ours):
+# a coordinator with a goal (scripts/lane-subtask-probe.cjs goal), on the run's own token. The repositories ride the first
+# prompt as `factory-stub-goal-repos=<lead repo>[,<other repo>]`. In a checkout it first prints where the tree stands:
+# `goal tree branch=<branch> head=<sha> change=<text of lane-change or absent> prs=<pull requests the gh stand-in holds>`.
+goal_dir="${LANE_ST_SCRATCH:-/task}"
+if printf '%s' "$*" | grep -q factory-stub-goal-run || [ -e "$goal_dir/.lane-goal" ]; then
+    stub_bin="${LANE_STUB_BIN:-/usr/local/bin}"
+    if git -c safe.directory='*' -C "$WORKDIR" rev-parse --git-dir >/dev/null 2>&1; then
+        goal_branch="$(git -c safe.directory='*' -C "$WORKDIR" symbolic-ref --short HEAD 2>/dev/null || echo detached)"
+        goal_head="$(git -c safe.directory='*' -C "$WORKDIR" rev-parse HEAD 2>/dev/null || echo unread)"
+        goal_change=absent
+        if [ -e "$WORKDIR/lane-change" ]; then goal_change="$(cat "$WORKDIR/lane-change")"; fi
+        goal_prs="$(grep -c . "${LANE_GH_STATE:-/task/.lane-gh}/lane-gh-prs" 2>/dev/null || true)"
+        echo "goal tree branch=$goal_branch head=$goal_head change=$goal_change prs=${goal_prs:-0}"
+    fi
+    goal_repos="$(stub_word factory-stub-goal-repos "$*")"
+    goal_lead="${goal_repos%%,*}"
+    goal_other=''
+    case "$goal_repos" in *,*) goal_other="${goal_repos#*,}" ;; esac
+    BELLOWS_RELAY_KEY=lane-relay-key
+    export BELLOWS_RELAY_KEY
+    FACTORY_CONTROL_SOCKET="$FACTORY_CTL_OUT/control.sock" node "$stub_bin/model-relay.cjs" &
+    goal_relay=$!
+    LANE_ST_HOLD_S=900 node "$stub_bin/lane-subtask-probe.cjs" goal "$goal_lead" $goal_other
+    kill "$goal_relay" 2>/dev/null
+    wait "$goal_relay" 2>/dev/null || true
+fi
 # `factory-stub-transcript-<n>`: the session file the
 # real CLI writes under the runner's transcript store (projects/<working dir with every non-alphanumeric
 # as '-'>/<session>.jsonl) topped up to <n> claude JSONL records, so a replacement run on the same volume
@@ -214,6 +248,29 @@ once();' "$1" "$2"
 # CLI's stop hook does.
 stoppable=''
 case "$*" in *factory-stub-stop*) stoppable=1 ;; esac
+# `factory-stub-pinned-head`: holds until /task/.lane-st-go-start exists (900 s at most, by the clock: a run that is never
+# released fails), then prints `pinned head <sha> change=<present|absent>` of the checkout, which no push to the origin
+# meanwhile can have moved. A checkout that cannot be read says `unread`, never `absent`.
+case "$*" in
+*factory-stub-pinned-head*)
+    pin_deadline=$(($(date +%s) + ${FACTORY_STUB_TIMEOUT_SECONDS:-900}))
+    while [ ! -e "${LANE_ST_SCRATCH:-/task}/.lane-st-go-start" ]; do
+        if [ "$(date +%s)" -ge "$pin_deadline" ]; then
+            echo 'stub pinned head was never released' >&2
+            exit 1
+        fi
+        sleep 0.2
+    done
+    if pin_head="$(git -c safe.directory='*' -C "$WORKDIR" rev-parse HEAD 2>/dev/null)"; then
+        pin_change=absent
+        if [ -e "$WORKDIR/lane-change" ]; then pin_change=present; fi
+    else
+        pin_head=unread
+        pin_change=unread
+    fi
+    echo "pinned head $pin_head change=$pin_change"
+    ;;
+esac
 # `factory-stub-ask-<seconds>`: after <seconds> of run budget, one question to the
 # supervisor through the agent's mailbox, as claude-bridge.cjs asks it, then the answer polled until
 # settled; the run goes on to any wait.

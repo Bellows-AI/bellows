@@ -640,6 +640,156 @@ describe('scripts/k8s-stub.sh factory-stub-change', () => {
     });
 });
 
+// The goal markers of the stub: a coordinator with a goal, the task that holds its start, a changed tree.
+describe('scripts/k8s-stub.sh goal markers', () => {
+    const stub = join(ROOT, 'scripts/k8s-stub.sh');
+    const fixture = () => {
+        const root = mkdtempSync(join(tmpdir(), 'lane-goal-'));
+        dirs.push(root);
+        const work = join(root, 'work');
+        const scratch = join(root, 'scratch');
+        const bin = join(root, 'bin');
+        const control = join(root, 'ctl');
+        for (const dir of [work, scratch, bin, join(control, 'in'), join(control, 'out')])
+            mkdirSync(dir, { recursive: true });
+        const git = (...args: string[]) =>
+            execFileSync('git', ['-C', work, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args], {
+                encoding: 'utf8',
+            });
+        git('init', '-q', '-b', 'main');
+        writeFileSync(join(work, 'note.txt'), 'x');
+        git('add', '.');
+        git('commit', '-q', '-m', 'base');
+        // Stand-ins for the two modules of the image: the probe records what it saw, the relay only waits to be stopped.
+        writeFileSync(join(bin, 'model-relay.cjs'), 'setTimeout(() => {}, 60000);\n');
+        writeFileSync(
+            join(bin, 'lane-subtask-probe.cjs'),
+            `const fs = require('fs');
+const change = fs.existsSync('${work}/lane-change') ? fs.readFileSync('${work}/lane-change', 'utf8').trim() : 'absent';
+fs.appendFileSync('${scratch}/saw', process.argv.slice(2).join(' ') + '|' + change + '\\n');
+fs.writeFileSync('${scratch}/.lane-goal', '{}');
+console.log('goal probe: {"act":"start"}');
+`
+        );
+        const env = {
+            PATH: process.env.PATH ?? '',
+            HOSTNAME: 'pod',
+            WORKDIR: work,
+            LANE_ST_SCRATCH: scratch,
+            LANE_STUB_BIN: bin,
+            LANE_GH_STATE: join(scratch, 'gh'),
+            FACTORY_CTL_IN: join(control, 'in'),
+            FACTORY_CTL_OUT: join(control, 'out'),
+        };
+        return { work, scratch, env, git };
+    };
+    const stubRun = (prompt: string, env: Record<string, string>) => {
+        const child = spawn('sh', [stub, prompt], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+        spawned.push(child);
+        let out = '';
+        child.stdout.on('data', (d: Buffer) => {
+            out += d.toString();
+        });
+        const exited = new Promise<number | null>((resolve, reject) => {
+            const timer = setTimeout(() => reject(new Error('stub did not exit')), EXIT_TIMEOUT_MS);
+            child.once('exit', (code) => {
+                clearTimeout(timer);
+                resolve(code);
+            });
+        });
+        return { exited, stdout: () => out };
+    };
+    const until = async (condition: () => boolean) => {
+        const deadline = Date.now() + EXIT_TIMEOUT_MS;
+        while (!condition()) {
+            if (Date.now() > deadline) throw new Error('the condition never held');
+            await new Promise((resolve) => setTimeout(resolve, POLL_MS));
+        }
+    };
+
+    it('prints the pinned head only after its release, then asks', async () => {
+        const { work, scratch, env, git } = fixture();
+        const head = git('rev-parse', 'HEAD').trim();
+        const child = stubRun('factory-stub-pinned-head factory-stub-ask-0', env);
+        await new Promise((resolve) => setTimeout(resolve, 600));
+        expect(child.stdout()).not.toContain('pinned head');
+        expect(existsSync(join(env.FACTORY_CTL_OUT, 'questions'))).toBe(false);
+        // A change the checkout does not have yet: the pin says so; nothing pushed meanwhile moves the head.
+        writeFileSync(join(scratch, '.lane-st-go-start'), '');
+        await until(() => child.stdout().includes('pinned head'));
+        expect(child.stdout()).toContain(`pinned head ${head} change=absent\n`);
+        await whenFileExists(join(env.FACTORY_CTL_OUT, 'questions', 'stub-pod.json'));
+        mkdirSync(join(env.FACTORY_CTL_IN, 'answers'));
+        writeFileSync(join(env.FACTORY_CTL_IN, 'answers', 'stub-pod.json'), '{"state":"answered"}');
+        expect(await child.exited).toBe(0);
+        expect(child.stdout()).toContain('ANSWER: ');
+        writeFileSync(join(work, 'lane-change'), 'x');
+        const again = stubRun('factory-stub-pinned-head', env);
+        expect(await again.exited).toBe(0);
+        expect(again.stdout()).toContain(`pinned head ${head} change=present\n`);
+    });
+
+    it('says unread, not absent, for a checkout it could not read', async () => {
+        const { scratch, env } = fixture();
+        writeFileSync(join(scratch, '.lane-st-go-start'), '');
+        const child = stubRun('factory-stub-pinned-head', { ...env, WORKDIR: join(scratch, 'nowhere') });
+        expect(await child.exited).toBe(0);
+        expect(child.stdout()).toContain('pinned head unread change=unread\n');
+    });
+
+    it('ends non-zero when it is never released', async () => {
+        const { env } = fixture();
+        const child = stubRun('factory-stub-pinned-head', { ...env, FACTORY_STUB_TIMEOUT_SECONDS: '1' });
+        expect(await child.exited).toBe(1);
+        expect(child.stdout()).not.toContain('pinned head');
+    });
+
+    it('a changed tree is there before the goal role runs, and is not written again in the next run', async () => {
+        const { work, scratch, env } = fixture();
+        const first = stubRun(
+            'factory-stub-change factory-stub-goal-run factory-stub-goal-repos=acme/web,acme/api',
+            env
+        );
+        expect(await first.exited).toBe(0);
+        expect(first.stdout()).toContain('goal tree branch=main head=');
+        expect(first.stdout()).toContain('change=change prs=0\n');
+        expect(readFileSync(join(scratch, 'saw'), 'utf8')).toBe('goal acme/web acme/api|change\n');
+        // The board's own follow-up: no marker of ours, only the goal file the first run left.
+        writeFileSync(join(work, 'lane-change'), 'edited\n');
+        mkdirSync(env.LANE_GH_STATE);
+        writeFileSync(join(env.LANE_GH_STATE, 'lane-gh-prs'), 'factory/x https://example.test/pull/1\n');
+        const second = stubRun('Factory: your wait is over factory-stub-change', env);
+        expect(await second.exited).toBe(0);
+        expect(second.stdout()).toContain('change=edited prs=1\n');
+        expect(readFileSync(join(scratch, 'saw'), 'utf8')).toBe('goal acme/web acme/api|change\ngoal |edited\n');
+        expect(readFileSync(join(work, 'lane-change'), 'utf8')).toBe('edited\n');
+    });
+
+    it('no stub marker of the goal is the beginning of another', () => {
+        const text = read('scripts/k8s-stub.sh');
+        const markers = new Set(
+            [...text.matchAll(/(?:\*|grep -q )(factory-stub-[a-z0-9-]+?)-?(?:\*|\)|;| \]|\n)/g)].map(
+                (m) => m[1] as string
+            )
+        );
+        const goal = [
+            'factory-stub-goal-run',
+            'factory-stub-goal-repos',
+            'factory-stub-pinned-head',
+            'factory-stub-subtask-gated',
+            'factory-stub-subtask-sibling',
+        ];
+        for (const marker of goal) {
+            expect(markers.has(marker) || text.includes(marker), marker).toBe(true);
+            for (const other of markers) {
+                if (other === marker) continue;
+                expect(other.startsWith(marker), `${other} begins with ${marker}`).toBe(false);
+                expect(marker.includes(other), `${marker} holds ${other}`).toBe(false);
+            }
+        }
+    });
+});
+
 // #779: the acceptance lanes need a runner that leaves a transcript on the volume, as the real CLI does.
 describe('scripts/k8s-stub.sh factory-stub-transcript', () => {
     const stub = join(ROOT, 'scripts/k8s-stub.sh');
@@ -946,6 +1096,46 @@ describe('scripts/acceptance-job.mjs', () => {
         expect(await read(201, { id: {} }, 'POST', 'id')).toMatch(/^unread:/);
         expect(await read(201, {}, 'POST', 'id')).toMatch(/^unread:/);
         expect(await read(409, { error: 'no' }, 'POST', 'id')).toMatch(/^refused: 409/);
+    });
+
+    const node = (taskId: string, parentTaskId: string | null, kind = 'task', repo: string | null = null) => ({
+        taskId,
+        parentTaskId,
+        kind,
+        repo,
+    });
+    const tree = {
+        tasks: [
+            node('t0', null),
+            node('t1', 't0', 'task', 'acme/api'),
+            node('t2', 't0', 'task', 'acme/web'),
+            node('t3', 't2', 'subtask', 'acme/web'),
+        ],
+    };
+
+    it('prints depth, kind, repository and parent of every task in a tree', async () => {
+        expect(await read(200, tree, 'GET', 'tree')).toBe(
+            ['0 task - - t0', '1 task acme/api t0 t1', '1 task acme/web t0 t2', '2 subtask acme/web t2 t3'].join('\n')
+        );
+    });
+
+    it.each([
+        ['a missing parent', { tasks: [node('t0', null), node('t1', 'nobody')] }],
+        ['a circle', { tasks: [node('t0', null), node('t1', 't2'), node('t2', 't1')] }],
+        ['two tops', { tasks: [node('t0', null), node('t1', null)] }],
+        ['no top', { tasks: [node('t1', 't2'), node('t2', 't1')] }],
+        ['no task', { tasks: [] }],
+        ['tasks that is no array', { tasks: {} }],
+        ['an id that is no text', { tasks: [{ ...node('t0', null), taskId: 7 }] }],
+        ['a kind that is no text', { tasks: [{ ...node('t0', null), kind: null }] }],
+        ['a repo that is a number', { tasks: [{ ...node('t0', null), repo: 3 }] }],
+        ['a parent that is a number', { tasks: [node('t0', null), { ...node('t1', 't0'), parentTaskId: 3 }] }],
+    ])('says unread for a tree with %s', async (_name, body) => {
+        expect(await read(200, body, 'GET', 'tree')).toMatch(/^unread:/);
+    });
+
+    it('says unread for a refused tree read', async () => {
+        expect(await read(503, tree, 'GET', 'tree')).toBe('unread: status 503');
     });
 });
 
