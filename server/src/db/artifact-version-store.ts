@@ -223,6 +223,12 @@ async function writtenUnderKey(
     return metaOf(written);
 }
 
+/** Refuses a version of `size` bytes past the organization's storage allowance; none, no refusal. */
+async function refuseOverPlanStorage(tx: TransactionSql, input: PublishInput, size: number): Promise<void> {
+    const { storageBytes } = await planLimits(tx, input.orgId, input.planDefaults ?? {});
+    await refuseOverStorage(tx, input.orgId, storageBytes, size);
+}
+
 /**
  * Publishes one version in the caller's transaction: the producer's root row `for no key update nowait`, then the
  * thread lock, then the number (one above the highest of the name in this thread), then the insert. A root in use throws
@@ -262,8 +268,7 @@ export async function publishInTx(tx: TransactionSql, input: PublishInput): Prom
     }
     // After the repeat check, so a repeated publish still answers its version when the storage is full. The storage
     // lock comes after the root row and the thread lock taken above, the order `refuseOverStorage` documents.
-    const { storageBytes } = await planLimits(tx, orgId, input.planDefaults ?? {});
-    await refuseOverStorage(tx, orgId, storageBytes, bytes.length);
+    await refuseOverPlanStorage(tx, input, bytes.length);
     const [next] = await tx<{ version: number }[]>`
         select coalesce(max(version), 0)::int + 1 as version from artifact_version
         where org_id = ${orgId} and producer_root_job_id = ${rootJobId} and name = ${input.name}
