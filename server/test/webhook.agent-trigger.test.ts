@@ -22,7 +22,6 @@ import { memoryAuthStore } from './helpers-auth-store-credentials.js';
 import { githubAuth, testConfig } from './helpers-config.js';
 import { HTTP_OK } from './helpers-http.js';
 import { captureLogs } from './helpers-log.js';
-import { memoryPrLifecycleStore } from './helpers-pr-lifecycle-store.js';
 import { staticRegistry } from './helpers-registry.js';
 import { stubTelemetryClient } from './helpers-telemetry.js';
 import { buildAuthApp } from './harness-settings.js';
@@ -197,19 +196,17 @@ function world(parts: Parts = {}) {
     const triggers = memoryTriggers(agent.id, parts.trigger);
     const github = githubDouble();
     const jobs = parts.jobs ?? { ...stubInvokeJobs(), ...noThreads };
-    const prs = memoryPrLifecycleStore();
     const config = testConfig({ auth: githubAuth(), webhookSecret: SECRET });
     const registry = staticRegistry({
         config,
         telemetry: stubTelemetryClient(),
-        prs,
         agents: stubInvokeAgents(agent),
         agentTriggers: triggers,
         agentTriggerGitHub: github,
         jobs,
         repos: staticRepoSource([{ owner: 'acme', name: 'web' }]),
     });
-    return { agent, triggers, github, jobs, prs, config, registry };
+    return { agent, triggers, github, jobs, config, registry };
 }
 
 async function build(w: ReturnType<typeof world>) {
@@ -258,7 +255,6 @@ describe('the @bellows comment trigger', () => {
             },
         });
         expect(w.github.reactions).toEqual([COMMENT]);
-        expect(w.prs.deliveries()).toHaveLength(1);
     });
 
     it('starts the agent from an issue comment', async () => {
@@ -280,7 +276,6 @@ describe('the @bellows comment trigger', () => {
             },
         });
         expect(w.github.pullCalls).toEqual([]);
-        expect(w.prs.deliveries()).toEqual([]);
     });
 
     it('ignores a command whose trigger is for the other target kind', async () => {
@@ -377,12 +372,11 @@ describe('the @bellows comment trigger', () => {
         expect(w.triggers.pending.map((p) => p.command.commentId)).toEqual([COMMENT]);
     });
 
-    it('leaves PR-wait folding unchanged for comments that carry no command', async () => {
+    it('starts nothing for comments that carry no command', async () => {
         const w = world();
         await build(w);
         await deliver(commentDelivery({ target: 'pr', commentId: 1, body: 'LGTM' }));
         await deliver(commentDelivery({ target: 'issue', commentId: 2, body: 'LGTM' }));
-        expect(w.prs.deliveries()).toHaveLength(1);
         expect(w.triggers.matched).toEqual([]);
         expect(w.triggers.pending).toEqual([]);
     });

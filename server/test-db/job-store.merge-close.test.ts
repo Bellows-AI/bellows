@@ -128,7 +128,6 @@ describe.skipIf(!enabled)('a merged PR closes its published threads (issue #390)
     it('closes every root published to the PR: done, no actor, audit preserved, reclaim queued', async () => {
         const okRoot = await finishPublished('the ok task');
         const failedRoot = await finishPublished('the failed task', 'failed');
-        await prs.enterWait({ root: failedRoot, reason: 'review', repo: REPO, prNumber: PULL });
 
         const result = await store.closeMergedPr(REPO, PULL, 'guid-multi');
         expect(result).toEqual({ outcome: 'applied', closedRoots: 2 });
@@ -149,17 +148,6 @@ describe.skipIf(!enabled)('a merged PR closes its published threads (issue #390)
         }
         const failedRow = await jobRowOf(failedRoot);
         expect(failedRow.status).toBe('failed');
-        const wait = await prs.waitOf(failedRoot);
-        expect(wait?.terminalReason).toBe('pr merged');
-        expect(wait?.cancelledAt).not.toBeNull();
-    });
-
-    it('an ordinary close cancels the wait but never stamps done', async () => {
-        const root = await finishPublished('a merely closed task');
-        await prs.cancelForRepoPr(REPO, PULL, 'pr closed');
-
-        expect((await jobRowOf(root)).done_at).toBeNull();
-        expect((await reclaimRowsOf(root)).length).toBe(0);
     });
 
     it('closes only what the delivery addresses: other repo, other PR, other org untouched', async () => {
@@ -381,8 +369,6 @@ describe.skipIf(!enabled)('a merged PR closes its published threads (issue #390)
         const root = await finishPublished('the early-merged task');
         // The publishing completion applied the closure inline: no park, no successor, thread done.
         expect(await store.claim(WORKER, LEASE_SECONDS)).toBeNull();
-        const wait = await prs.waitOf(root);
-        expect(wait).toBeNull();
         expect((await jobRowOf(root)).done_at).not.toBeNull();
         // The closure's inline settle queued a reclaim row moments before the threadDone stamp;
         // the verdict took it over, claimed by its worker — one tree, one work order — and the

@@ -5,7 +5,6 @@ import { readMethods } from '../src/db/jobs/job-store-reads.js';
 import { runControlMethods } from '../src/db/jobs/job-store-run-control.js';
 import { threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js';
 import { workerMethods } from '../src/db/jobs/job-store-worker.js';
-import { createPrLifecycleStore } from '../src/db/pr-lifecycle-store.js';
 import { createAskerCascadeStore } from '../src/orchestration/asker-cascade.js';
 import { createStopCascadeStore } from '../src/orchestration/stop-cascade.js';
 import { createTaskWaitStore } from '../src/orchestration/wait-pass.js';
@@ -324,55 +323,6 @@ describe.skipIf(!process.env.DATABASE_URL)('the stop cascade — database', () =
 
         expect((await statusOf(mineChild)).status).toBe('stopped');
         expect((await statusOf(otherChild)).status).toBe('queued');
-    });
-
-    describe('the stop of a run cancels the waits of its thread inside the transaction that stops it', () => {
-        /** A store whose PR store reports every cancel made outside a transaction: a gap a follow-up can slip into. */
-        const watched = () => {
-            const outside: string[] = [];
-            const real = createPrLifecycleStore({ sql: db.sql, orgId: ORG });
-            const prs = {
-                ...real,
-                cancelWaitsForRoot: (...args: Parameters<typeof real.cancelWaitsForRoot>) => {
-                    if (args[2] === undefined) outside.push(args[0]);
-                    return real.cancelWaitsForRoot(...args);
-                },
-            };
-            return { outside, jobs: jobStoreOf({ sql: db.sql, orgId: ORG, prs }) };
-        };
-        const openWait = (root: string) =>
-            db.sql`
-                insert into workflow_wait (org_id, root_job_id, reason, repo, pr_number)
-                values (${ORG}, ${root}, 'review', 'acme/widgets', 1)`;
-        const waitCancelled = async (root: string) =>
-            (
-                await db.sql<{ cancelled_at: Date | null }[]>`
-                    select cancelled_at from workflow_wait where org_id = ${ORG} and root_job_id = ${root}`
-            )[0]!.cancelled_at !== null;
-
-        it('through stopBelow', async () => {
-            const top = await runningTop();
-            const thread = await childOf(top, { status: 'running', lease: 'expired' });
-            await openWait(thread);
-            await store().stop(top, USER.id);
-            const { outside, jobs } = watched();
-
-            await jobs.stopBelow(thread, USER.id);
-
-            expect(outside).toEqual([]);
-            expect(await waitCancelled(thread)).toBe(true);
-        });
-
-        it('through a person’s stop', async () => {
-            const thread = await craft({ status: 'running', lease: 'expired' });
-            await openWait(thread);
-            const { outside, jobs } = watched();
-
-            await jobs.stop(thread, USER.id);
-
-            expect(outside).toEqual([]);
-            expect(await waitCancelled(thread)).toBe(true);
-        });
     });
 
     describe('a stop cancels the durable waits of the thread (210)', () => {

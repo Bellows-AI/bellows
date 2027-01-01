@@ -10,7 +10,7 @@ import { useTestDb } from './harness.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
 import { newAgent } from './fixtures-agents.js';
 import { mustCreate } from './fixtures-jobs.js';
-import { checks, facts as prFacts } from './pr-fixtures.js';
+import { facts as prFacts } from './pr-fixtures.js';
 import { jobSlices } from './job-slices.js';
 import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
 import { claimMethods } from '../src/db/jobs/job-store-claim.js';
@@ -25,8 +25,8 @@ const jobStoreOf = (deps: CreateJobStoreDeps) =>
 type JobSlices = ReturnType<typeof jobStoreOf>;
 
 /**
- * The PR follower against a real database (docs/architecture.md): the periodic
- * read that makes the two webhook-only paths converge without the webhook. GitHub is a fake
+ * The PR follower against a real database (docs/pr-follower.md): the periodic
+ * read that makes the webhook-only merge close converge without the webhook. GitHub is a fake
  * reader; every test here delivers NO webhook unless it says so. What the fake cannot prove is the
  * installation's real rate limit, only that the board stops reading once told to.
  */
@@ -63,14 +63,12 @@ const reader: PrReader = {
 const followerFor = (
     orgId: string,
     jobStore: JobSlices,
-    lifecycle: PrLifecycleStore,
     options: { concurrency?: number; reader?: PrReader; now?: () => Date } = {}
 ) =>
     createPrFollower({
         sql,
         orgId,
         reader: options.reader ?? reader,
-        prs: lifecycle,
         recordMerge: (repo, number, deliveryId, mergedAt) => jobStore.closeMergedPr(repo, number, deliveryId, mergedAt),
         // The first poll of a new row is spread over the interval in production; a test wants it due.
         spreadMs: 0,
@@ -89,14 +87,13 @@ beforeEach(() => {
     github.replies.clear();
     github.reads.length = 0;
     // A follower holds the installation's rate-limit pause in memory; a pause one test earned must not outlive it.
-    if (enabled) follower = followerFor(ORG, jobs, prs);
+    if (enabled) follower = followerFor(ORG, jobs);
 });
 
 let nextPr = 3000;
 
-/** The PR as GitHub reports it: open, with its activity stamped `offsetMs` from now. */
-const openPr = (number: number, offsetMs = MINUTE): PrFacts =>
-    prFacts(number, { repo: REPO, updatedAt: new Date(Date.now() + offsetMs).toISOString() });
+/** The PR as GitHub reports it: open. */
+const openPr = (number: number): PrFacts => prFacts(number, { repo: REPO });
 
 const mergedPr = (number: number): PrFacts =>
     prFacts(number, {
@@ -105,11 +102,9 @@ const mergedPr = (number: number): PrFacts =>
         merged: true,
         mergedAt: new Date().toISOString(),
         mergeCommitSha: `m${number}`,
-        updatedAt: new Date().toISOString(),
     });
 
-const closedPr = (number: number): PrFacts =>
-    prFacts(number, { repo: REPO, state: 'closed', merged: false, updatedAt: new Date().toISOString() });
+const closedPr = (number: number): PrFacts => prFacts(number, { repo: REPO, state: 'closed', merged: false });
 
 /** Makes every followed PR due now, standing in for the interval passing. */
 const makeDue = () => sql`update pr_follow set next_poll_at = now() - interval '1 second' where org_id = ${ORG}`;
@@ -135,13 +130,6 @@ async function plainThread(): Promise<{ root: string; number: number }> {
     return { root, number };
 }
 
-/** A published thread parked on the review wait of its PR. */
-async function parkedThread(): Promise<{ root: string; number: number }> {
-    const thread = await plainThread();
-    await prs.enterWait({ root: thread.root, reason: 'review', repo: REPO, prNumber: thread.number });
-    return thread;
-}
-
 const doneAtOf = async (root: string): Promise<Date | null> =>
     (await sql<{ done_at: Date | null }[]>`select done_at from job where org_id = ${ORG} and id = ${root}`)[0]!.done_at;
 
@@ -156,17 +144,6 @@ const followRow = async (number: number) =>
     )[0];
 
 describe.skipIf(!enabled)('PR follower — a lost webhook still converges', () => {
-    it('folds the activity of a parked wait’s PR, with no webhook delivered', async () => {
-        const { root, number } = await parkedThread();
-        github.replies.set(number, openPr(number));
-        expect((await prs.waitOf(root))?.pending).toBe(0);
-
-        await follower.observeDue();
-
-        expect(github.reads).toEqual([number]);
-        expect((await prs.waitOf(root))?.pending).toBe(1);
-    });
-
     it('closes a thread whose PR merged, with no webhook delivered', async () => {
         const { root, number } = await plainThread();
         github.replies.set(number, mergedPr(number));
@@ -178,78 +155,19 @@ describe.skipIf(!enabled)('PR follower — a lost webhook still converges', () =
         expect((await mergeRows(number)).map((row) => row.delivery_id)).toEqual([`observed:m${number}`]);
     });
 
-    it('cancels a parked wait on a merged PR as the merge webhook does', async () => {
-        const { root, number } = await parkedThread();
-        github.replies.set(number, mergedPr(number));
-
-        await follower.observeDue();
-
-        expect(await prs.waitOf(root)).toMatchObject({ terminalReason: 'pr merged' });
-        expect((await prs.waitOf(root))?.cancelledAt).not.toBeNull();
-        expect(await doneAtOf(root)).not.toBeNull();
-    });
-
-    it('cancels a parked wait on a PR closed unmerged as the close webhook does, and does not close the thread', async () => {
-        const { root, number } = await parkedThread();
+    it('does not close a thread whose PR was closed unmerged, and reads it less often', async () => {
+        const { root, number } = await plainThread();
         github.replies.set(number, closedPr(number));
 
         await follower.observeDue();
 
-        expect(await prs.waitOf(root)).toMatchObject({ terminalReason: 'pr closed' });
         expect(await doneAtOf(root)).toBeNull();
+        expect((await followRow(number))!.next_poll_at.getTime()).toBeGreaterThan(Date.now() + 30 * MINUTE);
         expect(await mergeRows(number)).toEqual([]);
     });
 });
 
 describe.skipIf(!enabled)('PR follower — idempotent beside the webhook', () => {
-    it('folds nothing for activity a webhook already folded', async () => {
-        const { root, number } = await parkedThread();
-        await prs.recordDelivery({
-            deliveryId: 'guid-1',
-            event: 'pull_request_review',
-            action: 'submitted',
-            repo: REPO,
-            prNumber: number,
-        });
-        // GitHub stamped the activity before the board folded the webhook that reported it.
-        github.replies.set(number, openPr(number, -MINUTE));
-
-        await follower.observeDue();
-
-        // The observed delivery is recorded (silence on re-read) but folded into no wait.
-        expect(await prs.waitOf(root)).toMatchObject({ pending: 1, lastDeliveryId: 'guid-1' });
-    });
-
-    it('folds activity newer than the last webhook fold', async () => {
-        const { root, number } = await parkedThread();
-        await prs.recordDelivery({
-            deliveryId: 'guid-2',
-            event: 'pull_request_review',
-            action: 'submitted',
-            repo: REPO,
-            prNumber: number,
-        });
-        github.replies.set(number, openPr(number, MINUTE));
-
-        await follower.observeDue();
-
-        expect((await prs.waitOf(root))?.pending).toBe(2);
-    });
-
-    it('folds the same facts once however many passes read them', async () => {
-        const { root, number } = await parkedThread();
-        github.replies.set(number, openPr(number));
-
-        await follower.observeDue();
-        await makeDue();
-        await follower.observeDue();
-        await makeDue();
-        await follower.observeDue();
-
-        expect(github.reads).toEqual([number, number, number]);
-        expect((await prs.waitOf(root))?.pending).toBe(1);
-    });
-
     it('does not read a PR whose merge the webhook already recorded', async () => {
         const { root, number } = await plainThread();
         await jobs.closeMergedPr(REPO, number, 'guid-merge');
@@ -266,7 +184,7 @@ describe.skipIf(!enabled)('PR follower — idempotent beside the webhook', () =>
     it('applies a merge once when two replicas read it', async () => {
         const { number } = await plainThread();
         github.replies.set(number, mergedPr(number));
-        const second = followerFor(ORG, jobs, prs);
+        const second = followerFor(ORG, jobs);
 
         await Promise.all([follower.observeDue(), second.observeDue()]);
 
@@ -275,14 +193,12 @@ describe.skipIf(!enabled)('PR follower — idempotent beside the webhook', () =>
 });
 
 describe.skipIf(!enabled)('PR follower — a failed read is never an answer', () => {
-    it('leaves the wait and the thread alone, records the failure and retries on the backoff', async () => {
-        const { root, number } = await parkedThread();
+    it('leaves the thread alone, records the failure and retries on the backoff', async () => {
+        const { root, number } = await plainThread();
         github.replies.set(number, new GitHubReadError('boom', 'transport'));
 
         await follower.observeDue();
 
-        expect((await prs.waitOf(root))?.pending).toBe(0);
-        expect((await prs.waitOf(root))?.cancelledAt).toBeNull();
         expect(await doneAtOf(root)).toBeNull();
         const failed = await followRow(number);
         expect(failed).toMatchObject({ failures: 1, error_code: 'transport' });
@@ -301,12 +217,11 @@ describe.skipIf(!enabled)('PR follower — a failed read is never an answer', ()
     });
 
     it.each(['not_found', 'forbidden'] as const)('never reads %s as a closed PR', async (kind) => {
-        const { root, number } = await parkedThread();
+        const { root, number } = await plainThread();
         github.replies.set(number, new GitHubReadError('unreadable', kind));
 
         await follower.observeDue();
 
-        expect((await prs.waitOf(root))?.cancelledAt).toBeNull();
         expect(await doneAtOf(root)).toBeNull();
         expect(await mergeRows(number)).toEqual([]);
         expect(await followRow(number)).toMatchObject({ failures: 1, error_code: kind });
@@ -318,7 +233,7 @@ describe.skipIf(!enabled)('PR follower — a failed read is never an answer', ()
         const limited = new GitHubReadError('limited', 'rate_limited', MINUTE);
         github.replies.set(first.number, limited);
         github.replies.set(second.number, limited);
-        const single = followerFor(ORG, jobs, prs, { concurrency: 1 });
+        const single = followerFor(ORG, jobs, { concurrency: 1 });
 
         await single.observeDue();
 
@@ -331,8 +246,8 @@ describe.skipIf(!enabled)('PR follower — a failed read is never an answer', ()
 
 describe.skipIf(!enabled)('PR follower — what it reads', () => {
     it('reads a PR at most once per interval', async () => {
-        const { number } = await parkedThread();
-        github.replies.set(number, openPr(number, -MINUTE));
+        const { number } = await plainThread();
+        github.replies.set(number, openPr(number));
 
         await follower.observeDue();
         await follower.observeDue();
@@ -372,13 +287,13 @@ describe.skipIf(!enabled)('PR follower — what it reads', () => {
         await follower.observeDue();
         expect(github.reads).toEqual([]);
 
-        await followerFor(OTHER, otherJobs, otherPrs).observeDue();
+        await followerFor(OTHER, otherJobs).observeDue();
         expect(github.reads).toEqual([9100]);
     });
 
-    it('forgets a PR no thread or wait follows any more', async () => {
+    it('forgets a PR no thread follows any more', async () => {
         const { root, number } = await plainThread();
-        github.replies.set(number, openPr(number, -MINUTE));
+        github.replies.set(number, openPr(number));
         await follower.observeDue();
         expect(await followRow(number)).toBeDefined();
 
@@ -407,8 +322,8 @@ describe.skipIf(!enabled)('PR follower — what it reads', () => {
     it('reads the pull request of an open agent link that no thread published', async () => {
         const open = await linkOnly();
         const closed = await linkOnly(true);
-        github.replies.set(open.number, openPr(open.number, -MINUTE));
-        github.replies.set(closed.number, openPr(closed.number, -MINUTE));
+        github.replies.set(open.number, openPr(open.number));
+        github.replies.set(closed.number, openPr(closed.number));
 
         await follower.observeDue();
 
@@ -440,27 +355,28 @@ describe.skipIf(!enabled)('PR follower — what it reads', () => {
 
 describe.skipIf(!enabled)('PR follower — effects belong to the current claim', () => {
     it('applies nothing for a read taken by an owner whose lease another replica has since replaced', async () => {
-        const { root, number } = await parkedThread();
+        const { root, number } = await plainThread();
         let release: (facts: PrFacts) => void = () => {};
         const stalled: PrReader = {
             readPullRequest: () => new Promise<PrFacts>((resolve) => (release = resolve)),
         };
-        const stale = followerFor(ORG, jobs, prs, { reader: stalled });
+        const stale = followerFor(ORG, jobs, { reader: stalled });
         const pending = stale.observeDue();
         while ((await sql`select 1 from pr_follow where claim_token is not null`).length === 0) {
             await new Promise((resolve) => setTimeout(resolve, 10));
         }
 
-        // The stalled owner's lease lapses; another replica reads the PR reopened and commits.
+        // The stalled owner's lease lapses; another replica reads the PR still open and commits.
         await sql`update pr_follow set claimed_until = now() - interval '1 second'`;
-        github.replies.set(number, openPr(number, -MINUTE));
+        github.replies.set(number, openPr(number));
         await follower.observeDue();
         expect(github.reads).toEqual([number]);
 
-        release(closedPr(number));
+        release(mergedPr(number));
         await pending;
 
-        expect((await prs.waitOf(root))?.cancelledAt).toBeNull();
+        expect(await doneAtOf(root)).toBeNull();
+        expect(await mergeRows(number)).toEqual([]);
     });
 });
 
@@ -475,107 +391,8 @@ describe.skipIf(!enabled)('PR follower — it never stops following a live threa
         // The PR is reopened and merged days later, both webhooks lost.
         github.replies.set(number, mergedPr(number));
         const later = () => new Date(Date.now() + 5 * 24 * 60 * MINUTE);
-        await followerFor(ORG, jobs, prs, { now: later }).observeDue();
+        await followerFor(ORG, jobs, { now: later }).observeDue();
 
         expect(await doneAtOf(root)).not.toBeNull();
-    });
-});
-
-describe.skipIf(!enabled)('PR follower — activity is consumed per wait', () => {
-    it('folds activity seen before the wait existed once the wait is open', async () => {
-        const { root, number } = await plainThread();
-        github.replies.set(number, openPr(number));
-        await follower.observeDue();
-
-        // The wait commits after the follower already read this activity.
-        await prs.enterWait({ root, reason: 'review', repo: REPO, prNumber: number });
-        await makeDue();
-        await follower.observeDue();
-
-        expect((await prs.waitOf(root))?.pending).toBe(1);
-    });
-
-    it('folds activity GitHub stamped in the same second the wait began', async () => {
-        const { root, number } = await plainThread();
-        await prs.enterWait({ root, reason: 'review', repo: REPO, prNumber: number });
-        const [row] = await sql<{ active_at: Date }[]>`
-            select active_at from workflow_wait where org_id = ${ORG} and root_job_id = ${root}`;
-        const activeAt = row!.active_at;
-        // Second resolution: an event 800 ms after the wait began is stamped with the second's start.
-        const stamp = new Date(Math.floor(activeAt.getTime() / 1000) * 1000).toISOString();
-        github.replies.set(number, prFacts(number, { repo: REPO, updatedAt: stamp }));
-
-        await follower.observeDue();
-
-        expect((await prs.waitOf(root))?.pending).toBe(1);
-    });
-});
-
-describe.skipIf(!enabled)('PR follower — the cursor identifies what was observed', () => {
-    it.each([
-        ['the wait stays open while the continuation runs', false],
-        ['the wait is finished and entered again', true],
-    ])('wakes the wait for a second activity in the same provider second when %s', async (_label, reenter) => {
-        const { root, number } = await plainThread();
-        await prs.enterWait({ root, reason: 'review', repo: REPO, prNumber: number });
-        const stamp = new Date(Math.floor(Date.now() / 1000) * 1000 + MINUTE).toISOString();
-        github.replies.set(number, prFacts(number, { repo: REPO, updatedAt: stamp, checks: checks('passing') }));
-        await follower.observeDue();
-        expect((await prs.waitOf(root))?.pending).toBe(1);
-
-        // Activity A woke a continuation that collected the PR.
-        await prs.claimReview(root, 'review');
-        if (reenter) {
-            await prs.finishWait(root, 'review', 'collected');
-            await prs.enterWait({ root, reason: 'review', repo: REPO, prNumber: number });
-        }
-        expect((await prs.waitOf(root))?.pending).toBe(0);
-
-        // Activity B lands in the same provider second; its webhook is lost.
-        github.replies.set(number, prFacts(number, { repo: REPO, updatedAt: stamp, checks: checks('failing') }));
-        await makeDue();
-        await follower.observeDue();
-
-        expect((await prs.waitOf(root))?.pending).toBe(1);
-    });
-
-    it('wakes a re-entered wait for activity after a webhook woke the previous continuation', async () => {
-        const { root, number } = await plainThread();
-        await prs.enterWait({ root, reason: 'review', repo: REPO, prNumber: number });
-        // Webhook A wakes a continuation, which exits the block.
-        await prs.recordDelivery({
-            deliveryId: 'guid-a',
-            event: 'pull_request_review',
-            action: 'submitted',
-            repo: REPO,
-            prNumber: number,
-        });
-        await prs.claimReview(root, 'review');
-        await prs.finishWait(root, 'review', 'collected');
-        // Activity B changes the PR after that; its webhook is lost; the workflow re-enters the wait later.
-        const stamp = new Date().toISOString();
-        await new Promise((resolve) => setTimeout(resolve, 1100));
-        await prs.enterWait({ root, reason: 'review', repo: REPO, prNumber: number });
-        github.replies.set(number, prFacts(number, { repo: REPO, updatedAt: stamp, headSha: 'h2' }));
-
-        await follower.observeDue();
-        expect((await prs.waitOf(root))?.pending).toBe(1);
-
-        // The same facts never wake it again.
-        await makeDue();
-        await follower.observeDue();
-        expect((await prs.waitOf(root))?.pending).toBe(1);
-    });
-
-    it('wakes nothing when an unchanged PR is read again and again', async () => {
-        const { root, number } = await plainThread();
-        await prs.enterWait({ root, reason: 'review', repo: REPO, prNumber: number });
-        github.replies.set(number, openPr(number));
-        for (let pass = 0; pass < 5; pass += 1) {
-            await follower.observeDue();
-            await makeDue();
-        }
-        expect(github.reads).toHaveLength(5);
-        expect((await prs.waitOf(root))?.pending).toBe(1);
     });
 });

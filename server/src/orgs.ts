@@ -156,7 +156,7 @@ export interface OrgRegistry {
     list(): Promise<{ id: string; name: string; installationId: string | null }[]>;
     /** Warms every existing org's stats cache, once migrations have landed. */
     warmAll(): Promise<void>;
-    /** One PR-follower pass over every org's single-task PRs (docs/workflows.md). */
+    /** One PR-follower pass over every org's single-task PRs (docs/pr-follower.md). */
     followPrs(): Promise<void>;
 }
 

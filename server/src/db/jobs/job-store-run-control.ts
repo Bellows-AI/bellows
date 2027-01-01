@@ -111,7 +111,7 @@ async function stopRun(
     stoppedBy: string | null,
     { callerClaim, below }: { callerClaim: TaskClaim | undefined; below: boolean }
 ): Promise<StopJobResult> {
-    const { sql, orgId, wallTick, prs } = ctx;
+    const { sql, orgId, wallTick } = ctx;
     // One statement decides the outcome by the status it sees. A QUEUED row never started,
     // so it is settled `stopped` here: the turn is over, and the session it keeps is what
     // the follow-up continues. A RUNNING
@@ -137,15 +137,8 @@ async function stopRun(
         await commitStagedForStop(ctx, tx, { id, stoppedBy }, tally);
         const where = below ? tx`id = ${id} and cancel_requested_at is null` : tx`id = ${id}`;
         const stopped = await stopRows(tx, { orgId, wallTick, stoppedBy, where });
-        const settledNow = stopped[0] !== undefined && stopped[0].cancel_requested_at === null;
-        // A settled stop ends the thread's turn: its PR waits have nothing left to fold for. Cancelled here, in the
-        // transaction that stops, with the thread's root held: a follow-up that lands after the commit opens a wait
-        // of its own, which a cancel made after the commit would take with it.
-        if (stopped[0] && settledNow && prs) await prs.cancelWaitsForRoot(stopped[0].root_job_id, 'task stopped', tx);
         const waiting = await endWaitsOfStop(tx, { orgId, id, stoppedBy, below, stopped: stopped[0] });
         if (waiting) {
-            // The thread only waited: its pull request wait would start the stopped task again at a review event.
-            if (prs) await prs.cancelWaitsForRoot(waiting.root_job_id, 'task stopped', tx);
             return { rows: [waiting], tally };
         }
         return { rows: stopped, tally };

@@ -660,7 +660,7 @@ export async function removeJobThread(
  */
 export async function removeLockedThreadInTx(
     tx: TransactionSql,
-    { orgId, prs }: Pick<JobStoreContext, 'orgId' | 'prs'>,
+    { orgId }: Pick<JobStoreContext, 'orgId'>,
     rootJobId: string,
     removedBy: string | null
 ): ReturnType<JobStore['removeThread']> {
@@ -710,9 +710,6 @@ export async function removeLockedThreadInTx(
         where org_id = ${orgId} and id = any(${removedIds})
     `;
 
-    // The thread is gone, and with it every PR wait folded for it — the webhook's
-    // next redelivery folds into nothing, which is the point: no ghost thread wakes.
-    if (prs) await prs.cancelWaitsForRoot(rootJobId, 'task removed', tx);
     await revokeThreadAttachmentsInTx(tx, orgId, rootJobId);
     // The merge-closure marker is the thread's audit data the same way: the rows
     // it discriminates are gone.

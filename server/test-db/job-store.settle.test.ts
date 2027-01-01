@@ -19,8 +19,8 @@ type JobSlices = ReturnType<typeof jobStoreOf>;
 
 /**
  * The long-poll settle read: `waitForSettle` holds until the named job's THREAD
- * settles — the chain head (newest member) reaches a terminal status, or an open PR wait
- * (036) stands on the thread (`terminal` / `parked`) — answering `timeout` at the deadline,
+ * settles — the chain head (newest member) reaches a terminal status (`terminal`), or a question
+ * waits on it (`question`) — answering `timeout` at the deadline,
  * each with the thread's root and head identity, or null for an id the org does not know. The predicate is deliberately the same one `listTasksOf` buckets
  * by, so a long-poll client and the sidenav can never disagree about "still moving".
  */
@@ -33,7 +33,6 @@ let prs: ReturnType<typeof createPrLifecycleStore>;
 
 const ORG = testOrg();
 const WORKER = 'worker-1';
-const REPO = 'acme/widgets';
 /** A well-formed uuid, only ever used where the job is expected not to exist. */
 const ABSENT = randomUUID();
 const SESSION = randomUUID();
@@ -81,7 +80,6 @@ describe.skipIf(!enabled)('waitForSettle — the long-poll settle read (issue #3
             rootJobId: id,
             headJobId: id,
             headStatus: 'queued',
-            waitReason: null,
             questionId: null,
         });
 
@@ -93,7 +91,6 @@ describe.skipIf(!enabled)('waitForSettle — the long-poll settle read (issue #3
             rootJobId: id,
             headJobId: id,
             headStatus: 'succeeded',
-            waitReason: null,
             questionId: null,
         });
     });
@@ -116,20 +113,6 @@ describe.skipIf(!enabled)('waitForSettle — the long-poll settle read (issue #3
         });
     });
 
-    it('an open PR wait parks a thread whose head is still moving, and names the wait', async () => {
-        const root = await finishWithSession('drive me');
-        const followUp = await mustFollowUp(root, 'again');
-        expect(await store.waitForSettle(root, 50)).toMatchObject({ result: 'timeout' });
-
-        await prs.enterWait({ root, reason: 'review', repo: REPO, prNumber: 1 });
-        expect(await store.waitForSettle(root, 5_000)).toMatchObject({
-            result: 'parked',
-            rootJobId: root,
-            headJobId: followUp.id,
-            waitReason: 'review',
-        });
-    });
-
     it('a pending answerable question on the head settles the hold, and names the question', async () => {
         const { id } = await queue('ask');
         const claim = (await store.claim(WORKER, LEASE_SECONDS))!;
@@ -147,7 +130,6 @@ describe.skipIf(!enabled)('waitForSettle — the long-poll settle read (issue #3
             rootJobId: id,
             headJobId: id,
             headStatus: 'running',
-            waitReason: null,
             questionId,
         });
     });
@@ -162,17 +144,6 @@ describe.skipIf(!enabled)('waitForSettle — the long-poll settle read (issue #3
         });
         await store.answerQuestion(id, questionId, { 'Which?': 'A' }, null);
         expect(await store.waitForSettle(id, 50)).toMatchObject({ result: 'timeout', questionId: null });
-    });
-
-    it('a closed PR wait leaves the moving thread unsettled', async () => {
-        const root = await finishWithSession('drive me');
-        await mustFollowUp(root, 'again');
-        await prs.enterWait({ root, reason: 'review', repo: REPO, prNumber: 1 });
-        // A wait goes terminal the way every real caller lands it — with the reason it ended
-        // ('pr closed', 'task stopped'); a stamped completion without one is the ambiguous
-        // state no production path writes.
-        await prs.finishWait(root, 'review', 'pr closed');
-        expect(await store.waitForSettle(root, 50)).toMatchObject({ result: 'timeout', waitReason: null });
     });
 
     it('an unknown id answers null without waiting', async () => {

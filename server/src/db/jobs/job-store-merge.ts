@@ -39,7 +39,6 @@ export interface JobMergeStore {
 export type CloseMergedPrResult = { outcome: 'applied' | 'duplicate'; closedRoots: number };
 
 /** The wait terminal reason a merge stamps — distinct from a plain close's `pr closed`. */
-const MERGE_TERMINAL_REASON = 'pr merged';
 
 /**
  * The PR-scoped advisory lock both merge writers serialize on (issue #390's concurrent race): a merge delivery and the
@@ -102,7 +101,7 @@ async function closeMergedPrOnce(
     prNumber: number,
     { deliveryId, mergedAt }: { deliveryId: string; mergedAt?: Date }
 ): Promise<CloseMergedPrResult> {
-    const { sql, orgId, prs } = ctx;
+    const { sql, orgId } = ctx;
     return sql.begin(async (tx) => {
         const locked = new Set(await lockRootRowsInTx(tx, orgId, await mergedRootsOf(tx, orgId, repo, prNumber)));
         await waitAdvisoryXactLock(tx, prLockKey(orgId, repo, prNumber));
@@ -121,11 +120,6 @@ async function closeMergedPrOnce(
             where org_id = ${orgId} and kind = 'github_pr' and repo = ${repo.toLowerCase()}
               and number = ${prNumber} and closed_at is null
         `;
-
-        // The merge-specific cancel: every open wait addressed to this PR ends here, so parked rounds become
-        // permanently unwakeable and a continuation woken before this commit is settled at claim by the existing
-        // cancellation fence.
-        if (prs) await prs.cancelForRepoPr(repo, prNumber, MERGE_TERMINAL_REASON, tx);
 
         const roots = await mergedRootsOf(tx, orgId, repo, prNumber);
         if (roots.some((root) => !locked.has(root))) throw new RetryMergeClose();

@@ -16,7 +16,7 @@ import {
 import { GitHubAppError } from './app-token.js';
 
 /**
- * The installation-authenticated read of a task's PR (docs/workflows.md): state, target, head, the
+ * The installation-authenticated read of a task's PR (docs/pr-follower.md): state, target, head, the
  * required contexts and every check on the head, as `PrFacts`. Facts only: the caller judges them. A failure is a
  * `GitHubReadError` naming the kind, because an unreachable or forbidden PR must never read as a passing one.
  */
@@ -81,7 +81,6 @@ interface PullPayload {
     merged?: unknown;
     merged_at?: string | null;
     merge_commit_sha?: string | null;
-    updated_at?: string | null;
     mergeable?: boolean | null;
     head?: { sha?: string };
     base?: { ref?: string; repo?: { full_name?: string } };
@@ -297,7 +296,6 @@ export async function readPullRequest(call: ApiCall, repo: string, number: numbe
         merged,
         mergedAt: pull.merged_at ?? null,
         mergeCommitSha: pull.merge_commit_sha ?? null,
-        updatedAt: pull.updated_at ?? null,
         baseBranch,
         headSha,
         targetSha: requirements.targetSha,

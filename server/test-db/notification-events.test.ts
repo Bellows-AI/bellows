@@ -360,16 +360,6 @@ describe.skipIf(!enabled)('notification events — database', () => {
         expect(await events(id)).toHaveLength(0);
     });
 
-    it('a succeeded head parked on an open PR wait still emits task.ready', async () => {
-        const root = await craftJob({ sql, org: ORG, author: '' }, { author: null, status: 'running' });
-        await sql.begin(async (tx) => {
-            await tx`insert into workflow_wait (org_id, root_job_id, reason, repo, pr_number)
-                values (${ORG}, ${root}, 'review', 'acme/widgets', 1)`;
-            await tx`update job set status = 'succeeded', finished_at = now() where org_id = ${ORG} and id = ${root}`;
-        });
-        expect((await events(root)).map((r) => r.kind)).toEqual(['task.ready']);
-    });
-
     it('a follow-up’s success is its own task.ready and the root’s stays one', async () => {
         const root = await queue();
         await store.complete(root, (await claim()).leaseToken, succeeded);

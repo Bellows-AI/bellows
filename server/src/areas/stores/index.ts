@@ -79,7 +79,7 @@ export function buildOrgStores(
         prs,
         jobs,
         modelRequired,
-        ...prFollowerStores(ctx, { jobs, prs }),
+        ...prFollowerStores(ctx, { jobs }),
         ...subagentStores(ctx),
         agents: createAgentStore(ctx),
         agentTriggers: createAgentTriggerStore({ sql: ctx.sql, orgId: ctx.orgId, ready: ctx.ready }),

@@ -141,23 +141,6 @@ export interface JobStorePrs {
         },
         exec?: Sql | TransactionSql
     ): Promise<void>;
-    cancelWaitsForRoot(
-        root: string,
-        terminalReason?: string,
-        exec?: Sql | TransactionSql,
-        cancelledBy?: string | null
-    ): Promise<number>;
-    /**
-     * Cancels every open wait addressed to one repository's PR (036) — the webhook's close sweep,
-     * and issue #390's merge closure (reason `pr merged`) rides the same call inside the closure
-     * transaction. Returns the count.
-     */
-    cancelForRepoPr(
-        repo: string,
-        prNumber: number,
-        terminalReason?: string,
-        exec?: Sql | TransactionSql
-    ): Promise<number>;
 }
 
 /**

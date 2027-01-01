@@ -1,7 +1,6 @@
 import { READ_BINDING, sameRepo } from '@factory-ai/core/pr';
 import type { PrFacts } from '@factory-ai/core/pr';
-import { createHash } from 'node:crypto';
-import type { Sql, TransactionSql } from 'postgres';
+import type { Sql } from 'postgres';
 import {
     createReadPause,
     MAX_ROUNDS_PER_TICK,
@@ -11,7 +10,6 @@ import {
     type PrReader,
     type ReadPause,
 } from './pr-reader.js';
-import type { PrLifecycleStore } from './db/pr-lifecycle-store.js';
 import {
     claimDue,
     withFollowClaim,
@@ -22,11 +20,11 @@ import {
 import { logger } from './log.js';
 
 /**
- * The PR follower (docs/workflows.md): the periodic PR read behind the two paths that only a
- * webhook drove — a parked block wait on a PR, and the merged-PR close of a thread. It
- * reads through `pr-reader.ts`'s reader, backoff and rate-limit pause and applies exactly what
- * the webhook would have, idempotently: the webhook stays the fast path, and a pass after it
- * changes nothing. A failed read changes nothing and is retried on the backoff.
+ * The PR follower (docs/pr-follower.md): the periodic PR read behind the merged-PR close of a
+ * thread, for a webhook that never arrived. It reads through `pr-reader.ts`'s reader, backoff and
+ * rate-limit pause and applies exactly what the webhook would have, idempotently: the webhook stays
+ * the fast path, and a pass after it changes nothing. A failed read changes nothing and is retried
+ * on the backoff.
  */
 
 export interface PrFollowerDeps {
@@ -35,7 +33,6 @@ export interface PrFollowerDeps {
     ready?: Promise<unknown> | undefined;
     /** Absent offline: nothing is followed. */
     reader?: PrReader | undefined;
-    prs: Pick<PrLifecycleStore, 'cancelForRepoPr' | 'foldObservedActivity'>;
     /** Records a merge GitHub reports: the job store's `closeMergedPr`. */
     recordMerge: (repo: string, prNumber: number, deliveryId: string, mergedAt: Date | undefined) => Promise<unknown>;
     now?: (() => Date) | undefined;
@@ -51,24 +48,6 @@ export interface PrFollower {
     observeDue(): Promise<number>;
 }
 
-/** The terminal reason the webhook's plain close stamps on a cancelled wait. */
-const CLOSED_REASON = 'pr closed';
-
-/** Hex digits of the fingerprint kept; the column is text, this only bounds the row. */
-const FINGERPRINT_DIGITS = 40;
-
-/**
- * What a read says about the PR, as a stable hash: the activity stamp and every field the read
- * returns that activity can change (head, state, mergeability, approvals, each check's state). Two
- * activities that leave all of them identical (a comment in the same second as another) cannot be
- * told apart; that is a stated limit (docs/workflows.md), not a wake on every poll.
- */
-const observedFingerprint = (facts: PrFacts): string => {
-    const checks = facts.checks.map((check) => `${check.name}=${check.state}`).sort();
-    const parts = [facts.updatedAt, facts.headSha, facts.state, facts.merged, facts.mergeable, facts.approvals, checks];
-    return createHash('sha256').update(JSON.stringify(parts)).digest('hex').slice(0, FINGERPRINT_DIGITS);
-};
-
 /** A provider timestamp as a date, or undefined when absent or unparseable: never acted on unconfirmed. */
 const validDate = (value: string | null): Date | undefined => {
     if (value === null) return undefined;
@@ -77,47 +56,37 @@ const validDate = (value: string | null): Date | undefined => {
 };
 
 export function createPrFollower(deps: PrFollowerDeps): PrFollower {
-    const { sql, orgId, ready, reader, prs, recordMerge, now } = deps;
+    const { sql, orgId, ready, reader, recordMerge, now } = deps;
     const concurrency = deps.concurrency ?? OBSERVER_CONCURRENCY;
     const spreadMs = deps.spreadMs ?? PR_FOLLOW_INTERVAL_MS;
     const store = { sql, orgId, now };
     const pause = deps.pause ?? createReadPause(now);
 
     /**
-     * What the webhook would have done for the PR as GitHub reports it now, inside the claim's
-     * transaction. A merge is the exception that cannot join it (the job store opens its own); it is
-     * safe regardless: it is idempotent and a merge is never undone.
+     * What the webhook would have done for the PR as GitHub reports it now: a merge is recorded (the
+     * job store opens its own transaction; it is idempotent and a merge is never undone), a close is
+     * read less often, anything else is just seen.
      */
-    const apply = async (facts: PrFacts, tx: TransactionSql): Promise<PrFollowResult> => {
+    const apply = async (facts: PrFacts): Promise<PrFollowResult> => {
         if (facts.merged) {
             const mergedAt = validDate(facts.mergedAt);
             await recordMerge(facts.repo, facts.number, observedMergeId(facts), mergedAt);
             return { kind: 'seen', closed: true };
         }
-        if (facts.state === 'closed') {
-            await prs.cancelForRepoPr(facts.repo, facts.number, CLOSED_REASON, tx);
-            return { kind: 'seen', closed: true };
-        }
-        const activityAt = validDate(facts.updatedAt);
-        if (activityAt !== undefined) {
-            await prs.foldObservedActivity(
-                { repo: facts.repo, prNumber: facts.number, activityAt, fingerprint: observedFingerprint(facts) },
-                tx
-            );
-        }
+        if (facts.state === 'closed') return { kind: 'seen', closed: true };
         return { kind: 'seen', closed: false };
     };
 
     const followOne = async (claim: PrFollowClaim): Promise<boolean> => {
         const read = await readFacts(reader!, claim.repo, claim.prNumber);
         pause.note(read);
-        return withFollowClaim(store, claim, async (tx): Promise<PrFollowResult> => {
+        return withFollowClaim(store, claim, async (): Promise<PrFollowResult> => {
             if (read.kind === 'error') return { kind: 'failed', error: read.error, retryAfterMs: read.retryAfterMs };
             // Facts about another PR are never applied to this one.
             if (!sameRepo(read.facts.repo, claim.repo) || read.facts.number !== claim.prNumber) {
                 return { kind: 'failed', error: READ_BINDING, retryAfterMs: null };
             }
-            return apply(read.facts, tx);
+            return apply(read.facts);
         });
     };
 
