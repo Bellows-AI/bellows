@@ -206,10 +206,13 @@ export const getTask = defineTool({
             })),
             attachments: jobs.flatMap((run) => (run.attachments ?? []).map((a) => ({ ...a, runId: run.id }))),
         };
-        return { outcome: 'ok', result: success(
+        return {
+            outcome: 'ok',
+            result: success(
                 data,
                 `${data.taskId}: ${data.state}, ${jobs.length} runs${waitsOnOwnRequest(head) ? `, waiting for ${answersOpen(head)} answers of tasks it started` : ''}`
-            ) };
+            ),
+        };
     },
 });
 

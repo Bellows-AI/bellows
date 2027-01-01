@@ -57,8 +57,10 @@ export function stateOfRun({ status, questionOpen, integrationOpen }: RunFacts):
  * ended wait (answered, cancelled, replaced) is no longer in `waitingFor`; a follow-up whose request is another one
  * than the waiting request is not held by it.
  */
-export const waitsOnOwnRequest = (run: { requestId?: string | null; waitingFor?: readonly { requestId: string }[] }) =>
-    (run.waitingFor ?? []).some((w) => w.requestId === run.requestId);
+export const waitsOnOwnRequest = (run: {
+    requestId?: string | null | undefined;
+    waitingFor?: readonly { requestId: string }[] | undefined;
+}) => (run.waitingFor ?? []).some((w) => w.requestId === run.requestId);
 
 /** A task that waits is not finished: a finished word becomes `running`, the shared vocabulary's only other one. */
 export const unfinishedWhileWaiting = (state: RunState, waits: boolean): RunState =>
