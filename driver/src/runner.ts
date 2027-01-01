@@ -784,30 +784,10 @@ export interface RuntimeSample {
     sampledAt: string;
 }
 
-/** How many characters of one output line the activity report may carry. */
-const ACTIVITY_LIMIT = 200;
-
 /** Strips ANSI/OSC escapes — the stream is a CLI's, and the board renders it as text. */
 export function stripAnsi(text: string): string {
     // CSI sequences, OSC sequences (BEL- or ST-terminated), and any other lone escape.
     return text.replace(/\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b./g, '');
-}
-
-/**
- * The agent's current activity, read off the newest output tail: its last non-empty line, escapes
- * stripped and capped. That line is the tool call most of the time (`→ Read src/x.ts`,
- * `$ npm test`), which is exactly the "is it working, and on what" answer wanted here. A heuristic
- * by design — the stream is the CLI's to format, and parsing deeper would couple this process to
- * one renderer's redraws.
- */
-export function currentActivity(tail: string | null): string | null {
-    if (tail === null) return null;
-    const lines = stripAnsi(tail).split('\n');
-    for (let i = lines.length - 1; i >= 0; i -= 1) {
-        const line = lines[i]!.trim();
-        if (line) return line.slice(0, ACTIVITY_LIMIT);
-    }
-    return null;
 }
 
 /**

@@ -1,6 +1,7 @@
 import type { AnsweredQuestion, BoardJob, HeartbeatVerdict, RuntimeReport, ServiceStatus } from '../board/board.js';
 import { deadServiceNote } from './loop-ledger.js';
-import { currentActivity, DEAD_SERVICE_STATES, serviceHint } from '../runner.js';
+import { currentActivity } from '../activity.js';
+import { DEAD_SERVICE_STATES, serviceHint } from '../runner.js';
 import type { DeadService } from '../runner.js';
 import type { RuntimeSample } from '../runner.js';
 import { type LeaseClock, leasedBeat } from './loop-lease.js';

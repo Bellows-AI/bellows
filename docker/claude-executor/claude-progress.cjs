@@ -34,7 +34,7 @@ function linesFor(event) {
 }
 
 function run(input = process.stdin, output = process.stdout) {
-    const seen = new Set();
+    let printed = null;
     const reader = readline.createInterface({ input, crlfDelay: Infinity });
     reader.on('line', (line) => {
         let event;
@@ -44,8 +44,8 @@ function run(input = process.stdin, output = process.stdout) {
             return;
         }
         for (const progress of linesFor(event)) {
-            if (seen.has(progress)) continue;
-            seen.add(progress);
+            if (progress === printed) continue;
+            printed = progress;
             output.write(`${progress}\n`);
         }
     });
