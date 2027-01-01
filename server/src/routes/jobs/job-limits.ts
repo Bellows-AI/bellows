@@ -127,6 +127,9 @@ export const INT4_MAX = 2_147_483_647;
  */
 export const SUMMARY_LIMIT = 512;
 
+/** The full final answer, in code points: bounded so a verdict body always fits. */
+export const FINAL_ANSWER_LIMIT = 16_000;
+
 /** The workspace's ten-service cap, and the name/state shapes the driver's parser enforces. */
 const SERVICES_MAX = 10;
 const SERVICE_NAME = /^[a-z0-9](?:[a-z0-9-]{0,28}[a-z0-9])?$/;

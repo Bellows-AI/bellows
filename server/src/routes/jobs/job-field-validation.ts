@@ -37,6 +37,7 @@ import {
     LIST_LIMIT_DEFAULT,
     MAX_AGENT_MODEL_LENGTH,
     LIST_LIMIT_MAX,
+    FINAL_ANSWER_LIMIT,
     OUTPUT_LIMIT,
     PR_URL,
     PR_URL_LIMIT,
@@ -257,6 +258,7 @@ export interface CompleteFields {
     agentTurns: number | null;
     setupMs: number | null;
     summary: string | null;
+    answer: string | null;
     failureKind: FailureKind | null;
     failureCause: FailureCause | null;
     evidence: RecordedEvidence | null;
@@ -374,6 +376,9 @@ function closingFieldRefusal(fields: Record<string, unknown>): { code: string; m
     if (badSummaryField(fields.summary)) {
         return { code: ERROR_CODES.BAD_SUMMARY, message: 'summary must be a string or null' };
     }
+    if (badSummaryField(fields.answer)) {
+        return { code: ERROR_CODES.BAD_ANSWER, message: 'answer must be a string or null' };
+    }
     if (badFailureKind(fields.failureKind)) {
         return {
             code: ERROR_CODES.BAD_FAILURE_KIND,
@@ -455,6 +460,12 @@ function measuredFieldRefusal(fields: Record<string, unknown>): { code: string; 
 const summaryValue = (summary: unknown): string | null =>
     typeof summary === 'string' && summary.trim() ? [...summary.trim()].slice(0, SUMMARY_LIMIT).join('') : null;
 
+// PostgreSQL text refuses NUL, so it is dropped rather than failing the verdict's transaction.
+const answerValue = (answer: unknown): string | null => {
+    const text = typeof answer === 'string' ? answer.replaceAll('\u0000', '').trim() : '';
+    return text === '' ? null : [...text].slice(0, FINAL_ANSWER_LIMIT).join('');
+};
+
 /** The validated record, rebuilt field by field so no extra key rides into the row. */
 function evidenceValue(evidence: unknown): RecordedEvidence | null {
     if (typeof evidence !== 'object' || evidence === null) return null;
@@ -482,6 +493,7 @@ export function validateCompleteFields(
             agentTurns: (agentTurns as number | undefined) ?? null,
             setupMs: (fields.setupMs as number | undefined) ?? null,
             summary: summaryValue(summary),
+            answer: answerValue(fields.answer),
             failureKind: (failureKind as FailureKind | undefined) ?? null,
             failureCause: (fields.failureCause as FailureCause | undefined) ?? null,
             evidence: evidenceValue(fields.evidence),

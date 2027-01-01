@@ -123,6 +123,7 @@ interface StoreStub extends JobStore {
         agentTurns: number | null;
         setupMs: number | null;
         summary: string | null;
+        answer: string | null;
         failureKind: string | null;
         failureCause: string | null;
         evidence: unknown;
@@ -568,6 +569,7 @@ function stubStore(
                 agentTurns,
                 setupMs,
                 summary,
+                answer,
                 failureKind,
                 failureCause,
                 evidence,
@@ -583,6 +585,7 @@ function stubStore(
                 agentTurns: agentTurns ?? null,
                 setupMs: setupMs ?? null,
                 summary: summary ?? null,
+                answer: answer ?? null,
                 failureKind: failureKind ?? null,
                 failureCause: failureCause ?? null,
                 evidence: evidence ?? null,
@@ -4015,6 +4018,7 @@ describe('POST /api/jobs/:id/complete', () => {
                 agentTurns: null,
                 setupMs: null,
                 summary: null,
+                answer: null,
                 failureKind: null,
                 failureCause: null,
                 evidence: null,
@@ -4046,6 +4050,10 @@ describe('POST /api/jobs/:id/complete', () => {
     it.each<[string, Record<string, unknown>, Record<string, unknown>]>([
         ['the run summary, bounded', { summary: 'x'.repeat(600) }, { summary: 'x'.repeat(512) }],
         ['null for an empty summary', { summary: '   ' }, { summary: null }],
+        ['the full answer, line breaks kept', { answer: 'One.\n\nTwo.' }, { answer: 'One.\n\nTwo.' }],
+        ['the full answer, bounded', { answer: 'x'.repeat(16_100) }, { answer: 'x'.repeat(16_000) }],
+        ['null for an empty answer', { answer: '  ' }, { answer: null }],
+        ['the answer without NUL characters', { answer: 'a\u0000b' }, { answer: 'ab' }],
         [
             'the context stats',
             { contextTokens: 90433, contextCostUsd: 0.31 },
@@ -4123,6 +4131,7 @@ describe('POST /api/jobs/:id/complete', () => {
     // Every malformed field is refused before the store can be told anything.
     it.each<[string, string, Record<string, unknown>]>([
         ['a non-string summary', 'BAD_SUMMARY', { summary: 42 }],
+        ['a non-string answer', 'BAD_ANSWER', { answer: 42 }],
         ['a negative count', 'BAD_AGENT_TURNS', { agentTurns: -1 }],
         ['a fractional count', 'BAD_AGENT_TURNS', { agentTurns: 2.5 }],
         ['a string count', 'BAD_AGENT_TURNS', { agentTurns: 'eleven' }],
