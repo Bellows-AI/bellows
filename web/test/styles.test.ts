@@ -226,7 +226,7 @@ const LANE_TOUCH_TARGETS: Record<string, string[]> = {
         '.task-actions button',
         '.task-remove-actions button',
         '.task-section-head',
-        '.run-output > summary',
+        '.run-more',
         '.chat-gate-list summary',
         '.question-option',
         '.question button',
@@ -526,6 +526,17 @@ describe('the stylesheet — sizing and motion (#189)', () => {
         expect(block).toMatch(/\.sidenav-dot-running[\s\S]*\.sidenav-dot-stopping[\s\S]*animation:\s*none/);
     });
 
+    it('holds the live dots still under prefers-reduced-motion', () => {
+        const css = stripComments(shippedCss());
+        const blocks = blockSpans(
+            css,
+            /@media \(prefers-reduced-motion: reduce\)\s*\{/g,
+            'reduced-motion block never closes'
+        );
+        expect(blocks.length, 'one reduced-motion block').toBe(1);
+        expect(css.slice(...blocks[0]!)).toMatch(/\.run-dots > i[\s\S]*animation:\s*none/);
+    });
+
     it('survives forced-colors: active (#189)', () => {
         // The system repaint recolors every token surface; what would silently vanish is the
         // accent focus ring, so it is pinned to the system highlight color.
@@ -574,7 +585,6 @@ describe('the stylesheet — sizing and motion (#189)', () => {
         };
         for (const [rel, selectors] of [
             ['styles/regions/dashboard.css', ['.chart-disclosure summary']],
-            ['styles/regions/task-detail.css', ['.run-output > summary']],
             ['styles/regions/entry.css', ['.onboarding-org-summary']],
             ['styles/regions/settings.css', ['.picker-advanced > summary']],
         ] as const) {
@@ -923,6 +933,8 @@ describe('the stylesheet — sizing and motion (#189)', () => {
             '.task-branch',
             '.chat-exit',
             '.chat-activity',
+            '.run-response .run-tool',
+            '.run-pulse-text',
             '.task-summary',
             '.env-raw .env-raw-text',
             '.inbox-repo-name',

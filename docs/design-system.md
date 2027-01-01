@@ -46,7 +46,7 @@ never utilities, and every color it renders resolves through a token.
 - `--on-*` is foreground-on-a-fill: a new text-bearing fill needs one in the same change.
 - Decorative by contract and below 3:1 on purpose: `--chart-grid` and the `--line`/`--line-strong` hairlines. Meaning never rides on tint alone.
 - Decision-bearing text never renders under 12px. The one exception is `.tick` at 11px.
-- One ambient animation exists — the breathing run/stop lamp — and there are no CSS transitions. Under `prefers-reduced-motion` the lamp stills at full strength, so no state rides on movement.
+- Two ambient animations exist — the breathing run/stop lamp and the dots of a live run — and there are no CSS transitions. Under `prefers-reduced-motion` both stand still at full strength, so no state rides on movement.
 - Fonts are self-hosted: the CSP is `font-src 'self'` and `verify:ui` runs offline, so a remote font link falls back silently exactly where faces are checked.
 - The icon set is frozen (`ICON_NAMES`, pinned by `icon.test.tsx`); a lane that needs a glyph asks for a foundation change. Sizes: nav 20, inline and action 16, banner 24.
 - One primary call to action per view (`button.primary`); every other action is `tertiary` or `icon-button`. `e2e/specimen/main.tsx`.

@@ -56,18 +56,12 @@ describe('the task detail page', () => {
         expect(within(rail).queryByRole('heading', { name: 'Run history' })).toBeNull();
         expect(conversation.textContent).toContain('fix #177 please');
 
-        // The stored summary is the response; the raw output and the shut tiles toggle on their own.
+        // The stored summary is the response; the shut tiles toggle on their own.
         expect(within(conversation).getByText('Rebuilt the task detail layout and outcome summary.')).toBeTruthy();
-        const rawOutput = conversation.querySelector<HTMLDetailsElement>('.run-output')!;
         const activity = rail.querySelector<HTMLDetailsElement>('.task-activity')!;
-        expect(rawOutput.open).toBe(false);
-        expect(activity.open).toBe(false);
-        await user.click(within(rawOutput).getByText('View raw output'));
-        await waitFor(() => expect(rawOutput.open).toBe(true));
         expect(activity.open).toBe(false);
         await user.click(within(activity).getByRole('heading', { name: 'Task activity' }));
         await waitFor(() => expect(activity.open).toBe(true));
-        expect(rawOutput.open).toBe(true);
 
         // The outcome is the published work only: the branch, the PR and the issue.
         const outcome = rail.querySelector<HTMLDetailsElement>('.task-outcome')!;
@@ -82,39 +76,19 @@ describe('the task detail page', () => {
         expectNoPlaceholder(document.body.textContent);
     });
 
-    it('a live run’s raw output collapses and reopens from its summary, landing on the tail', async () => {
+    it('a live run opens its output in place', async () => {
         board(runningThread);
         const { container } = renderPageAt(`/tasks/${runningThread[0]!.id}`);
         const user = userEvent.setup();
         const conversation = await mounted(container, '.task-conversation');
-        const disclosure = await mounted<HTMLDetailsElement>(conversation, '.run-output');
-        const output = disclosure.querySelector<HTMLPreElement>('pre.chat-output')!;
-        expect(disclosure.open).toBe(true);
-        // jsdom lays nothing out: give the well a height to land on, and record where it scrolls.
-        Object.defineProperty(output, 'scrollHeight', { configurable: true, value: 4000 });
-        let scrolledTo = 0;
-        Object.defineProperty(output, 'scrollTop', {
-            configurable: true,
-            get: () => scrolledTo,
-            set: (value: number) => {
-                scrolledTo = value;
-            },
-        });
-
-        // Enter on a focused <summary> is the browser's own click — jsdom has no such activation,
-        // so the click stands in for the key; the focusable summary is what the keyboard reaches.
-        const summary = disclosure.querySelector<HTMLElement>('summary')!;
-        summary.focus();
-        expect(document.activeElement).toBe(summary);
-        await user.click(summary);
-        await waitFor(() => expect(disclosure.open).toBe(false));
-        // The activity line is not the raw log: it stays while the log is collapsed.
         expect(conversation.textContent).toContain('→ Bash npm test');
+        expect(conversation.textContent).not.toContain('step 81 running');
 
-        scrolledTo = 0;
-        await user.click(summary);
-        await waitFor(() => expect(disclosure.open).toBe(true));
-        expect(scrolledTo).toBe(4000);
+        await user.click(within(conversation).getByRole('button', { name: 'Show more' }));
+        expect(conversation.textContent).toContain('step 81 running');
+        await user.click(within(conversation).getByRole('button', { name: 'Show less' }));
+        expect(conversation.textContent).not.toContain('step 81 running');
+        expect(conversation.textContent).toContain('→ Bash npm test');
     });
 
     it('reads the thread activity once, from the newest run, however many runs the thread has', async () => {

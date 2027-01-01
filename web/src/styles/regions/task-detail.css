@@ -403,18 +403,104 @@
         width: 100%;
     }
 
-    /* The stored agent summary — the terminal response, flowing prose like the prompt. */
-    .run-summary {
+    /* The agent's text sits on the page with no frame; only the member's words have a fill. */
+    .run-response p {
         margin: 0;
         overflow-wrap: anywhere;
         white-space: pre-wrap;
-        word-break: break-word;
     }
 
-    /* The raw-output disclosure: collapsed behind a summary, expanded when it is all there is. */
-    .run-output > summary {
-        cursor: pointer;
-        margin: 6px 0;
+    .run-response p + p,
+    .run-response p + .run-pulse {
+        margin-top: 10px;
+    }
+
+    .run-response .run-tool {
+        color: var(--ink-muted);
+        font-family: var(--font-mono);
+        font-size: var(--text-xs);
+        line-height: 1.6;
+    }
+
+    .run-response .run-tool + .run-tool {
+        margin-top: 2px;
+    }
+
+    /* The live run's one line: dots, what the agent does, and the way to open it. */
+    .run-pulse {
+        align-items: center;
+        color: var(--ink-muted);
+        display: flex;
+        font-size: var(--text-xs);
+        gap: var(--space-2);
+        min-height: 20px;
+    }
+
+    .run-pulse-text {
+        font-family: var(--font-mono);
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .run-pulse .run-more {
+        flex: none;
+        margin-left: auto;
+    }
+
+    .run-dots {
+        display: inline-flex;
+        flex: none;
+        gap: var(--space-1);
+    }
+
+    .run-dots > i {
+        animation: run-dot 1.2s ease-in-out infinite;
+        background: currentColor;
+        border-radius: 50%;
+        height: 6px;
+        width: 6px;
+    }
+
+    .run-dots > i:nth-child(2) {
+        animation-delay: 0.15s;
+    }
+
+    .run-dots > i:nth-child(3) {
+        animation-delay: 0.3s;
+    }
+
+    @keyframes run-dot {
+        0%,
+        60%,
+        100% {
+            opacity: 0.25;
+        }
+        30% {
+            opacity: 1;
+        }
+    }
+
+    .run-more {
+        background: none;
+        border: 0;
+        box-shadow: none;
+        color: var(--accent);
+        font-size: var(--text-sm);
+        min-height: 0;
+        padding: 0;
+        white-space: nowrap;
+    }
+
+    .run-more:hover {
+        background: none;
+        text-decoration: underline;
+    }
+
+    .run-more:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
     }
 
     /* The output well's focus ring lives on the pre, because the pre is what scrolls — focus
@@ -494,15 +580,7 @@
         white-space: nowrap;
     }
 
-    /* The live turn's "Running checks" line: the gates walk in the Verification tile. */
-    .run-checking {
-        align-items: center;
-        display: flex;
-        gap: 6px;
-        margin: 0 0 6px;
-    }
-
-    /* A gate that is running: in the turn's checks line and on the running gate's pill. */
+    /* A gate that is running: on the running gate's pill. */
     .run-spinner {
         animation: run-spin 0.8s linear infinite;
         border: 2px solid currentColor;
@@ -1116,7 +1194,7 @@
         .task-remove-actions button,
         .task-stats-head button,
         .task-section-head,
-        .run-output > summary,
+        .run-more,
         .chat-gate-list summary,
         .question-option,
         .question button {
@@ -1124,13 +1202,6 @@
             display: inline-flex;
             min-height: var(--touch);
             min-width: var(--touch);
-        }
-
-        /* A disclosure summary keeps its native marker only under `list-item` (issue 287), so it
-           centers its line in the 44px box instead of taking the list's inline-flex. */
-        .run-output > summary {
-            align-content: center;
-            display: list-item;
         }
 
         /* The tile's links are 44px high; a row's two lines stay a column. */

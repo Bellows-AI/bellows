@@ -290,11 +290,6 @@ function threadContentKey(jobs: Job[] | null, belowKey: string): string {
     return `${runs}#${belowKey}`;
 }
 
-/** The output the live-following well tracks: the newest run's, only while it can still move. */
-function liveOutputOf(latest: Job | null | undefined): string | null | undefined {
-    return latest && !isTerminal(latest.status) ? latest.output : undefined;
-}
-
 /** Offered when output landed under a reader who scrolled up: the way back to the newest line. */
 /**
  * The thread poll's failure, said as an alert with a way to ask again now. The poll keeps its own
@@ -400,12 +395,10 @@ export function TaskDetail({
     // below needs it on every render.
     const latest = jobs === null || jobs.length === 0 ? null : jobs[jobs.length - 1];
 
-    // Three scrollers follow what streams in, each only while its reader is near its own bottom
-    //: the conversation (with a Jump to latest when the reader is away), and the live
-    // run's raw-output well. The log opened from its summary lands on the tail in `TaskRun`.
+    // The conversation follows what streams in while its reader is near the bottom, with a Jump to
+    // latest when the reader is away.
     // `jobs` changes identity with every poll; the hook judges height, not identity.
     const conversation = useStickToBottom<HTMLElement>(threadContentKey(jobs, belowKey));
-    const liveWell = useStickToBottom<HTMLPreElement>(liveOutputOf(latest));
 
     if (jobs === null || jobs.length === 0) {
         return (
@@ -463,9 +456,6 @@ export function TaskDetail({
                                 key={task.id}
                                 job={task}
                                 index={index + 1}
-                                liveRef={
-                                    task.id === latestTask.id && !isTerminal(task.status) ? liveWell.ref : undefined
-                                }
                                 onAnswer={onAnswer}
                                 connect={
                                     task.id === latestTask.id ? { viewer, onChanged: onConnectionChange } : undefined
