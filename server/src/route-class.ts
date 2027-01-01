@@ -107,6 +107,7 @@ export const ROUTE_CLASSES: readonly (readonly [
     ['POST', '/api/operator/orgs/:id/refuse', 'none', OPERATOR_ROLE],
     ['POST', '/api/operator/orgs/:id/activate', 'none', OPERATOR_ROLE],
     ['POST', '/api/operator/orgs/:id/delete', 'none', OPERATOR_ROLE],
+    ['POST', '/api/operator/invites', 'none', OPERATOR_ROLE],
     ['GET', '/api/operator/driver-credentials', 'none', OPERATOR_ROLE],
     ['POST', '/api/operator/driver-credentials', 'none', OPERATOR_ROLE],
     ['POST', '/api/operator/driver-credentials/:id/revoke', 'none', OPERATOR_ROLE],

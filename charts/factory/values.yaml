@@ -95,6 +95,9 @@ dashboard:
     # The board operator (docs/organizations.md): comma-separated numeric GitHub user ids that may suspend,
     # refuse and reactivate organizations. Empty is nobody; the board refuses it outside deploymentMode cloud.
     operatorGithubIds: ''
+    # Set, sign-up is invite-only and the sign-in screen links here to ask for an invite; the operator issues one with
+    # `bellows operator invite`. Empty is open sign-up; the board refuses it outside deploymentMode cloud.
+    inviteRequestUrl: ''
     # Comma-separated org ids that may use a Claude subscription token (CLAUDE_CODE_OAUTH_TOKEN) under
     # deploymentMode cloud (docs/configuration.md); read at boot. Empty is none; self-hosted ignores it.
     cloudSubscriptionOrgIds: ''

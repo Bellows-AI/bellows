@@ -193,6 +193,14 @@ An organization whose GitHub App was uninstalled is suspended and, 30 days later
 
 To handle an organization's erasure request end to end, run `scripts/org-erasure.mjs <org-id>` from the repository with `FACTORY_URL` and the operator's `FACTORY_TOKEN` set. It shows the organization's members, threads and stored objects, asks you to confirm (`--yes` skips the prompt), suspends and deletes the organization, waits until it is gone, and prints a receipt. The receipt says copies leave backups within 7 days. Revoking the GitHub App installation stays a manual step.
 
+## Invites (operator)
+
+Bellows Cloud only, for the board operator, on a board where sign-up is invite-only.
+
+| Command | What it does |
+| --- | --- |
+| `bellows operator invite` | Print a one-time sign-up link for a new account. It works for 30 days and for the first GitHub account that signs in with it; the link is shown only once. |
+
 ## Driver credentials (operator)
 
 Bellows Cloud only, for the board operator. Each driver gets its own credential, for named organizations or for the pool, which reaches every organization. A driver with an organization's credential claims only that organization's tasks, and is refused with `403 FORBIDDEN` on any other organization's task. The board keeps only a hash of each token.

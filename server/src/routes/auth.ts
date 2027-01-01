@@ -6,7 +6,9 @@ import { boundCallerOf } from '../bridge-binding.js';
 import type { GitHubIdentity, GitHubIdentityClient } from '../auth/github.js';
 import { createGitHubAppClient, type InstallationRepo } from '../github/app-client.js';
 import { installationTokenProvider } from '../github/app-token.js';
+import { isInviteToken } from '../auth/invite-store.js';
 import {
+    INVITE_COOKIE,
     OAUTH_COOKIE,
     OAUTH_TTL_SECONDS,
     PENDING_COOKIE,
@@ -121,6 +123,7 @@ interface CallbackCtx {
     store: AuthStore;
     secret: string;
     cookieSecure: boolean;
+    inviteOnly: boolean;
 }
 
 interface PendingParkInfo {
@@ -182,6 +185,7 @@ interface CallbackInput {
     decoded: DecodedState;
     returnTo: string;
     code: string;
+    invite: string | undefined;
 }
 
 /**
@@ -196,7 +200,7 @@ async function resolveCallbackCaller(
     reply: FastifyReply,
     input: CallbackInput
 ): Promise<{ kind: 'caller'; caller: Caller } | { kind: 'handled' }> {
-    const { decoded, returnTo, code } = input;
+    const { decoded, returnTo, code, invite } = input;
     const accessToken = await ctx.identity.exchange(code);
     const who = await ctx.identity.identity(accessToken);
     // THE FULL REPORT, loudly complete. Since #125 this is no longer automatically the membership
@@ -205,6 +209,17 @@ async function resolveCallbackCaller(
     // truncated one is as corrosive as ever (see github.ts's page cap).
     const stored = await ctx.store.storedSelection(who.githubUserId);
     const installations = await ctx.identity.installations(who, stored);
+    // Before the install page: a stranger to an invite-only board is not asked to install anything.
+    if (ctx.inviteOnly) {
+        const installationIds = installations.map((install) => install.id);
+        const admitted = await ctx.store.admitSignUp({ githubUserId: who.githubUserId, installationIds, invite });
+        // Only now: a round trip that failed before this keeps the invite, so "try again" works.
+        if (invite) reply.clearCookie(INVITE_COOKIE, oauthCookieOptions(ctx.cookieSecure));
+        if (!admitted) {
+            reply.redirect(failure(returnTo, 'invite'), HTTP_FOUND);
+            return { kind: 'handled' };
+        }
+    }
     if (installations.length === 0) {
         // A request is waiting on an owner; the install page would only offer the same request again.
         if (decoded.installRequested) {
@@ -265,6 +280,44 @@ async function resolveCallbackCallerSafely(
     }
 }
 
+type SignInStartCtx = Pick<CallbackCtx, 'identity' | 'secret' | 'cookieSecure'> & { publicUrl: string };
+
+/** Starts the round trip: the signed state in the cookie and in GitHub's URL, an invite in its own cookie only. */
+function handleSignInStart(ctx: SignInStartCtx, request: FastifyRequest, reply: FastifyReply) {
+    const { identity, secret, cookieSecure, publicUrl } = ctx;
+    const query = request.query as {
+        returnTo?: string;
+        org?: string;
+        reselect?: string;
+        install?: string;
+        invite?: string;
+    };
+    const returnTo = safeReturnPath(query.returnTo, publicUrl);
+    // A deep link can ask to land in a specific organization. It rides the signed state —
+    // one signature covers destination and org — and is only a preference: the callback
+    // validates it against the installations GitHub reports, and falls back to the first.
+    const org = query.org && INSTALLATION_ID.test(query.org) ? query.org : undefined;
+    // `reselect=1` asks to re-open the selection screen even though the account already
+    // has a stored choice — the only surface for changing it, because the GitHub
+    // user token that enumerated the installations is discarded at sign-in and cannot be
+    // re-asked outside an OAuth round trip.
+    // `install=requested` marks a restart after GitHub's install-request flow: the selection
+    // screen then says the request went to the organization's owners.
+    const state = encodeState(returnTo, secret, org, {
+        reselect: query.reselect === '1',
+        installRequested: query.install === 'requested',
+    });
+    // The same signed value goes to GitHub and into the cookie; the callback requires both
+    // and that they match. GitHub echoes the one it was given, so an attacker who starts a
+    // flow in their own browser cannot make a victim's browser complete it — the victim's
+    // cookie holds a different nonce.
+    reply.setCookie(OAUTH_COOKIE, state, oauthCookieOptions(cookieSecure));
+    if (isInviteToken(query.invite)) {
+        reply.setCookie(INVITE_COOKIE, query.invite, oauthCookieOptions(cookieSecure));
+    }
+    return reply.redirect(identity.authorizeUrl(state), HTTP_FOUND);
+}
+
 interface CallbackDeps {
     ctx: CallbackCtx;
     sessionDeps: SessionDeps;
@@ -288,7 +341,12 @@ async function handleGithubCallback(deps: CallbackDeps, request: FastifyRequest,
     }
     if (!query.code) return reply.redirect(failure(returnTo, 'state'), HTTP_FOUND);
 
-    const outcome = await resolveCallbackCallerSafely(ctx, request, reply, { decoded, returnTo, code: query.code });
+    const outcome = await resolveCallbackCallerSafely(ctx, request, reply, {
+        decoded,
+        returnTo,
+        code: query.code,
+        invite: request.cookies[INVITE_COOKIE],
+    });
     if (outcome.kind === 'handled') return reply;
 
     await startSession(sessionDeps, reply, outcome.caller);
@@ -425,7 +483,10 @@ export const authRoutes =
                 // a console error even when the client handles it — the login screen would open
                 // with red rows in the devtools of everybody not signed in. `authenticated: false`
                 // says the same thing without the noise; the data routes keep their real 401s.
-                return reply.code(HTTP_OK).send({ authenticated: false });
+                const { inviteRequestUrl } = config;
+                return reply
+                    .code(HTTP_OK)
+                    .send({ authenticated: false, ...(inviteRequestUrl ? { inviteRequestUrl } : {}) });
             }
             return reply.code(HTTP_OK).send({
                 authenticated: true,
@@ -482,32 +543,18 @@ export const authRoutes =
             cookie,
             store,
         };
-        const callbackCtx: CallbackCtx = { identity, appSlug, store, secret, cookieSecure: auth.cookieSecure };
+        const callbackCtx: CallbackCtx = {
+            identity,
+            appSlug,
+            store,
+            secret,
+            cookieSecure: auth.cookieSecure,
+            inviteOnly: config.inviteRequestUrl !== null,
+        };
 
-        app.get('/api/auth/github', async (request, reply) => {
-            const query = request.query as { returnTo?: string; org?: string; reselect?: string; install?: string };
-            const returnTo = safeReturnPath(query.returnTo, auth.publicUrl);
-            // A deep link can ask to land in a specific organization. It rides the signed state —
-            // one signature covers destination and org — and is only a preference: the callback
-            // validates it against the installations GitHub reports, and falls back to the first.
-            const org = query.org && INSTALLATION_ID.test(query.org) ? query.org : undefined;
-            // `reselect=1` asks to re-open the selection screen even though the account already
-            // has a stored choice — the only surface for changing it, because the GitHub
-            // user token that enumerated the installations is discarded at sign-in and cannot be
-            // re-asked outside an OAuth round trip.
-            // `install=requested` marks a restart after GitHub's install-request flow: the selection
-            // screen then says the request went to the organization's owners.
-            const state = encodeState(returnTo, secret, org, {
-                reselect: query.reselect === '1',
-                installRequested: query.install === 'requested',
-            });
-            // The same signed value goes to GitHub and into the cookie; the callback requires both
-            // and that they match. GitHub echoes the one it was given, so an attacker who starts a
-            // flow in their own browser cannot make a victim's browser complete it — the victim's
-            // cookie holds a different nonce.
-            reply.setCookie(OAUTH_COOKIE, state, oauthCookieOptions(auth.cookieSecure));
-            return reply.redirect(identity.authorizeUrl(state), HTTP_FOUND);
-        });
+        app.get('/api/auth/github', (request, reply) =>
+            handleSignInStart({ ...callbackCtx, publicUrl: auth.publicUrl }, request, reply)
+        );
 
         // The way to the App install page for an account that already has installations — the
         // callback only sends the zero-installation case there. The setup URL's return restarts the

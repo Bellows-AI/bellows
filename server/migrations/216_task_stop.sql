@@ -1,4 +1,4 @@
--- Task stop fence (200): one row per stopped thread root. A run below the root (a thread whose root names this one
+-- Task stop fence (216): one row per stopped thread root. A run below the root (a thread whose root names this one
 -- through orchestrator_root_job_id, 188, at any depth) is covered when `stopped_at >= its created_at`; a run created
 -- later is never covered. The fence is permanent for the runs it covers: `cascaded_at` only tells the stop cascade
 -- (server/src/orchestration/stop-cascade.ts) where work is left, null while some is. A later stop of the same root moves

@@ -6,7 +6,11 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
+
+// These tests block on `spawnSync`, and vitest starts the next one without returning to the event loop. Past 60 s of
+// that, its worker times out on its own messages and fails a green run ("Timeout calling onTaskUpdate").
+afterEach(() => new Promise<void>((resolve) => void setImmediate(resolve)));
 
 const load = async (script: string): Promise<unknown> =>
     await import(

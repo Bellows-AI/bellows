@@ -485,6 +485,7 @@ const ROUTE_TABLE: readonly (readonly [string, string])[] = [
         '/api/operator/orgs/:id/refuse',
         '/api/operator/orgs/:id/activate',
         '/api/operator/orgs/:id/delete',
+        '/api/operator/invites',
         '/api/operator/driver-credentials',
         '/api/operator/driver-credentials/:id/revoke',
         '/api/operator/driver-credentials/:id/rotate',

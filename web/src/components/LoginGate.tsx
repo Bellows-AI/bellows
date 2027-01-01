@@ -15,6 +15,7 @@ const REASONS: Record<string, string> = {
     github: 'GitHub could not be reached. Try again.',
     install:
         'This dashboard is organized by GitHub App installation, and none were found for your account. Install the App, then sign in again.',
+    invite: 'This GitHub account has no invite yet, or the invite link was already used or has expired.',
     install_cancelled: 'You returned without installing the App. Install it, then sign in again.',
     install_requested:
         "Your request to install the App was sent to the organization's owners. Sign in again once they approve it.",
@@ -51,7 +52,7 @@ export function LoginGate({ children }: { children: ReactNode }) {
 }
 
 function SessionGate({ children }: { children: ReactNode }) {
-    const { session, loading, error } = useSession();
+    const { session, inviteRequestUrl, loading, error } = useSession();
     const { pathname } = useLocation();
 
     // Nothing at all until the first answer. A sign-in screen that flashes for 80ms on every load
@@ -87,6 +88,11 @@ function SessionGate({ children }: { children: ReactNode }) {
                     <a className="login-button" href={`/api/auth/github?returnTo=${encodeURIComponent(returnTo)}`}>
                         Sign in with GitHub
                     </a>
+                    {inviteRequestUrl ? (
+                        <p>
+                            New accounts are invite-only. <a href={inviteRequestUrl}>Request an invite</a>
+                        </p>
+                    ) : null}
                 </div>
             </main>
         </>

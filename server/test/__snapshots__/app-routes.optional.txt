@@ -271,6 +271,9 @@
 │       └── /delete (POST)
 │           • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()","anonymous()"]
 │           • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
+├── /api/operator/invites (POST)
+│   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()","anonymous()"]
+│   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
 ├── /api/operator/driver-credentials (GET, POST)
 │   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()","anonymous()"]
 │   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
