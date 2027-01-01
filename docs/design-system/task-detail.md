@@ -18,6 +18,7 @@ The task page. `web/src/styles/regions/task-detail.css`; shared system:
 | Gate tones, follow-up eligibility, a thread's interruptions | `web/src/task-outcome.ts` | `web/test/task-derivations.test.ts` |
 | Task activity tile: execution facts (the model the latest run got, else "profile default"), interruptions, activity pulse (latest run, token types) and the Task statistics modal trigger | `web/src/panels/TaskActivity.tsx`, `web/src/charts/PulseChart.tsx`, `web/src/api/useJobActivity.ts` | `web/test/task-activity.render.test.tsx`, `web/test/task-detail.dom.test.tsx`, `e2e/task-detail.spec.ts` |
 | Task statistics modal: `task.usage` figures (reviews included), one row per `task.runs[]` entry with expandable models, the task-owned row, estimates/unlocated, models, gate counts by outcome with reused attribution and PR links ("—" when not recorded); loading/unavailable/partial/provisional | `web/src/panels/TaskStatsDialog.tsx`, `web/src/task-stats.ts` | `web/test/task-stats.test.ts`, `web/test/task-detail.dom.test.tsx`, `web/test/task-stats-dialog.dom.test.tsx`, `web/test/styles.test.ts`, `e2e/task-detail.spec.ts` |
+| The raw output of every run, in a dialog opened from Task activity | `web/src/panels/RawOutputDialog.tsx` | `web/test/raw-output-dialog.dom.test.tsx` |
 
 ## Invariants
 
@@ -38,7 +39,7 @@ Classes defined here: `task-layout`, `task-main`, `task-thread`, `task-conversat
 `run-output`, `run-checking`, `run-spinner`, `run-well`, `gate-output-wrap`, `gate-result`, `question`,
 `question-set`,
 `question-chip`, `question-option`, `question-hint`, `question-other`, `question-error`,
-`question-status`, `question-answers`, `connect-actions`, `task-stats`, `task-stats-trigger`, `task-stats-scope`,
+`question-status`, `question-answers`, `connect-actions`, `task-stats`, `task-stats-trigger`, `task-raw-output`, `task-stats-scope`,
 `task-stats-summary`, `task-stats-note`, `task-stats-head`, `task-stats-totals`, `task-stats-runs`,
 `task-stats-pulse`, `task-stats-line`, `task-stats-usage`, `task-stats-owned`, `task-stats-models`,
 `task-stats-run-note`, `task-stats-toggle`, `task-stats-detail`, `pulse`, `pulse-detailed`, `pulse-axis`,

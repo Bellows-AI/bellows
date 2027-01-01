@@ -645,6 +645,10 @@
         outline-offset: 2px;
     }
 
+    .task-raw-output {
+        margin-top: var(--space-2);
+    }
+
     .task-stats-scope,
     .task-stats-summary,
     .task-stats-note,

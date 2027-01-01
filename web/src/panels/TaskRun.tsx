@@ -18,7 +18,7 @@ import { ScrollRegion } from '../components/ScrollRegion.js';
  * scroll chains walk up from the focused element, never down into a descendant. `gate` is a
  * verification gate's variant: sunken, lines kept whole and scrolled.
  */
-function OutputWell({
+export function OutputWell({
     text,
     label,
     gate = false,
