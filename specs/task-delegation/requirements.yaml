@@ -1508,7 +1508,7 @@ unknowns:
       - Full tasks in its own repository only, under the same caps and setting as a coordinator.
       - Full tasks in any repository, as a coordinator.
     decided: >-
-      Full tasks in its own repository only, because content it read must not make it act in another repository; work
+      Full tasks in its own repository only, because content it read may never make it act in another repository; work
       across repositories belongs to a task without a repository. A started task works as any other: it starts from its
       base branch, has its own branch and pull request, and the board merges nothing into the task that started it.
       The default depth becomes 2; the caps on children and on the whole tree, and the delegation setting, are the same.
