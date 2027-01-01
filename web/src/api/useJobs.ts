@@ -425,6 +425,7 @@ export function useThread(id: string | null): { jobs: Job[] | null; error: strin
     // Every id change is a different question: `usePoll` keys the answer to the URL, so the previous
     // task's rows never render under the new one while its first fetch is in flight.
     const polled = usePoll<{ jobs: Job[] }>(id === null ? null : `/api/jobs/${id}/thread`, {
+        remember: true,
         refetchOnVisible: true,
         next: (outcome, hidden) =>
             outcome.kind === 'ok' && outcome.value.jobs.every((task) => isTerminal(task.status) && !waitsForTasks(task))

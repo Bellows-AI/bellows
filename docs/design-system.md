@@ -64,7 +64,7 @@ New and changed UI follows these rules, checked with the `antislop` skill (`.cla
 - A problem is said on the row it affects, with the link or action that fixes it — `web/src/panels/BuiltinSkillsSection.tsx`.
 - Plain words only: no internal vocabulary, no hash or id a person cannot act on — `web/src/task-tree.ts`.
 - A row with a detail view opens it from anywhere in the row, through one real link or button stretched over it; its other controls keep their own clicks — `.row-link`, `.row-link-target` in `web/src/styles/primitives.css`; a row without a detail page wears neither.
-- Loading holds the shape of what it replaces, so nothing moves when it lands; a first read is a `Skeleton`, an error or an empty list is a `StateNote`, never a skeleton — `web/src/components/Skeleton.tsx`, `web/src/components/StateNote.tsx`.
+- Loading holds the shape of what it replaces, so nothing moves when it lands; a first read is a `Skeleton`, drawn only once it has lasted 0.3s, and a page opened again starts from its last answer (`web/src/api/remembered.ts`); an error or an empty list is a `StateNote`, never a skeleton — `web/src/components/Skeleton.tsx`, `web/src/components/StateNote.tsx`.
 - A dialog never opens on top of another dialog; the providers page holds one dialog state — `web/src/components/ConfirmDialog.tsx`, `e2e/polish.spec.ts` ("a dialog never opens over another").
 
 ## Stated limits

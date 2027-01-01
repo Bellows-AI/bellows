@@ -121,3 +121,45 @@ for (const theme of THEMES) {
         });
     });
 }
+
+/** Every frame from now on that draws a skeleton block: a block waiting for its time has its place and no paint. */
+const watchBlocks = (page: Page) =>
+    page.evaluate(() => {
+        const seen = { drawn: 0, empty: 0 };
+        (window as never as { __blocks: typeof seen }).__blocks = seen;
+        const tick = () => {
+            const blocks = [...document.querySelectorAll('.skeleton-row, .skeleton-card')];
+            if (blocks.some((block) => getComputedStyle(block).visibility === 'visible')) seen.drawn++;
+            if (blocks.length > 0) seen.empty++;
+            requestAnimationFrame(tick);
+        };
+        tick();
+    });
+const blocksSeen = (page: Page) =>
+    page.evaluate(() => (window as never as { __blocks: { drawn: number; empty: number } }).__blocks);
+
+test('switching pages never flashes: a quick first read draws no block, and a page opened again has its content at once', async ({
+    page,
+}) => {
+    await page.route('**/api/**', async (route) => {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        await route.continue().catch(() => undefined);
+    });
+    await page.goto('/tasks');
+    const rows = page.locator('.inbox-row');
+    await rows.first().waitFor();
+    const nav = page.getByRole('navigation', { name: 'Primary' });
+
+    await watchBlocks(page);
+    await nav.getByRole('link', { name: 'Dashboard' }).click();
+    await expect(page.locator('main h1')).not.toHaveText('Tasks');
+    await page.locator('.usage-summary, .usage-empty').first().waitFor();
+    await expect(page.locator('.skeleton')).toHaveCount(0);
+    expect((await blocksSeen(page)).drawn, 'the first visit drew no block').toBe(0);
+
+    await watchBlocks(page);
+    await nav.getByRole('link', { name: /^Tasks/ }).click();
+    await rows.first().waitFor();
+    // The read takes at least 100ms, six frames: fewer means the rows were there before it answered.
+    expect((await blocksSeen(page)).empty, 'the second visit had its rows from the start').toBeLessThanOrEqual(2);
+});

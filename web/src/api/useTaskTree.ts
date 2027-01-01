@@ -181,6 +181,7 @@ export function nextTreeDelay(outcome: PollOutcome<TaskTree>, hidden: boolean): 
  */
 export function useTaskTree(rootId: string | null, restartKey: string | null): UsePoll<TaskTree> {
     return usePoll<TaskTree>(rootId === null ? null : `/api/jobs/${rootId}/tree`, {
+        remember: true,
         guard: (body): body is TaskTree => isTaskTree(body),
         malformed: 'The tasks below could not be read.',
         verb: 'Could not read the tasks below',

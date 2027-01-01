@@ -1,5 +1,7 @@
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { forgetAll, recall, remember } from '../src/api/remembered.js';
+import { reportUnauthenticated } from '../src/api/unauthenticated.js';
 import { usePoll, type PollOptions } from '../src/api/usePoll.js';
 
 /** the ONE poll chain — cadence, visibility refetch, re-arm on error, abort safety, URL change. */
@@ -11,6 +13,7 @@ const urls = (fetchMock: ReturnType<typeof vi.fn>) => fetchMock.mock.calls.map((
 
 afterEach(() => {
     cleanup();
+    forgetAll();
     vi.useRealTimers();
     vi.unstubAllGlobals();
 });
@@ -125,5 +128,85 @@ describe('usePoll', () => {
         expect(result.current.data).toEqual({ n: 1 });
         expect(result.current.loading).toBe(false);
         await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    });
+});
+
+const visit = (url: string, remembers = true) =>
+    renderHook(() => usePoll<{ n: number }>(url, { next: () => null, remember: remembers }));
+
+/** A page opened again shows its last answer while it asks anew; a refusal or the end of the session drops it. */
+describe('a remembered read', () => {
+    it('shows the last answer on the first render of the next visit, then the new one', async () => {
+        let n = 0;
+        vi.stubGlobal(
+            'fetch',
+            vi.fn(async () => reply(200, { n: ++n }))
+        );
+        const first = visit('/api/a');
+        expect(first.result.current.data).toBeNull();
+        await waitFor(() => expect(first.result.current.data).toEqual({ n: 1 }));
+        first.unmount();
+
+        const second = visit('/api/a');
+        expect(second.result.current.data).toEqual({ n: 1 });
+        expect(second.result.current.loading).toBe(true);
+        await waitFor(() => expect(second.result.current.data).toEqual({ n: 2 }));
+    });
+
+    it('shows it on the same render as a changed URL, and nothing for a URL never read', async () => {
+        vi.stubGlobal(
+            'fetch',
+            vi.fn(() => new Promise(() => {}))
+        );
+        remember('/api/b', { n: 7 });
+        const { result, rerender } = renderHook(
+            ({ url }) => usePoll<{ n: number }>(url, { next: () => null, remember: true }),
+            { initialProps: { url: '/api/a' } }
+        );
+        rerender({ url: '/api/b' });
+        expect(result.current.data).toEqual({ n: 7 });
+        rerender({ url: '/api/c' });
+        expect(result.current.data).toBeNull();
+    });
+
+    it('drops it when the board refuses the read, and keeps it through an outage', async () => {
+        remember('/api/a', { n: 1 });
+        vi.stubGlobal(
+            'fetch',
+            vi.fn(async () => reply(503, { error: 'down' }))
+        );
+        const outage = visit('/api/a');
+        await waitFor(() => expect(outage.result.current.error).not.toBeNull());
+        expect(outage.result.current.data).toEqual({ n: 1 });
+        outage.unmount();
+
+        vi.stubGlobal(
+            'fetch',
+            vi.fn(async () => reply(404, { error: 'Unknown task' }))
+        );
+        const gone = visit('/api/a');
+        await waitFor(() => expect(gone.result.current.error).toBe('Unknown task'));
+        expect(gone.result.current.data).toBeNull();
+        expect(recall('/api/a')).toBeNull();
+    });
+
+    it('is off unless the caller asks', async () => {
+        vi.stubGlobal(
+            'fetch',
+            vi.fn(async () => reply(200, { n: 1 }))
+        );
+        const first = visit('/api/a', false);
+        await waitFor(() => expect(first.result.current.data).toEqual({ n: 1 }));
+        first.unmount();
+        expect(visit('/api/a', false).result.current.data).toBeNull();
+    });
+
+    it('is empty once the session ended, and holds a bounded number of answers', () => {
+        remember('/api/a', { n: 1 });
+        act(() => reportUnauthenticated());
+        expect(recall('/api/a')).toBeNull();
+        for (let i = 0; i <= 50; i++) remember(`/api/${i}`, i);
+        expect(recall('/api/0')).toBeNull();
+        expect(recall('/api/50')).toBe(50);
     });
 });

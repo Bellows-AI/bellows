@@ -10,6 +10,7 @@ import { AppShell } from '../src/components/AppShell.js';
 import { SetupRedirect } from '../src/onboarding/SetupRedirect.js';
 import { SettingsLayout } from '../src/pages/SettingsLayout.js';
 import { TasksLayout } from '../src/pages/TasksLayout.js';
+import { forgetAll } from '../src/api/remembered.js';
 import { ThemeProvider } from '../src/theme.js';
 
 /**
@@ -34,6 +35,7 @@ afterEach(() => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
     window.localStorage.clear();
+    forgetAll();
     expect(visited, 'the test navigated to routes its suite did not mount').toEqual([]);
 });
 

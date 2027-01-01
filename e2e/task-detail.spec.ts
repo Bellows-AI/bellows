@@ -605,7 +605,8 @@ test.describe('the task detail page', () => {
         await page.goto(`/tasks/${closingGatesThread[0]!.id}`);
 
         const conversation = page.locator('.task-conversation');
-        await expect(conversation.getByRole('status')).toHaveText('Running checks');
+        // The questions' own status line is there too, empty, once the tree is read.
+        await expect(conversation.getByRole('status').filter({ hasText: /./ })).toHaveText('Running checks');
         await expect(conversation.locator('.run-checking .run-spinner')).toBeVisible();
         // The gates are the right column's: no gate name in the turn.
         await expect(conversation.getByText('prettier')).toHaveCount(0);
@@ -980,7 +981,8 @@ test.describe('the task title', () => {
         await page.emulateMedia({ colorScheme: cell.scheme });
         await page.goto(`/tasks/${taskId}`);
         const h1 = page.locator('.page-header-leading h1');
-        // `Tasks` (no title=) stands until the thread lands.
+        // The list's name for the task stands until the thread lands with the actions, and is then replaced.
+        await expect(page.locator('.task-controls')).toBeVisible();
         await expect(h1).toHaveAttribute('title', /.+/);
         const metrics = await h1.evaluate((el) => ({
             height: el.getBoundingClientRect().height,
