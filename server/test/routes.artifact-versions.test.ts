@@ -10,6 +10,7 @@ import { signedIn } from './helpers-identity.js';
 import { jobStoreSlice, staticRegistry } from './helpers-registry.js';
 import { HTTP_FORBIDDEN, HTTP_OK, trackApps } from './helpers-http.js';
 import { ArtifactRefusedError } from '../src/db/artifact-version-store.js';
+import { PlanLimitError } from '../src/db/plan-limits.js';
 import { ResultRefusedError } from '../src/db/request-result-store.js';
 import type { JobResultStore, LeasedSubmitResult } from '../src/db/jobs/job-store-results.js';
 import type { RequestResultRead } from '../src/db/request-result-store.js';
@@ -29,6 +30,7 @@ const HTTP_CREATED = 201;
 const HTTP_CONFLICT = 409;
 const HTTP_BAD_REQUEST = 400;
 const HTTP_TOO_LARGE = 413;
+const HTTP_TOO_MANY_REQUESTS = 429;
 
 const version: ArtifactVersion = {
     id: VERSION,
@@ -176,6 +178,14 @@ describe('POST /api/jobs/:id/artifact-versions (the runner publishes under its l
             fields
         );
         expect(big.statusCode).toBe(HTTP_TOO_LARGE);
+        const full = await publish(await bootWorker(() => Promise.reject(new PlanLimitError('storage', 1000))), fields);
+        expect(full.statusCode).toBe(HTTP_TOO_MANY_REQUESTS);
+        expect(full.json()).toMatchObject({
+            code: 'PLAN_LIMIT',
+            limit: 'storage',
+            max: 1000,
+            error: expect.stringMatching(/storage is full.*Nothing was stored.*final answer/),
+        });
         const down = await publish(
             await bootWorker(() => Promise.reject(Object.assign(new Error('gone'), { code: 'ECONNRESET' }))),
             fields

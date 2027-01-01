@@ -7,10 +7,12 @@ import {
     type ArtifactRead,
     type ArtifactReader,
 } from '../../db/artifact-version-store.js';
+import { PlanLimitError } from '../../db/plan-limits.js';
 import { guard } from '../../error-handler.js';
 import { UUID } from '../../identifiers.js';
 import type { OrgRegistry } from '../../orgs.js';
 import { bad, body } from '../helpers.js';
+import { sendPlanLimit } from '../plan-limit.js';
 import { parseLeasedPublishBody, parsePublishBody } from './artifact-version-input.js';
 import { callerClaimOf } from './job-handlers-follow-up.js';
 import { storeFor } from './job-context.js';
@@ -34,6 +36,11 @@ const HTTP_PAYLOAD_TOO_LARGE = 413;
 /** A body of 256 KiB may travel JSON-escaped, up to six times as long, with its fields around it. */
 const PUBLISH_BODY_LIMIT = MAX_ARTIFACT_REQUEST_BYTES;
 const PUBLISH_FORBIDDEN_MESSAGE = 'Only a running task publishes an artifact version.';
+/** A publish the storage allowance refused: permanent until space is freed, and the text is still the caller's to hand over. */
+const PUBLISH_STORAGE_FULL_MESSAGE =
+    "The organization's storage is full. Nothing was stored. Put the text into your final answer instead.";
+
+const isStorageFull = (e: unknown): e is PlanLimitError => e instanceof PlanLimitError && e.limit === 'storage';
 
 /** The refusal of a publish the request itself got wrong; nothing was written. */
 function refusePublish(reply: FastifyReply, refusal: ArtifactRefusedError) {
@@ -83,12 +90,13 @@ async function handlePublish(orgs: OrgRegistry, request: FastifyRequest, reply: 
             try {
                 return await store.publishArtifact({ ...parsed, claim });
             } catch (e) {
-                if (e instanceof ArtifactRefusedError) return e;
+                if (e instanceof ArtifactRefusedError || isStorageFull(e)) return e;
                 throw e;
             }
         }
     );
     if (!published.ok) return reply;
+    if (isStorageFull(published.value)) return sendPlanLimit(reply, published.value, PUBLISH_STORAGE_FULL_MESSAGE);
     if (published.value instanceof ArtifactRefusedError) return refusePublish(reply, published.value);
     return reply.code(HTTP_CREATED).send(published.value);
 }
@@ -120,13 +128,14 @@ async function handleLeasedPublish(orgs: OrgRegistry, request: FastifyRequest, r
             try {
                 return await route.store.publishArtifactLeased(route.id, route.leaseToken, parsed);
             } catch (e) {
-                if (e instanceof ArtifactRefusedError) return e;
+                if (e instanceof ArtifactRefusedError || isStorageFull(e)) return e;
                 throw e;
             }
         }
     );
     if (!published.ok) return reply;
     const { value } = published;
+    if (isStorageFull(value)) return sendPlanLimit(reply, value, PUBLISH_STORAGE_FULL_MESSAGE);
     if (value instanceof ArtifactRefusedError) return refuseLeasedPublish(reply, value);
     if (value.result === 'stopping') {
         return bad(

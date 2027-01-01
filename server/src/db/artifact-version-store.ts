@@ -15,6 +15,8 @@ import {
 import type { Sql, TransactionSql } from 'postgres';
 import { holdCallerClaim, CallerClaimError, type TaskClaim } from './jobs/caller-claim.js';
 import { lockThreadInTx } from './connection-bindings.js';
+import { refuseOverStorage } from './plan-allowances.js';
+import { type PlanLimits, planLimits } from './plan-limits.js';
 
 /**
  * Published artifact versions (202): immutable documents a task hands to another by version. A version is written once,
@@ -60,6 +62,8 @@ export interface PublishInput {
     predecessorId?: string | null | undefined;
     /** Chosen by the caller once per publish: a repeat with the same key returns the version already written (208). */
     publishKey?: string | null | undefined;
+    /** The organization's plan defaults (`config.planDefaults`): a publish past its storage allowance is refused. */
+    planDefaults?: PlanLimits | undefined;
 }
 
 /** The shape of a publish key; the table checks the same. */
@@ -256,6 +260,10 @@ export async function publishInTx(tx: TransactionSql, input: PublishInput): Prom
         const readable = await readableVersionIds(tx, orgId, { rootJobId }, [predecessorId]);
         if (!readable.has(predecessorId)) throw new ArtifactRefusedError('predecessor-unreadable');
     }
+    // After the repeat check, so a repeated publish still answers its version when the storage is full. The storage
+    // lock comes after the root row and the thread lock taken above, the order `refuseOverStorage` documents.
+    const { storageBytes } = await planLimits(tx, orgId, input.planDefaults ?? {});
+    await refuseOverStorage(tx, orgId, storageBytes, bytes.length);
     const [next] = await tx<{ version: number }[]>`
         select coalesce(max(version), 0)::int + 1 as version from artifact_version
         where org_id = ${orgId} and producer_root_job_id = ${rootJobId} and name = ${input.name}

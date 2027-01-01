@@ -3,6 +3,8 @@ import { createHash } from 'node:crypto';
 import { MAX_ARTIFACT_BYTES } from '@factory-ai/core/contract';
 import { describe, expect, it } from 'vitest';
 import { ArtifactRefusedError, publishArtifactVersion, readArtifactVersion } from '../src/db/artifact-version-store.js';
+import { refuseOverStorage, storageUsed } from '../src/db/plan-allowances.js';
+import { PlanLimitError } from '../src/db/plan-limits.js';
 import { artifactMethods } from '../src/db/jobs/job-store-artifacts.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
 import { craftJob, withoutTransitionGuard } from './fixtures-jobs.js';
@@ -279,5 +281,77 @@ describe.skipIf(!enabled)('artifact version store', () => {
                 reason: 'bad-key',
             });
         });
+    });
+});
+
+describe.skipIf(!enabled)('artifact versions against the storage allowance', () => {
+    const SIZE = 10;
+    const body = (c: string) => c.repeat(SIZE);
+    const count = async (org = ORG) =>
+        Number((await db.sql<{ n: string }[]>`select count(*) as n from artifact_version where org_id = ${org}`)[0]!.n);
+    const limited = (storageBytes: number | undefined) => ({
+        planDefaults: storageBytes === undefined ? {} : { storageBytes },
+    });
+
+    it('counts the versions of the organization, and no other organization’s', async () => {
+        const before = await storageUsed(db.sql, ORG);
+        await publish(await runningRoot(), { body: body('a') });
+        expect(await storageUsed(db.sql, ORG)).toBe(before + SIZE);
+        const other = await storageUsed(db.sql, OTHER_ORG);
+        await publish(await runningRoot(), { body: body('b') });
+        expect(await storageUsed(db.sql, OTHER_ORG)).toBe(other);
+    });
+
+    it('refuses a publish past the allowance and stores nothing; one that fits is stored', async () => {
+        const used = await storageUsed(db.sql, ORG);
+        const root = await runningRoot();
+        const allowance = used + SIZE;
+        await expect(publish(root, { ...limited(allowance), body: body('a').concat('b') })).rejects.toMatchObject({
+            name: 'PlanLimitError',
+            limit: 'storage',
+            max: allowance,
+        });
+        expect(await storageUsed(db.sql, ORG)).toBe(used);
+        await publish(root, { ...limited(allowance), body: body('a') });
+        expect(await storageUsed(db.sql, ORG)).toBe(used + SIZE);
+        await expect(publish(root, { ...limited(allowance), body: 'b' })).rejects.toBeInstanceOf(PlanLimitError);
+    });
+
+    it('a repeat under its key still answers its version when the storage is full', async () => {
+        const root = await runningRoot();
+        const allowance = (await storageUsed(db.sql, ORG)) + SIZE;
+        const first = await publish(root, { ...limited(allowance), body: body('k'), publishKey: 'again-1' });
+        const again = await publish(root, { ...limited(allowance), body: body('k'), publishKey: 'again-1' });
+        expect(again.id).toBe(first.id);
+        // Another key at the full allowance is refused.
+        await expect(publish(root, { ...limited(allowance), body: body('k'), publishKey: 'again-2' })).rejects.toThrow(
+            PlanLimitError
+        );
+    });
+
+    it('versions count against an upload', async () => {
+        const allowance = (await storageUsed(db.sql, ORG)) + SIZE;
+        await publish(await runningRoot(), { ...limited(allowance), body: body('u') });
+        await expect(db.sql.begin((tx) => refuseOverStorage(tx, ORG, allowance, 1))).rejects.toThrow(PlanLimitError);
+    });
+
+    it('two publishes at once do not both take the last place', async () => {
+        const [a, b] = [await runningRoot(), await runningRoot()];
+        const allowance = (await storageUsed(db.sql, ORG)) + SIZE;
+        const settled = await Promise.allSettled([
+            publish(a, { ...limited(allowance), body: body('x') }),
+            publish(b, { ...limited(allowance), body: body('y') }),
+        ]);
+        expect(settled.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+        expect((settled.find((r) => r.status === 'rejected') as PromiseRejectedResult).reason).toBeInstanceOf(
+            PlanLimitError
+        );
+        expect(await storageUsed(db.sql, ORG)).toBe(allowance);
+    });
+
+    it('with no allowance nothing changes', async () => {
+        const before = await count();
+        await publish(await runningRoot(), { ...limited(undefined), body: body('n') });
+        expect(await count()).toBe(before + 1);
     });
 });

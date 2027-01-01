@@ -81,6 +81,7 @@ export function artifactMethods(ctx: JobStoreContext): JobArtifactStore {
             return publishArtifactVersion(ctx.sql, {
                 ...input,
                 orgId: ctx.orgId,
+                planDefaults: ctx.planDefaults,
                 producerJobId: claim.jobId,
                 producerClaimSeq: claim.claimSeq,
                 claim,
@@ -96,6 +97,7 @@ export function artifactMethods(ctx: JobStoreContext): JobArtifactStore {
                 const version = await publishArtifactVersion(ctx.sql, {
                     ...input,
                     orgId: ctx.orgId,
+                    planDefaults: ctx.planDefaults,
                     producerJobId: id,
                     producerClaimSeq: claim.claimSeq,
                     claim,
