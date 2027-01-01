@@ -229,8 +229,7 @@ describe('TaskRun — gates, publication and metadata', () => {
             jobs: [
                 job({
                     executor: 'main',
-                    workflowName: 'fix-issue',
-                    workflowNode: 'implement',
+                    stoppedBy: { id: 'u', login: 'lee', name: null, avatarUrl: null },
                     gates,
                     runtime: runtime({ contextTokens: 3000, costUsd: 0.01 }),
                 }),
@@ -241,10 +240,7 @@ describe('TaskRun — gates, publication and metadata', () => {
         const metaAt = article.indexOf('msg-meta', responseAt);
         expect(responseAt).toBeGreaterThan(-1);
         expect(metaAt).toBeGreaterThan(responseAt);
-        // The node is the run's own; the workflow, executor, duration, exit and tokens are the
-        // Task activity tile's.
-        expect(article).toContain('node implement');
-        expect(article).not.toContain('workflow fix-issue');
+        // The executor, duration, exit and tokens are the Task activity tile's.
         expect(article).not.toContain('exit 0');
         expect(article).not.toContain('ctx 3,000 tok');
         expect(article).not.toContain('$0.0100');

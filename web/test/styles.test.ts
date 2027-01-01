@@ -218,7 +218,6 @@ const LANE_TOUCH_TARGETS: Record<string, string[]> = {
     'styles/regions/composer.css': [
         '.chat-input-bar button',
         '.chat-input-box > button',
-        '.composer-param-input',
         '.chat-input-send',
         '.composer-notices-dismiss',
     ],
@@ -916,7 +915,6 @@ describe('the stylesheet — sizing and motion (#189)', () => {
             'kbd',
             '.mono',
             '.sidenav-task-summary',
-            '.composer-param-details code',
             '.composer-skill-name',
             '.tick',
             '.chart-tooltip',

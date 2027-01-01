@@ -5,7 +5,6 @@ import { Link } from 'react-router-dom';
 import { useDownwardAnchor } from '../anchor.js';
 import { AGENT_SOURCE_LABELS, agentSourceUrlOf } from '../api/agent-ops.js';
 import { isTerminal, type Job, type JobAgent, waitsForTasks } from '../api/useJobs.js';
-import { PRODUCT_NAME } from '../brand.js';
 import { Icon } from '../components/Icon.js';
 import { PageHeader } from '../components/PageHeader.js';
 import { RelativeTime } from '../components/RelativeTime.js';
@@ -18,7 +17,6 @@ import {
     failedGateNames,
     followUpEligibility,
     gateCounts,
-    isWaitingForReview,
     threadOwnerOf,
 } from '../task-outcome.js';
 import { type TaskTone, taskStatusLabel, taskSummary, taskTone, threadNeedsAnswer } from '../task-tree.js';
@@ -31,10 +29,10 @@ export const focusFollowUp = (): void => document.getElementById(FOLLOW_UP_INPUT
 
 /**
  * A failure the member can answer with another pass — the run's own, or a failed gate — on a task
- * nobody has closed and no wait holds (an open wait is the workflow's, or the tasks', to settle).
+ * nobody has closed and no wait for tasks holds.
  */
 export function needsAnotherPass(latest: Job): boolean {
-    if (!isTerminal(latest.status) || latest.doneAt !== null || isWaitingForReview(latest) || waitsForTasks(latest)) {
+    if (!isTerminal(latest.status) || latest.doneAt !== null || waitsForTasks(latest)) {
         return false;
     }
     return latest.status === 'failed' || latest.status === 'dead' || gateCounts(latest.gates).failed > 0;
@@ -422,7 +420,6 @@ export function TaskControls({
     const archived = rootTask.archivedAt !== null;
     // The task's live summary — the newest run's activity line, while there is one.
     const summary = taskSummary(latestTask.id, jobs);
-    const waiting = isWaitingForReview(latestTask);
     const clock = taskClock(latestTask);
     // The board checks the same: the task's author or an org admin renames (the viewer's role comes from the session).
     const canRename = !viewer.loading && (viewer.admin || (viewer.id !== null && rootTask.author?.id === viewer.id));
@@ -447,21 +444,12 @@ export function TaskControls({
             {summary !== null ? <p className="task-summary">{summary}</p> : null}
             {latestTask.providerHold != null ? <ProviderHoldNote hold={latestTask.providerHold} /> : null}
             {waits}
-            {waiting ? (
-                <p className="muted task-wait">
-                    {PRODUCT_NAME} is waiting for review — no executor is occupied while it waits. Waiting since{' '}
-                    <RelativeTime at={latestTask.waitingSince} />.
-                </p>
-            ) : null}
             {archived ? (
                 <p className="muted task-wait">
                     Archived <RelativeTime at={rootTask.archivedAt} />
                     {rootTask.archivedBy !== null ? ` by ${rootTask.archivedBy.login}` : ''}. Unarchive it to follow it
                     up or retry it.
                 </p>
-            ) : null}
-            {!waiting && latestTask.waitTerminalReason !== null ? (
-                <p className="muted task-wait">Review wait ended: {latestTask.waitTerminalReason}.</p>
             ) : null}
             <div className="task-actions">
                 <PrimaryControl

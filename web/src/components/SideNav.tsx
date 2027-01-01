@@ -70,8 +70,6 @@ function TaskRow({
               status: task.status,
               cancelRequestedAt: task.cancelRequestedAt,
               doneAt: task.doneAt,
-              waitReason: task.waitReason,
-              waitTerminalReason: task.waitTerminalReason,
               needsAnswer: task.needsAnswer,
               waitsForTasks: task.waitsForTasks === true,
           });

@@ -107,7 +107,7 @@ function ParamGroup({
                         </label>
                         <p className="picker-help">
                             Text written outside this agent's configuration, such as a pull request body. It is fenced
-                            as data in the prompt and cannot fill a workflow parameter.
+                            as data in the prompt.
                         </p>
                         <div className="picker-field">
                             <label htmlFor={`${ids}-max`}>Max length</label>

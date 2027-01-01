@@ -1250,11 +1250,11 @@ test.describe('the conversation scrolls on its own above a docked composer', () 
         await routeThread(page, authoredBy(longThread(tail as Thread[number]), author));
         await page.goto('/tasks/aaaaaaaa-0000-4000-8000-000000263000');
         await expect(page.locator('.task-follow-up textarea')).toBeVisible();
-        // Workflow metadata makes the rail taller still: stand in for it with extra rows.
+        // More metadata makes the rail taller still: stand in for it with extra rows.
         await page.locator('.task-rail').evaluate((el) => {
             for (let i = 0; i < 40; i++) {
                 const row = document.createElement('p');
-                row.textContent = `workflow metadata row ${i + 1}`;
+                row.textContent = `metadata row ${i + 1}`;
                 row.style.margin = '12px 0';
                 el.appendChild(row);
             }

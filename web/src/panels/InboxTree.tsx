@@ -46,16 +46,12 @@ const statusOf = (task: {
     status: TaskState['status'];
     cancelRequestedAt: string | null;
     doneAt: string | null;
-    waitReason: string | null;
-    waitTerminalReason: string | null;
     needsAnswer: boolean;
     waitsForTasks?: boolean;
 }): TaskState => ({
     status: task.status,
     cancelRequestedAt: task.cancelRequestedAt,
     doneAt: task.doneAt,
-    waitReason: task.waitReason,
-    waitTerminalReason: task.waitTerminalReason,
     needsAnswer: task.needsAnswer,
     waitsForTasks: task.waitsForTasks === true,
 });

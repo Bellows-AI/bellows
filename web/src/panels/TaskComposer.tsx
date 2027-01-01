@@ -13,7 +13,6 @@ import { RepoCombobox } from '../components/RepoCombobox.js';
 import { SearchSelect } from '../components/SearchSelect.js';
 import { ModelCombobox, useModelChoices, useStaleModelReset } from '../components/ModelCombobox.js';
 import { SlashSkillMenu, useSlashMenu } from '../components/SlashSkillMenu.js';
-import { WorkflowParameterFields } from './WorkflowParameterFields.js';
 import {
     COMMAND_LIMIT_TEXT,
     type RepoOption,
@@ -22,16 +21,12 @@ import {
     commandCount,
     commandNearLimit,
     commandTooLong,
-    effectiveWorkflows,
-    markTouched,
     NO_REPO_CHOICE,
     NO_REPO_LABEL,
-    paramValueMatches,
     repoReadiness,
     startBlocker,
-    touchAll,
 } from '../task-composer.js';
-import { type ComposerDraft, type ComposerWorkflowOption, useComposerDraft } from '../use-composer-draft.js';
+import { useComposerDraft } from '../use-composer-draft.js';
 import {
     executorChoiceId,
     executorChoiceOf,
@@ -52,9 +47,6 @@ type Update = (patch: Partial<ComposerDraftInput>) => void;
 
 const REPO_HELP = 'The codebase the task runs in. The agent works on a copy of this repository.';
 const EXECUTOR_HELP = 'The configured agent environment that runs the task. Its type decides which runner is used.';
-
-/** The empty workflow option: objective mode, the prompt runs as written. */
-const NO_WORKFLOW_LABEL = 'No workflow';
 
 /** The executor chip's value: the chosen profile, else the blocker. */
 const executorLabelOf = (executor: string): string => (executor === '' ? 'No executor configured' : executor);
@@ -93,19 +85,17 @@ function ComposerModelChip({
 }
 
 /**
- * The context chips (issue 571): Repository, Executor and Workflow as compact borderless triggers
+ * The context chips (issue 571): Repository, Executor and Model as compact borderless triggers
  * in the surface's toolbar, each showing its glyph and selected value. The accessible name
  * is the field and that value (label in name), the full value also its title and its menu. A missing executor is a
  * blocker, said by the readiness banner; its trigger only wears the stop lamp's edge.
  */
 function ComposerContextRow({
     executors,
-    workflows,
     state,
     update,
 }: {
     executors: readonly ComposerExecutorOption[];
-    workflows: readonly ComposerWorkflowOption[] | null;
     state: ComposerDraftInput;
     update: Update;
 }) {
@@ -152,65 +142,7 @@ function ComposerContextRow({
                 />
             </div>
             <ComposerModelChip executors={executors} state={state} update={update} />
-            {repo === NO_REPO_CHOICE ? null : (
-                <ComposerWorkflowTrigger workflows={workflows} workflow={state.workflow} update={update} />
-            )}
         </div>
-    );
-}
-
-/** The workflow chip: the Reusable workflow trigger beside Repository and Executor; none until the workflow list is read. */
-function ComposerWorkflowTrigger({
-    workflows,
-    workflow,
-    update,
-}: {
-    workflows: readonly ComposerWorkflowOption[] | null;
-    workflow: string;
-    update: Update;
-}) {
-    if (workflows === null) return null;
-    const label = workflow === '' ? NO_WORKFLOW_LABEL : workflow;
-    return (
-        <div className="composer-context-item">
-            {/* The values reset through the identity-keyed read, and this choice's touched marks
-                reset with it: fields the member never reached in the new process must not arrive
-                pre-failed. A repo switch goes further and resets the whole workflow draft. */}
-            <SearchSelect
-                field="Reusable workflow"
-                icon="git-branch"
-                valueLabel={label}
-                value={workflow}
-                options={[
-                    { value: '', label: NO_WORKFLOW_LABEL },
-                    ...effectiveWorkflows(workflows).map((choice) => ({ value: choice.name, label: choice.name })),
-                ]}
-                onChange={(next) => update({ workflow: next, paramTouched: {} })}
-            />
-        </div>
-    );
-}
-
-/**
- * A named workflow's declared launch parameters, expanded below the prompt — nothing at all for
- * a workflow that declares none or for objective mode. A workflow still loading is said by the
- * readiness banner.
- */
-function ComposerWorkflowDetails({ composer }: { composer: ComposerDraft }) {
-    const { state, update, declaredParams, paramValues, chosenWorkflowId } = composer;
-    if (declaredParams.length === 0) return null;
-    return (
-        <WorkflowParameterFields
-            params={declaredParams}
-            values={paramValues}
-            touched={state.paramTouched}
-            onInput={(name, value) =>
-                update({
-                    storedParams: { workflowId: chosenWorkflowId, values: { ...paramValues, [name]: value } },
-                })
-            }
-            onBlur={(name) => update({ paramTouched: markTouched(state.paramTouched, name) })}
-        />
     );
 }
 
@@ -243,10 +175,9 @@ function BadBanner({ title, children }: { title: string; children: ReactNode }) 
 
 /**
  * The readiness banner for the blockers worth one (`blockerTone`): `banner-bad` for what the member
- * must go and fix — with the way to fix it where one exists — and `banner-info` while a list or
- * the saved preferences load. One at a time, the one `startBlocker` picked.
+ * must go and fix, with the way to fix it where one exists. One at a time, the one `startBlocker` picked.
  */
-function ReadinessBanner({ blocker, workflow }: { blocker: StartBlocker | null; workflow: string }) {
+function ReadinessBanner({ blocker }: { blocker: StartBlocker | null }) {
     switch (blocker) {
         case 'no-repos':
             return (
@@ -266,23 +197,10 @@ function ReadinessBanner({ blocker, workflow }: { blocker: StartBlocker | null; 
                     <Link to={withDraftReturn('/settings/providers')}>Add an executor in Settings</Link>
                 </BadBanner>
             );
-        case 'workflow-loading':
-            return (
-                <div className="banner-info" id={READINESS_ID}>
-                    <Icon name="info" size={24} />
-                    <p>Loading the {workflow} workflow…</p>
-                </div>
-            );
         case 'too-long':
             return (
                 <BadBanner title="Request too long">
                     Shorten the request to {COMMAND_LIMIT_TEXT} characters or fewer to continue.
-                </BadBanner>
-            );
-        case 'invalid-params':
-            return (
-                <BadBanner title="Workflow details incomplete">
-                    Complete the required workflow details to continue.
                 </BadBanner>
             );
         default:
@@ -357,17 +275,15 @@ function ListPending({ loading, error, onRetry }: { loading: string; error: stri
 /**
  * The guided new-task composer, the default right pane of the tasks area.
  *
- * Props in, markup out — every fetch lives in the hooks the pages own (`useWorkspace`, `useJobs`,
- * `useWorkflows`), and the held draft arrives as the store the page reads, so this panel is
+ * Props in, markup out — every fetch lives in the hooks the pages own (`useWorkspace`, `useJobs`), and the held draft arrives as the store the page reads, so this panel is
  * testable in the offline suite: `renderToStaticMarkup` runs no effects, the page hands it
  * finished props and the suite asserts markup.
  *
  * One prompt surface (issue 571): the request, then a row of context chips (repository, executor,
- * workflow) with the launch actions at its far end, then — only when there is something to say —
- * the chosen workflow's parameters and the banner for what blocks Start. The repository, executor
- * and workflow are task parameters. Repository and workflow may deliberately be absent; executor
+ * model) with the launch actions at its far end, then — only when there is something to say —
+ * the banner for what blocks Start. The repository may deliberately be absent; executor
  * may not, because its profile type chooses the runner. The draft's state and effects live in
- * `use-composer-draft.ts`; the pure layer beneath — the verdicts, blocker matrix and draft
+ * `use-composer-draft.ts`; the pure layer beneath — the blocker matrix and draft
  * shapes — in `task-composer.ts`.
  */
 export function TaskComposer({
@@ -379,7 +295,6 @@ export function TaskComposer({
     onRetryWorkspace,
     executors,
     defaultExecutor,
-    workflows,
     actionError,
     sending,
     onSend,
@@ -405,23 +320,12 @@ export function TaskComposer({
     executors: readonly ComposerExecutorOption[];
     /** The poll's resolved default executor (issue 391), or null when nothing is selectable. */
     defaultExecutor: ExecutorChoice | null;
-    /**
-     * The workflow choices for the selected repository's context, or null when the list has not
-     * answered (or this board serves no workflows at all). Null HIDES the selector: a board
-     * without the feature offers no process to pick. Each choice carries its declared launch
-     * parameters — choosing one renders an explicit, labelled input per param, and Start stays
-     * disabled until every one validates. Unchosen, the task runs the member's words verbatim —
-     * no workflow, no parameters.
-     */
-    workflows: readonly ComposerWorkflowOption[] | null;
     /** Why the last start did not queue anything. Said in place, as an alert, never silently. */
     actionError: string | null;
     sending: boolean;
-    /** `workflow` is a chosen name, or null for no workflow (objective mode). */
     onSend: (input: QueueTaskInput) => Promise<string | null>;
     /**
-     * Reports the chosen repository upward, so the page can re-fetch the workflow list for that
-     * repository's context. Optional — the panel is testable without it.
+     * Reports the chosen repository upward, so the page can follow it. Optional — the panel is testable without it.
      */
     onRepoChange?: (repo: string | null) => void;
     /** The shell's held draft (F1): read once at mount, written on every change, cleared on launch. */
@@ -442,14 +346,13 @@ export function TaskComposer({
         executors,
         executorsLoaded: workspaceLoaded,
         defaultExecutor,
-        workflows,
         onRepoChange,
         sending,
         onSend,
         draftStore,
         files,
     });
-    const { state, update, declaredParams, paramValues } = composer;
+    const { state, update } = composer;
     const slash = useSlashMenu({
         text: state.draft,
         setText: (draft) => update({ draft }),
@@ -468,24 +371,12 @@ export function TaskComposer({
         promptEmpty: state.draft.trim() === '',
         promptTooLong,
         ...(readiness !== undefined ? { repoReadiness: readiness } : {}),
-        workflowUnresolved: composer.workflowPending,
-        paramsInvalid: !composer.paramsReady,
         files: files.blocker,
     });
     // The one path both the button and Ctrl/⌘+Enter walk — the shortcut is documentation of the
-    // button, never a bypass. An invalid keyboard submission owes the member the same screen a
-    // tab-through would have left: every field marked, the first invalid one focused, and no
-    // request sent. An empty prompt is the missing task itself; the visible blocker says so.
+    // button, never a bypass. An empty prompt is the missing task itself; the visible blocker says so.
     const attemptStart = () => {
-        if (blocker === null) {
-            void composer.send();
-            return;
-        }
-        if (blocker === 'invalid-params') {
-            update({ paramTouched: touchAll(declaredParams.map((param) => param.name)) });
-            const first = declaredParams.find((param) => !paramValueMatches(param, paramValues[param.name]));
-            if (first) document.getElementById(`composer-param-${first.name}`)?.focus();
-        }
+        if (blocker === null) void composer.send();
     };
 
     if (!workspaceLoaded) {
@@ -503,7 +394,7 @@ export function TaskComposer({
             accepts={() => limits !== null}
             onFiles={files.add}
         >
-            {/* biome-ignore lint/a11y/noStaticElementInteractions: the launch shortcut is a composer-wide keystroke surface — a member tabbed into any field of the guided form (prompt, selects, workflow inputs) presses Ctrl/⌘+Enter and gets exactly what the Start button would have given them, so the handler must sit above every control rather than on each one */}
+            {/* biome-ignore lint/a11y/noStaticElementInteractions: the launch shortcut is a composer-wide keystroke surface — a member tabbed into any field of the guided form (prompt, selects) presses Ctrl/⌘+Enter and gets exactly what the Start button would have given them, so the handler must sit above every control rather than on each one */}
             <div
                 className="task-compose-body"
                 onKeyDown={(e) => {
@@ -534,9 +425,7 @@ export function TaskComposer({
                     }}
                     files={files}
                     limits={limits}
-                    controls={
-                        <ComposerContextRow executors={executors} workflows={workflows} state={state} update={update} />
-                    }
+                    controls={<ComposerContextRow executors={executors} state={state} update={update} />}
                     send={launch.send}
                     status={launch.status}
                 >
@@ -551,8 +440,7 @@ export function TaskComposer({
                     ) : null}
                     {starters}
                 </ChatInput>
-                {workflows === null ? null : <ComposerWorkflowDetails composer={composer} />}
-                <ReadinessBanner blocker={blocker} workflow={state.workflow} />
+                <ReadinessBanner blocker={blocker} />
             </div>
         </AttachmentDropZone>
     );

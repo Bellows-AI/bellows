@@ -8,29 +8,6 @@
         padding-top: var(--space-3);
     }
 
-    /* A field's visible label, with an optional glyph. */
-    .composer-label {
-        align-items: center;
-        color: var(--ink-muted);
-        display: inline-flex;
-        font-size: var(--text-sm);
-        font-weight: 500;
-        gap: var(--space-2);
-    }
-
-    /* A declared parameter's text value — a real field, so unlike the composer's listbox
-       triggers (issue 224's `select-trigger`) it keeps its own frame. */
-    .composer-param-input {
-        background: var(--surface);
-        border: 1px solid var(--line);
-        border-radius: var(--radius-md);
-        color: var(--ink);
-        font: inherit;
-        max-width: 100%;
-        overflow-wrap: anywhere;
-        padding: 2px 6px;
-    }
-
     /* The new-task page (issue 571): the whole page is the drop zone, so it fills the main
        column; `.composer` above is the detail view's chat footer, the page drops its rule. */
     .composer.task-compose {
@@ -231,23 +208,7 @@
         padding: var(--space-2);
     }
 
-    /* The guided composer (issue 176, compacted by 228): label-above-control fields, the
-       plain-language helper and error lines, and the Format details that hold a parameter's raw
-       rule. */
-    .composer-field {
-        display: flex;
-        flex-direction: column;
-        gap: var(--space-1);
-        margin-top: var(--space-3);
-    }
-
-    .composer-fields {
-        display: flex;
-        flex-direction: column;
-        gap: var(--space-3);
-    }
-
-    /* Repository, Executor and Workflow as borderless chips that wrap rather than overflow; the
+    /* Repository, Executor and Model as borderless chips that wrap rather than overflow; the
        shared trigger already carries the chevron. */
     .composer-context {
         align-items: center;
@@ -366,39 +327,11 @@
         padding: var(--space-2) var(--space-3);
     }
 
-    .composer-helper {
-        color: var(--ink-muted);
-        font-size: var(--text-sm);
-        margin: 0;
-    }
-
     .composer-blocker {
         color: var(--ink-muted);
         flex-basis: 100%;
         font-size: var(--text-xs);
         text-align: right;
-    }
-
-    .composer-param-error {
-        color: var(--lamp-stop);
-        font-size: var(--text-xs);
-        margin: 0;
-    }
-
-    /* A failed field tints its edge like the status pills do — the lamp is the message's color. */
-    .composer-param-input[aria-invalid='true'] {
-        border-color: var(--lamp-stop);
-    }
-
-    /* The raw pattern's one home: collapsed by default, the rule inside in mono. */
-    .composer-param-details {
-        font-size: var(--text-xs);
-    }
-
-    .composer-param-details code {
-        color: var(--ink-muted);
-        font-family: var(--font-mono);
-        overflow-wrap: anywhere;
     }
 
     /* ── attachments: the attach control, the drop overlay and one tile per file ── */
@@ -602,7 +535,6 @@
     @media (max-width: 900px) {
         .chat-input-bar button,
         .chat-input-box > button,
-        .composer-param-input,
         .chat-input-send,
         .composer-notices-dismiss,
         .attachment-chip .attachment-action {

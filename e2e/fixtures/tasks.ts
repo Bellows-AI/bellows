@@ -30,8 +30,6 @@ export async function routeLongTasks(page: Page): Promise<void> {
                 cancelRequestedAt: null,
                 doneAt: null,
                 archivedAt: null,
-                waitReason: null,
-                waitTerminalReason: null,
                 activityAt: new Date().toISOString(),
             };
             first.below.lines = [line, ...first.below.lines];

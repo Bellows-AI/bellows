@@ -6,7 +6,6 @@ import {
     AGENT_MAX_REPOS,
     AGENT_NAME_LIMIT,
     AGENT_PARAM_DESCRIPTION_LIMIT,
-    AGENT_PARAM_MAP_VALUE_LIMIT,
     AGENT_PARAM_MAX_LENGTH,
     AGENT_PARAM_NAME,
     AGENT_PARAM_PATTERN_LIMIT,
@@ -44,9 +43,6 @@ export interface AgentDraft {
     description: string;
     promptTemplate: string;
     params: ParamDraft[];
-    /** '' = no workflow. */
-    workflowId: string;
-    paramMap: Record<string, string>;
     repos: string[];
     repo: string;
     /** '' = the repository's default branch. */
@@ -56,7 +52,7 @@ export interface AgentDraft {
     /** '' = the executor's own model. */
     model: string;
     enabled: boolean;
-    /** `read`: its runs can write nothing outside their checkout, and it has no workflow. */
+    /** `read`: its runs can write nothing outside their checkout. */
     access: AgentAccess;
 }
 
@@ -73,7 +69,6 @@ export type FieldId =
     | 'executor'
     | 'model'
     | 'skills'
-    | 'workflow'
     | 'form';
 
 export type Problems = Partial<Record<FieldId, string>>;
@@ -98,8 +93,6 @@ export const emptyDraft = (): AgentDraft => ({
     description: '',
     promptTemplate: '',
     params: [],
-    workflowId: '',
-    paramMap: {},
     repos: [],
     repo: '',
     baseBranch: '',
@@ -127,8 +120,6 @@ export const draftOf = (view: AgentView): AgentDraft => ({
         pattern: param.pattern ?? '',
         values: (param.values ?? []).join('\n'),
     })),
-    workflowId: view.workflow?.id ?? '',
-    paramMap: { ...(view.paramMap ?? {}) },
     repos: [...view.repos],
     repo: view.repo,
     baseBranch: view.baseBranch ?? '',
@@ -167,15 +158,14 @@ export const paramsOf = (draft: AgentDraft): AgentParam[] => draft.params.map(pa
 
 /** The body of a create or a replacement. Empty optional text becomes null or is left out; `enabled` and `access` are always sent. */
 export const writeOf = (draft: AgentDraft): AgentWrite => {
-    const workflowId = draft.workflowId === '' ? null : draft.workflowId;
     return {
         slug: draft.slug.trim(),
         name: draft.name.trim(),
         description: draft.description.trim(),
         promptTemplate: draft.promptTemplate,
         params: paramsOf(draft),
-        workflowId,
-        paramMap: workflowId === null ? null : { ...draft.paramMap },
+        workflowId: null,
+        paramMap: null,
         repos: [...draft.repos],
         repo: draft.repo,
         baseBranch: draft.baseBranch === '' ? null : draft.baseBranch,
@@ -262,35 +252,6 @@ function templateProblem(template: string, declared: ReadonlySet<string>): strin
     return unknown === undefined ? null : `{{param.${unknown}}} names a parameter that is not declared.`;
 }
 
-/** The first problem in the parameter map, or null. `workflowParams` is the workflow's declared names. */
-function paramMapProblem(
-    map: Readonly<Record<string, string>>,
-    workflowParams: readonly string[],
-    declared: ReadonlySet<string>,
-    untrusted: ReadonlySet<string>
-): string | null {
-    const extra = Object.keys(map).find((key) => !workflowParams.includes(key));
-    if (extra !== undefined) return `The map names “${extra}”, which the workflow does not declare.`;
-    for (const name of workflowParams) {
-        const value = map[name] ?? '';
-        if (value.trim() === '') return `Give workflow parameter “${name}” a value.`;
-        if (value.length > AGENT_PARAM_MAP_VALUE_LIMIT) {
-            return `Workflow parameter “${name}” is longer than ${AGENT_PARAM_MAP_VALUE_LIMIT} characters.`;
-        }
-        const found = agentParamNamesOf(value);
-        if ('bad' in found)
-            return `Workflow parameter “${name}”: ${found.bad} is not a placeholder: write {{param.name}}`;
-        const unknown = found.names.find((n) => !declared.has(n));
-        if (unknown !== undefined)
-            return `Workflow parameter “${name}”: {{param.${unknown}}} is not a declared parameter.`;
-        const tainted = found.names.find((n) => untrusted.has(n));
-        if (tainted !== undefined) {
-            return `Workflow parameter “${name}”: {{param.${tainted}}} is untrusted text and cannot fill a workflow parameter.`;
-        }
-    }
-    return null;
-}
-
 /** The repository allowlist and default-repository problems of a draft. */
 function repoProblems(draft: AgentDraft): Problems {
     const problems: Problems = {};
@@ -302,12 +263,8 @@ function repoProblems(draft: AgentDraft): Problems {
     return problems;
 }
 
-/**
- * The cheap shape problems of a draft, by field; the server stays the authority. `workflowParams` is the chosen
- * workflow's declared parameter names, or null when there is no workflow or its list is unknown (coverage is
- * then left to the server).
- */
-export function clientProblems(draft: AgentDraft, workflowParams: readonly string[] | null): Problems {
+/** The cheap shape problems of a draft, by field; the server stays the authority. */
+export function clientProblems(draft: AgentDraft): Problems {
     const problems: Problems = {};
     const name = draft.name.trim();
     if (name === '' || name.length > AGENT_NAME_LIMIT)
@@ -326,15 +283,6 @@ export function clientProblems(draft: AgentDraft, workflowParams: readonly strin
     if (template !== null) problems.promptTemplate = template;
     Object.assign(problems, repoProblems(draft));
     if (draft.executor === '') problems.executor = 'Pick an organization executor.';
-    if (draft.workflowId !== '' && workflowParams !== null) {
-        const untrusted = new Set(
-            paramsOf(draft)
-                .filter((param) => param.untrusted)
-                .map((param) => param.name)
-        );
-        const workflow = paramMapProblem(draft.paramMap, workflowParams, declared, untrusted);
-        if (workflow !== null) problems.workflow = workflow;
-    }
     return problems;
 }
 
@@ -355,9 +303,6 @@ const FIELD_OF_CODE: Record<string, FieldId> = {
     [ERROR_CODES.UNKNOWN_SKILL]: 'skills',
     [ERROR_CODES.BAD_BASE_BRANCH]: 'baseBranch',
     [ERROR_CODES.UNKNOWN_BASE_BRANCH]: 'baseBranch',
-    [ERROR_CODES.BAD_WORKFLOW]: 'workflow',
-    [ERROR_CODES.UNKNOWN_WORKFLOW]: 'workflow',
-    [ERROR_CODES.BAD_PARAM_MAP]: 'workflow',
 };
 
 /** The field a refusal belongs under; a code with no field is the form's own. */

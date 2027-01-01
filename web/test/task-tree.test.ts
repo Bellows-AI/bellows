@@ -1,4 +1,3 @@
-import { OBJECTIVE_MODE } from '@factory-ai/core/contract';
 import { describe, expect, it } from 'vitest';
 import type { Job } from '../src/api/useJobs.js';
 import type { TaskTreeItem } from '../src/api/task-trees.js';
@@ -34,8 +33,6 @@ const status = (over: Partial<TaskStatus>): TaskStatus => ({
     status: over.status ?? null,
     cancelRequestedAt: over.cancelRequestedAt ?? null,
     doneAt: over.doneAt ?? null,
-    waitReason: over.waitReason ?? null,
-    waitTerminalReason: over.waitTerminalReason ?? null,
     needsAnswer: over.needsAnswer ?? false,
     ...(over.waitsForTasks === undefined ? {} : { waitsForTasks: over.waitsForTasks }),
 });
@@ -63,48 +60,11 @@ describe('taskStatusLabel', () => {
         expect(taskStatusLabel(status({ status: 'succeeded', doneAt: '2026-09-01T13:00:00.000Z' }))).toBe('Done');
         expect(taskStatusLabel(status({ status: 'failed', doneAt: '2026-09-01T13:00:00.000Z' }))).toBe('Done');
     });
-
-    it('reads an open PR-review wait as waiting, whatever non-terminal status it is parked under', () => {
-        expect(taskStatusLabel(status({ status: 'queued', waitReason: 'review' }))).toBe('Waiting for review');
-        // Never as running or queued while a wait is genuinely open.
-        expect(taskStatusLabel(status({ status: 'queued', waitReason: 'review' }))).not.toBe('Queued');
-    });
-
-    it('never overrides a live run with a waiting label — running stays the loudest state', () => {
-        expect(taskStatusLabel(status({ status: 'running', waitReason: 'review' }))).toBe('Running');
-        expect(
-            taskStatusLabel(
-                status({ status: 'running', waitReason: 'review', cancelRequestedAt: '2026-09-01T12:00:00.000Z' })
-            )
-        ).toBe('Stopping');
-    });
-
-    it('reads a closed task as done even while a review wait is still open — closure outranks the wait', () => {
-        expect(taskStatusLabel(status({ status: 'succeeded', waitReason: 'review' }))).toBe('Waiting for review');
-        expect(taskStatusLabel(status({ status: 'succeeded', waitReason: 'review', doneAt: DONE_AT }))).toBe('Done');
-        expect(
-            taskStatusLabel(
-                status({ status: 'succeeded', waitReason: 'review', waitTerminalReason: 'exhausted', doneAt: DONE_AT })
-            )
-        ).toBe('Done');
-    });
-
-    it('appends the terminal wait reason to the ordinary needs-review copy once the wait has ended', () => {
-        expect(
-            taskStatusLabel(status({ status: 'succeeded', waitReason: 'review', waitTerminalReason: 'exhausted' }))
-        ).toBe('Review exhausted');
-        expect(
-            taskStatusLabel(status({ status: 'failed', waitReason: 'review', waitTerminalReason: 'cancelled' }))
-        ).toBe('Failed · cancelled');
-    });
 });
 
 describe('a task that waits for tasks', () => {
-    it('says Waiting for tasks, as a review wait says Waiting for review', () => {
+    it('says Waiting for tasks', () => {
         expect(taskStatusLabel(status({ status: 'succeeded', waitsForTasks: true }))).toBe('Waiting for tasks');
-        expect(taskStatusLabel(status({ status: 'succeeded', waitReason: 'review', waitsForTasks: true }))).toBe(
-            'Waiting for review'
-        );
     });
 
     it('a queued run of a waiting task is Queued', () => {
@@ -146,26 +106,12 @@ describe('taskDotClass', () => {
         expect(taskDotClass(status({ status: 'succeeded', doneAt: DONE_AT }))).toBe('sidenav-dot-done');
     });
 
-    it('paints a closed task green even while a review wait is still open', () => {
-        expect(taskDotClass(status({ status: 'succeeded', waitReason: 'review', doneAt: DONE_AT }))).toBe(
-            'sidenav-dot-done'
-        );
-    });
-
     it('paints failure red, done green, and leaves stopped plain', () => {
         expect(taskDotClass(status({ status: 'failed' }))).toBe('sidenav-dot-failed');
         expect(taskDotClass(status({ status: 'dead' }))).toBe('sidenav-dot-failed');
         expect(taskDotClass(status({ status: 'failed', doneAt: '2026-09-01T13:00:00.000Z' }))).toBe('sidenav-dot-done');
         expect(taskDotClass(status({ status: 'stopped' }))).toBe('');
         expect(taskDotClass(status({}))).toBe('');
-    });
-
-    it('holds grey for an open wait, never green or red, whatever status it is parked under', () => {
-        expect(taskDotClass(status({ status: 'queued', waitReason: 'review' }))).toBe('sidenav-dot-paused');
-    });
-
-    it('leaves a live run breathing even with a stray wait — running stays the loudest state', () => {
-        expect(taskDotClass(status({ status: 'running', waitReason: 'review' }))).toBe('sidenav-dot-running');
     });
 });
 
@@ -174,15 +120,10 @@ describe('taskTone', () => {
         [{}, 'none'],
         [{ status: 'running' }, 'running'],
         [{ status: 'running', cancelRequestedAt: '2026-09-01T12:00:00.000Z' }, 'stopping'],
-        [{ status: 'running', waitReason: 'review' }, 'running'],
         [{ status: 'running', doneAt: DONE_AT }, 'running'],
-        [{ status: 'succeeded', waitReason: 'review', doneAt: DONE_AT }, 'done'],
         [{ status: 'failed', doneAt: DONE_AT }, 'done'],
-        [{ status: 'succeeded', waitReason: 'review' }, 'waiting'],
-        [{ status: 'queued', waitReason: 'review' }, 'waiting'],
         [{ status: 'queued' }, 'queued'],
         [{ status: 'succeeded' }, 'review'],
-        [{ status: 'succeeded', waitReason: 'review', waitTerminalReason: 'exhausted' }, 'review'],
         [{ status: 'failed' }, 'failed'],
         [{ status: 'dead' }, 'failed'],
         [{ status: 'stopped' }, 'stopped'],
@@ -225,9 +166,6 @@ describe('taskSummary', () => {
         executorScope: 'user',
         agentModel: null,
         resolvedModel: null,
-        workflowNode: null,
-        workflowName: null,
-        mode: OBJECTIVE_MODE,
         followUpTo: null,
         rootJobId: id,
         doneAt: null,
@@ -244,9 +182,6 @@ describe('taskSummary', () => {
         summary: null,
         failureKind: null,
         sessionId: null,
-        waitReason: null,
-        waitingSince: null,
-        waitTerminalReason: null,
         providerHold: null,
         questions: [],
         connections: [],

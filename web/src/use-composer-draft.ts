@@ -4,54 +4,31 @@ import type { Attachments } from './api/useAttachments.js';
 import { type UseRepoSkills, useRepoSkills } from './api/useRepoSkills.js';
 import { type ComposerDraftInput, type ComposerDraftStore, TASK_SCOPE } from './composer-draft.js';
 import {
-    type WorkflowParamChoice,
-    clampedWorkflow,
     commandTooLong,
     draftIsFresh,
     firstRepo,
-    freshWorkflowDraft,
     initialComposerState,
     NO_REPO_CHOICE,
     executorUnavailableNotice,
-    paramsComplete,
-    resolveWorkflowChoice,
     restoredDraftNotices,
-    valuesForWorkflow,
 } from './task-composer.js';
 import { builtinSkillsIn, hasSlashToken } from './slash-skills.js';
 import { selectionExists, type ComposerExecutorOption, type ExecutorChoice } from './workspace/executors.js';
 
-/** One workflow choice as the composer's props hand it in — the shape `TaskComposer`'s
- * `workflows` prop carries, named so the draft can declare it without repeating it. */
-export interface ComposerWorkflowOption {
-    id: string;
-    name: string;
-    scope: 'org' | 'user' | 'repo';
-    params?: WorkflowParamChoice[];
-}
-
 type Repos = readonly { owner: string; name: string }[] | null;
 /** The combined options, both scopes, as `composerExecutorOptions` builds them. */
 type Executors = readonly ComposerExecutorOption[];
-type Workflows = readonly ComposerWorkflowOption[] | null;
 type Update = (patch: Partial<ComposerDraftInput>) => void;
 
 /**
  * Everything the composer's draft owns: the state, the effects that keep it consistent with the
- * workspace and workflow lists as they arrive, and the values Start needs — kept out of
+ * workspace lists as they arrive, and the values Start needs — kept out of
  * `TaskComposer` so the component itself stays a render layer over this.
  */
 export interface ComposerDraft {
     /** The member's input, the same shape the shell's store holds. */
     state: ComposerDraftInput;
     update: Update;
-    declaredParams: WorkflowParamChoice[];
-    chosenWorkflowId: string | null;
-    paramValues: Record<string, string>;
-    paramsReady: boolean;
-    /** A workflow is chosen — a restored draft can hold one — but its list has not answered, so
-     * what it declares is not known yet and `paramsReady` would pass vacuously. */
-    workflowPending: boolean;
     /** Whether this composer holds nothing a fresh one would not — Discard is offered otherwise. */
     fresh: boolean;
     /** Back to the fresh composer, and the held draft with it. */
@@ -69,7 +46,7 @@ export interface ComposerDraft {
 /**
  * The effects that keep the draft honest against the lists as they arrive — every one of them
  * authoritative over a restored draft too: a newly created executor is selected, a deleted one
- * clamped, a deselected repository clamped, a workflow the context no longer offers unchosen.
+ * clamped, a deselected repository clamped.
  */
 function useListClamps(
     state: ComposerDraftInput,
@@ -79,12 +56,11 @@ function useListClamps(
         executors: Executors;
         executorsLoaded: boolean;
         defaultExecutor: ExecutorChoice | null;
-        workflows: Workflows;
     },
     onExecutorClamped: (notice: string) => void
 ) {
-    const { repos, executors, executorsLoaded, defaultExecutor, workflows } = lists;
-    const { repo, repoTouched, executor, executorScope, workflow, workflowRepo } = state;
+    const { repos, executors, executorsLoaded, defaultExecutor } = lists;
+    const { repo, repoTouched, executor, executorScope, baseBranch } = state;
 
     // The FIRST selected repository is the default — the executor precedent: a member who picked
     // repositories means their tasks to be stamped with one, not with nothing. Explicit `none`
@@ -135,35 +111,21 @@ function useListClamps(
         if (repos !== null && repos.length === 0 && repo !== '' && repo !== NO_REPO_CHOICE) update({ repo: '' });
     }, [repos, repo, update]);
 
-    // A repository change re-fetches the workflow list, and the hook answers null for the whole
-    // duration of the new request — the page hands that null straight through, so the previous
-    // context's list cannot sit interactive under it and offer its workflows back. The draft
-    // resets the moment the repository state leaves the one the workflow was chosen under — the
-    // member's select, the autoselect, the clamp: every path a change arrives by is this one
-    // state — and the member picks again from the list that answers. The picked base branch goes
-    // with it: a branch belongs to the repository it was listed from. After the context changed,
-    // a process is the member's explicit call again. The mount starts `workflowRepo` equal to
-    // `repo`, a restored draft included, so the mount-time run resets nothing: a workflow, its
-    // values and its step overrides chosen before a trip to Settings survive the return.
+    // A branch belongs to the repository it was listed from: the picked base branch goes when the
+    // repository changes, by whichever path the change arrives — the member's select, the
+    // autoselect, the clamp. The ref starts at the mount's repository, a restored draft
+    // included, so the mount-time run resets nothing.
+    const listedRepo = useRef(repo);
     useEffect(() => {
-        if (repo !== workflowRepo) update({ ...freshWorkflowDraft(), baseBranch: '', workflowRepo: repo });
-    }, [repo, workflowRepo, update]);
-
-    // And the workflow: a repository switch refetches the list for the new context, and a chosen
-    // name the answered list does not offer must go the way of a deleted executor — clamped to
-    // what exists. Unchosen is the only reset target: nothing autoselects a process, so the
-    // member's words run verbatim until one is picked again. Its touched marks go with it.
-    useEffect(() => {
-        const clamped = clampedWorkflow(workflow, workflows);
-        if (clamped !== workflow) update({ workflow: clamped, paramTouched: {} });
-    }, [workflows, workflow, update]);
+        if (repo === listedRepo.current) return;
+        listedRepo.current = repo;
+        if (baseBranch !== '') update({ baseBranch: '' });
+    }, [repo, baseBranch, update]);
 }
 
 /**
- * The workflow list's repo context must track the composer's repo WHEREVER the composer sets it —
- * the mount initializer, the autoselect, the clamp, or the member's own hand — or the page fetches
- * the list for a different context than the launched task resolves against, and repo-scoped
- * workflows (and their parameters) go invisible exactly when they would apply. `reported` starts
+ * The page's repo context must track the composer's repo WHEREVER the composer sets it —
+ * the mount initializer, the autoselect, the clamp, or the member's own hand. `reported` starts
  * at null, the "nothing reported yet" sentinel: the mount-time repo is reported exactly once by
  * this effect, and every later change by the guard after it. This is the ONE reporting path; the
  * select's onChange only updates local state.
@@ -189,18 +151,16 @@ function useRestoredNotices(
         repos: Repos;
         executors: Executors;
         executorsLoaded: boolean;
-        workflows: Workflows;
         defaultExecutor: ExecutorChoice | null;
     }
 ): { notices: string[]; dismiss: () => void } {
-    const { repos, executors, executorsLoaded, workflows, defaultExecutor } = lists;
+    const { repos, executors, executorsLoaded, defaultExecutor } = lists;
     // Null until the lists it is judged against have answered, then said once.
     const [notices, setNotices] = useState<string[] | null>(restored === null ? [] : null);
     useEffect(() => {
         if (restored === null || notices !== null || repos === null || !executorsLoaded) return;
-        const said = restoredDraftNotices(restored, { repos, executors, workflows, defaultExecutor });
-        if (said !== null) setNotices(said);
-    }, [restored, notices, repos, executors, executorsLoaded, workflows, defaultExecutor]);
+        setNotices(restoredDraftNotices(restored, { repos, executors, defaultExecutor }));
+    }, [restored, notices, repos, executors, executorsLoaded, defaultExecutor]);
     return { notices: notices ?? [], dismiss: () => setNotices([]) };
 }
 
@@ -231,26 +191,13 @@ function useDraftSkills(state: ComposerDraftInput) {
 }
 
 /** The `POST /api/jobs` body for the draft as it stands. */
-export function queuedTask(
-    state: ComposerDraftInput,
-    declaredParams: readonly WorkflowParamChoice[],
-    paramValues: Record<string, string>,
-    builtinSkills: readonly string[] = []
-): QueueTaskInput {
-    // Values travel trimmed, and only beside an explicit choice — a task with no workflow carries
-    // no parameters at all.
-    const chosenParams =
-        declaredParams.length > 0
-            ? Object.fromEntries(declaredParams.map((param) => [param.name, (paramValues[param.name] ?? '').trim()]))
-            : null;
+export function queuedTask(state: ComposerDraftInput, builtinSkills: readonly string[] = []): QueueTaskInput {
     const repoless = state.repo === NO_REPO_CHOICE;
     return {
         command: state.draft,
         repo: state.repo === '' || repoless ? null : state.repo,
         // No executor chosen runs the member's agent default, which the board stamps itself.
         ...(state.executor === '' ? {} : { executor: state.executor, executorScope: state.executorScope }),
-        workflow: state.workflow === '' || repoless ? null : state.workflow,
-        workflowParams: repoless ? null : chosenParams,
         baseBranch: state.baseBranch === '' || repoless ? null : state.baseBranch,
         // Default sends nothing: the executor's own model runs.
         ...(state.model.trim() === '' ? {} : { model: state.model.trim() }),
@@ -268,7 +215,6 @@ export function useComposerDraft(input: {
      * in on — null when nothing is selectable.
      */
     defaultExecutor: ExecutorChoice | null;
-    workflows: Workflows;
     onRepoChange: ((repo: string | null) => void) | undefined;
     sending: boolean;
     onSend: (queued: QueueTaskInput) => Promise<string | null>;
@@ -277,18 +223,8 @@ export function useComposerDraft(input: {
     /** The chosen files: held in the same store, apart from the fields below. */
     files: Attachments;
 }): ComposerDraft {
-    const {
-        repos,
-        executors,
-        executorsLoaded,
-        defaultExecutor,
-        workflows,
-        onRepoChange,
-        sending,
-        onSend,
-        draftStore,
-        files,
-    } = input;
+    const { repos, executors, executorsLoaded, defaultExecutor, onRepoChange, sending, onSend, draftStore, files } =
+        input;
     const { save, clear } = draftStore;
     // The draft held for this member when the composer mounted — a return from Settings — read
     // exactly once: the state starts from it, and the store follows the state after that.
@@ -297,11 +233,7 @@ export function useComposerDraft(input: {
         const { owner: _owner, ...held } = draftStore.state;
         return held;
     });
-    // One state for the whole draft. The workflow starts UNCHOSEN — '', meaning no process: the
-    // raw prompt runs — and nothing autoselects one. `storedParams` holds the declared params'
-    // values against the identity of the workflow they were typed for, so values typed for one
-    // process never stamp another; `paramTouched` says which fields the member has left, so an
-    // untouched empty field is a hint, not a painted failure.
+    // One state for the whole draft.
     const [state, setState] = useState(() => initialComposerState(restored, { repos, executors, defaultExecutor }));
     const update = useCallback<Update>((patch) => setState((held) => ({ ...held, ...patch })), []);
     const { updateTaskFiles, clearTaskFiles } = draftStore;
@@ -318,25 +250,14 @@ export function useComposerDraft(input: {
         [update, updateTaskFiles, locked]
     );
 
-    // The workflow whose inputs the composer shows: exactly the member's explicit choice, at the
-    // scope the board would resolve. Nothing autoselects one — an unnamed task runs the raw
-    // prompt, so a process is the member's call, never a silent resolution.
-    const chosenWorkflow = workflows ? resolveWorkflowChoice(workflows, state.workflow) : null;
-    const declaredParams = chosenWorkflow?.params ?? [];
-    const chosenWorkflowId = chosenWorkflow?.id ?? null;
-    const paramValues = valuesForWorkflow(state.storedParams, chosenWorkflowId);
-    const paramsReady = paramsComplete(declaredParams, paramValues);
-    const workflowPending = state.workflow !== '' && workflows === null;
-
     const { clampNotices, announceClamp, clearClampNotices } = useClampNotices();
-    useListClamps(state, update, { repos, executors, executorsLoaded, defaultExecutor, workflows }, announceClamp);
+    useListClamps(state, update, { repos, executors, executorsLoaded, defaultExecutor }, announceClamp);
     useRepoReport(state.repo, onRepoChange);
     const skills = useDraftSkills(state);
     const restoredNotices = useRestoredNotices(restored, {
         repos,
         executors,
         executorsLoaded,
-        workflows,
         defaultExecutor,
     });
     // A restored draft's clamp is said twice by construction (the same sentence); the set keeps one.
@@ -364,25 +285,13 @@ export function useComposerDraft(input: {
         clearTaskFiles();
     };
 
-    // The mirror of the board's check: a missing or malformed parameter must never reach the
-    // wire — the composer says nothing and the launch stays dark.
     const send = async () => {
         const { draft, executor } = state;
-        if (
-            locked ||
-            !draft.trim() ||
-            commandTooLong(draft) ||
-            sending ||
-            workflowPending ||
-            !paramsReady ||
-            executor === ''
-        ) {
-            return;
-        }
+        if (locked || !draft.trim() || commandTooLong(draft) || sending || executor === '') return;
         // A launched task is no longer a draft; a refusal keeps every field for the retry.
         if (files.blocker !== null) return;
         const ids = files.readyIds();
-        const queued = queuedTask(state, declaredParams, paramValues, skills.builtinsNamedIn(draft));
+        const queued = queuedTask(state, skills.builtinsNamedIn(draft));
         // Text-only stays exactly the old request: the files and their key ride only when there are some.
         const key = ids.length === 0 ? null : files.submissionKey();
         const withFiles = key === null ? queued : { ...queued, attachments: ids, idempotencyKey: key };
@@ -410,11 +319,6 @@ export function useComposerDraft(input: {
         state,
         update: edit,
         locked,
-        declaredParams,
-        chosenWorkflowId,
-        paramValues,
-        paramsReady,
-        workflowPending,
         fresh,
         discard,
         notices,

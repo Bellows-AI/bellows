@@ -8,7 +8,7 @@ import { Icon } from './Icon.js';
  * everything else collapses into one overflow menu, so the destructive action is never as inviting
  * as the routine one and four action words never widen the table past a phone.
  *
- * Table-agnostic on purpose — it renders a `div`, never a `td`, so the repos, workflows and members
+ * Table-agnostic on purpose — it renders a `div`, never a `td`, so the repos and members
  * tables can adopt it without re-deciding. A Headless UI `Menu`, the precedent `UserMenu` set:
  * opening, Escape and arrow-key navigation are the library's.
  */

@@ -79,7 +79,7 @@ test.describe('the guided task composer', () => {
         }
     });
 
-    test('No repository launches a task with no repository, branch or workflow', async ({ page }) => {
+    test('No repository launches a task with no repository or branch', async ({ page }) => {
         const problems = watchConsole(page);
         const launches = countLaunches(page);
         await stubLaunch(page);
@@ -89,7 +89,6 @@ test.describe('the guided task composer', () => {
         await page.getByRole('option', { name: 'No repository' }).click();
         await expect(contextChip(page, 'Repository')).toHaveText('No repository');
         await expect(page.getByRole('button', { name: /^Base branch/ })).toHaveCount(0);
-        await expect(page.getByRole('button', { name: /^Reusable workflow/ })).toHaveCount(0);
 
         await prompt(page).fill('plan the release across services');
         await page.screenshot({ path: `${SHOTS}/composer-no-repository.png`, fullPage: true });
@@ -100,7 +99,6 @@ test.describe('the guided task composer', () => {
             command: 'plan the release across services',
             repo: null,
             baseBranch: null,
-            workflow: null,
         });
         expect(problems.join('\n')).toBe('');
     });
@@ -321,7 +319,6 @@ test.describe('the draft survives the configuration detour (F1)', () => {
             executor: 'fresh-executor',
             repo: `${E2E_REPO.owner}/${E2E_REPO.name}`,
         });
-        expect(launches.bodies[0]).toMatchObject({ workflow: null });
         expect(problems.join('\n')).toBe('');
     });
 
@@ -413,7 +410,7 @@ test.describe('the draft survives the configuration detour (F1)', () => {
         // The two choices a fresh composer would pick differently: a non-default executor and the
         // second repository. The return remounts the tasks area, so the workspace poll starts over
         // — while it is pending the page hands in an empty executor list, which must not clamp the
-        // held choice away. Workflows are dormant, so no workflow list is asked for at all.
+        // held choice away.
         const problems = watchConsole(page);
         await mockExecutors(
             page,
@@ -450,11 +447,6 @@ test.describe('the draft survives the configuration detour (F1)', () => {
             await pollHeld;
             await route.fallback();
         });
-        const workflowReads: string[] = [];
-        page.on('request', (request) => {
-            const url = new URL(request.url());
-            if (url.pathname === '/api/workflows') workflowReads.push(url.search);
-        });
         // The pending window only exists once the remounted poll has actually asked. Waiting for
         // the request — which the route above holds — is what makes it deterministic; asserting
         // the text straight after the return races a board that answers sooner.
@@ -468,7 +460,6 @@ test.describe('the draft survives the configuration detour (F1)', () => {
         await expect(contextChip(page, 'Executor')).toHaveText('heavy');
         await expect(contextChip(page, 'Repository')).toHaveText('api');
         await expect(page.locator('.composer-notices')).toHaveCount(0);
-        expect(workflowReads).toEqual([]);
         expect(problems.join('\n')).toBe('');
     });
 

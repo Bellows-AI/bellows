@@ -34,12 +34,8 @@ const next: ComposerDraftInput = {
     executorScope: 'user',
     repo: 'acme/app',
     repoTouched: true,
-    workflowRepo: 'acme/app',
     baseBranch: '',
     model: '',
-    workflow: 'w1',
-    storedParams: { workflowId: 'w1', values: { issue: '#12' } },
-    paramTouched: { issue: true },
 };
 
 const OWNER = 'org-1:user-1';

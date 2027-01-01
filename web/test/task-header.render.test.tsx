@@ -68,7 +68,7 @@ describe('the task page header', () => {
         expect(html).toMatch(/<a [^>]*href="\/settings\/providers"[^>]*>Providers and executors<\/a>/);
     });
 
-    it('says a provider hold in its own line, not as a review wait', () => {
+    it('says a provider hold in its own line', () => {
         const held = {
             status: 'queued' as const,
             finishedAt: null,
@@ -78,7 +78,6 @@ describe('the task page header', () => {
         const html = renderHeader({ jobs: [job(held)] });
 
         expect(html).toContain('Waiting: provider Team key is deactivated. It starts once the provider is back');
-        expect(html).not.toContain('is waiting for review');
         expect(renderHeader({ jobs: [job({ status: 'queued', finishedAt: null, exitCode: null })] })).not.toContain(
             'Waiting: provider'
         );
@@ -92,10 +91,6 @@ describe('the task page header', () => {
         expect(html).toMatch(/<span aria-live="polite"><span class="task-status">.*<span>Succeeded<\/span>/);
         const running = renderHeader({ jobs: [job({ status: 'running', finishedAt: null, exitCode: null })] });
         expect(running).toMatch(/<span aria-live="polite"><span class="task-status">.*>Running<\/span>/);
-        const waiting = { status: 'queued' as const, waitReason: 'review' as const, finishedAt: null, exitCode: null };
-        expect(renderHeader({ jobs: [job(waiting)] })).toMatch(
-            /<span class="task-status">.*>Waiting for review<\/span>/
-        );
         const done = renderHeader({ jobs: [job({ doneAt: '2026-09-01T13:00:00.000Z' })] });
         expect(done).toMatch(/<span>Done<\/span>/);
         expect(done).not.toContain('visually-hidden');
@@ -185,25 +180,6 @@ describe('the task page header', () => {
             });
             expect(statusLine(html).text).toMatch(/^Queued/);
         });
-    });
-
-    it('preserves Stop run while waiting, and says the board waits for review', () => {
-        const html = renderHeader({
-            jobs: [
-                job({
-                    status: 'queued',
-                    waitReason: 'review',
-                    exitCode: null,
-                    finishedAt: null,
-                    startedAt: null,
-                    output: null,
-                }),
-            ],
-        });
-        expect(html).toContain('>Stop run<');
-        expect(html).toContain('is waiting for review — no executor is occupied while it waits.');
-        // No help sentence under the actions: the controls tile is buttons only.
-        expect(html).not.toMatch(/cancels remaining automation/i);
     });
 
     it('says Stopping while the stop request itself is in flight, and cannot be re-clicked', () => {
@@ -419,12 +395,10 @@ describe('the task page header — the action matrix (plan §3.2)', () => {
     const stranger = { loading: false, id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', admin: false };
     const moving = { exitCode: null, finishedAt: null, output: null };
     const unstarted = { ...moving, startedAt: null };
-    const wait = { waitReason: 'review', waitingSince: '2026-09-01T12:30:00.000Z' };
     const failedGate = [{ name: 'lint', status: 'failed' as const, exitCode: 1, output: 'nope' }];
     const doneAt = '2026-09-01T13:00:00.000Z';
     // The controls tile carries no help sentence any more; the copy below must stay gone.
     const MARK_DONE_COPY = 'Closes this task in Bellows. Does not merge or close the pull request.';
-    const PARKED_COPY = 'is waiting for review — no executor is occupied while it waits.';
     const STOPPING_BUTTON =
         '<button type="button" class="chat-resume chat-stop" disabled="" aria-busy="true">Stopping…</button>';
     /** The primary button's markup: the one `class="primary"` button in the row. */
@@ -515,15 +489,6 @@ describe('the task page header — the action matrix (plan §3.2)', () => {
             lacks: ['>Stop run<'],
             more: true,
         },
-        // A failure parked on its review wait is the wait's to settle — no Ask for another pass.
-        ...(['succeeded', 'failed'] as const).map((status) => ({
-            label: `${status} with an open wait: Mark done and the parked copy, never Stop run`,
-            args: { jobs: [job({ status, author: me, ...wait })], viewer },
-            primary: 'Mark done',
-            has: [PARKED_COPY],
-            lacks: ['>Stop run<'],
-            more: true,
-        })),
         ...[
             ['failed', job({ status: 'failed', author: me })],
             ['dead', job({ status: 'dead', author: me })],
@@ -554,11 +519,10 @@ describe('the task page header — the action matrix (plan §3.2)', () => {
             primary: 'Mark done',
         },
         {
-            label: 'done, whatever the wait: no primary, the closure, and Archive in More',
-            args: { jobs: [job({ status: 'failed', author: me, doneAt, doneBy: me, ...wait })], viewer },
+            label: 'done: no primary, the closure, and Archive in More',
+            args: { jobs: [job({ status: 'failed', author: me, doneAt, doneBy: me })], viewer },
             primary: null,
             has: ['Closed by me'],
-            lacks: [PARKED_COPY],
             more: true,
         },
         // Stop, Mark done and Archive carry no author restriction.
@@ -598,11 +562,10 @@ describe('the task page header — the action matrix (plan §3.2)', () => {
         }
     );
 
-    it('succeeded with no wait: Mark done, with no help sentence beside it', () => {
+    it('succeeded: Mark done, with no help sentence beside it', () => {
         const html = renderHeader({ jobs: [job({ author: me })], viewer });
         expect(primaryOf(html)).toBe('Mark done');
         expect(html).not.toContain(MARK_DONE_COPY);
-        expect(html).not.toContain(PARKED_COPY);
         expect(html).not.toContain('aria-describedby');
     });
 });

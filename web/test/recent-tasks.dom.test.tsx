@@ -1,4 +1,3 @@
-import { OBJECTIVE_MODE } from '@factory-ai/core/contract';
 import { cleanup, fireEvent, render as mount, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
@@ -40,9 +39,6 @@ const job = (over: Partial<Job> = {}): Job => ({
     executorScope: 'user',
     agentModel: null,
     resolvedModel: null,
-    workflowNode: null,
-    workflowName: null,
-    mode: OBJECTIVE_MODE,
     followUpTo: null,
     rootJobId: '11111111-1111-4111-8111-111111111111',
     doneAt: null,
@@ -56,9 +52,6 @@ const job = (over: Partial<Job> = {}): Job => ({
     setupMs: null,
     interruptions: [],
     taskWallClockMs: null,
-    waitReason: null,
-    waitingSince: null,
-    waitTerminalReason: null,
     providerHold: null,
     questions: [],
     connections: [],

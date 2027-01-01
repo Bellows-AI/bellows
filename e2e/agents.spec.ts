@@ -15,7 +15,7 @@ const EXECUTOR = 'e2e-org-executor';
 const AGENT_ROUTE = /\/api\/agents(\/[^/?]+)?$/;
 
 type AgentBody = Omit<AgentView, 'workflow' | 'botUserId' | 'createdBy' | 'createdAt' | 'updatedAt' | 'id'> & {
-    workflowId: string | null;
+    workflowId: null;
 };
 
 const viewOf = (id: string, body: AgentBody): AgentView => ({
@@ -34,9 +34,6 @@ async function choose(page: Page, field: RegExp, option: string): Promise<void> 
     await trigger.click();
     await page.getByRole('option', { name: option }).click();
 }
-
-/** The organization workflow the read-only case picks. */
-const WORKFLOW = { id: 'wf-e2e', name: 'Triage flow', scope: 'org', params: [] };
 
 async function stubBoard(page: Page): Promise<AgentView[]> {
     await trackRepos(page, [E2E_REPO]);
@@ -77,7 +74,6 @@ async function stubBoard(page: Page): Promise<AgentView[]> {
             },
         })
     );
-    await page.route('**/api/workflows*', (route) => route.fulfill({ json: { workflows: [] } }));
     const held: AgentView[] = [];
     await page.route(AGENT_ROUTE, async (route) => {
         const request = route.request();
@@ -95,10 +91,7 @@ async function stubBoard(page: Page): Promise<AgentView[]> {
             await route.fulfill({ status: 201, json: created });
         } else if (method === 'PUT' && found) {
             const body = request.postDataJSON() as AgentBody;
-            // As the board answers it: the workflow a body names, or none.
-            Object.assign(found, body, {
-                workflow: body.workflowId === null ? null : { id: body.workflowId, name: WORKFLOW.name },
-            });
+            Object.assign(found, body, { workflow: null });
             await route.fulfill({ json: found });
         } else if (method === 'PATCH' && found) {
             found.enabled = (request.postDataJSON() as { enabled: boolean }).enabled;
@@ -189,12 +182,9 @@ test('an admin creates, edits, disables and deletes an agent', async ({ page }) 
     expect(problems).toEqual([]);
 });
 
-test('a read-only agent stays read-only over a reload and has no workflow; a writable one keeps its workflow', async ({
-    page,
-}) => {
+test('a read-only agent stays read-only over a reload', async ({ page }) => {
     const problems = watchConsole(page);
     const held = await stubBoard(page);
-    await page.route('**/api/workflows*', (route) => route.fulfill({ json: { workflows: [WORKFLOW] } }));
     const saved = viewOf('00000000-0000-4000-8000-000000000001', {
         slug: 'triage',
         name: 'Triage',
@@ -215,7 +205,6 @@ test('a read-only agent stays read-only over a reload and has no workflow; a wri
     held.push(saved);
     const form = `/settings/agents/${saved.id}`;
     const readOnly = page.getByRole('checkbox', { name: 'Read-only' });
-    const workflow = page.getByRole('button', { name: /^Workflow: / });
     const save = async () => {
         await page.getByRole('button', { name: 'Save agent' }).click();
         await expect(page).toHaveURL(/\/settings\/agents$/);
@@ -223,22 +212,13 @@ test('a read-only agent stays read-only over a reload and has no workflow; a wri
 
     await page.goto(form);
     await expect(readOnly).not.toBeChecked();
-    await choose(page, /^Workflow: /, WORKFLOW.name);
-    await save();
-    await page.goto(form);
-    await page.reload();
-    await expect(readOnly).not.toBeChecked();
-    await expect(workflow).toHaveAccessibleName(`Workflow: ${WORKFLOW.name}`);
-
     await readOnly.check();
-    await expect(workflow).toHaveCount(0);
     await save();
-    expect(held[0]).toMatchObject({ access: 'read', workflow: null });
+    expect(held[0]).toMatchObject({ access: 'read' });
     await page.goto(form);
     await page.reload();
     await expect(readOnly).toBeChecked();
     await expect(page.getByRole('heading', { name: 'Access' })).toBeVisible();
-    await expect(workflow).toHaveCount(0);
     await page.screenshot({ path: `${SHOTS}/agents-read-only.png`, fullPage: true });
     expect(problems).toEqual([]);
 });

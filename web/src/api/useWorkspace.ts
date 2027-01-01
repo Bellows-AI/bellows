@@ -31,7 +31,7 @@ export interface WorkspaceExecutor extends ExecutorConnectionFields {
     suspended: boolean;
     type: string;
     createdAt: string;
-    /** The default workflow's gate-repair round limit tasks on this executor launch with. */
+    /** The gate-repair round limit tasks on this executor launch with. */
     gateFixRounds: number;
     /** Deliberately absent from the payload: it may hold credentials, and this is polled. */
 }
