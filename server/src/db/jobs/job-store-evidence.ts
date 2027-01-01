@@ -14,32 +14,22 @@ import {
     reviewEvidenceOf,
 } from '../evidence-policy.js';
 import type { FailureKind, JobOutcome } from './job-store-job-types.js';
-import { isPublishNode, type WorkflowDefinition } from '../workflows/workflow-schema.js';
 
 /**
- * The thread's review evidence: its graph's review-node rows, and the named-profile reviews its
- * callers asked for (issue #549 — rows of their own threads, linked by `review_of`), oldest
- * first. A thread with no graph (objective mode) has a reviewer only when a caller of it was
- * claimed with profiles declared, or one has already run.
+ * The thread's review evidence: the named-profile reviews its callers asked for (issue #549 — rows
+ * of their own threads, linked by `review_of`), oldest first. A thread has a reviewer only when a
+ * caller of it was claimed with profiles declared, or one has already run.
  */
 export async function readReviewEvidence(
     tx: TransactionSql,
-    ctx: { orgId: string; rootJobId: string },
-    snapshot: WorkflowDefinition | null
+    ctx: { orgId: string; rootJobId: string }
 ): Promise<ReviewEvidence> {
     const { orgId, rootJobId } = ctx;
     const rows = await tx<EvidenceRow[]>`
-        select node, status, output, evidence, "reviewProfile", "reviewRevision" from (
-            select workflow_node as node, status, output, evidence, false as "reviewProfile",
-                   null::text as "reviewRevision", created_at, id
-            from job
-            where org_id = ${orgId} and root_job_id = ${rootJobId} and workflow_node is not null
-            union all
-            select null::text, status, output, null::jsonb, true, review_revision, created_at, id
-            from job
-            where org_id = ${orgId}
-              and review_of in (select id from job where org_id = ${orgId} and root_job_id = ${rootJobId})
-        ) thread
+        select status, output, true as "reviewProfile", review_revision as "reviewRevision"
+        from job
+        where org_id = ${orgId}
+          and review_of in (select id from job where org_id = ${orgId} and root_job_id = ${rootJobId})
         order by created_at, id
     `;
     const [declared] = await tx<{ declared: boolean }[]>`
@@ -49,39 +39,29 @@ export async function readReviewEvidence(
               and reviewers is not null and jsonb_array_length(reviewers) > 0
         ) as declared
     `;
-    return reviewEvidenceOf(snapshot, rows, declared?.declared ?? false);
+    return reviewEvidenceOf(rows, declared?.declared ?? false);
 }
 
 /** What `refuseCompletion` needs of the verdict row. */
 export interface CompletionCheck {
-    node: string | null;
-    /** The thread's frozen graph; absent or null on an objective thread. */
-    snapshot?: WorkflowDefinition | null | undefined;
     policy: EvidencePolicy | null;
     /** The verdict's evidence record; absent when the attempt reported none. */
     evidence?: RecordedEvidence | null | undefined;
 }
 
-/**
- * Whether a succeeded verdict may stand as completed work. Only the rows that END work are held to
- * the policy: an objective or off-graph row, and a graph's publish node. A mid-loop node (the
- * implement that precedes its review) completes without it. Returns the refusal, or null.
- */
+/** Whether a succeeded verdict may stand as completed work under the policy. Returns the refusal, or null. */
 async function refuseCompletion(
     tx: TransactionSql,
     row: { orgId: string; rootJobId: string },
     check: CompletionCheck
 ): Promise<string | null> {
-    const { policy, node } = check;
-    const snapshot = check.snapshot ?? null;
+    const { policy } = check;
     if (!policy?.gates && !policy?.review) return null;
-    const endsWork = node === null || (snapshot !== null && isPublishNode(snapshot, node));
-    if (!endsWork) return null;
-    const review = policy.review ? await readReviewEvidence(tx, row, snapshot) : ({ state: 'unavailable' } as const);
+    const review = policy.review ? await readReviewEvidence(tx, row) : ({ state: 'unavailable' } as const);
     return completionRefusal(policy, check.evidence ?? null, review);
 }
 
-/** The verdict as the thread will see it: what the workflow transition walks from. */
+/** The verdict as the thread will see it. */
 export interface SettledVerdict {
     status: JobOutcome;
     output: string | null;

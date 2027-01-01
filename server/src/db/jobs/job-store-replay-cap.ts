@@ -19,7 +19,7 @@ export class ReplayLimitError extends Error {
 
 /**
  * Refuses a create once the org holds `max` active replay threads. A thread is active while one of its rows is
- * queued or running; its follow-up, retry and workflow-node rows carry `is_replay` too, so the count is by
+ * queued or running; its follow-up and retry rows carry `is_replay` too, so the count is by
  * `root_job_id`. A reviewer row copies `is_replay` from its replay and is not a replay of its own, so
  * `review_of is null` keeps it out. The org's creates take turns on one transaction lock, so two at once never both
  * take the last place.

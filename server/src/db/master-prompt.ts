@@ -4,21 +4,16 @@
  * turn inside a Factory-run process. It holds only thread-invariant text: the system
  * prompt precedes the conversation, so a byte that changed between two claims of one thread would
  * re-write the resumed session's whole history to the prompt cache. What Factory does around THIS
- * turn — the node, its capabilities — is the turn context, which the driver delivers per turn.
+ * turn — its capabilities — is the turn context, which the driver delivers per turn.
  * Pure — no I/O — so the claim path (`job-store-claim.ts`) is the one caller, and every shape here
- * is trusted, already-validated metadata: a workflow name off the row, a node off the frozen
- * snapshot, helper plans off the claim's own resolver. Nothing here ever reads `job.command`, a
- * node's own prompt text, prior output, env values, or credentials — the whole point is that a
- * workflow or task author cannot supply, append, or interpolate a single byte of this text.
+ * is trusted, already-validated metadata off the claimed row. Nothing here ever reads `job.command`
+ * beyond a `/name` skill token, prior output, env values, or credentials — the whole point is that a
+ * task author cannot supply, append, or interpolate a single byte of this text.
  */
-import { type AgentAccess, OBJECTIVE_MODE, WORKFLOW_MODE, type JobMode } from '@factory-ai/core/contract';
-import type { ClaimHelperPlan } from './jobs/job-store-claim-types.js';
-import { COLLECT_HELPER_ID, REPLY_HELPER_ID } from './workflows/workflow-blocks/github-review-reconcile.js';
-import { PROBE_HELPER_ID } from './workflows/workflow-blocks/merge-conflict-autofix.js';
-import { nodeOf, type WorkflowDefinition } from './workflows/workflow-schema.js';
+import type { AgentAccess } from '@factory-ai/core/contract';
 
 /** Versioned so tests and later migrations can name the exact behavior they expect. */
-export const MASTER_PROMPT_VERSION = 'factory-master-prompt/v9';
+export const MASTER_PROMPT_VERSION = 'factory-master-prompt/v10';
 
 /**
  * The character cap on each rendered text, the master prompt and the turn context alike. Generous
@@ -27,24 +22,7 @@ export const MASTER_PROMPT_VERSION = 'factory-master-prompt/v9';
  */
 export const MASTER_PROMPT_LIMIT = 4_096;
 
-/**
- * A workflow name is member-chosen free text (`WORKFLOW_NAME` in workflow-schema.ts allows almost
- * any character), and OpenCode's config format treats `{`/`}` as live template syntax
- * (`{env:...}`, `{file:...}`). A name outside this safe display shape is withheld entirely rather
- * than sanitized — sanitizing invites a reader to assume the withheld text was merely cosmetic.
- */
-const SAFE_WORKFLOW_NAME = /^[A-Za-z0-9][A-Za-z0-9 ._:()#+/-]{0,99}$/;
-
-const CAPABILITY_LABELS = [
-    'declared gates',
-    'publish/reuse PR',
-    'pre-turn helper steps',
-    'post-turn helper steps',
-    'review reconciliation',
-    'merge-conflict repair',
-    'durable GitHub waits',
-    'board helper steps',
-] as const;
+const CAPABILITY_LABELS = ['declared gates', 'publish/reuse PR'] as const;
 
 type CapabilityLabel = (typeof CAPABILITY_LABELS)[number];
 
@@ -56,30 +34,22 @@ const RULES_HEAD = `Rules for this turn
 - This is one agent turn inside a Factory-run process, not authority to run that process.
 - Factory decides what happens next from this turn's verdict and final output.`;
 
-/** Both modes: the agent's own commands in the environment image, which are never a gate's verdict. */
+/** The agent's own commands in the environment image, which are never a gate's verdict. */
 const EXEC_RULE =
     "- You may run any command in the repository's environment image with factory-exec '<command>' (one quoted argument): a browser, tooling the image provides, inspecting or finishing its setup, reproducing a failed gate step. To check a change, prefer a declared gate. Exec runs are not gate evidence; never report an exec run as a passed gate. Exit 3 means there is no environment image here.";
 
 const RULES_TAIL = `- If the current task defines an exact output line or marker, end with exactly that line, then stop.
 - If you cannot proceed for a reason outside the repository (missing credentials, no access, an unreachable service), end your final message with the line FACTORY_BLOCKED: <one-line reason>, then stop. Never print that line when you are not blocked.`;
 
-/** A workflow turn: Factory owns publication and the declared gates around it. */
-const WORKFLOW_RULES = `${RULES_HEAD}
-- Factory runs every capability this turn's Factory turn context lists; do not emulate any of them.
-- Do not push, open, update, merge or close a pull request, enable auto-merge, comment on or reply to GitHub reviews, poll or wait for GitHub activity, or start the next workflow step.
-- You may edit files, run tests and other local verification, and commit, as the current task requires; Factory still runs its declared gates afterwards.
-${EXEC_RULE}
-${RULES_TAIL}`;
-
 /**
- * An objective turn: the agent directs publication. Gates run before every push but are never a
+ * An ordinary turn: the agent directs publication. Gates run before every push but are never a
  * permission check; the board's own end-of-run publish reuses the agent's pull request. The agent
  * may wait on its own pull request's CI and reviews, through the factory-pr-land runner skill.
  */
-const OBJECTIVE_RULES = `${RULES_HEAD}
+const TASK_RULES = `${RULES_HEAD}
 - Factory runs the declared gates and a publish after your turn, and reuses any pull request you opened; do not emulate the other capabilities this turn's Factory turn context lists.
 - You may push the task branch and open or update a pull request. Before every push, run the declared gates that cover your change, filtered to your tests when the gate accepts a filter, and fix a red one before you push. An unavailable gate (factory-gate reports no gates, or an environment failure) is reported, not a blocker. Never say a gate passed that did not.
-- Do not merge or close a pull request, enable auto-merge, or start the next workflow step.
+- Do not merge or close a pull request, or enable auto-merge.
 - You may wait for CI checks and reviews on the pull request you published, fix what they find and push again, and reply to each review comment you addressed saying what changed.
 - After you push and open or update a pull request, load the factory-pr-land skill and follow it to wait for CI and review before you finish.
 - You may edit files, run tests and other local verification, and commit, as the current task requires.
@@ -153,16 +123,6 @@ const SLASH_SKILL_LINE = 'A `/name` in the task names a skill: load it with your
 
 /** What one claim resolves the prompt from — trusted, already-validated board metadata only. */
 export interface MasterPromptClaimInput {
-    /** The thread's stored execution mode (051): what the context block's `Mode:` line renders. */
-    mode: JobMode;
-    /** The row's own graph position; null on an objective task or an off-graph member follow-up. */
-    workflowNode: string | null;
-    /** The thread's frozen workflow name; null on a task that never ran a workflow. */
-    workflowName: string | null;
-    /** The root's frozen workflow snapshot; null when the thread never ran a workflow. */
-    snapshot: WorkflowDefinition | null;
-    /** This claim's own declared pre/post block-helper steps, exactly as resolved onto it. */
-    helperPlans: ClaimHelperPlan[] | undefined;
     /**
      * The thread root's selected skill names: catalog names, validated at task
      * creation, so they are safe to render. Thread-invariant — it is the root's, never a row's.
@@ -173,7 +133,7 @@ export interface MasterPromptClaimInput {
     command: string;
     /** A replay claim: the board disables publishing and no person answers a question. */
     isReplay?: boolean;
-    /** The thread's access is not `write`: no publish, gates, helpers or connection. */
+    /** The thread's access is not `write`: no publish, gates or connection. */
     readOnly?: boolean;
     /**
      * The thread has no repository (the root row's repo is null): no checkout, gates or publication.
@@ -186,32 +146,20 @@ export interface MasterPromptClaimInput {
     askedByTask?: boolean;
 }
 
-/** The prompt input of one claimed row: the row's snake_case columns, the thread's snapshot and this claim's helper plans. */
-export function claimPromptInput(
-    row: {
-        mode: JobMode;
-        workflow_node: string | null;
-        workflow_name: string | null;
-        skills: string[];
-        command: string;
-        replay_start_revision?: string | null;
-        repo: string | null;
-        access?: AgentAccess;
-        /** The thread the root reads the volume of (204), with the claim's read of its repository; absent or null for no subtask. */
-        source_root_job_id?: string | null;
-        source_repo?: string | null;
-        source_found?: boolean;
-        asked_by_task?: boolean;
-    },
-    snapshot: WorkflowDefinition | null,
-    helperPlans: ClaimHelperPlan[] | undefined
-): MasterPromptClaimInput {
+/** The prompt input of one claimed row: the row's snake_case columns. */
+export function claimPromptInput(row: {
+    skills: string[];
+    command: string;
+    replay_start_revision?: string | null;
+    repo: string | null;
+    access?: AgentAccess;
+    /** The thread the root reads the volume of (204), with the claim's read of its repository; absent or null for no subtask. */
+    source_root_job_id?: string | null;
+    source_repo?: string | null;
+    source_found?: boolean;
+    asked_by_task?: boolean;
+}): MasterPromptClaimInput {
     return {
-        mode: row.mode,
-        workflowNode: row.workflow_node,
-        workflowName: row.workflow_name,
-        snapshot,
-        helperPlans,
         skills: row.skills,
         command: row.command,
         ...(row.replay_start_revision ? { isReplay: true } : {}),
@@ -240,11 +188,8 @@ function subtaskOf(row: {
 }
 
 interface RenderContext {
-    mode: JobMode;
     skills: readonly string[];
     slashSkill: boolean;
-    workflowName: string | null;
-    workflowNode: string | null;
     capabilities: readonly CapabilityLabel[];
     isReplay: boolean;
     readOnly: boolean;
@@ -253,16 +198,8 @@ interface RenderContext {
     askedByTask: boolean;
 }
 
-function workflowNameLine(name: string): string {
-    return SAFE_WORKFLOW_NAME.test(name) ? `- Workflow: ${name}` : '- Workflow: (custom workflow; name not shown)';
-}
-
 function renderContextBlock(ctx: RenderContext): string {
-    const lines = ['Factory execution context', `- Mode: ${ctx.mode}`];
-    if (ctx.mode === WORKFLOW_MODE && ctx.workflowName !== null) lines.push(workflowNameLine(ctx.workflowName));
-    // "Current task", not "current node prompt": an objective claim has no node at all, and the
-    // wording must read true in both modes.
-    lines.push('- Your boundary: complete only the current task and return control.');
+    const lines = ['Factory execution context', '- Your boundary: complete only the current task and return control.'];
     if (ctx.skills.length > 0) {
         lines.push(
             `- Selected skills: ${ctx.skills.join(', ')}`,
@@ -279,14 +216,6 @@ const RESULT_HINT =
 
 function renderTurnContext(ctx: RenderContext): string {
     const lines = ['Factory turn context'];
-    if (ctx.workflowNode !== null) {
-        lines.push(`- Current node: ${ctx.workflowNode}`);
-    } else if (ctx.mode === WORKFLOW_MODE) {
-        // An off-graph row of a workflow thread: a member's follow-up. Its completion re-fires
-        // the halted node's edges (docs/workflows.md), so it is still Factory-managed, just not
-        // itself a graph position.
-        lines.push('- Turn: member follow-up');
-    }
     lines.push(
         `- Factory-managed capabilities: ${ctx.capabilities.length ? ctx.capabilities.join(', ') : '(none declared for this run)'}`
     );
@@ -300,66 +229,22 @@ function bounded(text: string): string | null {
     return text.length > MASTER_PROMPT_LIMIT ? null : text;
 }
 
-function snapshotCapabilities(snapshot: WorkflowDefinition): CapabilityLabel[] {
-    const found = new Set<CapabilityLabel>();
-    if (snapshot.nodes.some((n) => n.publish === true)) found.add('publish/reuse PR');
-    for (const node of snapshot.nodes) {
-        if (node.runtime !== undefined) found.add('durable GitHub waits');
-        for (const plan of node.helperPlans ?? []) {
-            if (plan.helperId === COLLECT_HELPER_ID || plan.helperId === REPLY_HELPER_ID) {
-                found.add('review reconciliation');
-            } else if (plan.helperId === PROBE_HELPER_ID) {
-                found.add('merge-conflict repair');
-            } else {
-                found.add('board helper steps');
-            }
-        }
-    }
-    return CAPABILITY_LABELS.filter((label) => found.has(label));
+/**
+ * The full capability set for one claim: the declared gates and the publish path are always on,
+ * except on a repository-free turn (none), a replay (gates only) and a read-only turn (none).
+ */
+function claimCapabilities(input: MasterPromptClaimInput): CapabilityLabel[] {
+    if (input.repoless === true) return [];
+    if (input.isReplay === true) return ['declared gates'];
+    return ['declared gates', 'publish/reuse PR'];
 }
 
-/**
- * The full capability set for one claim: this node's own gates/helper policy, plus the graph-wide
- * facts (a publish path, the two builtin blocks, a durable wait) `snapshotCapabilities` finds. A
- * objective or off-graph claim has no node to opt out of gates/publish — both are always on,
- * matching resolveClaimGates/resolveClaimPublish's own "absent means publish" contract.
- */
-function claimCapabilities(input: MasterPromptClaimInput, node: { gates?: boolean } | undefined): CapabilityLabel[] {
-    const { workflowNode, snapshot, helperPlans } = input;
-    if (input.repoless === true && workflowNode === null) return [];
-    const capabilities = new Set<CapabilityLabel>();
-    if (workflowNode === null || node?.gates !== false) capabilities.add('declared gates');
-    if (input.isReplay === true) return capabilities.has('declared gates') ? ['declared gates'] : [];
-    if (workflowNode === null || (snapshot && snapshot.nodes.some((n) => n.publish === true))) {
-        capabilities.add('publish/reuse PR');
-    }
-    if (helperPlans?.some((plan) => plan.phase === 'pre')) capabilities.add('pre-turn helper steps');
-    if (helperPlans?.some((plan) => plan.phase === 'post')) capabilities.add('post-turn helper steps');
-    if (snapshot) for (const label of snapshotCapabilities(snapshot)) capabilities.add(label);
-    return CAPABILITY_LABELS.filter((label) => capabilities.has(label));
-}
-
-/**
- * Everything both renderers need, or null, which the claim treats as a contract violation and
- * refuses the agent launch explicitly (never a silent run with no master prompt). Null happens
- * only when a node claim's own snapshot is missing or does not contain the claimed node: neither
- * can happen on a live thread (the same fail-closed posture `resolveClaimPublish` already takes for
- * a node with no snapshot), but a future bug here must never surface as an agent quietly running
- * unbounded.
- */
-function renderContext(input: MasterPromptClaimInput): RenderContext | null {
-    const { mode, workflowNode, workflowName, snapshot } = input;
-    if (workflowNode !== null && (snapshot === null || nodeOf(snapshot, workflowNode) === undefined)) {
-        return null;
-    }
-    const node = workflowNode !== null && snapshot !== null ? nodeOf(snapshot, workflowNode) : undefined;
+/** What both renderers need: the claim's trusted metadata, resolved once. */
+function renderContext(input: MasterPromptClaimInput): RenderContext {
     return {
-        mode,
         skills: input.skills ?? [],
         slashSkill: SLASH_SKILL_TOKEN.test(input.command),
-        workflowName,
-        workflowNode,
-        capabilities: input.readOnly === true ? [] : claimCapabilities(input, node),
+        capabilities: input.readOnly === true ? [] : claimCapabilities(input),
         isReplay: input.isReplay === true,
         readOnly: input.readOnly === true,
         repoless: input.repoless === true,
@@ -376,20 +261,18 @@ function rulesOf(ctx: RenderContext): string {
     if (ctx.readOnly) return READ_ONLY_RULES;
     if (ctx.isReplay) return REPLAY_RULES;
     if (ctx.repoless) return REPOLESS_RULES;
-    return ctx.mode === OBJECTIVE_MODE ? OBJECTIVE_RULES : WORKFLOW_RULES;
+    return TASK_RULES;
 }
 
-/** claim()'s thread-invariant system prompt text, or null (see `renderContext`). */
+/** claim()'s thread-invariant system prompt text, or null when it outgrows `MASTER_PROMPT_LIMIT`. */
 export function resolveMasterPrompt(input: MasterPromptClaimInput): string | null {
     const ctx = renderContext(input);
-    if (ctx === null) return null;
     return bounded(
         `Factory execution contract (${MASTER_PROMPT_VERSION})\n\n${renderContextBlock(ctx)}\n\n${rulesOf(ctx)}`
     );
 }
 
-/** claim()'s per-turn context — this claim's node and capabilities — or null (see `renderContext`). */
+/** claim()'s per-turn context — this claim's capabilities — or null when it outgrows `MASTER_PROMPT_LIMIT`. */
 export function resolveTurnContext(input: MasterPromptClaimInput): string | null {
-    const ctx = renderContext(input);
-    return ctx === null ? null : bounded(renderTurnContext(ctx));
+    return bounded(renderTurnContext(renderContext(input)));
 }

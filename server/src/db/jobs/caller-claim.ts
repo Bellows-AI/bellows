@@ -82,8 +82,7 @@ export async function holdRootsAbove(tx: TransactionSql, orgId: string, runId: s
 }
 
 /**
- * The one rule for a run the board derives from an earlier run on its own (a wake, a PR wait's continuation, a
- * workflow successor, a review): it inherits whether that run is covered by a stop above or has been asked to stop.
+ * The one rule for a run the board derives from an earlier run on its own (a wake, a review): it inherits whether that run is covered by a stop above or has been asked to stop.
  * Asked in the transaction that inserts it: every root above is held `for share nowait` first, as `holdCallerClaim`
  * does, so a stop not yet committed makes this throw its raw `55P03` (retried later by the caller) and a committed
  * one is read. True: do not insert. A read that is not a boolean throws; it is never "not covered". Only a person's
@@ -178,29 +177,6 @@ export async function hasPendingWait(tx: TransactionSql, orgId: string, rootId: 
     `;
     if (typeof row?.waiting !== 'boolean') throw new Error('the pending wait read returned no answer');
     return row.waiting;
-}
-
-/**
- * Whether a verdict's workflow walk ends here: the thread is archived, which stopped what it could and must not
- * surface in an active bucket by queueing a successor, or the run is covered by a stop above or was asked to stop, and
- * a successor would derive from it (`derivedFromStopped`: a stop not yet committed is a busy root above and the
- * verdict's transaction rolls back whole), or the thread has a pending wait for tasks it started: that run ended to
- * wait, not because the work is done, and the next step comes from the continuation's verdict (an off-graph run, as
- * after a person's follow-up). Read under the thread's lock; a wait read that fails throws and rolls the verdict back.
- */
-export async function threadRests(
-    tx: TransactionSql,
-    run: { orgId: string; rootJobId: string; completedId: string }
-): Promise<boolean> {
-    const { orgId, rootJobId, completedId } = run;
-    const [archived] = await tx`
-        select 1 from job where org_id = ${orgId} and root_job_id = ${rootJobId} and archived_at is not null limit 1
-    `;
-    return (
-        archived !== undefined ||
-        (await derivedFromStopped(tx, orgId, completedId)) ||
-        (await hasPendingWait(tx, orgId, rootJobId))
-    );
 }
 
 /** A busy row (`55P03`): the insert of a derived run waits for the next pass, never reads it as "not covered". */

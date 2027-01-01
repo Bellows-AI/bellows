@@ -106,12 +106,12 @@ export const RULES = [
     [/^driver\/src\/scripts\/replay-diff\.cjs$/, ['replay'], 'the replay diff script, run inside a replay'],
     [/^cli\/src\/([a-z-]+\/)?[a-z-]*replay[a-z-]*\.ts$/, ['replay'], 'the replay commands the replay phase drives'],
     [/^server\/src\/routes\/tasks\.ts$/, ['replay'], 'the task list the replay phase reads to prove a replay is absent'],
-    [/^server\/src\/(routes\/jobs|db\/jobs|db\/workflows)\//, FULL, 'the job, claim and workflow path every phase runs'],
+    [/^server\/src\/(routes\/jobs|db\/jobs)\//, FULL, 'the job and claim path every phase runs'],
     [/^server\/src\/(workspace|github|artifacts|telemetry|notifications|agent-replies|orchestration)\//, FULL, 'plan reads, GitHub reads, artifacts, runner telemetry and the notification outbox and the agent reply delivery loop and the orchestration wake loop every board runs'],
     [/^server\/src\/secrets\/rotate-(cli|args)\.ts$/, NONE, 'the rotation command line, not called by any jobs phase'],
     [/^server\/src\/secrets\//, FULL, 'the secret store every board opens'],
     [/^server\/src\/(pr-follower|pr-reader|stats-service|skills|skill-catalog|subagents)\.ts$/, FULL, 'the PR follower and stats warm-up every board runs, and the skill catalog every create reads'],
-    [/^server\/src\/db\/(pool|migrate|org-sql|org-tables|org-status|audit-log|lease-types|attempt-of-lease|attempt-of-gateway-token|gateway-token|restore-types|object-write-fence|operation-receipts|env-var-store|org-subagent-store|env-secrets|user-executor-store|executor-default-store|executor-provider-migration|executor-provider-plan|executor-provider-resolve|executor-personal-replace|executor-connection-selection|executor-setup-rows|provider-setup-store|provider-connection-move|provider-connection-cant-run|executor-credentials|executor-own-config|stored-repos|tracked-repos|master-prompt|review-prompt|evidence-policy|follow-up-recap|gate-report|task-summary|plan-limits|plan-allowances|outbox-backoff|pr-follow-store|pr-lifecycle-store|org-retention|org-purge|skill-store|connection-bindings|connection-bindable|org-connections|env-var-write|artifact-read|artifact-store|attachment-unavailable|binding-standing|telemetry-errors|usage-facts|usage-reconciliation)\.ts$/, FULL, 'stores the job path, the claim or a boot loop uses'],
+    [/^server\/src\/db\/(pool|migrate|org-sql|org-tables|org-status|audit-log|lease-types|attempt-of-lease|attempt-of-gateway-token|gateway-token|restore-types|object-write-fence|operation-receipts|env-var-store|org-subagent-store|env-secrets|user-executor-store|executor-default-store|executor-provider-migration|executor-provider-plan|executor-provider-resolve|executor-personal-replace|executor-connection-selection|executor-setup-rows|provider-setup-store|provider-connection-move|provider-connection-cant-run|executor-credentials|executor-own-config|stored-repos|tracked-repos|master-prompt|review-markers|review-prompt|evidence-policy|follow-up-recap|gate-report|task-summary|plan-limits|plan-allowances|outbox-backoff|pr-follow-store|pr-lifecycle-store|org-retention|org-purge|skill-store|connection-bindings|connection-bindable|org-connections|env-var-write|artifact-read|artifact-store|attachment-unavailable|binding-standing|telemetry-errors|usage-facts|usage-reconciliation)\.ts$/, FULL, 'stores the job path, the claim or a boot loop uses'],
     // The claim reads a profile's selected connection through this store (job-store-claim-executor.ts), so every phase's claim runs it.
     [/^server\/src\/db\/provider-connection(-(secrets|store))?\.ts$/, FULL, 'the provider connection store the claim reads for a profile that selects one'],
     // What server/src/main.ts starts on every board (pinned by the test from its start* imports): a loop's first pass runs
@@ -130,7 +130,6 @@ export const RULES = [
     // Called by named phases only.
     [/^server\/src\/db\/connection-store\.ts$/, ['question-round-trip'], 'connections: one phase seeds one and binds it to a task'],
     [/^server\/src\/(routes|db)\/agent-title\.ts$/, ['tool-isolation', 'question-round-trip'], 'the task title helper'],
-    [/^server\/src\/routes\/workflows\.ts$/, NONE, 'workflow definitions: no phase calls them'],
     [/^server\/src\/skills\//, ['pinned-skills'], 'stored-skill bundles, read only when a skill is published'],
     [/^server\/src\/(oauth\/|attachments\/upload-capability-store\.ts$)/, ['mcp'], 'the MCP OAuth server and the sweep only an MCP board starts'],
     // Not called by any jobs phase.

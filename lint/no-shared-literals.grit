@@ -48,9 +48,7 @@ or {
                 r"^['\"]BAD_[A-Z_]+['\"]$",
                 r"^['\"]UNKNOWN_[A-Z_]+['\"]$",
                 r"^['\"]TOO_MANY_[A-Z_]+['\"]$",
-                r"^['\"]BLOCK_UNAVAILABLE['\"]$",
                 r"^['\"]COMPLETE_FAILED['\"]$",
-                r"^['\"]DUPLICATE_NODE['\"]$",
                 r"^['\"]ENV_NAME_CONFLICT['\"]$",
                 r"^['\"]ENV_UNAVAILABLE['\"]$",
                 r"^['\"]EXECUTOR_NAME_CONFLICT['\"]$",
@@ -59,7 +57,6 @@ or {
                 r"^['\"]LAST_ADMIN['\"]$",
                 r"^['\"]LEASE_LOST['\"]$",
                 r"^['\"]NAME_TAKEN['\"]$",
-                r"^['\"]NO_OPEN_WAIT['\"]$",
                 r"^['\"]NO_PENDING['\"]$",
                 r"^['\"]NO_PUBLISH_PATH['\"]$",
                 r"^['\"]NO_SESSION['\"]$",
@@ -79,8 +76,6 @@ or {
                 r"^['\"]TOO_LARGE['\"]$",
                 r"^['\"]UNAUTHENTICATED['\"]$",
                 r"^['\"]UNAVAILABLE['\"]$",
-                r"^['\"]WORKFLOW_COMMAND_FROZEN['\"]$",
-                r"^['\"]WORKFLOWS_UNAVAILABLE['\"]$",
                 r"^['\"]WORKSPACE_UNAVAILABLE['\"]$",
                 r"^['\"]WORKTREE_RECLAIMED['\"]$"
             }

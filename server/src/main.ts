@@ -375,8 +375,6 @@ export async function start(options: StartOptions = {}): Promise<{ close(): Prom
     logger('persist').info(config.databaseUrl.replace(/\/\/[^@]*@/, '//'));
 
     // Everything per-org is built lazily from here, on the first request that names an org.
-    // The workflow definitions (027) ride the same per-org runtimes, created with the org's id.
-    //
     const artifacts = createArtifactBackend(config.artifacts);
     void prepareArtifactBackend(artifacts, (m) => artifactsLog.info(m));
     // OTEL instruments for the board: the claim reports into them, the SDK exports them, and the

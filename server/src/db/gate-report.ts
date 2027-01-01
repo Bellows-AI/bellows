@@ -1,12 +1,22 @@
 import { COMMAND_LIMIT, describeGateResult } from '@factory-ai/core/contract';
 import type { GateReport } from './jobs/job-store-job-types.js';
-import { boundedTail, INTERP_TAIL_LIMIT, TRUNCATION_MARKER } from './workflows/workflow-schema.js';
 
 /**
- * The one place a stored gate report becomes text for an agent. `{{gate.name}}` / `{{gate.output}}`
- * (`workflows/workflow-engine.ts`) and a follow-up's delivered command (`follow-up-recap.ts`) both
- * read it, so the bound on a report never drifts between them.
+ * The one place a stored gate report becomes text for an agent: a follow-up's delivered command
+ * (`follow-up-recap.ts`) reads it, so the bound on a report never drifts.
  */
+
+/** Each gate report's share of the command cap, in characters. */
+export const INTERP_TAIL_LIMIT = 4_096;
+
+/** The truncation marker appended when a tail is cut. Part of the output contract, never silent. */
+export const TRUNCATION_MARKER = '\n[…truncated by the board]';
+
+/** Hard-truncates an output tail to `limit`, with a visible marker — never a silent cut. */
+export function boundedTail(output: string, limit = INTERP_TAIL_LIMIT): string {
+    if (output.length <= limit) return output;
+    return output.slice(0, limit) + TRUNCATION_MARKER;
+}
 
 /** What joins a command to the failed-gates text `renderFailedGates` sizes against it. */
 export const COMMAND_REPORT_SEPARATOR = '\n\n';

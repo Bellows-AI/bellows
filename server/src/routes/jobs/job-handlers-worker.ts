@@ -8,19 +8,10 @@ import type { GitIdentity } from '../../github/git-identity.js';
 import type { OrgRegistry } from '../../orgs.js';
 import { launchableSelection } from './launch-checks.js';
 import { launchTaskAsSubagent, sendLaunched } from './job-subagent.js';
-import {
-    type BoardScanner,
-    type FairBoardScanner,
-    boardsFor,
-    everyBoard,
-    storeFor,
-    workflowsFor,
-} from './job-context.js';
+import { type BoardScanner, type FairBoardScanner, boardsFor, everyBoard, storeFor } from './job-context.js';
 import { taskRefsOf } from './job-task-refs.js';
-import { resolveLaunchWorkflow } from './job-workflow-resolution.js';
 import { createIdempotencyOf, guardKeyed } from './job-idempotency.js';
 import {
-    type ResolvedWorkflow,
     validateBaseBranchField,
     validateCommandField,
     validateExecutorField,
@@ -74,23 +65,17 @@ export function orchestratorRootOf(caller: Caller | null | undefined): string | 
 }
 
 /**
- * The create's target by its shape alone: no repository (a repository-free task, which takes no baseBranch or
- * workflow), or a repository with a well-formed `baseBranch`. Undefined once a refusal — `400 BAD_BASE_BRANCH`,
- * or `400 BAD_WORKFLOW` for a workflow without a repo — has landed on `reply`.
+ * The create's target by its shape alone: no repository (a repository-free task, which takes no baseBranch), or a repository with a
+ * well-formed `baseBranch`. Undefined once a refusal — `400 BAD_BASE_BRANCH` — has landed on `reply`.
  */
 function targetShape(
     reply: FastifyReply,
-    opts: { repo: string | null; rawBaseBranch: unknown; rawWorkflow: unknown }
+    opts: { repo: string | null; rawBaseBranch: unknown }
 ): string | null | undefined {
     const branch = validateBaseBranchField(opts.rawBaseBranch);
     if (!branch.ok) return void bad(reply, ERROR_CODES.BAD_BASE_BRANCH, branch.message);
     if (opts.repo !== null) return branch.value;
     if (branch.value !== null) return void bad(reply, ERROR_CODES.BAD_BASE_BRANCH, 'baseBranch requires a repo');
-    // Every shipped workflow publishes a pull request, so a repository-free create names none.
-    if (opts.rawWorkflow !== undefined && opts.rawWorkflow !== null) {
-        bad(reply, ERROR_CODES.BAD_WORKFLOW, 'a workflow needs a repository: name repo, or omit workflow');
-        return undefined;
-    }
     return null;
 }
 
@@ -153,16 +138,6 @@ async function createFields(
     return repo === undefined ? null : { ...simple, repo };
 }
 
-/**
- * Parameters are workflow-bound: sent beside an objective-mode task they are a client bug — refused, never silently
- * dropped. A named workflow already validated `workflowParams` against its own definition's declarations.
- */
-function refuseOrphanParams(reply: FastifyReply, params: unknown, workflow: ResolvedWorkflow | null): boolean {
-    if (workflow !== null || params === undefined || params === null) return false;
-    bad(reply, ERROR_CODES.BAD_WORKFLOW_PARAMS, 'workflowParams requires a resolved workflow');
-    return true;
-}
-
 export async function handleCreateJob(orgs: OrgRegistry, request: FastifyRequest, reply: FastifyReply) {
     // A task caller is judged by the delegation setting (R51); a repository task also by its own repository below (R26).
     if (await refuseDelegationOff(request, reply)) return reply;
@@ -171,9 +146,7 @@ export async function handleCreateJob(orgs: OrgRegistry, request: FastifyRequest
     const fields = body(request.body);
     const commandResult = validateCommandField(fields.command);
     if (!commandResult.ok) return bad(reply, ERROR_CODES.BAD_COMMAND, commandResult.message);
-    // The command the task runs: the member's line verbatim — or, when a workflow resolves, the
-    // interpolated ENTRY prompt built below.
-    let command = commandResult.value;
+    const command = commandResult.value;
 
     const simple = await createFields(request, reply, store, fields);
     if (!simple) return reply;
@@ -192,13 +165,7 @@ export async function handleCreateJob(orgs: OrgRegistry, request: FastifyRequest
     const createdBy = callerOf(request)?.user.id ?? null;
     const orchestratorRootJobId = orchestratorRootOf(callerOf(request));
 
-    /*
-     * The workflow the task walks (issue #543's launch contract): an explicit `workflow` name
-     * resolves the caller's visible scopes and freezes its snapshot onto the root row; an omitted
-     * one is objective mode — nothing resolves and the raw command is the job.
-     */
-    const workflowsStore = await workflowsFor(orgs, request);
-    const baseBranch = targetShape(reply, { repo, rawBaseBranch: fields.baseBranch, rawWorkflow: fields.workflow });
+    const baseBranch = targetShape(reply, { repo, rawBaseBranch: fields.baseBranch });
     if (baseBranch === undefined) return reply;
     const selection = await launchableSelection(orgs, request, reply, {
         repos: repo === null ? [] : [repo],
@@ -211,24 +178,11 @@ export async function handleCreateJob(orgs: OrgRegistry, request: FastifyRequest
     });
     if (!selection) return reply;
     const { executor, scope: executorScope } = selection;
-    const resolved = await resolveLaunchWorkflow(request, reply, {
-        workflowsStore,
-        fields,
-        repo,
-        createdBy,
-        command,
-    });
-    if (resolved.handled) return reply;
-    const workflow: ResolvedWorkflow | null = resolved.workflow;
-    command = resolved.command;
-    if (refuseOrphanParams(reply, fields.workflowParams, workflow)) return reply;
-
     const launch = await launchTaskAsSubagent(orgs, request, reply, {
         value: fields.subagent,
         command,
         repo,
         branch: baseBranch,
-        workflow: workflow !== null,
         keyed: { store, claim: callerClaimOf(request), idempotency: idempotency.value },
     });
     if (!launch) return reply;
@@ -251,7 +205,6 @@ export async function handleCreateJob(orgs: OrgRegistry, request: FastifyRequest
                 title,
                 ...refs,
                 subagent: launch.subagent ?? undefined,
-                ...(workflow ? { workflow } : {}),
                 idempotency: idempotency.value,
                 ...(orchestratorRootJobId !== null ? { orchestratorRootJobId } : {}),
                 callerClaim: callerClaimOf(request),

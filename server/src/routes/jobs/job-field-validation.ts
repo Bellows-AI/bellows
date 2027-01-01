@@ -20,13 +20,6 @@ import type {
 } from '../../db/jobs/job-store-job-types.js';
 import { validateModelUsage } from './job-model-usage.js';
 import {
-    type ParamValues,
-    type WorkflowDefinition,
-    checkWorkflowParams,
-    interpolate,
-    nodeOf,
-} from '../../db/workflows/workflow-schema.js';
-import {
     AGENT_TURNS_MAX,
     BRANCH_LIMIT,
     CONTEXT_COST_MAX,
@@ -196,57 +189,6 @@ export function validateAttachmentsField(raw: unknown): { ok: true; value: strin
     return { ok: true, value: ids };
 }
 
-export interface ResolvedWorkflow {
-    id: string;
-    name: string;
-    node: string;
-    snapshot: WorkflowDefinition;
-    params: ParamValues;
-}
-
-/**
- * The root row runs the ENTRY node's prompt, interpolated now with the member's own words — the
- * graph's first run IS the task. `{{command}}` carries the chat line; `{{param.*}}` the validated
- * values; `{{node.*}}` is empty HERE by definition (no run of this thread exists yet). The same
- * cap applies to the built command as to a raw one.
- */
-export function buildWorkflowSelection(
-    found: { id: string; name: string; definition: WorkflowDefinition },
-    workflowParams: unknown,
-    command: string
-): { ok: true; value: ResolvedWorkflow; command: string } | { ok: false; code: string; message: string } {
-    const definition = found.definition;
-    // The declared parameters are code-enforced, not prompt-discipline: a parametrized workflow
-    // must never launch on a guess, so a missing or malformed value refuses HERE — a 400 to the
-    // composer, not a runner improvising.
-    const checked = checkWorkflowParams(definition, workflowParams);
-    if (!checked.ok) return { ok: false, code: checked.refusal.code, message: checked.refusal.message };
-    const entry = nodeOf(definition, definition.entry);
-    if (!entry) return { ok: false, code: ERROR_CODES.BAD_WORKFLOW, message: 'workflow has no entry node' };
-    const interpolated = interpolate(entry.prompt, {
-        nodeOutput: () => '',
-        param: (name) => checked.values[name] ?? '',
-        command,
-    });
-    if (interpolated.length > COMMAND_LIMIT) {
-        return { ok: false, code: ERROR_CODES.BAD_COMMAND, message: `command exceeds ${COMMAND_LIMIT} characters` };
-    }
-    return {
-        ok: true,
-        value: {
-            id: found.id,
-            // The resolved record's NAME, frozen on the task as workflow_name — the same trust
-            // pattern as created_by: it travels from the record the store resolved, never off the
-            // body, which only NAMES a workflow to resolve.
-            name: found.name,
-            node: definition.entry,
-            snapshot: definition,
-            params: checked.values,
-        },
-        command: interpolated,
-    };
-}
-
 export interface CompleteFields {
     status: JobOutcome;
     exitCode: number | null;
@@ -273,7 +215,6 @@ export const FAILURE_KINDS: readonly FailureKind[] = [
     'blocked',
     'gate',
     'publish',
-    'helper',
     'services',
     'config',
     'policy',
@@ -283,7 +224,7 @@ export const FAILURE_KINDS: readonly FailureKind[] = [
     'runner_error',
 ];
 
-/** The causes a `gate`, `publish` or `helper` failure may name, and only those kinds. */
+/** The causes a `gate` or `publish` failure may name, and only those kinds. */
 export const FAILURE_CAUSES: readonly FailureCause[] = [
     'verification',
     'conflict',
@@ -293,7 +234,7 @@ export const FAILURE_CAUSES: readonly FailureCause[] = [
     'environment',
     'unknown',
 ];
-const CAUSED_KINDS: readonly FailureKind[] = ['gate', 'publish', 'helper'];
+const CAUSED_KINDS: readonly FailureKind[] = ['gate', 'publish'];
 
 /** Why a verdict's `failureCause` is refused, or null: one of the causes, under a kind that carries one. */
 function failureCauseRefusal(fields: Record<string, unknown>): string | null {

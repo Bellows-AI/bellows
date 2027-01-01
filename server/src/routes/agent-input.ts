@@ -22,7 +22,7 @@ import {
     agentParamNamesOf,
     isAgentAccess,
 } from '@factory-ai/core/contract';
-import { isSafePattern } from '../db/workflows/workflow-pattern.js';
+import { isSafePattern } from '../db/agents/safe-pattern.js';
 import { UUID } from '../identifiers.js';
 import { repoReason } from '../repo-label.js';
 import {

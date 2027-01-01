@@ -15,7 +15,7 @@ import {
 import { resolveLeasedRoute } from '../route-guards.js';
 import type { PhaseCheckpointStore } from '../../db/jobs/job-store-phase-checkpoints.js';
 
-const PHASES: readonly string[] = ['setup', 'gates', 'post', 'publish'] satisfies PhaseCheckpointPhase[];
+const PHASES: readonly string[] = ['setup', 'gates', 'publish'] satisfies PhaseCheckpointPhase[];
 
 const runClaimSeqOf = (value: unknown): number | null =>
     typeof value === 'number' && Number.isSafeInteger(value) && value >= 1 ? value : null;

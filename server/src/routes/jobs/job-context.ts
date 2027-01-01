@@ -89,12 +89,6 @@ export async function boardsFor<K extends keyof JobStore = keyof JobStore>(
     return store ? [store] : [];
 }
 
-/** The workflow definitions the create may resolve against — the caller's org's. */
-export async function workflowsFor(orgs: OrgRegistry, request: FastifyRequest) {
-    const rt = await orgs.for(orgOf(request));
-    return rt?.workflows ?? null;
-}
-
 /** The caller's configured executor rows — read at launch for the suspended-profile refusal. */
 export async function executorsFor(orgs: OrgRegistry, request: FastifyRequest) {
     const rt = await orgs.for(orgOf(request));

@@ -58,7 +58,7 @@ const MERGE_CLOSE_ATTEMPTS = 3;
 
 /**
  * The association is `job_pr` — the publication identity a publishing verdict recorded — and nothing else: never
- * branch names, PR text or runner output. Every matching root closes, workflow or not, wait or not. The exists keeps a
+ * branch names, PR text or runner output. Every matching root closes, wait or not. The exists keeps a
  * removed thread's orphaned `job_pr` row (nothing deletes them) from being counted — or marked — as closed. The order
  * is deterministic so two closures of one PR cannot take the same root locks in opposite orders.
  */
@@ -143,9 +143,7 @@ async function closeMergedPrOnce(
  * publication names, the closure it ordered applies HERE, in the verdict's own transaction. The
  * caller has already taken its root row and then the PR-scoped advisory lock (the serialization
  * point with the delivery), and the root row and per-root advisory lock inside `applyMergeCloseToRoot`
- * are re-entrant within one transaction, so this is safe beside the transition that follows it; the marker it stamps is
- * what makes that transition rest instead of inserting a successor or parking a wait on the
- * merged PR.
+ * are re-entrant within one transaction, so this is safe beside what follows it.
  */
 export async function applyMergeClosureIfMerged(
     tx: TransactionSql,

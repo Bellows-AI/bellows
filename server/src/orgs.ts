@@ -41,7 +41,6 @@ import type { RepoSubagentReader } from './subagents.js';
 import { trackedRepos } from './db/tracked-repos.js';
 import type { CommerceStore } from './db/commerce-store.js';
 import type { OrgSubagentStore } from './db/org-subagent-store.js';
-import type { WorkflowStore } from './db/workflows/workflow-store.js';
 import type { AgentStore } from './db/agents/agent-store.js';
 import type { AgentTriggerStore } from './db/agents/agent-trigger-store.js';
 import type { PrLifecycleStore } from './db/pr-lifecycle-store.js';
@@ -74,8 +73,6 @@ export interface OrgRuntime {
     service: StatsService;
     /** Present in the live server; absent in route tests that pass no stores. */
     jobs?: JobStore | undefined;
-    /** The workflow definitions (027) this org's tasks may walk; present with the other stores. */
-    workflows?: WorkflowStore | undefined;
     /** The subagents the organization offers every running task (215). */
     orgSubagents?: OrgSubagentStore | undefined;
     /** The saved agents (180) an outside event starts a task from; present with the other stores. */

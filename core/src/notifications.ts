@@ -37,7 +37,7 @@ export interface ReplayFinished {
     startExact: boolean;
 }
 
-export const ADMIN_ACTIONS = ['follow-up', 'retry', 'wait-poke', 'wait-cancel'] as const;
+export const ADMIN_ACTIONS = ['follow-up', 'retry'] as const;
 export type AdminAction = (typeof ADMIN_ACTIONS)[number];
 
 /** A user snapshot on an event: the id and the login as of emission. */

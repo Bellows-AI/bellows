@@ -8,9 +8,7 @@ import {
     USER_SCOPE,
     providerHoldOf,
     type ProviderCantRunReason,
-    WORKFLOW_MODE,
     type ExecutorScope,
-    type JobMode,
     type TaskTitleOrigin,
     type UserRef,
 } from '@factory-ai/core/contract';
@@ -19,9 +17,7 @@ import { isSourceChanged } from './source-changed.js';
 import type { JobStatus, GateReport, RuntimeVitals, Job, JobInterruption } from './job-store-job-types.js';
 import type { TaskSummary } from './job-store-reads.js';
 import type { JobStoreContext } from './job-store-context.js';
-import { requestIdFragment } from './job-store-sql-fragments.js';
 import { stagedUnderLease } from './job-store-staged.js';
-import { dropWakesOfRunsBefore } from '../task-wait-store.js';
 
 /** The row's interruptions (071); the per-run lists do not select them, and serve none. */
 const interruptionsOf = (row: JobRow): JobInterruption[] => row.interruptions ?? [];
@@ -84,12 +80,6 @@ export interface JobRow {
     run_model?: string | null;
     parent_job_id: string | null;
     root_job_id: string;
-    /** The row's graph position (027); null on workflow-less rows and user follow-ups. */
-    workflow_node: string | null;
-    /** The thread's frozen workflow name (033); null on workflow-less rows. */
-    workflow_name: string | null;
-    /** The row's execution mode (051), inherited from the thread root. */
-    mode: JobMode;
     done_at: Date | null;
     cancel_requested_at: Date | null;
     command_delivered_at: Date | null;
@@ -107,13 +97,9 @@ export interface JobRow {
     /** Only thread() and the grouped terminal list select it; bigint (and the sum over it) read
      * back as a string. */
     task_wall_clock_ms?: string | null;
-    /** Only the detail reads (get/thread) join the wait lateral; absent from the lists. */
-    wait_reason?: string | null;
     /** Only the detail reads join the provider hold (`providerHoldJoin`); absent from the lists. */
     hold_reason?: ProviderCantRunReason | null;
     hold_name?: string | null;
-    waiting_since?: Date | null;
-    wait_terminal_reason?: string | null;
     /** Only the detail reads (get/thread) join `job_pr`; absent from the lists. */
     publication_repo?: string | null;
     publication_pr_number?: number | null;
@@ -154,9 +140,6 @@ export interface TaskRow {
     creator_login: string | null;
     creator_name: string | null;
     creator_avatar_url: string | null;
-    wait_reason: string | null;
-    waiting_since: Date | string | null;
-    wait_terminal_reason: string | null;
     needs_answer: boolean;
     waits_for_tasks: boolean;
     title: string | null;
@@ -204,7 +187,7 @@ export function runtimePatch(runtime: RuntimeVitals): Record<string, unknown> {
     };
 }
 
-/** Why a failed run failed: the kind, and beside a `gate`/`publish`/`helper` kind its cause. */
+/** Why a failed run failed: the kind, and beside a `gate`/`publish` kind its cause. */
 const failureOf = (row: JobRow): Pick<Job, 'failureKind' | 'failureCause'> => ({
     failureKind: (row.failure_kind as Job['failureKind']) ?? null,
     failureCause: (row.failure_cause as Job['failureCause']) ?? null,
@@ -275,9 +258,6 @@ export function toJob(orgId: string, row: JobRow): Job {
         resolvedModel: resolvedModelOf(row),
         followUpTo: row.parent_job_id,
         rootJobId: row.root_job_id,
-        workflowNode: row.workflow_node ?? null,
-        workflowName: row.workflow_name ?? null,
-        mode: row.mode,
         doneAt: iso(row.done_at),
         cancelRequestedAt: iso(row.cancel_requested_at),
         // The claim builds the same path only for jobs it hands out; every read carries it too,
@@ -291,10 +271,7 @@ export function toJob(orgId: string, row: JobRow): Job {
         setupMs: row.setup_ms == null ? null : Number(row.setup_ms),
         interruptions: interruptionsOf(row),
         taskWallClockMs: row.task_wall_clock_ms == null ? null : Number(row.task_wall_clock_ms),
-        waitReason: row.wait_reason ?? null,
         providerHold: providerHoldOfRow(row),
-        waitingSince: row.waiting_since ? row.waiting_since.toISOString() : null,
-        waitTerminalReason: row.wait_terminal_reason ?? null,
         // A matched job_pr row is NOT NULL throughout (036), so the repo column's presence is
         // the honest test; the non-null assertions below are the receipt of that shape.
         publication:
@@ -344,9 +321,6 @@ export function toTask(row: TaskRow): TaskSummary {
         author: userRef(row.creator_id, row.creator_login, row.creator_name, row.creator_avatar_url),
         activity: row.runtime?.activity ?? null,
         summary: row.summary,
-        waitReason: row.wait_reason,
-        waitingSince: stampOf(row.waiting_since),
-        waitTerminalReason: row.wait_terminal_reason,
         needsAnswer: row.needs_answer,
         waitsForTasks: row.waits_for_tasks,
         // Both are NOT NULL in the schema — created_at by the column, activity_at through
@@ -357,54 +331,6 @@ export function toTask(row: TaskRow): TaskSummary {
 }
 
 export const toJobRow = (ctx: JobStoreContext, row: JobRow): Job => toJob(ctx.orgId, row);
-
-/** One workflow successor's insert, shared by an ordinary transition and a block-wait wake
- *  — an ordinary queued job, byte-identical either way; the caller decides which row triggers it. */
-export interface WorkflowSuccessorInput {
-    orgId: string;
-    command: string;
-    createdBy: string | null;
-    repo: string | null;
-    executor: string | null;
-    executorScope: ExecutorScope;
-    /** The model chosen for the thread, copied from the completed run; absent is none. */
-    agentModel?: string | null;
-    parentJobId: string;
-    sessionId: string | null;
-    rootJobId: string;
-    workflowId: string | null;
-    workflowName: string | null;
-    workflowNode: string;
-}
-
-export async function insertWorkflowSuccessor(tx: TransactionSql, input: WorkflowSuccessorInput): Promise<string> {
-    // Selected FROM the predecessor, not as scalar subqueries: a predecessor that is not found would read as null, and
-    // a null asker means "a person asked" (204). No row, no insert.
-    const rows = await tx<{ id: string }[]>`
-        insert into job (org_id, command, created_by, repo, executor, executor_scope, agent_model, parent_job_id, session_id, root_job_id, workflow_id, workflow_name, workflow_node, mode, skill_pin, skill_hidden, agent_id, agent_snapshot, request_job_id, asked_by_job_id)
-        select ${input.orgId}, ${input.command}, ${input.createdBy}, ${input.repo},
-               ${input.executor}, ${input.executorScope}, ${input.agentModel ?? null},
-               ${input.parentJobId}, ${input.sessionId}, ${input.rootJobId},
-               ${input.workflowId}, ${input.workflowName}, ${input.workflowNode}, ${WORKFLOW_MODE},
-               -- The predecessor's pin: a successor continues the same run with the same skill versions.
-               p.skill_pin,
-               -- And its visibility decision, for the same reason.
-               p.skill_hidden,
-               -- And its agent: the thread keeps the agent and the snapshot it started with.
-               p.agent_id,
-               p.agent_snapshot,
-               -- And its request: nobody asked again.
-               ${requestIdFragment(tx, 'p')},
-               -- And its asker: the run it continues was asked by the same one.
-               p.asked_by_job_id
-        from job p where p.org_id = ${input.orgId} and p.id = ${input.parentJobId}
-        returning id
-    `;
-    if (rows[0] === undefined) throw new Error('the run a successor continues was not found: nothing was inserted');
-    // A step of a request that waits: the runs before it told the task above of something that goes on (210).
-    await dropWakesOfRunsBefore(tx, input.orgId, rows[0].id);
-    return rows[0].id;
-}
 
 /** Separates "no such job" from "the lease is not yours" once a guarded update matched nothing. */
 export async function exists(sql: Sql | TransactionSql, orgId: string, id: string): Promise<boolean> {
@@ -555,26 +481,8 @@ export function authorColumnsFragment(sql: Sql): Fragment {
 }
 
 /**
- * The thread's wait (036), joined by both detail reads (`get`, `thread`) — the open wait first,
- * else the most recently active terminal one, the rule `listTasksOf()` also applies. Correlated to
- * `job`, so it composes wherever the FROM walks the job table under that alias.
- */
-export function waitLateralFragment(sql: Sql, orgId: string): Fragment {
-    return sql`
-        left join lateral (
-            select w.reason as wait_reason, w.active_at as waiting_since,
-                   w.terminal_reason as wait_terminal_reason
-            from workflow_wait w
-            where w.org_id = ${orgId} and w.root_job_id = job.root_job_id
-            order by (w.completed_at is null and w.cancelled_at is null) desc, w.active_at desc
-            limit 1
-        ) wl on true
-    `;
-}
-
-/**
  * The thread's publication (036), joined by both detail reads (`get`, `thread`). A lateral
- * subselect, the `wl` wait lateral's exact shape: the aliased outputs keep the outer query's bare
+ * subselect, the lateral shape of every thread read: the aliased outputs keep the outer query's bare
  * `repo`/`root_job_id` unambiguous, and the primary key `(org_id, root_job_id)` guarantees one
  * row at most, so the join cannot multiply the job rows. Parameter-free on the org side —
  * `job.org_id` is the same bound org every read of this table filters by.
@@ -622,6 +530,6 @@ export function taskPreviewColumnsFragment(sql: Sql): Fragment {
     return sql`
         id, head_id, command, repo, executor, executor_scope, created_at, status, done_at, archived_at, cancel_requested_at,
         summary, runtime, activity_at, creator_id, creator_login, creator_name, creator_avatar_url,
-        wait_reason, waiting_since, wait_terminal_reason, needs_answer, waits_for_tasks, title, title_origin, title_revision
+        needs_answer, waits_for_tasks, title, title_origin, title_revision
     `;
 }

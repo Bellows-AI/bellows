@@ -14,14 +14,12 @@ import type { ReviewerSpec } from './job-store-reviews.js';
 import type { ClaimConnectionReader } from './job-store-claim-executor.js';
 import type { AdmissionBudgets, ClaimObserver } from './job-store-admission.js';
 import type { PlanLimits } from '../plan-limits.js';
-import type { PublicationState, WaitState } from '../pr-lifecycle-store.js';
 import { DEFAULT_REPLAY_MAX_ACTIVE_PER_ORG } from '../../config-limits.js';
 import { providerHoldJoin, wallTickFragment } from './job-store-sql-fragments.js';
 import {
     authorJoinFragment,
     authorColumnsFragment,
     taskPreviewColumnsFragment,
-    waitLateralFragment,
     publicationJoinFragment,
     publicationColumnsFragment,
 } from './job-store-rows.js';
@@ -143,19 +141,6 @@ export interface JobStorePrs {
         },
         exec?: Sql | TransactionSql
     ): Promise<void>;
-    /**
-     * The thread's recorded publication, when it has one (036) — the structured PR identity a
-     * block-helper claim injects generically (see `resolveClaimHelperPlans`), issue #122's
-     * merge-conflict-autofix block being the first consumer. Null on a thread that never
-     * published.
-     */
-    publicationOf(root: string, exec?: Sql | TransactionSql): Promise<PublicationState | null>;
-    /**
-     * Ends a durable wait as completed (issue #133's `runtime-settle.ts`, the counterpart to
-     * `enterWait` below): idempotent, like every other terminal wait call — an already-terminal or
-     * missing wait is left alone.
-     */
-    finishWait(root: string, reason: string, terminalReason?: string, exec?: Sql | TransactionSql): Promise<boolean>;
     cancelWaitsForRoot(
         root: string,
         terminalReason?: string,
@@ -173,24 +158,6 @@ export interface JobStorePrs {
         terminalReason?: string,
         exec?: Sql | TransactionSql
     ): Promise<number>;
-    /**
-     * Enters (or re-enters) a durable wait for a workflow-block runtime boundary —
-     * the transition's park, in the same transaction as the verdict that triggered it.
-     */
-    enterWait(
-        input: { root: string; reason: string; repo: string; prNumber: number },
-        exec?: Sql | TransactionSql
-    ): Promise<WaitState>;
-    /**
-     * Atomically claims a wait's folded deliveries for the wake sweep: the pending
-     * count returns and resets to zero in the same lock, coalescing whatever folded since the last
-     * claim.
-     */
-    claimReview(
-        root: string,
-        reason: string,
-        exec?: Sql | TransactionSql
-    ): Promise<{ pending: number; lastDeliveryId: string | null }>;
 }
 
 /**
@@ -221,8 +188,6 @@ export interface JobStoreContext
     authorJoin: Fragment;
     authorColumns: Fragment;
     taskPreviewColumns: Fragment;
-    /** The thread's wait (036), joined by the detail reads (`get`, `thread`) — one definition. */
-    waitLateral: Fragment;
     /** The provider hold's join (`providerHoldJoin`), the detail reads only. */
     providerHoldJoin: Fragment;
     /** The thread's publication join (`job_pr`, 036), the same two reads only. */
@@ -269,7 +234,6 @@ export function createJobStoreContext(deps: CreateJobStoreDeps): JobStoreContext
         authorJoin: authorJoinFragment(sql),
         authorColumns: authorColumnsFragment(sql),
         taskPreviewColumns: taskPreviewColumnsFragment(sql),
-        waitLateral: waitLateralFragment(sql, orgId),
         providerHoldJoin: providerHoldJoin(
             sql,
             subscriptionTokenAllowed({ deploymentMode, cloudSubscriptionOrgIds }, orgId)
