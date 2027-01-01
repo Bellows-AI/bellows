@@ -88,6 +88,7 @@ commit message needs a force-push to fix.
 | `server/src/log.ts`, `server/src/otel*.ts`, `server/src/pg-trace.ts`, `driver/src/otel*.ts`, `driver/src/log.ts` | [docs/observability.md](docs/observability.md) |
 | `server/src/routes/jobs/*`, `db/jobs/*`, `006_jobs.sql`, `driver/*`, `cli/*` | [docs/jobs.md](docs/jobs.md) |
 | `driver/src/gates/gate-excerpt.ts`, the gate log stream, `--last --full`, `routes/jobs/job-handlers-gate-log.ts` | [docs/gate-output.md](docs/gate-output.md) |
+| `server/src/pr-follower.ts`, `db/pr-follow-store.ts`, `db/pr-lifecycle-store.ts`, `server/src/routes/webhook.ts` (merged PR close), `job_pr`, `pr_follow`, `pr_merge` | [docs/pr-follower.md](docs/pr-follower.md) |
 | `workflow`, `027_workflows.sql`, `db/workflows/*`, `routes/workflows.ts` | [docs/workflows.md](docs/workflows.md) |
 | `server/src/db/jobs/job-store-replays.ts`, `is_replay`, `replay_of`, `REPLAY_SOURCE_*` | [docs/replays.md](docs/replays.md) |
 | `agent`, `agent_invocation`, `job.access`, `199_read_only_runs.sql`, `180_agents.sql`, `server/src/db/agents/*`, `routes/agents.ts`, `core/src/agents.ts` | [docs/agents.md](docs/agents.md) |
