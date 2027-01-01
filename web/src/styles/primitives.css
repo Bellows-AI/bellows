@@ -1807,19 +1807,15 @@
     }
 
     /* The loading stand-in: static blocks sized like the rows or card they replace, no animation. */
-    /* Most reads land sooner than this: a large block drawn for a moment reads as a flash. The block keeps its place
-       from the start, and appears at once when its time comes, so there is no motion to reduce. */
+    /* Keeps the blocks' place until `Skeleton.tsx` has waited long enough to draw them. */
+    .skeleton-waiting {
+        visibility: hidden;
+    }
+
     .skeleton-row,
     .skeleton-card {
         background: var(--surface-strong);
         border-radius: var(--radius-lg);
-        animation: skeleton-wait 0.3s step-end;
-    }
-
-    @keyframes skeleton-wait {
-        from {
-            visibility: hidden;
-        }
     }
 
     .skeleton-row {
