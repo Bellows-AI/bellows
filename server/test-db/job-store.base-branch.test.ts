@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { ORCHESTRATION_ANCESTOR_LIMIT } from '@factory-ai/core/contract';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Sql } from 'postgres';
 import type { WorkflowDefinition } from '../src/db/workflows/workflow-schema.js';
@@ -303,12 +304,15 @@ describe.skipIf(!enabled)('orchestration — database', () => {
         expect(await store.treeBudget(randomUUID(), null)).toBeNull();
     });
 
-    it('counts the parent links as the claim does: 32 above the caller pass, 33 do not', async () => {
+    it('counts the parent links as the claim does: a task with 32 above it starts nothing, a longer chain is not confirmed', async () => {
         const store = storeWith(40, 10, 1000);
         let tip = (await make(store)).id;
         for (let link = 1; link <= 32; link += 1) tip = (await make(store, tip)).id;
-        // The tip has 32 parent links above it, the most `holdRootsAbove` confirms.
-        const last = (await make(store, tip)).id;
+        // The tip has 32 parent links above it, the most `holdRootsAbove` confirms: a task below it could never be claimed.
+        await expect(make(store, tip)).rejects.toMatchObject({ name: 'OrchestrationLimitError', limit: 'depth' });
+        // A chain that is longer all the same (written before the bound) is not confirmed: retryable, never "the top".
+        const last = (await make(store)).id;
+        await db.sql`update job set orchestrator_root_job_id = ${tip} where org_id = ${ORG} and id = ${last}`;
         expect(await parentOf(db.sql, last)).toBe(tip);
         await expect(make(store, last)).rejects.toMatchObject({ name: 'CallerClaimError', retryable: true });
     });
@@ -374,6 +378,43 @@ describe.skipIf(!enabled)('a subtask counts as a child and not as a depth — da
         await expect(make(store, child)).rejects.toMatchObject({ name: 'OrchestrationLimitError', limit: 'depth' });
         const made = await subtask(store, claim);
         expect(await parentOf(db.sql, made.id)).toBe(child);
+    });
+
+    it('is exempt from the configured depth but not from the chain the board can walk: the last level is claimed and ends, one more is refused and writes nothing', async () => {
+        // The highest configured depth: a chain of 32 links above the last task, the most every walk follows.
+        const store = storeWith(ORCHESTRATION_ANCESTOR_LIMIT, 10, 200);
+        const chain = [(await make(store)).id];
+        for (let level = 1; level <= ORCHESTRATION_ANCESTOR_LIMIT; level += 1) {
+            chain.push((await make(store, chain.at(-1))).id);
+        }
+        const claims = new Map<string, { jobId: string; claimSeq: number }>();
+        for (const id of chain) {
+            const claimed = await store.claim(`w-${id}`, 300);
+            expect(claimed?.id).toBe(id);
+            claims.set(id, { jobId: id, claimSeq: claimed!.claimSeq });
+        }
+        const deepest = chain.at(-1)!;
+        const before = (await db.sql<{ n: number }[]>`select count(*)::int as n from job where org_id = ${ORG}`)[0]!.n;
+
+        // The task at the bound is refused both a task and a subtask, permanently, with the way out.
+        const tooDeep = {
+            name: 'OrchestrationLimitError',
+            limit: 'depth',
+            message: expect.stringMatching(/too deep.*yourself/),
+        };
+        await expect(subtask(store, claims.get(deepest)!)).rejects.toMatchObject(tooDeep);
+        await expect(make(store, deepest)).rejects.toMatchObject(tooDeep);
+        expect(await childCount(db.sql, deepest)).toBe(0);
+        expect((await db.sql<{ n: number }[]>`select count(*)::int as n from job where org_id = ${ORG}`)[0]!.n).toBe(
+            before
+        );
+
+        // One level above it, a subtask is accepted, is claimed, ends, and the task above is free to go on.
+        const last = await subtask(store, claims.get(chain.at(-2)!)!);
+        const run = await store.claim('w-sub', 300, { readOnlyRuns: true, subtasks: true });
+        expect(run?.id).toBe(last.id);
+        await store.complete(run!.id, run!.leaseToken, { status: 'succeeded', exitCode: 0, output: 'seen' });
+        expect((await store.get(last.id))?.status).toBe('succeeded');
     });
 
     it('is refused at the children cap', async () => {

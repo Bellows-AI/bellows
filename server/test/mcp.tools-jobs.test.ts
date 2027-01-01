@@ -1088,7 +1088,22 @@ describe('a task whose newest run waits for tasks it started', () => {
     });
 
     it('keeps an open question as needs_attention, and a list row that waits is running', () => {
-        const asked = { questions: [{ id: 'q1', attempt: 1, questions: [], status: 'pending', answerable: true, answeredBy: null, workAskedBy: 'person', askedAt: '2026-01-01T00:00:00.000Z', answeredAt: null }], waitingFor: [wait(JOB_A)] };
+        const asked = {
+            questions: [
+                {
+                    id: 'q1',
+                    attempt: 1,
+                    questions: [],
+                    status: 'pending',
+                    answerable: true,
+                    answeredBy: null,
+                    workAskedBy: 'person',
+                    askedAt: '2026-01-01T00:00:00.000Z',
+                    answeredAt: null,
+                },
+            ],
+            waitingFor: [wait(JOB_A)],
+        };
         expect(stateOf(head(asked))).toBe('needs_attention');
         expect(stateOfTask('succeeded', false, true)).toBe('running');
         expect(stateOfTask('succeeded', false)).toBe('succeeded');
