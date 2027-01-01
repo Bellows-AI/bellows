@@ -805,6 +805,8 @@
         "scripts/*",
         "scripts/lanes/",
         "scripts/lanes/jobs/",
-        "scripts/lanes/k8s/"
+        "scripts/lanes/k8s/",
+        "server/src/routes/jobs/job-handlers-subtask.ts",
+        "server/src/routes/route-guards.ts"
     ]
 }

@@ -890,6 +890,13 @@ describe('the subtask lane phases', () => {
         const lane = read(LANE);
         const fn = (name: string, text = lane) =>
             new RegExp(`^${name}\\(\\) \\{.*?^\\}|^${name}\\(\\) \\{[^\\n]*\\}[^\\n]*$`, 'ms').exec(text)?.[0] ?? '';
+        /** The board's own sentence for a create in another repository, read from its source: the lanes must match it word for word. */
+        const ownRepositoryMessage = (own: string): string => {
+            const source = read('server/src/routes/jobs/job-handlers-subtask.ts');
+            const template = /ownRepositoryMessage = \(own: string\): string =>\s*`([^`]*)`/.exec(source)?.[1] ?? '';
+            expect(template).toContain('${own}');
+            return template.replace('${own}', own);
+        };
         const bash = (script: string, env: Record<string, string> = {}) =>
             spawnSync('bash', ['-c', script], {
                 cwd: ROOT,
@@ -916,7 +923,6 @@ describe('the subtask lane phases', () => {
         });
 
         it('the refused create passes only as an error with the sentence, and fails when the call came back or was not read', async () => {
-            const { ownRepositoryMessage } = await import('../src/routes/jobs/job-handlers-subtask.js');
             const sentence = `FORBIDDEN: ${ownRepositoryMessage('factory-smoke/demo')}`;
             const helpers = [
                 'st_steps_json',
@@ -1222,7 +1228,9 @@ describe('the subtask lane phases', () => {
         });
 
         it('both lanes match the board’s own sentence for another repository', async () => {
-            const { ownRepositoryMessage } = await import('../src/routes/jobs/job-handlers-subtask.js');
+            expect(read('server/src/routes/route-guards.ts')).toContain(
+                "export const TASK_SCOPE_MESSAGE = 'A task may read only itself and the tasks it started.';"
+            );
             for (const file of [LANE, 'scripts/lanes/k8s/subtasks.sh']) {
                 const text = read(file);
                 const out = bash(`${fn('st_own_repo_text', text)}\nst_own_repo_text factory-smoke/demo`).stdout;
