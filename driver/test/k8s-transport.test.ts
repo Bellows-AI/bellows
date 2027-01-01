@@ -1,6 +1,9 @@
 import { EventEmitter } from 'node:events';
 import type { readFileSync } from 'node:fs';
+import { createServer, request as httpRequest } from 'node:http';
+import type { IncomingMessage, RequestOptions as HttpRequestOptions } from 'node:http';
 import { Agent, globalAgent } from 'node:https';
+import type { AddressInfo } from 'node:net';
 import type { request as httpsRequest } from 'node:https';
 import type { RequestOptions } from 'node:https';
 import { describe, expect, it, vi } from 'vitest';
@@ -665,5 +668,65 @@ describe('withSignal', () => {
     it('is the deps themselves without a signal', () => {
         const deps = { request: vi.fn() } as unknown as K8sDeps;
         expect(withSignal(deps)).toBe(deps);
+    });
+});
+
+// Over a real socket: a fake `request` records what was written, never that Node frames no DELETE body by itself.
+describe('a request body on the wire', () => {
+    const UID = { uid: 'uid-1' };
+    const OPTIONS = { apiVersion: 'v1', kind: 'DeleteOptions', preconditions: UID };
+
+    /** What an HTTP server reads of one call through the real transport and Node's own client. */
+    async function received(...call: Parameters<K8sRequest>): Promise<{ url: string | undefined; body: string }> {
+        let seen: { url: string | undefined; body: string } | undefined;
+        const server = createServer((req, res) => {
+            const chunks: Buffer[] = [];
+            req.on('data', (chunk: Buffer) => chunks.push(chunk));
+            req.on('end', () => {
+                seen = { url: req.url, body: Buffer.concat(chunks).toString('utf8') };
+                res.setHeader('connection', 'close').end('{}');
+            });
+        });
+        await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+        try {
+            const request = inClusterRequest({
+                env: {
+                    KUBERNETES_SERVICE_HOST: '127.0.0.1',
+                    KUBERNETES_SERVICE_PORT: String((server.address() as AddressInfo).port),
+                },
+                readFile: (() => 'credential') as unknown as typeof readFileSync,
+                request: ((options: HttpRequestOptions, onResponse: (res: IncomingMessage) => void) =>
+                    httpRequest({ ...options, agent: false }, onResponse)) as unknown as typeof httpsRequest,
+            });
+            await request(...call);
+            return seen!;
+        } finally {
+            await new Promise((resolve) => server.close(resolve));
+        }
+    }
+    const bodyOf = async (...call: Parameters<K8sRequest>) => JSON.parse((await received(...call)).body) as unknown;
+
+    it.each(['POST', 'PUT', 'PATCH', 'DELETE'] as const)(
+        'arrives whole with a %s, multi-byte text included',
+        async (method) => {
+            const body = { ...OPTIONS, note: 'обсяг ✓' };
+            expect(await bodyOf(method, '/api/v1/namespaces/factory/persistentvolumeclaims/v', body)).toEqual(body);
+        }
+    );
+
+    it.each(['Foreground', 'Background'])(
+        'carries the %s policy of the path, which the API server ignores beside a body',
+        async (propagationPolicy) => {
+            const path = `/apis/batch/v1/namespaces/factory/jobs/j?propagationPolicy=${propagationPolicy}`;
+            expect(await received('DELETE', path, OPTIONS)).toEqual({
+                url: path,
+                body: JSON.stringify({ ...OPTIONS, propagationPolicy }),
+            });
+        }
+    );
+
+    it('adds no body to a delete without one: the API server reads its policy from the path', async () => {
+        const path = '/apis/batch/v1/namespaces/factory/jobs/j?propagationPolicy=Foreground';
+        expect(await received('DELETE', path)).toEqual({ url: path, body: '' });
     });
 });

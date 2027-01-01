@@ -42,6 +42,14 @@
     "core/test/no-ticket-keys.test.ts": [
         "**"
     ],
+    "core/test/opencode-custom-endpoint.test.ts": [
+        "core/src/deployment-mode.ts",
+        "core/src/executor-providers.ts",
+        "core/src/executors.ts",
+        "core/src/guards.ts",
+        "core/src/model-providers.ts",
+        "core/src/openai-compatible.ts"
+    ],
     "core/test/plan-issue-scripts.test.ts": [
         ".claude/spec-lint.json",
         "core/test/fixtures/plan-issue/",
@@ -56,14 +64,6 @@
         "plugins/",
         "scripts/plugin-dist.sh"
     ],
-    "core/test/opencode-custom-endpoint.test.ts": [
-        "core/src/deployment-mode.ts",
-        "core/src/executor-providers.ts",
-        "core/src/executors.ts",
-        "core/src/guards.ts",
-        "core/src/model-providers.ts",
-        "core/src/openai-compatible.ts"
-    ],
     "core/test/release-script.test.ts": [
         "package.json",
         "scripts/release.sh"
@@ -76,6 +76,28 @@
         "plugins/dev-toolkit/",
         "scripts/"
     ],
+    "core/test/spec-contract-toolkit.test.ts": [
+        "core/package.json",
+        "package.json",
+        "plugins/"
+    ],
+    "core/test/spec-review.test.ts": [
+        "AGENTS.md",
+        "core/test/fixtures/spec-review/",
+        "docs/api.md",
+        "docs/gateway.md",
+        "docs/mcp.md",
+        "docs/workspace.md",
+        "driver/src/k8s/k8s-task-volume.ts",
+        "driver/src/reaper.ts",
+        "plugins/dev-toolkit/skills/spec-contract/",
+        "scripts/",
+        "server/src/auth/task-caller.ts",
+        "server/src/db/jobs/job-store-orchestration.ts",
+        "server/src/db/jobs/job-store-thread-refusal.ts",
+        "server/src/gateway/routes/bellows.ts",
+        "specs/"
+    ],
     "core/test/spec-solve.test.ts": [
         "AGENTS.md",
         "core/package.json",
@@ -85,6 +107,7 @@
         "driver/src/k8s/k8s-task-volume.ts",
         "driver/src/reaper.ts",
         "package.json",
+        "plugins/dev-toolkit/skills/spec-contract/",
         "scripts/",
         "specs/"
     ],
@@ -270,7 +293,10 @@
         "docker/executor-common/*",
         "driver/test/fixtures/repo-files.ts"
     ],
-    "driver/test/gh-relay.test.ts": ["docker/executor-common/", "driver/test/fixtures/repo-files.ts"],
+    "driver/test/gh-relay.test.ts": [
+        "docker/executor-common/",
+        "driver/test/fixtures/repo-files.ts"
+    ],
     "driver/test/git-gateway-credential.test.ts": [
         "docker/executor-common/*",
         "driver/test/fixtures/repo-files.ts"

@@ -1,4 +1,4 @@
-# When cleanup may delete a task volume, and when a claim owns it. Checked by scripts/spec-requirements.mjs.
+# When cleanup may delete a task volume, and when a claim owns it. Checked by `contract.sh check` of the dt toolkit.
 #
 # A source is a file of this repository and a quote found in it exactly once.
 # A condition is a map of input: value, or a list of values; every line must hold. An input left out may be anything.
@@ -11,6 +11,7 @@ format: 1
 id: task-volume-ownership
 revision: 4
 review: approved
+approval: sha256:8bf19769ee98cc43197b6f824b8dddd3c245f6ed03df84416722530b00a6fa49
 origin: The reaper could delete a task volume that a new claim had just adopted.
 scope: >-
   One generation of one thread's task volume on kubernetes, and only claims of that thread. Left out: a thread's first
@@ -287,7 +288,7 @@ scenarios:
     then: hand_back
 
 # An api_server row answers a delete that was requested. One row per case; no two rows of an actor cover the same case.
-# scripts/spec-solve.mjs proves that no case is missing and that no two rows disagree.
+# `contract.sh solve` proves that no case is missing and that no two rows disagree.
 decisions:
   - id: D1
     by: api_server

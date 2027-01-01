@@ -1,0 +1,122 @@
+# When the sweeper may delete a report. A small example of a requirements contract; ../../../format.md explains each part.
+format: 1
+id: report-cleanup
+revision: 1
+review: pending
+origin: The example of the spec-contract skill.
+scope: >
+  Deleting one built report. Left out: building it, and how much disk space reports take.
+
+# Where a rule comes from. Each quote occurs exactly once in its file.
+sources:
+  - id: S1
+    path: docs/reports.md
+    quote: The sweeper removes a report 24 hours after it was built.
+  - id: S2
+    path: docs/reports.md
+    quote: A download that has started must be able to finish.
+  - id: S3
+    path: docs/reports.md
+    quote: The listing can time out.
+
+# What a decision depends on. Times and counts become bands, and a read that can fail has a value for that.
+inputs:
+  - id: report.age
+    type: enum
+    values: [fresh, expired]
+    meaning: Whether 24 hours have passed since the report was built.
+  - id: report.readers
+    type: enum
+    values: [none, some, unknown]
+    meaning: What the sweeper's last listing said about downloads. Unknown when the listing failed.
+
+# The environment's moves. Nobody here decides them.
+events:
+  - id: download_starts
+    meaning: A person starts to download the report.
+    changes: report.readers
+
+# What an actor of the system may do.
+actions:
+  - id: delete_report
+    by: sweeper
+    meaning: Remove the report from the shared directory.
+  - id: keep_report
+    by: sweeper
+    meaning: Leave the report for the next round.
+
+assumptions:
+  - id: A1
+    statement: A listing that answers names every download that started before it.
+
+guarantees:
+  - id: R1
+    statement: The sweeper SHALL NOT delete a report that someone is downloading, or whose readers it could not list.
+    sources: [S2, S3]
+    assumes: A1
+    when: { report.readers: [some, unknown] }
+    must_not: delete_report
+    open: U1
+  - id: R2
+    statement: The sweeper SHALL keep a report that is less than 24 hours old.
+    sources: S1
+    when: { report.age: fresh }
+    must: keep_report
+  - id: R3
+    statement: The sweeper SHALL delete an expired report that nobody is downloading.
+    sources: S1
+    when: { report.age: expired, report.readers: none }
+    must: delete_report
+
+scenarios:
+  - id: R1.S1
+    name: A download starts before the sweeper looks
+    after: download_starts
+    when: { report.age: expired, report.readers: some }
+    then: keep_report
+  - id: R1.S2
+    name: The listing times out
+    when: { report.age: expired, report.readers: unknown }
+    then: keep_report
+  - id: R2.S1
+    name: A new report nobody reads yet
+    when: { report.age: fresh, report.readers: none }
+    then: keep_report
+  - id: R3.S1
+    name: An old report nobody reads
+    when: { report.age: expired, report.readers: none }
+    then: delete_report
+
+# One row per case. Together they cover every input once.
+decisions:
+  - id: D1
+    by: sweeper
+    when: { report.age: fresh }
+    then: keep_report
+    because: R2
+  - id: D2
+    by: sweeper
+    when: { report.age: expired, report.readers: none }
+    then: delete_report
+    because: R3
+  - id: D3
+    by: sweeper
+    when: { report.age: expired, report.readers: some }
+    then: keep_report
+    because: R1
+  - id: D4
+    by: sweeper
+    when: { report.age: expired, report.readers: unknown }
+    then: keep_report
+    because: R1
+    open: U1
+
+# What the sources do not settle. The owner decides; until then `then` beside it is what happens today.
+unknowns:
+  - id: U1
+    question: What happens to an expired report when the listing never answers?
+    today: It is kept for ever, and nobody is told.
+    options:
+      - Keep it, as today.
+      - Keep it, and raise an alert after a day.
+      - Delete it after a week, even though someone may be reading it.
