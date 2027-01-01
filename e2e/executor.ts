@@ -180,6 +180,7 @@ export interface MockExecutor {
 /** A mocked row as the board carries it: a stable id, and the one org connection every mocked executor runs on. */
 const mockRow = <T extends { name: string; config?: object }>({ config, ...row }: T) => ({
     id: mockRowId(row.name),
+    description: '',
     suspended: false,
     providerConnectionId: E2E_CONNECTION_ID,
     // The poll carries the configured model, never the configuration.
