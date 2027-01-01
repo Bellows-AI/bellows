@@ -111,7 +111,7 @@ publishing a pull request into a sandbox branch pushed fresh from `main` for the
 publishing and a conflicting PR in one run. It opens real PRs against the sandbox branch:
 **Confirm** with the user first, and delete the sandbox branch afterwards. Audit the outcome — both
 PRs target the sandbox branch, `main` is untouched, each task reads `succeeded` — and read every
-`waitReason`, question and prompt on the way: wrong guidance to the agent is a defect even when
+question and prompt on the way: wrong guidance to the agent is a defect even when
 the tasks end green.
 
 ## 4. Merge

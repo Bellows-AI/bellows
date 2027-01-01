@@ -203,6 +203,5 @@ gate step. To check a change, prefer a declared gate. One run at a time, behind 
 running, capped at 10 minutes; it gets no GitHub token and never runs the pending setup first. The
 request must fit 4096 bytes: put a longer script in a file and run that.
 Exec runs are not gate evidence; never report an exec run as a passed gate.
-Exit 3 means there is no environment image here (no `environment` declared, or a workflow step with
-`gates: false`): run the command in your own shell instead. Exit 75 means no usable answer came: the
+Exit 3 means there is no environment image here (no `environment` declared): run the command in your own shell instead. Exit 75 means no usable answer came: the
 command may or may not have run, so check its effects before you ask again.

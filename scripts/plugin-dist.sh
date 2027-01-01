@@ -52,7 +52,7 @@ done
 
 jq -s '{
     name: "bellows-ai",
-    description: "Claude Code plugins from Bellows: the dt dev-toolkit workflows and agent session telemetry.",
+    description: "Claude Code plugins from Bellows: the dt dev-toolkit practices and agent session telemetry.",
     owner: {name: "Bellows"},
     plugins: .
 }' "$entries" >"$out/.claude-plugin/marketplace.json"

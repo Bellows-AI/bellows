@@ -47,7 +47,7 @@ export type { DefaultResolution, DefaultSelection } from './executor-default-sto
 /**
  * One executor profile: a member's personal row (`userId` set) or an organization-wide row the
  * administrators manage and every member may select (issue 391). The table is one, with sibling
- * scopes — 027_workflows.sql's shape — so the nullness of the owner is the scope, and a scope
+ * scopes, so the nullness of the owner is the scope, and a scope
  * column would say the same thing twice.
  */
 export interface ExecutorProfile {

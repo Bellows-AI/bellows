@@ -235,7 +235,7 @@ describe.skipIf(!enabled)('the access of a run', () => {
             await sql`insert into job ${sql(row)}`;
             return accessOf(id);
         };
-        // A workflow successor, a wake and any later member path name the root; a reviewer is its own root and names its caller.
+        // A wake and any later member path name the root; a reviewer is its own root and names its caller.
         expect(await insert({ root_job_id: root.id })).toBe('read');
         expect(await insert(REVIEW_OF(root.id))).toBe('read');
         expect(await insert({ replay_of: root.id, is_replay: true })).toBe('read');

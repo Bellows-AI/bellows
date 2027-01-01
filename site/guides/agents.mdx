@@ -60,7 +60,7 @@ Select **New agent** and fill in the form:
 - **Repositories**. The agent may use only the repositories you add: search for one with **Add repository**, remove one with its **×**, and add at most 20. Pick one as the default and, optionally, a base branch.
 - **Executor**, **Model** and **Skills**. The executor is an organization executor; its type decides the runtime, which the form shows read-only. Skills come from the built-ins and the default repository.
 
-The **Preview** renders your template with sample values using the same renderer the board uses when an agent starts. Tick **Untrusted text** on a string parameter that carries text written outside the configuration, such as a pull request body: the prompt holds it in a fenced **Untrusted context** section as data, never as instructions, and it cannot fill a workflow parameter.
+The **Preview** renders your template with sample values using the same renderer the board uses when an agent starts. Tick **Untrusted text** on a string parameter that carries text written outside the configuration, such as a pull request body: the prompt holds it in a fenced **Untrusted context** section as data, never as instructions.
 
 The form shows each refusal from the board next to the field it belongs to. An agent that already started tasks cannot be deleted: disable it instead.
 

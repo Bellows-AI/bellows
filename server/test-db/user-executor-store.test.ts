@@ -109,8 +109,8 @@ describe.skipIf(!enabled)('the user executor store', () => {
             expect.objectContaining({ name: 'main', gateFixRounds: 3 }),
             expect.objectContaining({ name: 'heavy', gateFixRounds: 7 }),
         ]);
-        // The claim-time read carries it too, though the claim itself ignores it — the default
-        // workflow's round limit freezes onto the thread at launch, never at claim.
+        // The claim-time read carries it too, though the claim itself ignores it — the round limit
+        // freezes onto the thread at launch, never at claim.
         expect(await store.configFor(ALICE, 'heavy')).toEqual({
             type: 'claude-code',
             config: {},

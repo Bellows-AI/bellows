@@ -114,7 +114,7 @@ The gates that run when the agent finishes run after it has exited, so their out
 - A follow-up on a task whose last run failed a gate starts with that gate's name, exit code and the tail of its output after your message. A gate that passed or was skipped adds nothing.
 - The agent can read a gate's last stored report with `factory-gate <name> --last`, without running it, including a gate whose `timeout` above 10 refuses an ad hoc run. It answers the latest passed or failed report of that gate in the task, as of when the run started, and says so when the gate has not run in the task yet.
 
-Reports are cut to about 4 KiB, the same as `{{gate.output}}` in a workflow. A failed gate's cut keeps its failure lines first (`FAIL` and `×` lines and the `Test Files` and `Tests` summary), then the tail, so the failing files are named even when error stacks fill the log. Passed gates keep a short tail, and the failed ones share the rest of the report.
+Reports are cut to about 4 KiB. A failed gate's cut keeps its failure lines first (`FAIL` and `×` lines and the `Test Files` and `Tests` summary), then the tail, so the failing files are named even when error stacks fill the log. Passed gates keep a short tail, and the failed ones share the rest of the report.
 
 ### The whole output
 
@@ -161,7 +161,7 @@ The filter is up to 256 printable characters on one line. It is set for that one
 
 The agent can run any command in your environment image while it works, with `factory-exec`. It uses this for what only the image has: a browser, tooling the image provides, debugging your `setup`, or reproducing a failed gate step. A repository that declares only `environment.image`, with no gates, gets this too.
 
-An exec run is never proof that a gate passed, and it is not recorded. It runs in the task's worktree with your gates' environment variables but no GitHub token, one run at a time behind any gate, for at most 10 minutes. It does not run a pending `setup` first. A workflow step with `gates: false` has no environment image, so the agent cannot use `factory-exec` there.
+An exec run is never proof that a gate passed, and it is not recorded. It runs in the task's worktree with your gates' environment variables but no GitHub token, one run at a time behind any gate, for at most 10 minutes. It does not run a pending `setup` first.
 
 ## Gates that need docker
 

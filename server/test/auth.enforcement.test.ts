@@ -245,10 +245,6 @@ const ROUTE_TABLE: readonly (readonly [string, string])[] = [
     ['/api/jobs/:id/unarchive', 'user'],
     // The count an archive announces is a person's read, like the archive it precedes.
     ['/api/jobs/:id/archive-preview', 'user'],
-    // Both control a thread parked on a durable PR wait — person's actions on
-    // the wait a worker holds no lease on, so they fall through to 'user' like the above.
-    ['/api/jobs/:id/wait/cancel', 'user'],
-    ['/api/jobs/:id/wait/poke', 'user'],
     ['/api/jobs/claim', 'worker'],
     // A full driver's claim of the subtasks of its own runs (212): as worker-only as the claim.
     ['/api/jobs/claim-subtask', 'worker'],

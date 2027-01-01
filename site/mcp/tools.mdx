@@ -100,7 +100,7 @@ Every create, follow-up, retry and subtask is a request, and its id is the id of
 
 `read_result` answers `pending` until the request is over: no run of it is unfinished, and its thread has no open pull request wait, undelivered wake or unfinished task below it. Then it answers one final result, written once, and a follow-up never changes it. When a run submitted an answer, `submitted` is true and `payload` holds it. When none did, `submitted` is false and `summary` is the summary of the newest run that has an agent, the text `get_task_result` shows, cut to the same length, or `null` when the run left none; it is not an answer the run submitted. `status` is how the run ended. A subtask that ends with its asker has `status` `stopped`.
 
-A request that a person made and that submitted nothing has no result and stays `pending`. An answer that was accepted is never dropped: the newest submission of the run stands whichever attempt gave it (`claimSeq` says which), when the runner is replaced or the run starts over, and a later submission replaces it. A workflow step that runs no agent never answers for the request: the status is the last run's, the result is the newest agent step's.
+A request that a person made and that submitted nothing has no result and stays `pending`. An answer that was accepted is never dropped: the newest submission of the run stands whichever attempt gave it (`claimSeq` says which), when the runner is replaced or the run starts over, and a later submission replaces it.
 
 ### Attach a file
 

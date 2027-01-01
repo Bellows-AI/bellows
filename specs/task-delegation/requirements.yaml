@@ -178,7 +178,7 @@ inputs:
       The run that asked for this run of a subtask, by a spawn, a follow-up or a retry. going: it is queued, waiting or
       running, also while it moves to another runner, or a person asked. ended: it finished, failed, was ended by a
       limit or has no attempts left. unconfirmed: the read that would tell failed. A run that the board starts by itself to
-      continue another one, as after a wait or in a workflow, keeps the asker of the run it continues.
+      continue another one, as after a wait, keeps the asker of the run it continues.
   - id: run.unfinished
     type: bool
     meaning: The run of the task below is queued, waiting or running.

@@ -64,7 +64,7 @@ beforeAll(async () => {
     store = jobStoreOf({ sql, orgId: ORG, prs });
 });
 
-/** A workflow-less thread taken to a terminal verdict, published to the suite's PR. */
+/** A thread taken to a terminal verdict, published to the suite's PR. */
 const finishPublished = async (command: string, status: 'succeeded' | 'failed' = 'succeeded'): Promise<string> => {
     const { id } = await mustCreate(store.create(command, null, { repo: REPO, executor: null }));
     const claim = await store.claim(WORKER, LEASE_SECONDS);

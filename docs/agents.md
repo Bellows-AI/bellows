@@ -1,6 +1,6 @@
 # Agents
 
-An Agent is a saved task configuration (prompt template, optional workflow, repos, executor, skills, model) the board
+An Agent is a saved task configuration (prompt template, repos, executor, skills, model) the board
 starts from outside events through `invokeAgent()` and the invoke API.
 
 | Concern | Code | Test |
@@ -28,9 +28,8 @@ starts from outside events through `invokeAgent()` and the invoke API.
 - `agent_invocation` is created here and written by the invoke slice — `server/migrations/180_agents.sql`.
 - `agent_thread_link` references `agent (org_id, id)` and `job (org_id, id)`, and one open link exists per agent and thread — `server/migrations/184_agent_invoke.sql`.
 - `bot_user_id` names a bot of the same organization, one agent per bot (`agent_bot_fk`, `agent_bot_uk`) — `server/migrations/181_agent_bot_identity.sql`.
-- `job.agent_id` and `job.agent_snapshot` are null together and copied by follow-up, retry and workflow successor, never by a takeover — `server/test-db/job-store.agent.test.ts`.
+- `job.agent_id` and `job.agent_snapshot` are null together and copied by follow-up and retry, never by a takeover — `server/test-db/job-store.agent.test.ts`.
 - The snapshot is versioned (`AGENT_SNAPSHOT_VERSION`) — `server/src/db/agents/agent-store.ts`.
-- The workflow of an agent is organization level and the invoke path re-validates it at invoke time — `server/src/routes/agents.ts`.
 - An agent with tasks or invocations is disabled (`PATCH`), not deleted — `server/src/db/agents/agent-store.ts`.
 - An invocation and its task are written in one transaction or not at all — `server/test-db/agent-invoke.test.ts`.
 - The source, actor and author come from the credential, never the body — `server/test/routes.agent-invoke.test.ts`.
@@ -38,7 +37,7 @@ starts from outside events through `invokeAgent()` and the invoke API.
 - The HTTP preflight runs as the bot; the route ignores `Idempotency-Key` — `server/test/routes.agent-invoke.test.ts`.
 - `server/src/agents/` imports nothing from `routes/`: the route passes its validators in — `core/test/blast-radius.test.ts`.
 - Several invocations may name one root job — `server/migrations/180_agents.sql`.
-- Untrusted parameters reach the prompt only inside the fenced section, never a workflow parameter — `core/src/agents.ts`, `core/test/agent-prompt.test.ts`.
+- Untrusted parameters reach the prompt only inside the fenced section, never a template parameter — `core/src/agents.ts`, `core/test/agent-prompt.test.ts`.
 - The bot is created, renamed and removed with its agent and holds no credential — `server/src/db/agents/agent-store.ts`, `server/test-db/agent-bot.test.ts`.
 - An agent task runs as its bot while `created_by` is the actor — `server/test-db/job-store.agent-bot.test.ts`.
 - A disabled agent keeps its bot, so its running threads recover — `server/test-db/job-store.agent-bot.test.ts`.
@@ -46,7 +45,7 @@ starts from outside events through `invokeAgent()` and the invoke API.
 - A revoked delegation is not a live binding: `bindingsOf`, `unboundProvidersInTx` and the runtime ask read the same check, so the task pauses for a connection. A bot cannot sign in, so an admin binds or dismisses its requirement, and a new delegation satisfies a waiting one — `server/src/db/connection-bindings.ts`, `web/src/panels/TaskConnect.tsx` (`actorOf`), `server/test-db/agent-bot.test.ts`, `web/test/agent-operate.dom.test.tsx`.
 - The database decides a run's access, whatever the insert says: a row takes its thread root's, a root its replay source's, its reviewed run's or its agent's, and it never changes — `server/migrations/199_read_only_runs.sql`, `server/test-db/job-store.read-only.test.ts`.
 - A read-only run is offered only to a driver that sends `readOnlyRuns: true` when it claims, a takeover included; until one polls, the task stays queued with no attempt spent — `server/src/db/jobs/job-store-claim.ts`, `driver/src/board/board.ts`.
-- A write that names no `access` keeps the stored one, so a client that does not know it never makes a read-only agent writable; `read` beside a workflow is refused — `server/src/routes/agent-input.ts`, `server/src/db/agents/agent-store.ts`, `server/test-db/agent-store.test.ts`.
+- A write that names no `access` keeps the stored one, so a client that does not know it never makes a read-only agent writable — `server/src/routes/agent-input.ts`, `server/src/db/agents/agent-store.ts`, `server/test-db/agent-store.test.ts`.
 - An invocation's `revision` (read-only agents only) is the root's `start_revision` from creation, and counts in the fingerprint only when named — `server/src/agents/invoke-agent.ts`, `server/src/db/agents/agent-invoke.ts`, `server/test-db/agent-invoke.test.ts`.
 - A read-only thread stays on `job.start_revision` of its root: a follow-up, retry, reclaim or replay checks out there or restores the tree, never a newer commit. No recorded commit means no agent of the thread ever started, because setup waits until the board confirms the record — `driver/src/start-pin.ts`, `driver/src/task-restore.ts`, guarded by `driver/test/base-branch-executors.test.ts`.
 - Until the agent starts, only a known typed refusal ends a read-only run (`startFaultHalt`, the one decision): a listed `kind`, the board's `BAD_BODY`, a commit that differs from the recorded one, a refused start. Anything else, a throw included, hands the attempt back `deferred`: claimable again after `BLOCKED_RETRY_SECONDS`, inside the interruption budget, so an outage of ten minutes is survived and an endless one ends the task naming the checkout — `driver/src/loop/loop-start-commit.ts`, `driver/test/base-branch-executors.test.ts`.

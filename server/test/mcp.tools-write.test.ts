@@ -103,7 +103,6 @@ const RUN = {
     summary: null,
     output: null,
     gates: null,
-    waitReason: null,
     publication: null,
     author: { login: 'writer' },
     questions: [QUESTION],

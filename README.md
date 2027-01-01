@@ -40,7 +40,7 @@ administrative changes, and admins can export the organization's data.
 
 ## Work from the tools you already use
 
-A typical workflow starts in a conversation with your usual assistant, such as Claude Code.
+A typical session starts in a conversation with your usual assistant, such as Claude Code.
 Connect it to Bellows through the built-in MCP server, discuss what needs to change, and
 assign and orchestrate tasks directly from that conversation. Ask your assistant to start
 remote work, check progress, answer an agent's questions and send follow-ups as you review
@@ -76,7 +76,7 @@ If a runner or node is lost, Bellows can resume surviving state or restore a sav
 when one is available.
 
 Use Bellows Cloud or host it on your own infrastructure.
-Read the [documentation](https://docs.bellows.cloud) to get started, configure your workflow
+Read the [documentation](https://docs.bellows.cloud) to get started, configure your setup
 or set up self-hosting.
 
 ## Development
