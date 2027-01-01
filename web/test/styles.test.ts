@@ -739,6 +739,14 @@ describe('the stylesheet — sizing and motion (#189)', () => {
         }
     });
 
+    it('the member bubble is a fill with no border', () => {
+        const css = stripComments(shippedCss());
+        const bubble = rules(css).find(([prelude]) => prelude.trim() === '.msg-user');
+        expect(bubble?.[1]).toMatch(/border:\s*0\b/);
+        expect(css).not.toContain('--user-bubble-border');
+        expect(css).toMatch(/--user-bubble:\s*oklch\(0\.925 0\.040 262\)/);
+    });
+
     it('a borderless button variant draws no hairline shadow', () => {
         // The base button's light-theme `--shadow-hairline` paints a faint box around any variant that drops its
         // frame; a bare class skin on a button that sets border 0/none/transparent restates `box-shadow: none`.
