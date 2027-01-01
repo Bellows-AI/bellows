@@ -394,6 +394,29 @@ describe('the subtask lane phases', () => {
         expect(run('compose() { printf "%s\\n" 0; }', 'st_await_idle job 1').status).toBe(0);
     });
 
+    it('releases the subtask’s step only once the stop marker is in its container, by the clock and not by a sleep', () => {
+        const lane = read('scripts/lanes/jobs/subtasks.sh');
+        expect(lane).toMatch(
+            /st_await_stop "\$st_sub4" 60[\s\S]*?st_await_stop_marker "\$st_sub4" 60[\s\S]*?lane_use "\$st_sub4"\n +lane_touch \/task\/\.lane-st-go\n/
+        );
+        const between = lane.slice(
+            lane.indexOf('st_await_stop "$st_sub4" 60'),
+            lane.indexOf('st_await_stop_marker "$st_sub4" 60')
+        );
+        expect(between).not.toMatch(/\bsleep\b/);
+        const helper = /^st_await_stop_marker\(\) \{.*?^\}/ms.exec(lane)?.[0] ?? '';
+        expect(helper).toContain('/tmp/factory-stop');
+        const run = (docker: string) =>
+            spawnSync('bash', ['-c', `${docker}\n${helper}\nst_await_stop_marker job 2`], {
+                env: { PATH: process.env.PATH ?? '' },
+                encoding: 'utf8',
+            }).status;
+        expect(run('docker() { case "$1" in ps) echo c1 ;; exec) return 0 ;; esac; }')).toBe(0);
+        // A marker that is never there, or a container that is not there, is a failure at the bound.
+        expect(run('docker() { case "$1" in ps) echo c1 ;; exec) return 1 ;; esac; }')).toBe(1);
+        expect(run('docker() { return 1; }')).toBe(1);
+    });
+
     it('releases the subtask’s step only once its stop reached the driver, whose words it reads', () => {
         const lane = read('scripts/lanes/jobs/subtasks.sh');
         expect(lane).toMatch(
@@ -922,6 +945,31 @@ describe('the subtask lane phases', () => {
             expect(out(origin(`printf ${SHA}`), 'st_origin_ref some/repo refs/heads/main')).toBe(SHA);
         });
 
+        it('the origin declares a gate only when its .bellows.yaml lists one, and an unreadable origin is "unread"', () => {
+            const helpers = [fn('st_gates_of'), fn('st_origin_declares_gate')].join('\n');
+            const judge = (lane_origin: string) =>
+                bash(
+                    `lane_origin() { ${lane_origin}; }\nlane_run() { :; }\n${helpers}\nst_origin_declares_gate some/repo`
+                ).stdout;
+            const file = (text: string) => `printf 'present\\n%s' '${text}'`;
+            expect(judge(file('environment:\n    image: node:24\n    setup: npm ci'))).toBe('no');
+            expect(
+                judge(
+                    file(
+                        'environment:\n    image: node:24\n    gates:\n        - name: unit\n          command: npm test'
+                    )
+                )
+            ).toBe('yes: unit');
+            expect(judge(file('gates:\n    - name: a\n    - name: b'))).toBe('yes: a, b');
+            expect(judge('printf absent')).toBe('no');
+            expect(judge('printf present')).toBe('no');
+            expect(judge('return 1')).toBe('unread');
+            expect(judge('printf unread')).toBe('unread');
+            // A read that failed half way, or a file that is not a plan, is not "no gate".
+            expect(judge(file('unread'))).toBe('unread');
+            expect(judge(file('a: [unclosed'))).toBe('unread');
+        });
+
         it('the refused create passes only as an error with the sentence, and fails when the call came back or was not read', async () => {
             const sentence = `FORBIDDEN: ${ownRepositoryMessage('factory-smoke/demo')}`;
             const helpers = [
@@ -1173,10 +1221,102 @@ describe('the subtask lane phases', () => {
             expect(end).toContain('st_drop_executors');
         });
 
-        it('both lanes check the same facts of both cases', () => {
+        it('every table and column the SQL of the two lane files names is in the migrations', () => {
+            const schema = new Map<string, Set<string>>();
+            const files = readdirSync(join(ROOT, 'server/migrations'))
+                .filter((name) => name.endsWith('.sql'))
+                .sort();
+            const CONSTRAINT = /^(primary|foreign|unique|check|constraint|exclude|like)\b/i;
+            for (const name of files) {
+                const sqlText = read(`server/migrations/${name}`).replace(/--[^\n]*/g, '');
+                for (const match of sqlText.matchAll(/create table(?: if not exists)? (\w+) \(/gi)) {
+                    // The body ends at the parenthesis that closes the one the statement opened.
+                    let depth = 1;
+                    let at = match.index + match[0].length;
+                    while (depth > 0 && at < sqlText.length) {
+                        if (sqlText[at] === '(') depth++;
+                        else if (sqlText[at] === ')') depth--;
+                        at++;
+                    }
+                    const body = sqlText.slice(match.index + match[0].length, at - 1);
+                    const columns = schema.get(match[1]!) ?? new Set<string>();
+                    for (const line of body.split('\n')) {
+                        const word = /^\s+(\w+)\s/.exec(line)?.[1];
+                        if (word && !CONSTRAINT.test(word)) columns.add(word);
+                    }
+                    schema.set(match[1]!, columns);
+                }
+                for (const match of sqlText.matchAll(/alter table(?: only)?(?: if exists)? (\w+)([^;]*);/gi)) {
+                    const columns = schema.get(match[1]!) ?? new Set<string>();
+                    for (const add of match[2]!.matchAll(/add column(?: if not exists)? (\w+)/gi)) columns.add(add[1]!);
+                    for (const drop of match[2]!.matchAll(/drop column(?: if exists)? (\w+)/gi))
+                        columns.delete(drop[1]!);
+                    for (const rename of match[2]!.matchAll(/rename column (\w+) to (\w+)/gi)) {
+                        columns.delete(rename[1]!);
+                        columns.add(rename[2]!);
+                    }
+                    schema.set(match[1]!, columns);
+                }
+            }
+            expect(schema.get('job_question')?.has('asked_at')).toBe(true);
+            expect(schema.get('job')?.size).toBeGreaterThan(20);
+            const WORDS = new Set(
+                'x select from where and or not in is like null order by limit offset join on as count distinct string_agg now insert into values conflict do nothing true false text group having desc asc'.split(
+                    ' '
+                )
+            );
+            const problems: string[] = [];
+            let judged = 0;
+            for (const file of [LANE, 'scripts/lanes/k8s/subtasks.sh']) {
+                for (const line of read(file).split('\n')) {
+                    const start = /"(select |insert into )/.exec(line);
+                    if (!start) continue;
+                    const rest = line.slice(start.index + 1);
+                    const end = rest.search(/(?<!\\)"/);
+                    let query = end < 0 ? rest : rest.slice(0, end);
+                    query = query
+                        .replace(/\$\{[^}]*\}|\$\([^)]*\)?|\$\w+/g, 'x')
+                        .replace(/'[^']*'/g, "'s'")
+                        .replace(/::\w+/g, '');
+                    const tables = new Map<string, string>();
+                    for (const match of query.matchAll(
+                        /\b(?:from|join|update|into)\s+(\w+)(?:\s+(?!(?:join|where|on|order|group|limit|values|and|or)\b)(\w+))?/gi
+                    )) {
+                        tables.set(match[1]!, match[1]!);
+                        if (match[2]) tables.set(match[2], match[1]!);
+                    }
+                    if (tables.size === 0) continue;
+                    judged++;
+                    for (const table of new Set(tables.values())) {
+                        if (!schema.has(table)) problems.push(`${file}: no table ${table}: ${query.slice(0, 80)}`);
+                    }
+                    const known = (column: string, among: string[]) =>
+                        among.some((table) => schema.get(table)?.has(column));
+                    const all = [...new Set(tables.values())];
+                    for (const match of query
+                        .replace(/'s'/g, ' ')
+                        .matchAll(/(?<![\w'])(?:(\w+)\.)?([a-z_][a-z_0-9]*)\b(?!\s*\()/g)) {
+                        const [, qualifier, word] = match;
+                        if (!qualifier && (WORDS.has(word!) || tables.has(word!))) continue;
+                        const among = qualifier ? [tables.get(qualifier) ?? qualifier] : all;
+                        if (!known(word!, among))
+                            problems.push(
+                                `${file}: no column ${qualifier ? `${qualifier}.` : ''}${word}: ${query.slice(0, 80)}`
+                            );
+                    }
+                }
+            }
+            expect(judged).toBeGreaterThan(30);
+            expect(problems).toEqual([]);
+        });
+
+        it('both lanes name the same checks for both cases, leaving out names that only a failure branch reports', () => {
+            // A name counts where a check can pass with it: an occurrence right after `bad ` is a failure branch.
             const names = (file: string) =>
                 new Set(
-                    [...read(file).matchAll(/'(subtasks: (?:goal|own): [^']*)'/g)].map((match) => match[1] as string)
+                    [...read(file).matchAll(/(?<!bad )'(subtasks: (?:goal|own): [^']*)'/g)].map(
+                        (match) => match[1] as string
+                    )
                 );
             const docker = names(LANE);
             const kind = names('scripts/lanes/k8s/subtasks.sh');
@@ -1202,6 +1342,17 @@ describe('the subtask lane phases', () => {
             expect(goal.indexOf('"$lead_pod" touch /task/.lane-st-go-start')).toBeLessThan(settled);
         });
 
+        it('the kind lane releases the holds of the agents around the stop, and reads the tasks of the case by its root', () => {
+            const end = fn('st_case_end', read('scripts/lanes/k8s/subtasks.sh'));
+            expect(end).toMatch(/st_release_holds\n[^\n]*\/stop"[^\n]*\n\s+st_release_holds/);
+            expect(end).toContain('with recursive');
+            expect(end).not.toContain('at once');
+            const release = fn('st_release_holds', read('scripts/lanes/k8s/subtasks.sh'));
+            for (const file of ['.lane-st-go', '.lane-st-go-start', '.lane-st-go-parent', '.lane-st-go-coord']) {
+                expect(release).toContain(file);
+            }
+        });
+
         it('the kind lane judges a refusal only as an error that holds the sentence', () => {
             const kindLane = read('scripts/lanes/k8s/subtasks.sh');
             const helper = fn('st_check_refused', kindLane);
@@ -1215,6 +1366,42 @@ describe('the subtask lane phases', () => {
             expect(judge('{"error":true,"text":""}')).toMatch(/^bad name/);
             expect(judge('{"error":true,"text":"another"}')).toMatch(/^bad name/);
             expect(judge('unread')).toMatch(/^bad name/);
+        });
+
+        it('the end of a case reads its tasks by the root, releases every hold including the sibling file, and keeps the known ids when that read fails', () => {
+            const helpers = ['st_known', 'st_release_holds', 'st_case_end'].map((name) => fn(name)).join('\n');
+            const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+            const [root, known, below] = [uuid(1), uuid(2), uuid(3)];
+            const run = (listing: string) => {
+                const dir = mkdtempSync(join(tmpdir(), 'lane-end-'));
+                const script = [
+                    `work=${dir}; ST_CASE_IDS=' ${known}'`,
+                    'lane_is_uuid() { [[ $1 =~ ^[0-9a-f-]{36}$ ]]; }',
+                    `st_psql() { case "$1" in with*) ${listing} ;; *) printf 1 ;; esac; }`,
+                    'lane_use() { echo "use $1" >>"$work/log"; }',
+                    'lane_run() { echo "run $1" >>"$work/log"; }',
+                    'api() { echo "api $1 $2" >>"$work/log"; }',
+                    'st_await_idle() { echo "idle $1" >>"$work/log"; }',
+                    'lane_endpoint_stop() { echo "model $1" >>"$work/log"; }',
+                    'st_drop_executors() { echo dropped >>"$work/log"; }',
+                    helpers,
+                    `st_case_end ${root} 77`,
+                    'cat "$work/log"',
+                ].join('\n');
+                return bash(script).stdout;
+            };
+            const found = run(`printf '%s\\n%s\\n%s' ${root} ${known} ${below}`);
+            expect(found).toContain(`use ${below}`);
+            expect(found).toContain(`api POST /api/jobs/${root}/stop`);
+            expect(found).toContain('.lane-goal-sibling');
+            expect(found).toContain(`idle ${below}`);
+            expect(found).toContain('model 77');
+            expect(found).toContain('dropped');
+            // The read failed: what was known stays, and the case still stops and ends.
+            const failed = run('printf unread');
+            expect(failed).toContain(`use ${known}`);
+            expect(failed).not.toContain(`use ${below}`);
+            expect(failed).toContain(`api POST /api/jobs/${root}/stop`);
         });
 
         it('the finish-gate and subtasks phases build the gh stand-in image with one helper', () => {

@@ -65,6 +65,16 @@ st_executor() { # st_executor <name> <port> -> the organization executor that ru
     connection="$(lane_connection_id "http://$LANE_HOST:$2" org 2>&1)"
     st_post_id /api/org/executors "{\"name\":\"$1\",\"type\":\"claude-code\",\"config\":{\"model\":\"claude-lane-st\"},\"providerConnectionId\":\"$connection\"}" id
 }
+st_await_stop_marker() { # st_await_stop_marker <job id> <seconds> -> success once the stop marker (FACTORY_STOP_MARKER, /tmp/factory-stop) is in the run's agent container
+    local until=$(($(date +%s) + $2)) c
+    while [ "$(date +%s)" -lt "$until" ]; do
+        for c in $(docker ps -q --filter "label=factory.job=$1" --filter 'label=factory.role=agent' 2>/dev/null); do
+            docker exec --user 1000 "$c" sh -c 'test -e /tmp/factory-stop' >/dev/null 2>&1 && return 0
+        done
+        sleep 1
+    done
+    return 1
+}
 st_await_stop() { # st_await_stop <job id> <seconds> -> success once the driver has taken the stop of that run
     local until=$(($(date +%s) + $2))
     while [ "$(date +%s)" -lt "$until" ]; do
@@ -265,6 +275,16 @@ st_await_idle() { # st_await_idle <root job id> <seconds> -> success once no run
     done
     return 1
 }
+st_await_question() { # st_await_question <job id> <seconds> -> `true` once the task's question is on the board and no person answered it; the last value read otherwise
+    # The board may have started the coordinator, which answers, before this reads the row: only who answered is judged, never `pending`.
+    local until=$(($(date +%s) + $2)) value=unread
+    while [ "$(date +%s)" -lt "$until" ]; do
+        value="$(st_psql "select (answered_by is null)::text from job_question where job_id = '$1' order by asked_at limit 1")"
+        case "$value" in true | false) break ;; esac
+        sleep 1
+    done
+    printf '%s' "$value"
+}
 st_revision() { # st_revision <job id> <seconds> -> the start revision the board recorded for it, once it is a commit; "unread" at the end
     local until=$(($(date +%s) + $2)) value=unread
     while [ "$(date +%s)" -lt "$until" ]; do
@@ -285,11 +305,25 @@ st_origin_blob() { # st_origin_blob <repo> <ref> <path> -> the text of a file at
     out="$(lane_origin lane_run 'git -C "$1" show "$2:$3"' "/origins/$1.git" "$2" "$3" 2>/dev/null)" || out=''
     printf '%s' "${out:-unread}"
 }
-st_origin_declares_gate() { # st_origin_declares_gate <repo> -> "no" or "yes" for the main of the origin; "unread" when it could not be read
-    local out
-    out="$(lane_origin lane_run 'git -C "$1" rev-parse --verify -q main >/dev/null || { echo unread; exit 0; }
-        if git -C "$1" cat-file -e main:.bellows.yaml 2>/dev/null; then echo yes; else echo no; fi' "/origins/$1.git" 2>/dev/null)" || out=''
-    printf '%s' "${out:-unread}"
+st_gates_of() { # st_gates_of <the text of a .bellows.yaml> -> "no", "yes: <gate names>", or "unread" when the text does not parse
+    node -e 'try {
+        const parsed = require("yaml").parse(process.argv[1]);
+        if (parsed !== null && (typeof parsed !== "object" || Array.isArray(parsed))) throw new Error("not a plan");
+        const plan = parsed ?? {};
+        const gates = [...(Array.isArray(plan.environment?.gates) ? plan.environment.gates : []), ...(Array.isArray(plan.gates) ? plan.gates : [])];
+        process.stdout.write(gates.length === 0 ? "no" : "yes: " + gates.map((g) => g?.name ?? "?").join(", "));
+    } catch { process.stdout.write("unread"); }' "$1"
+}
+st_origin_declares_gate() { # st_origin_declares_gate <repo> -> "no" (no file, or a file without gates), "yes: <names>", or "unread" when the origin or the file could not be read
+    local raw
+    raw="$(lane_origin lane_run 'git -C "$1" rev-parse --verify -q main >/dev/null || { echo unread; exit 0; }
+        if git -C "$1" cat-file -e main:.bellows.yaml 2>/dev/null; then echo present; git -C "$1" show main:.bellows.yaml || echo unread; else echo absent; fi' "/origins/$1.git" 2>/dev/null)" || raw=''
+    case "$raw" in
+    absent) printf no ;;
+    present) printf no ;;
+    present$'\n'*) st_gates_of "${raw#present$'\n'}" ;;
+    *) printf unread ;;
+    esac
 }
 ST_SECOND_REPO='factory-smoke/second'
 st_second_repo() { # st_second_repo -> a second repository on the origin volume with a tracked file, selected for the member; its tip, else "unread"
@@ -317,6 +351,7 @@ st_kv() { # st_kv <text> <key> -> the value of `key=value` in a text of such wor
 ST_CASE_IDS=''
 st_known() { # st_known <job id> -> remembers a task of the running case, for its end and for a failure's evidence
     lane_is_uuid "$1" || return 0
+    case " $ST_CASE_IDS " in *" $1 "*) return 0 ;; esac
     ST_CASE_IDS="$ST_CASE_IDS $1"
     printf '%s\n' "$1" >>"$work/created-jobs"
 }
@@ -362,18 +397,23 @@ st_check_refusal() { # st_check_refusal <name> <port> <step> <sentence> -> ok on
     esac
 }
 st_case_end() { # st_case_end <root job id> <model pid>... -> on every way out of a case: stops what is left, waits, then stops the models and drops the executors
-    local root="$1" pid id left
+    local root="$1" pid id left list=''
     shift
     if lane_is_uuid "$root"; then
-        left="$(st_psql "select count(*) from job where (root_job_id = '$root' or orchestrator_root_job_id = '$root' or source_root_job_id = '$root') and status in ('queued','running')")"
+        # The tasks of the case are read from the board by its root, at any depth: an early exit has not recorded the ones below.
+        # A read that failed adds none, and the ids known so far stay.
+        for id in $(st_psql "with recursive t as (select id from job where id = '$root' union select j.id from job j join t on j.orchestrator_root_job_id = t.id or j.source_root_job_id = t.id or j.root_job_id = t.id) select id from t"); do
+            st_known "$id"
+        done
+        st_known "$root"
+        for id in $ST_CASE_IDS; do list="$list'$id',"; done
+        left="$(st_psql "select count(*) from job where (id in (${list%,}) or root_job_id in (${list%,})) and status in ('queued','running')")"
         if [ "$left" != 0 ]; then
-            # An unread count stops too. Every hold of the case is released first, or a stopped run waits out its step.
-            for id in $ST_CASE_IDS "$root"; do
-                lane_use "$id"
-                lane_run 'cd /task && : >.lane-st-go && : >.lane-st-go-start && : >.lane-st-go-parent && : >.lane-st-go-coord' >/dev/null 2>&1
-            done
+            # An unread count stops too. Every hold of the case is released around the stop, or a stopped run waits out its step.
+            st_release_holds
             api POST "/api/jobs/$root/stop" '{}' >/dev/null
-            for id in $ST_CASE_IDS "$root"; do
+            st_release_holds
+            for id in $ST_CASE_IDS; do
                 st_await_idle "$id" 120 || echo "subtasks: $id was still running at the end of its case" >&2
             done
         fi
@@ -381,6 +421,13 @@ st_case_end() { # st_case_end <root job id> <model pid>... -> on every way out o
     for pid in "$@"; do lane_endpoint_stop "$pid"; done
     st_drop_executors
     ST_CASE_IDS=''
+}
+st_release_holds() { # st_release_holds -> creates every file a task of the case may hold at, in its volume (a task that has none is skipped)
+    local id
+    for id in $ST_CASE_IDS; do
+        lane_use "$id"
+        lane_run 'cd /task && : >.lane-st-go && : >.lane-st-go-start && : >.lane-st-go-parent && : >.lane-st-go-coord && : >.lane-goal-sibling' >/dev/null 2>&1
+    done
 }
 st_refused() { # st_refused <name> <report> <key> -> ok only when the file system said it is read-only: another code (EACCES) is another mount
     lane_check "$1" "$(st_json "$2" "$3")" EROFS
@@ -705,7 +752,9 @@ else
             # first, and then the step is released, which must end the run as stopped and not as succeeded.
             st_await_stop "$st_sub4" 60 && ok 'subtasks: the stop reaches the subtask when the run that asked ends' ||
                 bad 'subtasks: the stop reaches the subtask when the run that asked ends' "$(body "$(api GET "/api/jobs/$st_sub4")" | cut -c1-300)"
-            sleep 3 # the driver hands the stop to the container after it logs it
+            # The driver hands the stop to the container after it logs it: release the step only once the marker the stop hook reads is there.
+            st_await_stop_marker "$st_sub4" 60 && ok 'subtasks: the stop marker is in the subtask’s container' ||
+                bad 'subtasks: the stop marker is in the subtask’s container' "no /tmp/factory-stop in the agent container of $st_sub4 within 60 s"
             lane_use "$st_sub4"
             lane_touch /task/.lane-st-go
             expect_contains 'subtasks: the subtask is stopped with the run that asked' "$(await_settled "$st_sub4" 120)" stopped
@@ -918,7 +967,8 @@ else
         st_check 'subtasks: own: both runs are one session' \
             "$(st_psql "select (count(distinct session_id) = 1 and count(session_id) = 2)::text from job where root_job_id = '$parent'")" true "$parent_port"
         # Nothing starts it again, and the publish opened one pull request, not two.
-        st_await_idle "$parent" 300 || bad 'subtasks: own: the thread settles' "$(st_evidence "$parent_port")"
+        st_await_idle "$parent" 300 && ok 'subtasks: own: the thread settles' ||
+            bad 'subtasks: own: the thread settles' "$(st_evidence "$parent_port")"
         sleep 20
         st_check 'subtasks: own: exactly one run besides the root' "$(st_extra_runs "$parent")" 1 "$parent_port"
         st_check 'subtasks: own: no run is queued or running' \
@@ -1048,11 +1098,11 @@ else
         st_check 'subtasks: goal: lead read the subtask’s result' "$(st_step_field "$lead_port" 8 status)" succeeded "$lead_port"
         lane_use "$other"
         lane_touch /task/.lane-st-go
-        st_await_step "$other_port" 1 240 || bad 'subtasks: goal: the second task ran its first step' "$(st_evidence "$other_port")"
+        st_await_step "$other_port" 1 240 && ok 'subtasks: goal: the second task ran its first step' ||
+            bad 'subtasks: goal: the second task ran its first step' "$(st_evidence "$other_port")"
         text="$(st_step_text "$other_port" 1)"
         st_check 'subtasks: goal: the second task started at its pin' "$text" "$pin_other" "$other_port"
-        st_check 'subtasks: goal: its question is pending' \
-            "$(st_psql "select state from job_question where job_id = '$other' and question_id = 'toolu_2'")" pending "$other_port"
+        st_check 'subtasks: goal: the second task asked its question and no person answered it' "$(st_await_question "$other" 60)" true "$other_port"
         # 8. The board starts the coordinator, whose wait goes on, and it answers.
         st_await_extra_runs "$root" 1 300 >/dev/null
         text="$(st_psql "select command from job where root_job_id = '$root' and id <> '$root' order by created_at, id limit 1")"
@@ -1077,11 +1127,13 @@ else
             ok 'subtasks: goal: the wait for both ended, naming both' ;;
         *) bad 'subtasks: goal: the wait for both ended, naming both' "command: ${text:0:400}" ;;
         esac
-        st_await_step "$coord_port" 10 300 || bad 'subtasks: goal: the coordinator read both results' "$(st_evidence "$coord_port")"
+        st_await_step "$coord_port" 10 300 && ok 'subtasks: goal: the coordinator read both results' ||
+            bad 'subtasks: goal: the coordinator read both results' "$(st_evidence "$coord_port")"
         st_check 'subtasks: goal: read_result of the second task says succeeded' "$(st_step_field "$coord_port" 9 status)" succeeded "$coord_port"
         st_check 'subtasks: goal: read_result of the first task says succeeded' "$(st_step_field "$coord_port" 10 status)" succeeded "$coord_port"
         # 11. Nothing wakes it again.
-        st_await_idle "$root" 300 || bad 'subtasks: goal: the coordinator’s thread settles' "$(st_evidence "$coord_port")"
+        st_await_idle "$root" 300 && ok 'subtasks: goal: the coordinator’s thread settles' ||
+            bad 'subtasks: goal: the coordinator’s thread settles' "$(st_evidence "$coord_port")"
         sleep 20
         st_check 'subtasks: goal: exactly two runs besides the root' "$(st_extra_runs "$root")" 2 "$coord_port"
         st_check 'subtasks: goal: no run of the case is queued or running' \

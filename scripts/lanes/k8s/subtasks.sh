@@ -419,13 +419,23 @@ st_await_runs() { # st_await_runs <root job id> <count> <seconds> -> success onc
     done
     return 1
 }
+st_await_question() { # st_await_question <job id> <seconds> -> `true` once the task's question is on the board and no person answered it; the last value read otherwise
+    # The board may have started the coordinator, which answers, before this reads the row: only who answered is judged, never `pending`.
+    local until=$(($(date +%s) + $2)) value=unread
+    while [ "$(date +%s)" -lt "$until" ]; do
+        value="$(st_sql "select (answered_by is null)::text from job_question where job_id = '$1' order by asked_at limit 1")"
+        case "$value" in true | false) break ;; esac
+        sleep 1
+    done
+    printf '%s' "$value"
+}
 st_unfinished() { # st_unfinished <root job id> -> how many tasks of the case are queued or running; "unread" when that could not be read
     st_sql "select count(*) from job where (root_job_id = '$1' or orchestrator_root_job_id = '$1' or source_root_job_id = '$1') and status in ('queued','running')"
 }
 ST_CASE_IDS=''
 st_known() { # st_known <job id> -> remembers a task of the running case
-    lane_is_uuid "$1" && ST_CASE_IDS="$ST_CASE_IDS $1"
-    return 0
+    lane_is_uuid "$1" || return 0
+    case " $ST_CASE_IDS " in *" $1 "*) ;; *) ST_CASE_IDS="$ST_CASE_IDS $1" ;; esac
 }
 st_case_state() { # st_case_state -> the status of every task of the case on one line
     local id out=''
@@ -457,14 +467,34 @@ st_check_refused() { # st_check_refused <name> <json of {error,text}> <sentence>
     *) bad "$1" "unconfirmed read: '$error'" ;;
     esac
 }
+st_pod_now() { # st_pod_now <job id> -> the name of a Running pod of that job, read once; empty when there is none or the read failed
+    kubectl get pods -l "factory.job=$1,app.kubernetes.io/instance=$RELEASE" -n "$NAMESPACE" --request-timeout=10s \
+        -o jsonpath='{range .items[?(@.status.phase=="Running")]}{.metadata.name}{"\n"}{end}' 2>/dev/null | sed -n 1p
+}
+st_release_holds() { # st_release_holds -> creates every file a task of the case may hold at, in its live pod (a task with no pod is skipped)
+    local id pod
+    for id in $ST_CASE_IDS; do
+        pod="$(st_pod_now "$id")"
+        [ -n "$pod" ] && st_exec "$pod" sh -c 'cd /task && : >.lane-st-go && : >.lane-st-go-start && : >.lane-st-go-parent && : >.lane-st-go-coord' >/dev/null
+    done
+}
 st_case_end() { # st_case_end <root job id> -> on every way out of a case: stops what is left and waits for it
-    local root="$1" id left
+    local root="$1" id left list=''
     lane_is_uuid "$root" || return 0
-    left="$(st_unfinished "$root")"
+    # The tasks of the case are read by its root, at any depth; a read that failed adds none and the known ids stay.
+    for id in $(st_sql "with recursive t as (select id from job where id = '$root' union select j.id from job j join t on j.orchestrator_root_job_id = t.id or j.source_root_job_id = t.id or j.root_job_id = t.id) select id from t"); do
+        st_known "$id"
+    done
+    st_known "$root"
+    for id in $ST_CASE_IDS; do list="$list'$id',"; done
+    left="$(st_sql "select count(*) from job where (id in (${list%,}) or root_job_id in (${list%,})) and status in ('queued','running')")"
     [ "$left" = 0 ] && return 0
-    # An unread count stops too. The holds of the stub end by themselves in 900 s; a stop reaches the agent at once.
+    # An unread count stops too. A stop reaches a run that holds at a step of the stub only when the step ends (its hold lasts up
+    # to 900 s), so the holds are released around the stop: a task left to run would keep its slot into the next case.
+    st_release_holds
     ACC_AUTH="${FACTORY_TOKEN:+Bearer $FACTORY_TOKEN}" node "$REPO/scripts/acceptance-job.mjs" POST "$BASE/api/jobs/$root/stop" id '{}' >/dev/null 2>&1
-    for id in $ST_CASE_IDS "$root"; do
+    st_release_holds
+    for id in $ST_CASE_IDS; do
         await_brief "$id" 'succeeded*|failed*|stopped*|cancelled*' 120 >/dev/null || echo "subtasks: $id was still running at the end of its case" >&2
     done
 }
@@ -651,11 +681,9 @@ st_goal_case() {
         st_case_end "$root"
         return
     fi
-    ok 'subtasks: goal: the second task ran its first step'
-    # The pinned head is printed before the question is asked: the lane reads it from the pod's log of the run, which the board keeps at its end.
+    # The pinned head is printed before the question is asked; the run's output, which the board keeps at its end, holds it (read below).
     # 8. The board starts the coordinator, whose wait goes on, and it answers.
-    st_check 'subtasks: goal: its question is pending' \
-        "$(st_sql "select state from job_question where job_id = '$other' order by created_at limit 1")" pending
+    st_check 'subtasks: goal: the second task asked its question and no person answered it' "$(st_await_question "$other" 60)" true
     st_await_runs "$root" 1 300
     run1="$(st_runs "$root" | sed -n 1p)"
     text="$(st_sql "select command from job where id = '$run1'")"
@@ -673,6 +701,8 @@ st_goal_case() {
     lane_check 'subtasks: goal: the second task settles' "$(await_brief "$other" 'succeeded|*' 240 | cut -d'|' -f1)" succeeded
     out="$(job_output "$other")"
     st_check 'subtasks: goal: the second task started at its pin' "$(st_line "$out" 'pinned head ' | cut -d' ' -f1)" "$pin_other"
+    st_is_sha "$(st_line "$out" 'pinned head ' | cut -d' ' -f1)" && ok 'subtasks: goal: the second task ran its first step' ||
+        bad 'subtasks: goal: the second task ran its first step' "output: ${out:0:300}"
     expect_contains 'subtasks: goal: the answer reached the second task in the same run' "$out" 'ANSWER:'
     expect_contains 'subtasks: goal: the answer reached the second task in the same run' "$out" Blue
     # 10. One wait for both ends; the coordinator reads both results.

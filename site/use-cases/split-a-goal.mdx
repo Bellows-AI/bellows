@@ -40,7 +40,7 @@ test that passes for the wrong reason. Read its answer, fix what is real
 and say in the pull request what you left alone and why.
 ```
 
-A subtask runs on the same repository, can read your files and cannot change them. It ends with the run that started it, so the prompt asks the task to wait for its answer. See [Tasks below a task](/guides/run-tasks#tasks-below-a-task).
+A subtask runs on the same repository, can read your files and cannot change them. It ends with the run that started it, so the prompt asks the task to wait for its answer. See [Subtasks](/guides/run-tasks#subtasks).
 
 ## A goal with no steps
 
@@ -55,5 +55,5 @@ existing error code.
 This prompt says what must be true at the end and what must not be touched, and nothing about who does what. Start it with **No repository** and the coordinator chooses the repositories and the order.
 
 <Note>
-  A prompt is only text. If the model does not start a subtask or wait for a task, the prompt did not ask for it clearly enough. Change the prompt.
+  A prompt is only text. If the model does not start a subtask or wait for a task, try a clearer prompt.
 </Note>
