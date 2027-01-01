@@ -15,7 +15,8 @@ const BRANCH_LIMIT = 255;
 
 type SubagentsRoute = { Querystring: { repo?: string; branch?: string; name?: string } };
 interface Target {
-    repo: string;
+    /** Null is the organization's subagents alone. */
+    repo: string | null;
     branch: string | null;
 }
 
@@ -62,15 +63,12 @@ async function targetOf(
     }
     const task = callerOf(request)?.task;
     if (task?.kind === 'task') return ownTarget(rt, request, reply, { jobId: task.jobId, repo: repo.value, branch });
-    if (repo.value === null) {
-        bad(reply, ERROR_CODES.BAD_REPO, 'repo is required: name a repository (owner/name)');
-        return null;
-    }
     return { repo: repo.value, branch };
 }
 
 /** Whether the board tracks the repository; a refusal is on `reply` otherwise. */
-async function tracked(rt: OrgRuntime, reply: FastifyReply, repo: string): Promise<boolean> {
+async function tracked(rt: OrgRuntime | null, reply: FastifyReply, repo: string | null): Promise<boolean> {
+    if (rt === null || repo === null) return true;
     const [owner, name] = repo.split('/') as [string, string];
     const visible = await checkReposVisible(rt.repos, [{ owner, name }], { subject: 'the repository' });
     if (!visible.ok) bad(reply, visible.code, visible.message, visible.status);
@@ -84,7 +82,7 @@ async function handleSubagents(orgs: OrgRegistry, request: FastifyRequest<Subage
     }
     const rt = await orgs.for(orgOf(request));
     const target = await targetOf(rt, request, reply);
-    if (!target || (rt && !(await tracked(rt, reply, target.repo)))) return reply;
+    if (!target || !(await tracked(rt, reply, target.repo))) return reply;
     const catalog = await confirmedCatalog(rt, request, reply, target);
     if (!catalog) return reply;
     const { entries, ...read } = catalog;
@@ -97,8 +95,9 @@ async function handleSubagents(orgs: OrgRegistry, request: FastifyRequest<Subage
 }
 
 /**
- * `GET /api/subagents`: the subagents a repository keeps, without their prompts; `name` answers that one with its
- * prompt. A read that did not confirm is a 503, never an empty list.
+ * `GET /api/subagents`: the subagents a run may work as, the repository's and the organization's (the latter alone
+ * without `repo`), without their prompts; `name` answers that one with its prompt. A read that did not confirm is a
+ * 503, never an empty list.
  */
 export const subagentRoutes =
     (orgs: OrgRegistry): FastifyPluginAsync =>

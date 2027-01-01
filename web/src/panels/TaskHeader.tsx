@@ -1,3 +1,4 @@
+import type { JobSubagent } from '@factory-ai/core/contract';
 import { Menu, MenuButton, MenuItem, MenuItems } from '@headlessui/react';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
@@ -237,6 +238,10 @@ function MoreMenu({
     );
 }
 
+/** Where the subagent came from: its file and commit, or the organization's version. */
+const subagentOrigin = ({ path, revision }: JobSubagent): string =>
+    path === null ? `Organization, ${revision}` : `${path} at ${revision.slice(0, SHORT_ID_LENGTH)}`;
+
 /** `Agent <name> via <source>`: the agent links to its page, the source to where the run came from when that is known. */
 function AgentProvenance({ agent }: { agent: JobAgent }) {
     const label = agent.source === null ? null : AGENT_SOURCE_LABELS[agent.source];
@@ -307,11 +312,7 @@ export function TaskHeader({
                         {rootTask.subagent ? (
                             <>
                                 <span aria-hidden="true">·</span>
-                                <span
-                                    title={`${rootTask.subagent.path} at ${rootTask.subagent.revision.slice(0, SHORT_ID_LENGTH)}`}
-                                >
-                                    Subagent {rootTask.subagent.name}
-                                </span>
+                                <span title={subagentOrigin(rootTask.subagent)}>Subagent {rootTask.subagent.name}</span>
                             </>
                         ) : null}
                         {rootTask.orchestratorRootJobId && above.length === 0 ? (
