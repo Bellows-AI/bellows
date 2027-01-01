@@ -136,6 +136,10 @@ async function openSettled(page: Page, shot: Shot, theme: Theme): Promise<void> 
     const ready = await shot.open(page);
     await expect(ready).toBeVisible(SETTLED);
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+    // Under /tasks the side navigation lists tasks, and they land with the first poll, after the route's own anchor.
+    if (new URL(page.url()).pathname.startsWith('/tasks') && (await page.locator('.sidenav').isVisible())) {
+        await expect(page.locator('.sidenav .sidenav-section')).toBeVisible(SETTLED);
+    }
     await page.evaluate(() => document.fonts.ready);
 }
 

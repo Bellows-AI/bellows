@@ -1293,9 +1293,12 @@ export function taskSummaryOf(jobs: readonly ThreadJob[]) {
     return {
         id: root.id,
         command: root.command,
+        title: root.title,
+        titleOrigin: root.titleOrigin,
         status: head.status,
         cancelRequestedAt: head.cancelRequestedAt,
         doneAt: head.doneAt,
+        archivedAt: root.archivedAt,
         repo: head.repo,
         executor: head.executor,
         author: root.author,
