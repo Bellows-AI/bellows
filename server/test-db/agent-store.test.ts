@@ -2,7 +2,6 @@ import { randomUUID } from 'node:crypto';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { AgentWrite } from '@factory-ai/core/contract';
 import { createAgentStore } from '../src/db/agents/agent-store.js';
-import { createWorkflowStore } from '../src/db/workflows/workflow-store.js';
 import { useTestDb } from './harness.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
 import { craftJob } from './fixtures-jobs.js';
@@ -15,29 +14,13 @@ const ALICE = testUser('alice');
 
 const db = useTestDb({ orgs: [ORG_A, ORG_B], users: [ALICE] });
 
-/** The smallest definition that passes the validator: one publish-reachable loop of two nodes. */
-const definition = {
-    entry: 'first',
-    params: [],
-    nodes: [
-        { name: 'first', kind: 'agent', session: 'resume', prompt: 'do {{second.output}}' },
-        { name: 'second', kind: 'agent', session: 'fresh', prompt: 'check', publish: true },
-    ],
-    edges: [
-        { from: 'first', to: 'second', when: 'succeeded' },
-        { from: 'second', to: 'first', when: { marker: 'DONE' }, max: 2 },
-    ],
-};
-
 let store: ReturnType<typeof createAgentStore>;
 let storeB: ReturnType<typeof createAgentStore>;
-let workflows: ReturnType<typeof createWorkflowStore>;
 
 beforeAll(() => {
     if (!enabled) return;
     store = createAgentStore({ sql: db.sql, orgId: ORG_A });
     storeB = createAgentStore({ sql: db.sql, orgId: ORG_B });
-    workflows = createWorkflowStore({ sql: db.sql, orgId: ORG_A });
 });
 
 const write = (overrides: Partial<AgentWrite> = {}): AgentWrite => ({
@@ -46,8 +29,6 @@ const write = (overrides: Partial<AgentWrite> = {}): AgentWrite => ({
     description: '',
     promptTemplate: 'Look at the issue',
     params: [],
-    workflowId: null,
-    paramMap: null,
     repos: ['acme/web'],
     repo: 'acme/web',
     baseBranch: null,
@@ -63,13 +44,12 @@ const created = async (w: AgentWrite = write()): Promise<string> => {
     return result.id;
 };
 
-const rawAgent = (columns: { slug?: string; repos?: string[]; repo?: string; workflowId?: string | null }) =>
+const rawAgent = (columns: { slug?: string; repos?: string[]; repo?: string }) =>
     db.sql`
-        insert into agent (org_id, slug, name, prompt_template, repos, repo, executor, workflow_id, param_map)
+        insert into agent (org_id, slug, name, prompt_template, repos, repo, executor)
         values (
             ${ORG_A}, ${columns.slug ?? `agent-${randomUUID().slice(0, 8)}`}, 'Raw', 'p',
-            ${db.sql.array(columns.repos ?? ['acme/web'])}, ${columns.repo ?? 'acme/web'}, 'default',
-            ${columns.workflowId ?? null}, null
+            ${db.sql.array(columns.repos ?? ['acme/web'])}, ${columns.repo ?? 'acme/web'}, 'default'
         )
     `;
 
@@ -99,13 +79,10 @@ describe.skipIf(!enabled)('the agent table', () => {
         expect(await storeB.create(write({ slug }), ALICE.id)).toHaveProperty('id');
     });
 
-    it('refuses a uuid-shaped slug, a default repo outside repos, and a workflow id without a param map', async () => {
+    it('refuses a uuid-shaped slug, and a default repo outside repos', async () => {
         await expect(rawAgent({ slug: randomUUID() })).rejects.toMatchObject({ constraint_name: 'agent_slug_ck' });
         await expect(rawAgent({ repos: ['acme/web'], repo: 'acme/api' })).rejects.toMatchObject({
             constraint_name: 'agent_repos_ck',
-        });
-        await expect(rawAgent({ workflowId: randomUUID() })).rejects.toMatchObject({
-            constraint_name: 'agent_workflow_ck',
         });
     });
 });
@@ -124,7 +101,6 @@ describe.skipIf(!enabled)('the agent store', () => {
             repo: w.repo,
             enabled: true,
             botUserId: expect.any(String),
-            workflow: null,
             createdBy: ALICE.id,
         });
         expect(await store.getBySlug(w.slug)).toEqual(view);
@@ -153,20 +129,11 @@ describe.skipIf(!enabled)('the agent store', () => {
     it('updates every field but keeps enabled when the write omits it', async () => {
         const id = await created(write({ enabled: false }));
         const before = await store.get(id);
-        const workflow = await workflows.create({
-            name: `wf-${randomUUID()}`,
-            scope: { kind: 'org' },
-            definition,
-            createdBy: ALICE.id,
-        });
-        const workflowId = (workflow as { id: string }).id;
         const next = write({
             name: 'Review',
             description: 'reviews',
             promptTemplate: 'Review {{pr}}',
             params: [{ name: 'pr', type: 'string', required: true, untrusted: false }],
-            workflowId,
-            paramMap: {},
             repos: ['acme/web', 'acme/api'],
             repo: 'acme/api',
             baseBranch: 'develop',
@@ -183,8 +150,6 @@ describe.skipIf(!enabled)('the agent store', () => {
             description: 'reviews',
             promptTemplate: 'Review {{pr}}',
             params: next.params,
-            workflow: { id: workflowId },
-            paramMap: {},
             repos: ['acme/web', 'acme/api'],
             repo: 'acme/api',
             baseBranch: 'develop',
@@ -199,27 +164,15 @@ describe.skipIf(!enabled)('the agent store', () => {
         expect((await store.get(id))?.enabled).toBe(true);
     });
 
-    it('stores the access, keeps it when the write omits it, and holds no workflow beside read', async () => {
+    it('stores the access, and keeps it when the write omits it', async () => {
         const id = await created(write());
         expect((await store.get(id))?.access).toBe('write');
         expect(await store.update(id, write({ access: 'read' }))).toEqual({ id });
         expect((await store.get(id))?.access).toBe('read');
         expect(await store.update(id, write({ name: 'Renamed' }))).toEqual({ id });
-        expect(await store.get(id)).toMatchObject({ name: 'Renamed', access: 'read', workflow: null });
-        const withWorkflow = write({ workflowId: randomUUID(), paramMap: {} });
-        expect(await store.update(id, withWorkflow)).toMatchObject({ refused: true, code: 'BAD_WORKFLOW' });
-        expect(await store.create({ ...withWorkflow, slug: 'other', access: 'read' }, null)).toMatchObject({
-            refused: true,
-            code: 'BAD_WORKFLOW',
-        });
-        expect((await store.get(id))?.access).toBe('read');
+        expect(await store.get(id)).toMatchObject({ name: 'Renamed', access: 'read' });
         const readOnly = await created(write({ access: 'read' }));
         expect((await store.get(readOnly))?.access).toBe('read');
-        // Becoming read-only drops the workflow it had.
-        const flowing = await created(write({ workflowId: randomUUID(), paramMap: {} }));
-        expect(await store.update(flowing, write({ access: 'read' }))).toEqual({ id: flowing });
-        const [row] = await db.sql`select workflow_id, param_map from agent where id = ${flowing}`;
-        expect(row).toEqual({ workflow_id: null, param_map: null });
     });
 
     it('never returns another organization agent', async () => {
@@ -246,40 +199,6 @@ describe.skipIf(!enabled)('the agent store', () => {
         expect(await store.remove(unreferenced)).toBe('removed');
         expect(await store.get(unreferenced)).toBeNull();
         expect(await store.remove(randomUUID())).toBe('not_found');
-    });
-
-    it('resolves an organization-level workflow only', async () => {
-        const make = async (scope: Parameters<typeof workflows.create>[0]['scope']) => {
-            const result = await workflows.create({
-                name: `wf-${randomUUID()}`,
-                scope,
-                definition,
-                createdBy: ALICE.id,
-            });
-            return (result as { id: string }).id;
-        };
-        const orgLevel = await make({ kind: 'org' });
-        const userLevel = await make({ kind: 'user', userId: ALICE.id });
-        const repoLevel = await make({ kind: 'repo', owner: 'acme', name: 'web' });
-
-        expect((await workflows.getOrgLevel(orgLevel))?.id).toBe(orgLevel);
-        expect(await workflows.getOrgLevel(userLevel)).toBeNull();
-        expect(await workflows.getOrgLevel(repoLevel)).toBeNull();
-    });
-
-    it('reports a deleted workflow as a null name', async () => {
-        const workflow = await workflows.create({
-            name: `wf-${randomUUID()}`,
-            scope: { kind: 'org' },
-            definition,
-            createdBy: ALICE.id,
-        });
-        const workflowId = (workflow as { id: string }).id;
-        const id = await created(write({ workflowId, paramMap: {} }));
-        expect((await store.get(id))?.workflow?.name).not.toBeNull();
-
-        expect(await workflows.remove(workflowId)).toBe(true);
-        expect((await store.get(id))?.workflow).toEqual({ id: workflowId, name: null });
     });
 });
 

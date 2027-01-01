@@ -31,7 +31,7 @@ async function newInput(over: Partial<AgentInvokeInput> = {}) {
     const input: AgentInvokeInput = {
         agentId: view.id,
         agentUpdatedAt: view.updatedAt,
-        snapshot: snapshotOf(view, null),
+        snapshot: snapshotOf(view),
         source: 'api',
         sourceRef: null,
         dedupeKey: `k-${randomUUID()}`,
@@ -43,7 +43,6 @@ async function newInput(over: Partial<AgentInvokeInput> = {}) {
         command: 'Fix it',
         repo: 'acme/web',
         baseBranch: null,
-        workflow: null,
         link: null,
         ...over,
     };

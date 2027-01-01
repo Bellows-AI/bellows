@@ -142,7 +142,7 @@ async function build(
  * must stay open or there is nothing to render a sign-in button in; and the worker routes must NOT
  * accept a session, or any member could steal another worker's lease.
  */
-// The person routes outside the job board: settings, workflows and the task read
+// The person routes outside the job board: settings and the task read
 // model. Each falls through to `user` by the safe default rather than being listed anywhere.
 const PERSON_ROUTES: readonly (readonly [string, string])[] = [
     ['POST', `/api/agents/${JOB_ID}/invoke`],
@@ -165,11 +165,6 @@ const PERSON_ROUTES: readonly (readonly [string, string])[] = [
     ['POST', '/api/workspace/notification-subscriptions'],
     ['GET', '/api/org/members'],
     ['PUT', `/api/org/members/${JOB_ID}/role`],
-    ['GET', '/api/workflows'],
-    ['POST', '/api/workflows'],
-    ['GET', `/api/workflows/${JOB_ID}`],
-    ['PUT', `/api/workflows/${JOB_ID}`],
-    ['GET', '/api/workflow-blocks'],
     // The task read model: a person's inbox view over the same board. A worker token
     // reading every task summary of the board would be the thread-read hole again, one level up.
     ['GET', '/api/tasks'],
@@ -250,10 +245,6 @@ const ROUTE_TABLE: readonly (readonly [string, string])[] = [
     ['/api/jobs/:id/unarchive', 'user'],
     // The count an archive announces is a person's read, like the archive it precedes.
     ['/api/jobs/:id/archive-preview', 'user'],
-    // Both control a thread parked on a durable PR wait — person's actions on
-    // the wait a worker holds no lease on, so they fall through to 'user' like the above.
-    ['/api/jobs/:id/wait/cancel', 'user'],
-    ['/api/jobs/:id/wait/poke', 'user'],
     ['/api/jobs/claim', 'worker'],
     // A full driver's claim of the subtasks of its own runs (212): as worker-only as the claim.
     ['/api/jobs/claim-subtask', 'worker'],
@@ -433,7 +424,6 @@ const ROUTE_TABLE: readonly (readonly [string, string])[] = [
     // The person routes, as registered patterns (the concrete PERSON_ROUTES paths below drive inject).
     ...[
         '/api/tokens/org/:id/revoke',
-        '/api/workflows/:id',
         '/api/agent-default',
         '/api/agent-default/org',
         '/api/agent-default/personal',

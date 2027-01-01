@@ -317,7 +317,7 @@ describe.skipIf(!enabled)('artifact grants on create and follow-up', () => {
             const result = db.sql.begin(async (tx) => {
                 await lockThreadRootInTx(tx, ORG, root);
                 const removed = await removingVersionsInTx(tx, ORG, [root], () =>
-                    removeLockedThreadInTx(tx, { orgId: ORG, prs: undefined }, root, null)
+                    removeLockedThreadInTx(tx, { orgId: ORG }, root, null)
                 );
                 worked();
                 await gate;
@@ -396,10 +396,10 @@ describe.skipIf(!enabled)('artifact grants on create and follow-up', () => {
         const removal = db.sql.begin(async (tx) => {
             for (const root of [one, two]) await lockThreadRootInTx(tx, ORG, root);
             await removingVersionsInTx(tx, ORG, [one, two], async () => {
-                await removeLockedThreadInTx(tx, { orgId: ORG, prs: undefined }, one, null);
+                await removeLockedThreadInTx(tx, { orgId: ORG }, one, null);
                 midway();
                 await gate;
-                await removeLockedThreadInTx(tx, { orgId: ORG, prs: undefined }, two, null);
+                await removeLockedThreadInTx(tx, { orgId: ORG }, two, null);
             });
         });
         await reached;

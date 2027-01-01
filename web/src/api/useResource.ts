@@ -3,7 +3,7 @@ import { request } from './request.js';
 
 /**
  * The fetch-once-and-refetch-on-demand read shared by the settings hooks (`useEnv`,
- * `useAccessTokens`, `useWorkflowsManagement`): no polling, `refresh()` after each write, a newer
+ * `useAccessTokens`): no polling, `refresh()` after each write, a newer
  * refresh aborts the one in flight. `select` takes the response body to the held value and must be
  * a module-level function (it is a dependency of the load). An optional module-level `guard` refuses a
  * success body of the wrong shape as an error, so a malformed answer never reads as an empty list.

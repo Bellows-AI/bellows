@@ -7,7 +7,7 @@ export interface SettledChild {
     status: 'succeeded' | 'failed' | 'dead' | 'stopped';
     prUrl: string | null;
     /**
-     * The run ended in the middle of a request a wait named that has no answer yet (a workflow step, for one): its line
+     * The run ended in the middle of a request a wait named that has no answer yet: its line
      * says so, so that nobody takes it for the answer. Absent for every other wake.
      */
     requestOpen?: boolean | undefined;

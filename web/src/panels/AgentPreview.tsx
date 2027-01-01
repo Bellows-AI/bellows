@@ -9,19 +9,11 @@ import { StateNote } from '../components/StateNote.js';
  * section is inside the rendered prompt (it is the core render, not a second copy); the untrusted parameters are
  * also listed beside it.
  */
-export function AgentPreview({
-    draft,
-    workflowParams,
-}: {
-    draft: AgentDraft;
-    workflowParams: readonly string[] | null;
-}) {
+export function AgentPreview({ draft }: { draft: AgentDraft }) {
     const id = useId();
     const preview = previewOf({
         promptTemplate: draft.promptTemplate,
         params: paramsOf(draft),
-        workflowParamNames: workflowParams,
-        paramMap: draft.paramMap,
     });
     return (
         <section className="panel" aria-labelledby={id}>
@@ -43,16 +35,6 @@ export function AgentPreview({
             {preview.undeclared.length > 0 ? (
                 <StateNote state="error">{`Not declared as parameters: ${preview.undeclared.join(', ')}`}</StateNote>
             ) : null}
-            {preview.workflow === null ? null : (
-                <>
-                    <h3>Workflow parameters</h3>
-                    <ul>
-                        {preview.workflow.map((entry) => (
-                            <li key={entry.name}>{`${entry.name} = ${entry.value}`}</li>
-                        ))}
-                    </ul>
-                </>
-            )}
             {preview.untrusted.length > 0 ? (
                 <div className="agent-untrusted">
                     <h3>Untrusted context</h3>

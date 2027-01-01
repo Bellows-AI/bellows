@@ -1,4 +1,3 @@
-import { OBJECTIVE_MODE, WORKFLOW_MODE } from '@factory-ai/core/contract';
 import { describe, expect, it } from 'vitest';
 import { job, renderDetail } from './tasks-fixtures.js';
 import { expectNoPlaceholder } from './fixtures.js';
@@ -43,70 +42,6 @@ describe('TaskOutcome', () => {
         expect(rail).not.toContain('done by kim');
         expect(html).toContain('done by kim');
         expect(html).toContain('stopped by lee');
-    });
-
-    it('explains an open PR-review wait: what Bellows is waiting for, since when, and that no executor is occupied', () => {
-        const html = renderDetail({
-            jobs: [
-                job({
-                    status: 'queued',
-                    waitReason: 'review',
-                    waitingSince: '2026-09-01T11:00:00.000Z',
-                    exitCode: null,
-                    finishedAt: null,
-                }),
-            ],
-        });
-        expect(html).toContain('Waiting for review');
-        // The controls tile's pill: the shared label in its tone.
-        expect(railOf(html)).toMatch(/<span aria-live="polite"><span class="task-status">.*Waiting for review/);
-        // That pill is the page's one live region; a second would announce every change twice.
-        expect(html.match(/aria-live="polite"/g)).toHaveLength(1);
-        expect(html).toMatch(/no executor|not occupied/i);
-        expect(html).toContain('Bellows is waiting for review');
-        expect(html).not.toContain('Factory');
-    });
-
-    it('shows no wait explanation once the task is done, even while its review wait is still open', () => {
-        const html = renderDetail({
-            jobs: [
-                job({
-                    status: 'succeeded',
-                    waitReason: 'review',
-                    waitingSince: '2026-09-01T11:00:00.000Z',
-                    doneAt: '2026-09-01T13:00:00.000Z',
-                    doneBy: { id: 'u', login: 'kim', name: null, avatarUrl: null },
-                }),
-            ],
-        });
-        const rail = railOf(html);
-        expect(rail).not.toContain('Waiting for review');
-        expect(rail).not.toContain('no executor is occupied');
-        expect(rail).toMatch(/<span aria-live="polite"><span class="task-status">.*<span>Done<\/span>/);
-        expect(html).toContain('done by kim');
-        // No follow-up is offered on the closed task.
-        expect(html).not.toContain('<textarea');
-    });
-
-    it('shows the terminal wait reason once the review wait has ended, beside the ordinary result', () => {
-        const html = renderDetail({
-            jobs: [
-                job({
-                    status: 'succeeded',
-                    waitReason: 'review',
-                    waitTerminalReason: 'exhausted',
-                }),
-            ],
-        });
-        expect(html).toContain('exhausted');
-        // A terminal wait does not relabel the pill as waiting — its reason rides the label.
-        expect(railOf(html)).toContain('Review exhausted');
-    });
-
-    it('renders no waiting copy at all for a thread that never entered a wait', () => {
-        const html = renderDetail({ jobs: [job()] });
-        expect(html).not.toContain('Waiting for review');
-        expect(html).not.toContain('no executor is occupied');
     });
 
     it('names the root author as Started by, unknown when nobody is recorded', () => {
@@ -184,8 +119,6 @@ describe('TaskOutcome', () => {
                     repo: 'acme/web',
                     workspacePath: 'repos/web',
                     executor: 'main',
-                    workflowName: 'fix-issue',
-                    workflowNode: 'implement',
                 }),
             ],
         });
@@ -196,16 +129,10 @@ describe('TaskOutcome', () => {
         expect(html).not.toContain('repos/web');
         expect(html).toContain('Executor');
         expect(html).toContain('main');
-        expect(html).toContain('Workflow');
-        expect(html).toContain('fix-issue');
-        expect(html).toContain('Workflow node');
-        expect(html).toContain('implement');
 
         const bare = renderDetail({ jobs: [job()] });
         expect(bare).not.toContain('Repository');
         expect(bare).not.toContain('Worktree');
-        expect(bare).not.toContain('Workflow node');
-        expect(bare).not.toContain('fix-issue');
     });
 
     it('shows the base branch the task started from, and Default when it started from none', () => {
@@ -219,25 +146,10 @@ describe('TaskOutcome', () => {
         expect(renderDetail({ jobs: [job()] })).toContain('No executor selected');
     });
 
-    it('renders the frozen workflow name and the node as different concepts', () => {
-        const html = renderDetail({ jobs: [job({ workflowName: 'fix-issue', workflowNode: 'implement' })] });
-        const name = html.indexOf('fix-issue');
-        const node = html.indexOf('implement');
-        expect(name).toBeGreaterThan(-1);
-        expect(node).toBeGreaterThan(-1);
-        expect(name).not.toBe(node);
-    });
-
-    it("shows the thread's mode in the Execution section, and no gate-repair row", () => {
-        const objective = renderDetail({ jobs: [job({ mode: OBJECTIVE_MODE })] });
-        expect(objective).toContain('Mode');
-        expect(objective).toContain('objective');
-        expect(objective).not.toContain('Gate repair');
-
-        const workflow = renderDetail({ jobs: [job({ mode: WORKFLOW_MODE, workflowName: 'fix-issue' })] });
-        expect(workflow).toContain('Mode');
-        expect(workflow).toContain('workflow');
-        expect(workflow).not.toContain('Gate repair');
+    it('shows no mode or gate-repair row in the Execution section', () => {
+        const html = renderDetail({ jobs: [job()] });
+        expect(html).not.toContain('<dt>Mode</dt>');
+        expect(html).not.toContain('Gate repair');
     });
 
     it('shows thread context and cost, and fabricates neither', () => {
@@ -444,8 +356,6 @@ describe('TaskOutcome — services and the placeholder sweep', () => {
                         contextTokens: 100,
                         costUsd: 0.5,
                     },
-                    workflowName: 'fix-issue',
-                    workflowNode: 'implement',
                     repo: 'acme/web',
                     workspacePath: 'repos/web',
                 }),

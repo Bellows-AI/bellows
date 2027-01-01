@@ -21,7 +21,6 @@ import { agentViewOf, stubInvokeAgents, stubInvokeJobs } from './helpers-agent-i
 import { memoryAuthStore } from './helpers-auth-store-credentials.js';
 import { githubAuth, testConfig } from './helpers-config.js';
 import { HTTP_OK } from './helpers-http.js';
-import { memoryPrLifecycleStore } from './helpers-pr-lifecycle-store.js';
 import { staticRegistry } from './helpers-registry.js';
 import { stubTelemetryClient } from './helpers-telemetry.js';
 import { buildAuthApp } from './harness-settings.js';
@@ -282,7 +281,6 @@ function world(parts: Parts = {}) {
     const registry = staticRegistry({
         config,
         telemetry: stubTelemetryClient(),
-        prs: memoryPrLifecycleStore(),
         agents: stubInvokeAgents(...agents),
         agentTriggers: triggers,
         agentTriggerGitHub: github,

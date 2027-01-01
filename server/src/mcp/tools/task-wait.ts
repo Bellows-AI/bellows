@@ -15,14 +15,10 @@ import { headOf, TaskResultSchema, Thread, taskResultOf } from './task-detail.js
 
 /** The board's settle long-poll (`GET /api/jobs/:id?waitFor=terminal`): why it returned, and the head it looked at. */
 const Settle = z.object({
-    result: z.enum(['terminal', 'parked', 'question', 'timeout']),
+    result: z.enum(['terminal', 'question', 'timeout']),
     rootJobId: z.string(),
     headJobId: z.string(),
     headStatus: z.string(),
-    waitReason: z
-        .string()
-        .nullish()
-        .transform((v) => v ?? null),
 });
 
 /** What one task of a call reads. `timeout` is a task that is not settled (still going, or never claimed). */
@@ -43,7 +39,7 @@ const MAX_ID_CHARS = 64;
 /**
  * What a settled head's board status is called to the caller: the same table as `bellows job wait` (`cli/src/run.ts`,
  * `terminalOutcome`), pinned by `mcp.bounded-wait.test.ts`. It reads the status alone: an integration requirement
- * does not change it (the answer carries `attention` beside it), and only a board `parked` or `question` answer is
+ * does not change it (the answer carries `attention` beside it), and only a board `question` answer is
  * `needs_attention`. A head still `queued` or `running` is not settled, so the wait goes on with it.
  */
 export const WAIT_RESULT_OF_STATUS: Record<(typeof BOARD_STATUSES)[number], Exclude<WaitResult, 'timeout'> | null> = {
@@ -57,7 +53,6 @@ export const WAIT_RESULT_OF_STATUS: Record<(typeof BOARD_STATUSES)[number], Excl
 
 /** A poll that settled, and the head as the thread read it right after. */
 interface Settled {
-    readonly waitReason: string | null;
     readonly data: ReturnType<typeof taskResultOf>;
     readonly result: Exclude<WaitResult, 'timeout'>;
 }
@@ -92,7 +87,7 @@ const conditionOf = (tasks: readonly TaskState[], mode: WaitMode): (typeof WAIT_
 
 export const waitTask = defineTool({
     name: 'wait_task',
-    description: `Wait, for at most budgetSeconds (default ${WAIT_BUDGET_DEFAULT_S}, never more than ${WAIT_BUDGET_MAX_S}), for one or several tasks (taskIds, at most ${WAIT_TASKS_MAX}) until their head runs settle: mode \`all\` (default) answers when every task has settled, \`any\` as soon as one has. \`tasks\` has one entry per task in your order, each with its verified result: \`result\` is succeeded, failed (failed or dead), cancelled (stopped), needs_attention (parked on a workflow wait, or the running head waits on an unanswered agent question; an open integration requirement does not change the result, it is reported beside it as \`attention\`) or timeout (not settled). The call's own \`result\` is done (the condition is met), needs_attention (one of the tasks waits for somebody: this ends the call in both modes; deal with that task, or call wait_task again for the other tasks only, since a call that names it again answers at once) or timeout. A timeout is not a failure: the tasks are still going, or were never claimed; call wait_task again. A read that cannot be confirmed (including a replica lost mid-wait) is an inconclusive call that names the task, never a failed task; call again. About ${WAIT_HEADROOM_S} seconds of the budget are kept for the answer. Progress is reported between holds when the client sent a progress token. The run that waits keeps its slot on a runner: a subtask it started uses that slot and is never starved by the wait, but a task it created with create_task and waits for can be. Use await_children instead and end the run; the wake continues it and frees the slot.`,
+    description: `Wait, for at most budgetSeconds (default ${WAIT_BUDGET_DEFAULT_S}, never more than ${WAIT_BUDGET_MAX_S}), for one or several tasks (taskIds, at most ${WAIT_TASKS_MAX}) until their head runs settle: mode \`all\` (default) answers when every task has settled, \`any\` as soon as one has. \`tasks\` has one entry per task in your order, each with its verified result: \`result\` is succeeded, failed (failed or dead), cancelled (stopped), needs_attention (the running head waits on an unanswered agent question; an open integration requirement does not change the result, it is reported beside it as \`attention\`) or timeout (not settled). The call's own \`result\` is done (the condition is met), needs_attention (one of the tasks waits for somebody: this ends the call in both modes; deal with that task, or call wait_task again for the other tasks only, since a call that names it again answers at once) or timeout. A timeout is not a failure: the tasks are still going, or were never claimed; call wait_task again. A read that cannot be confirmed (including a replica lost mid-wait) is an inconclusive call that names the task, never a failed task; call again. About ${WAIT_HEADROOM_S} seconds of the budget are kept for the answer. Progress is reported between holds when the client sent a progress token. The run that waits keeps its slot on a runner: a subtask it started uses that slot and is never starved by the wait, but a task it created with create_task and waits for can be. Use await_children instead and end the run; the wake continues it and frees the slot.`,
     scope: 'factory:read',
     routes: [
         ['GET', '/api/jobs/:id'],
@@ -130,7 +125,6 @@ export const waitTask = defineTool({
             TaskResultSchema.partial().extend({
                 result: z.enum(WAIT_RESULTS),
                 taskId: z.string(),
-                waitReason: z.string().nullable().optional(),
             })
         ),
         budgetSeconds: z.number().describe('The budget that applied, after the maximum.'),
@@ -141,11 +135,7 @@ export const waitTask = defineTool({
         const tasks: TaskState[] = taskIds.map((id) => ({ id, settled: null, seen: null }));
 
         /** The head as the thread has it now, not a poll's snapshot: a retry or follow-up in between changes it. */
-        const reread = async (
-            task: TaskState,
-            poll: 'terminal' | 'parked' | 'question',
-            waitReason: string | null
-        ): Promise<Reread> => {
+        const reread = async (task: TaskState, poll: 'terminal' | 'question'): Promise<Reread> => {
             const read = judge(await ctx.fetch({ method: 'GET', url: `${jobPath(task.id)}/thread` }), Thread);
             if (!read.ok) return { kind: 'stop', tagged: named(task.id, read.tagged) };
             const head = headOf(read.data.jobs);
@@ -159,8 +149,7 @@ export const waitTask = defineTool({
                     },
                 };
             }
-            // A parked or question poll is settled whatever the head reads: the board answers a parked one for an
-            // open workflow wait even while the head is queued or running, and a question one while the head runs,
+            // A question poll is settled whatever the head reads: the board answers it while the head runs,
             // and answering `open` there would re-poll into the same answer without holding. Only a terminal poll
             // whose head has since moved on is waited on again.
             // A newest run that only registered a wait for others has not finished the task, whatever its status word.
@@ -173,7 +162,7 @@ export const waitTask = defineTool({
                     : 'needs_attention';
             return {
                 kind: 'head',
-                settled: result === null ? null : { waitReason, data: taskResultOf(head), result },
+                settled: result === null ? null : { data: taskResultOf(head), result },
             };
         };
 
@@ -189,7 +178,7 @@ export const waitTask = defineTool({
                 task.seen = { taskId: poll.rootJobId, runId: poll.headJobId, status: poll.headStatus };
                 return null;
             }
-            const head = await reread(task, poll.result, poll.waitReason);
+            const head = await reread(task, poll.result);
             if (head.kind === 'stop') return head.tagged;
             task.settled = head.settled;
             return null;
@@ -211,7 +200,7 @@ export const waitTask = defineTool({
         /** A task that settled in an earlier hold is read again before the call answers: a retry makes it open. */
         const confirm = async (earlier: readonly TaskState[]): Promise<Tagged | null> => {
             for (const task of earlier) {
-                const head = await reread(task, 'terminal', null);
+                const head = await reread(task, 'terminal');
                 if (head.kind === 'stop') return head.tagged;
                 task.settled = head.settled;
             }
@@ -251,7 +240,7 @@ export const waitTask = defineTool({
         const call = end.kind === 'timeout' ? 'timeout' : end.value;
         const entries = tasks.map((t) =>
             t.settled !== null
-                ? { ...t.settled.data, result: t.settled.result, waitReason: t.settled.waitReason }
+                ? { ...t.settled.data, result: t.settled.result }
                 : {
                       result: 'timeout' as const,
                       taskId: t.seen?.taskId ?? t.id,

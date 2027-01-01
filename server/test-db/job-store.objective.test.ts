@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import { OBJECTIVE_MODE } from '@factory-ai/core/contract';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Sql } from 'postgres';
 import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
@@ -22,9 +21,8 @@ const jobStoreOf = (deps: CreateJobStoreDeps) =>
 type JobSlices = ReturnType<typeof jobStoreOf>;
 
 /**
- * Issue 543: a task created without a workflow is OBJECTIVE mode — an ordinary claimable job with
- * no workflow snapshot, node, successor or wait. The mode is stored on the root row and inherited
- * by every follow-up and retry.
+ * An ordinary task: a claimable job whose verdict leaves a one-row thread — no successor, no wait —
+ * and whose follow-ups and retries continue the same thread.
  */
 const enabled = Boolean(process.env.DATABASE_URL);
 const ORG = testOrg();
@@ -71,39 +69,22 @@ const claim = async (): Promise<Claim> => {
     return claimed!;
 };
 
-const modesOf = async (): Promise<{ mode: string; workflow_node: string | null }[]> =>
-    sql`select mode, workflow_node from job order by created_at, id`;
+const statusesOf = async (): Promise<string[]> =>
+    (await sql<{ status: string }[]>`select status from job order by created_at, id`).map((row) => row.status);
 
-describe.skipIf(!enabled)('objective mode — database', () => {
-    it('creates a plain claimable row: mode objective, no workflow columns', async () => {
+describe.skipIf(!enabled)('ordinary task — database', () => {
+    it('creates a plain queued row that the store reads back', async () => {
         const id = await queueObjective();
-        const [row] = await sql<
-            {
-                mode: string;
-                workflow_id: string | null;
-                workflow_name: string | null;
-                workflow_node: string | null;
-                workflow_snapshot: unknown;
-                workflow_params: unknown;
-            }[]
-        >`select mode, workflow_id, workflow_name, workflow_node, workflow_snapshot, workflow_params
-          from job where id = ${id}`;
-        expect(row).toEqual({
-            mode: OBJECTIVE_MODE,
-            workflow_id: null,
-            workflow_name: null,
-            workflow_node: null,
-            workflow_snapshot: null,
-            workflow_params: null,
-        });
-        expect((await store.get(id))?.mode).toBe(OBJECTIVE_MODE);
+        expect(await statusesOf()).toEqual(['queued']);
+        expect((await store.get(id))?.status).toBe('queued');
     });
 
-    it('claims with no publish key and an objective master prompt', async () => {
+    it('claims with no publish key and the task master prompt', async () => {
         await queueObjective();
         const claimed = await claim();
         expect('publish' in claimed && claimed.publish !== undefined).toBe(false);
-        expect(claimed.masterPrompt).toContain('- Mode: objective');
+        expect(claimed.masterPrompt).toContain('factory-master-prompt/v10');
+        expect(claimed.masterPrompt).not.toMatch(/workflow|Mode:/);
     });
 
     it.each([
@@ -116,7 +97,6 @@ describe.skipIf(!enabled)('objective mode — database', () => {
         const rows = (await store.thread(root))!;
         expect(rows).toHaveLength(1);
         expect(rows[0]!.status).toBe(status);
-        expect(rows[0]!.mode).toBe(OBJECTIVE_MODE);
     });
 
     it('marking done stamps doneAt and keeps the run status', async () => {
@@ -130,16 +110,13 @@ describe.skipIf(!enabled)('objective mode — database', () => {
         expect(head!.doneAt).not.toBeNull();
     });
 
-    it('a follow-up inherits the objective mode', async () => {
+    it('a follow-up joins the thread of its parent', async () => {
         const root = await queueObjective();
         const claimed = await claim();
         await store.complete(claimed.id, claimed.leaseToken, { status: 'succeeded', exitCode: 0, output: 'done' });
         const followUp = await store.createFollowUp(root, 'now add tests', null);
         if (typeof followUp === 'string') throw new Error(`follow-up refused: ${followUp}`);
-        expect(await modesOf()).toEqual([
-            { mode: OBJECTIVE_MODE, workflow_node: null },
-            { mode: OBJECTIVE_MODE, workflow_node: null },
-        ]);
+        expect(await statusesOf()).toEqual(['succeeded', 'queued']);
     });
 
     it('issue 550: survives a dead worker and a red gate on one row, then settles succeeded under the final evidence', async () => {
@@ -170,10 +147,9 @@ describe.skipIf(!enabled)('objective mode — database', () => {
 
         const rows = (await store.thread(root))!;
         expect(rows.map((row) => row.status).sort()).toEqual(['failed', 'succeeded']);
-        expect(rows.every((row) => row.mode === OBJECTIVE_MODE)).toBe(true);
     });
 
-    it('a retry inherits the objective mode', async () => {
+    it('a retry joins the thread of the run it retries', async () => {
         const root = await queueObjective();
         const claimed = await claim();
         await store.complete(claimed.id, claimed.leaseToken, {
@@ -184,24 +160,7 @@ describe.skipIf(!enabled)('objective mode — database', () => {
         });
         const retry = await store.createRetry(root, null);
         if (typeof retry === 'string') throw new Error(`retry refused: ${retry}`);
-        expect(await modesOf()).toEqual([
-            { mode: OBJECTIVE_MODE, workflow_node: null },
-            { mode: OBJECTIVE_MODE, workflow_node: null },
-        ]);
-    });
-
-    it('refuses an objective row carrying a workflow node (job_mode_node_ck)', async () => {
-        await expect(
-            sql`insert into job (org_id, id, root_job_id, command, mode, workflow_node)
-                select ${ORG}, x, x, 'x', 'objective', 'task' from (select gen_random_uuid() as x) s`
-        ).rejects.toMatchObject({ constraint_name: 'job_mode_node_ck' });
-    });
-
-    it('refuses an unknown mode (job_mode_ck)', async () => {
-        await expect(
-            sql`insert into job (org_id, id, root_job_id, command, mode)
-                select ${ORG}, x, x, 'x', 'freeform' from (select gen_random_uuid() as x) s`
-        ).rejects.toMatchObject({ constraint_name: 'job_mode_ck' });
+        expect(await statusesOf()).toEqual(['failed', 'queued']);
     });
 
     describe('a red gate is repaired inside the run, never by a new row', () => {

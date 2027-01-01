@@ -54,7 +54,6 @@ describe('bellows agent list', () => {
                 enabled: true,
                 repo: 'acme/web',
                 executor: 'default',
-                workflow: null,
                 params: [
                     { name: 'issue', type: 'string', required: true },
                     { name: 'area', type: 'enum', required: false },
@@ -66,7 +65,6 @@ describe('bellows agent list', () => {
                 enabled: false,
                 repo: 'acme/api',
                 executor: 'fast',
-                workflow: { id: 'w1', name: 'Review flow' },
                 params: [],
             },
             {
@@ -76,7 +74,6 @@ describe('bellows agent list', () => {
                 access: 'read',
                 repo: 'acme/web',
                 executor: 'fast',
-                workflow: null,
                 params: [],
             },
         ];
@@ -84,7 +81,7 @@ describe('bellows agent list', () => {
         expect(result.code).toBe(0);
         expect(result.sent.map((s) => `${s.method} ${s.path}`)).toEqual(['GET /api/agents']);
         expect(result.out).toBe(
-            'triage  enabled  acme/web  default  Triage issues\n  input: issue*:string, area:enum\ndocs  disabled  acme/api  fast  workflow Review flow  Docs bot\nlook  enabled  acme/web  fast  read-only  Looker\n'
+            'triage  enabled  acme/web  default  Triage issues\n  input: issue*:string, area:enum\ndocs  disabled  acme/api  fast  Docs bot\nlook  enabled  acme/web  fast  read-only  Looker\n'
         );
     });
 

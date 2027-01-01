@@ -18,7 +18,7 @@ told which method wrote which; every decisive quote was checked again by hand.
 | B, held out | `c9712ce4f` | A restore from an older checkpoint deletes the volume with the newer work |
 | C, control | `e488937e4` | None intended: A's text with corrected deletion rules |
 
-- **Planner:** `dt:fix-planner`, what the workflow uses today, on `claude-opus-5-6`.
+- **Planner:** `dt:fix-planner`, what the fix skill uses today, on `claude-opus-5-6`.
 - **Contract:** the `spec-contract` skill with the checker and the Z3 solver, on the same model.
 - **Contract, small:** the same on `claude-sonnet-5-5`. These runs came first by mistake, because the agent type has its own
   default model. They were kept and are reported apart.

@@ -1,12 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import { USER_SCOPE } from '@factory-ai/core/contract';
 import type { Sql, TransactionSql } from 'postgres';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { CallerClaimError, callerRootOf, type TaskClaim } from '../src/db/jobs/caller-claim.js';
 import { claimMethods } from '../src/db/jobs/job-store-claim.js';
 import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
 import type { IdempotencyInput, IdempotentOperation } from '../src/db/jobs/job-store-idempotency.js';
-import { insertWorkflowSuccessor } from '../src/db/jobs/job-store-rows.js';
 import { readMethods } from '../src/db/jobs/job-store-reads.js';
 import { runControlMethods } from '../src/db/jobs/job-store-run-control.js';
 import { threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js';
@@ -711,26 +709,6 @@ describe.skipIf(!enabled)('a task caller’s write holds its own claim — datab
 
         const LATER: [string, (f: Family) => Promise<string>][] = [
             ['a follow-up', async (f) => (await made(store.createFollowUp(f.parent, 'go on', USER.id))).id],
-            [
-                'a workflow successor',
-                (f) =>
-                    db.sql.begin((tx) =>
-                        insertWorkflowSuccessor(tx, {
-                            orgId: ORG,
-                            command: 'next step',
-                            createdBy: USER.id,
-                            repo: null,
-                            executor: null,
-                            executorScope: USER_SCOPE,
-                            parentJobId: f.parent,
-                            sessionId: null,
-                            rootJobId: f.parent,
-                            workflowId: null,
-                            workflowName: null,
-                            workflowNode: 'next',
-                        })
-                    ),
-            ],
         ];
         for (const [later, next] of LATER) {
             it.each(KEYED.slice(0, 2))(

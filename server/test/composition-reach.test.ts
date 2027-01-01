@@ -114,5 +114,4 @@ const KEYS_TODAY = [
     'skills',
     'telemetry',
     'userExecutors',
-    'workflows',
 ];

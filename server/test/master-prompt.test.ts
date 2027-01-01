@@ -1,4 +1,3 @@
-import { OBJECTIVE_MODE, WORKFLOW_MODE } from '@factory-ai/core/contract';
 import { describe, expect, it } from 'vitest';
 import {
     MASTER_PROMPT_LIMIT,
@@ -8,73 +7,20 @@ import {
     resolveMasterPrompt,
     resolveTurnContext,
 } from '../src/db/master-prompt.js';
-import { COLLECT_HELPER_ID, REPLY_HELPER_ID } from '../src/db/workflows/workflow-blocks/github-review-reconcile.js';
-import { PROBE_HELPER_ID } from '../src/db/workflows/workflow-blocks/merge-conflict-autofix.js';
-import type { WorkflowDefinition } from '../src/db/workflows/workflow-schema.js';
 import { readSkillCatalog } from '../src/skills.js';
 
 const OBJECTIVE: MasterPromptClaimInput = {
-    mode: OBJECTIVE_MODE,
-    workflowNode: null,
-    workflowName: null,
-    snapshot: null,
-    helperPlans: undefined,
     command: 'do the work',
 };
 
-const defaultSnapshot = (options: { review?: boolean; merge?: boolean } = {}): WorkflowDefinition => {
-    const nodes: WorkflowDefinition['nodes'] = [
-        { name: 'task', kind: 'agent', session: 'resume', publish: true, prompt: '{{command}}' },
-    ];
-    if (options.review) {
-        nodes.push({
-            name: 'review-reconciliation--collect',
-            kind: 'agent',
-            session: 'resume',
-            gates: false,
-            prompt: 'x',
-            helperPlans: [{ helperId: COLLECT_HELPER_ID, phase: 'pre', githubWriting: true }],
-        });
-        nodes.push({
-            name: 'review-reconciliation--wait',
-            kind: 'agent',
-            session: 'resume',
-            gates: false,
-            prompt: 'x',
-            helperPlans: [{ helperId: COLLECT_HELPER_ID, phase: 'pre', githubWriting: true }],
-            runtime: { runtime: 'pr-delivery-wait', block: 'builtin/github-review-reconcile', params: {} },
-        });
-        nodes.push({
-            name: 'review-reconciliation--reply',
-            kind: 'agent',
-            session: 'resume',
-            gates: false,
-            prompt: 'x',
-            helperPlans: [{ helperId: REPLY_HELPER_ID, phase: 'pre', githubWriting: true }],
-        });
-    }
-    if (options.merge) {
-        nodes.push({
-            name: 'merge-conflict-autofix--repair',
-            kind: 'agent',
-            session: 'resume',
-            gates: false,
-            prompt: 'x',
-            helperPlans: [{ helperId: PROBE_HELPER_ID, phase: 'pre', githubWriting: true }],
-        });
-    }
-    return { entry: 'task', nodes, edges: [], params: [] };
-};
-
-describe('resolveMasterPrompt: objective', () => {
-    it('renders the objective mode with no per-turn values', () => {
+describe('resolveMasterPrompt: a task turn', () => {
+    it('renders the contract with no per-turn values', () => {
         const prompt = resolveMasterPrompt(OBJECTIVE);
-        expect(MASTER_PROMPT_VERSION).toBe('factory-master-prompt/v9');
+        expect(MASTER_PROMPT_VERSION).toBe('factory-master-prompt/v10');
         expect(prompt).toBe(
             `Factory execution contract (${MASTER_PROMPT_VERSION})
 
 Factory execution context
-- Mode: objective
 - Your boundary: complete only the current task and return control.
 
 Rules for this turn
@@ -82,7 +28,7 @@ Rules for this turn
 - Factory decides what happens next from this turn's verdict and final output.
 - Factory runs the declared gates and a publish after your turn, and reuses any pull request you opened; do not emulate the other capabilities this turn's Factory turn context lists.
 - You may push the task branch and open or update a pull request. Before every push, run the declared gates that cover your change, filtered to your tests when the gate accepts a filter, and fix a red one before you push. An unavailable gate (factory-gate reports no gates, or an environment failure) is reported, not a blocker. Never say a gate passed that did not.
-- Do not merge or close a pull request, enable auto-merge, or start the next workflow step.
+- Do not merge or close a pull request, or enable auto-merge.
 - You may wait for CI checks and reviews on the pull request you published, fix what they find and push again, and reply to each review comment you addressed saying what changed.
 - After you push and open or update a pull request, load the factory-pr-land skill and follow it to wait for CI and review before you finish.
 - You may edit files, run tests and other local verification, and commit, as the current task requires.
@@ -92,48 +38,19 @@ Rules for this turn
         );
     });
 
-    // Both modes may run commands in the environment image, and neither may pass one off as a gate.
-    it('both modes carry the exec directive', () => {
-        const workflow = resolveMasterPrompt({
-            command: 'do the work',
-            workflowNode: 'task',
-            mode: WORKFLOW_MODE,
-            workflowName: 'default',
-            snapshot: defaultSnapshot(),
-            helperPlans: undefined,
-        });
-        for (const prompt of [workflow, resolveMasterPrompt(OBJECTIVE)]) {
-            expect(prompt).toContain("factory-exec '<command>'");
-            expect(prompt).toContain('never report an exec run as a passed gate');
-            expect(prompt).toContain('Exit 3 means there is no environment image here.');
-        }
+    // A task turn may run commands in the environment image, and may not pass one off as a gate.
+    it('carries the exec directive', () => {
+        const prompt = resolveMasterPrompt(OBJECTIVE);
+        expect(prompt).toContain("factory-exec '<command>'");
+        expect(prompt).toContain('never report an exec run as a passed gate');
+        expect(prompt).toContain('Exit 3 means there is no environment image here.');
     });
 
-    it('keeps the publication denial on a workflow turn', () => {
-        const prompt = resolveMasterPrompt({
-            command: 'do the work',
-            workflowNode: 'task',
-            mode: WORKFLOW_MODE,
-            workflowName: 'default',
-            snapshot: defaultSnapshot(),
-            helperPlans: undefined,
-        });
-        expect(prompt).toContain('Do not push, open, update, merge or close a pull request');
-        expect(resolveMasterPrompt(OBJECTIVE)).not.toContain('Do not push, open');
-    });
-
-    it('keeps the GitHub-wait permission and the pr-land hint out of a workflow turn', () => {
-        const prompt = resolveMasterPrompt({
-            command: 'do the work',
-            workflowNode: 'task',
-            mode: WORKFLOW_MODE,
-            workflowName: 'default',
-            snapshot: defaultSnapshot(),
-            helperPlans: undefined,
-        });
-        expect(prompt).toContain('poll or wait for GitHub activity');
-        expect(prompt).not.toContain('You may wait for CI');
-        expect(prompt).not.toContain('factory-pr-land');
+    it('lets the agent push and wait on its own pull request', () => {
+        const prompt = resolveMasterPrompt(OBJECTIVE);
+        expect(prompt).toContain('You may push the task branch and open or update a pull request');
+        expect(prompt).toContain('You may wait for CI checks and reviews on the pull request you published');
+        expect(prompt).not.toContain('workflow');
     });
 
     it('names a skill the runner images ship', () => {
@@ -183,46 +100,15 @@ describe('resolveMasterPrompt: selected skills', () => {
 describe('resolveMasterPrompt: stable across a thread', () => {
     // The prompt rides the system prompt, which precedes the conversation: any byte that differs
     // between two claims of one thread re-writes the resumed session's whole history to cache.
-    it('is byte-identical on every claim of one workflow thread', () => {
-        const snapshot = defaultSnapshot({ review: true, merge: true });
+    it('is byte-identical on every claim of one thread, whatever the claim carries', () => {
         const claims: MasterPromptClaimInput[] = [
-            {
-                command: 'do the work',
-                workflowNode: 'task',
-                mode: WORKFLOW_MODE,
-                workflowName: 'default',
-                snapshot,
-                helperPlans: undefined,
-            },
-            {
-                command: 'do the work',
-                workflowNode: 'merge-conflict-autofix--repair',
-                mode: WORKFLOW_MODE,
-                workflowName: 'default',
-                snapshot,
-                helperPlans: [{ helperId: PROBE_HELPER_ID, phase: 'pre', githubWriting: true, input: null }],
-            },
-            {
-                command: 'do the work',
-                workflowNode: 'review-reconciliation--collect',
-                mode: WORKFLOW_MODE,
-                workflowName: 'default',
-                snapshot,
-                helperPlans: undefined,
-            },
-            {
-                command: 'do the work',
-                workflowNode: null,
-                mode: WORKFLOW_MODE,
-                workflowName: 'default',
-                snapshot,
-                helperPlans: undefined,
-            },
+            OBJECTIVE,
+            { ...OBJECTIVE, isReplay: false },
+            { ...OBJECTIVE, askedByTask: true },
         ];
         const prompts = claims.map(resolveMasterPrompt);
         for (const prompt of prompts) {
             expect(prompt).toBe(prompts[0]);
-            expect(prompt).not.toContain('Current node');
             expect(prompt).not.toContain('Factory-managed capabilities');
             expect(prompt).not.toContain('run only the tests');
         }
@@ -239,271 +125,13 @@ describe('resolveTurnContext: objective', () => {
     });
 });
 
-describe('resolveTurnContext: targeted-test rule', () => {
-    it('tells a gated workflow node to run its covering gates itself, the ones at its finish sending it back on red', () => {
-        const prompt = resolveTurnContext({
-            command: 'do the work',
-            workflowNode: 'task',
-            mode: WORKFLOW_MODE,
-            workflowName: 'default',
-            snapshot: defaultSnapshot(),
-            helperPlans: undefined,
-        });
-        expect(prompt).toContain('a red one sends you back to fix it, which is no reason to skip them earlier');
-        expect(prompt).not.toContain('full test suite after your turn');
-    });
-});
-
-describe('resolveTurnContext: default workflow', () => {
-    it('names only the enabled optional blocks — both excluded', () => {
-        const prompt = resolveTurnContext({
-            command: 'do the work',
-            workflowNode: 'task',
-            mode: WORKFLOW_MODE,
-            workflowName: 'default',
-            snapshot: defaultSnapshot(),
-            helperPlans: undefined,
-        });
-        expect(prompt).toContain('- Current node: task');
-        expect(prompt).toContain('- Factory-managed capabilities: declared gates, publish/reuse PR');
-        expect(prompt).not.toContain('review reconciliation');
-        expect(prompt).not.toContain('merge-conflict repair');
-    });
-
-    it('names review reconciliation only when that block is selected', () => {
-        const prompt = resolveTurnContext({
-            command: 'do the work',
-            workflowNode: 'task',
-            mode: WORKFLOW_MODE,
-            workflowName: 'default',
-            snapshot: defaultSnapshot({ review: true }),
-            helperPlans: undefined,
-        });
-        expect(prompt).toContain('review reconciliation');
-        expect(prompt).not.toContain('merge-conflict repair');
-    });
-
-    it('names merge-conflict repair only when that block is selected', () => {
-        const prompt = resolveTurnContext({
-            command: 'do the work',
-            workflowNode: 'task',
-            mode: WORKFLOW_MODE,
-            workflowName: 'default',
-            snapshot: defaultSnapshot({ merge: true }),
-            helperPlans: undefined,
-        });
-        expect(prompt).toContain('merge-conflict repair');
-        expect(prompt).not.toContain('review reconciliation');
-    });
-
-    it('names both when both are selected, and names the durable wait the review block declares', () => {
-        const prompt = resolveTurnContext({
-            command: 'do the work',
-            workflowNode: 'task',
-            mode: WORKFLOW_MODE,
-            workflowName: 'default',
-            snapshot: defaultSnapshot({ review: true, merge: true }),
-            helperPlans: undefined,
-        });
-        expect(prompt).toContain('review reconciliation');
-        expect(prompt).toContain('merge-conflict repair');
-        expect(prompt).toContain('durable GitHub waits');
-    });
-});
-
-describe('resolveTurnContext: base workflow (fix-issue)', () => {
-    it('omits declared gates on a node that opts out (fetch-issue, review both carry gates: false)', () => {
-        const snapshot: WorkflowDefinition = {
-            entry: 'review',
-            nodes: [
-                { name: 'review', kind: 'agent', session: 'fresh', gates: false, prompt: 'x' },
-                { name: 'publish', kind: 'agent', session: 'resume', publish: true, prompt: 'x' },
-            ],
-            edges: [],
-            params: [],
-        };
-        const prompt = resolveTurnContext({
-            command: 'do the work',
-            workflowNode: 'review',
-            mode: WORKFLOW_MODE,
-            workflowName: 'fix-issue',
-            snapshot,
-            helperPlans: undefined,
-        });
-        expect(prompt).toBe(
-            'Factory turn context\n- Current node: review\n- Factory-managed capabilities: publish/reuse PR'
-        );
-    });
-});
-
-describe('resolveTurnContext: pre/post helper phases', () => {
-    it('names pre-turn helper steps for this claim only', () => {
-        const prompt = resolveTurnContext({
-            command: 'do the work',
-            workflowNode: 'task',
-            mode: WORKFLOW_MODE,
-            workflowName: 'default',
-            snapshot: defaultSnapshot(),
-            helperPlans: [{ helperId: 'some-helper', phase: 'pre', githubWriting: false, input: null }],
-        });
-        expect(prompt).toContain('pre-turn helper steps');
-        expect(prompt).not.toContain('post-turn helper steps');
-    });
-
-    it('names post-turn helper steps for this claim only', () => {
-        const prompt = resolveTurnContext({
-            command: 'do the work',
-            workflowNode: 'task',
-            mode: WORKFLOW_MODE,
-            workflowName: 'default',
-            snapshot: defaultSnapshot(),
-            helperPlans: [{ helperId: 'some-helper', phase: 'post', githubWriting: false, input: null }],
-        });
-        expect(prompt).toContain('post-turn helper steps');
-        expect(prompt).not.toContain('pre-turn helper steps');
-    });
-
-    it('names an unrecognized helper id generically as board helper steps', () => {
-        const snapshot: WorkflowDefinition = {
-            entry: 'task',
-            nodes: [
-                {
-                    name: 'task',
-                    kind: 'agent',
-                    session: 'resume',
-                    prompt: 'x',
-                    helperPlans: [{ helperId: 'a-future-block-helper', phase: 'pre', githubWriting: false }],
-                },
-            ],
-            edges: [],
-            params: [],
-        };
-        const prompt = resolveTurnContext({
-            command: 'do the work',
-            workflowNode: 'task',
-            mode: WORKFLOW_MODE,
-            workflowName: 'custom',
-            snapshot,
-            helperPlans: undefined,
-        });
-        expect(prompt).toContain('board helper steps');
-    });
-});
-
-describe('resolveTurnContext: member follow-up', () => {
-    it('names the turn as a member follow-up when off-graph inside a workflow thread', () => {
-        const prompt = resolveTurnContext({
-            command: 'do the work',
-            workflowNode: null,
-            mode: WORKFLOW_MODE,
-            workflowName: 'default',
-            snapshot: defaultSnapshot(),
-            helperPlans: undefined,
-        });
-        expect(prompt).toContain('- Turn: member follow-up');
-        expect(prompt).not.toContain('Current node');
-    });
-});
-
-describe.each([
-    ['resolveMasterPrompt', resolveMasterPrompt],
-    ['resolveTurnContext', resolveTurnContext],
-])('%s: fail-closed', (_name, resolve) => {
-    it('refuses (null) when a node claim carries no snapshot at all', () => {
-        expect(
-            resolve({
-                command: 'do the work',
-                workflowNode: 'task',
-                mode: WORKFLOW_MODE,
-                workflowName: 'default',
-                snapshot: null,
-                helperPlans: undefined,
-            })
-        ).toBeNull();
-    });
-
-    it('refuses (null) when the claimed node is missing from its own snapshot', () => {
-        expect(
-            resolve({
-                command: 'do the work',
-                workflowNode: 'ghost-node',
-                mode: WORKFLOW_MODE,
-                workflowName: 'default',
-                snapshot: defaultSnapshot(),
-                helperPlans: undefined,
-            })
-        ).toBeNull();
-    });
-});
-
-describe('resolveMasterPrompt: workflow name safety', () => {
-    it('withholds a workflow name that could inject opencode template syntax', () => {
-        const prompt = resolveMasterPrompt({
-            command: 'do the work',
-            workflowNode: 'task',
-            mode: WORKFLOW_MODE,
-            workflowName: '{env:GITHUB_TOKEN}',
-            snapshot: defaultSnapshot(),
-            helperPlans: undefined,
-        });
-        expect(prompt).toContain('- Workflow: (custom workflow; name not shown)');
-        expect(prompt).not.toMatch(/[{}]/);
-    });
-
-    it('withholds a 100-character junk name past the safe display shape', () => {
-        const junk = `ok-but-then-${'*'.repeat(90)}`;
-        const prompt = resolveMasterPrompt({
-            command: 'do the work',
-            workflowNode: 'task',
-            mode: WORKFLOW_MODE,
-            workflowName: junk,
-            snapshot: defaultSnapshot(),
-            helperPlans: undefined,
-        });
-        expect(prompt).toContain('- Workflow: (custom workflow; name not shown)');
-    });
-
-    it('names the mode and workflow on a workflow claim', () => {
-        const prompt = resolveMasterPrompt({
-            command: 'do the work',
-            workflowNode: 'task',
-            mode: WORKFLOW_MODE,
-            workflowName: 'default',
-            snapshot: defaultSnapshot(),
-            helperPlans: undefined,
-        });
-        expect(prompt).toContain('- Mode: workflow');
-        expect(prompt).toContain('- Workflow: default');
-    });
-
-    it('renders an ordinary workflow name verbatim', () => {
-        const prompt = resolveMasterPrompt({
-            command: 'do the work',
-            workflowNode: 'task',
-            mode: WORKFLOW_MODE,
-            workflowName: 'fix-issue (v2) #9',
-            snapshot: defaultSnapshot(),
-            helperPlans: undefined,
-        });
-        expect(prompt).toContain('- Workflow: fix-issue (v2) #9');
-    });
-});
-
 describe.each([
     ['resolveMasterPrompt', resolveMasterPrompt],
     ['resolveTurnContext', resolveTurnContext],
 ])('%s: content boundaries', (_name, resolve) => {
     it('never contains job.command, prior output, or env-shaped content', () => {
-        const prompt = resolve({
-            command: 'do the work',
-            workflowNode: 'task',
-            mode: WORKFLOW_MODE,
-            workflowName: 'default',
-            snapshot: defaultSnapshot({ review: true, merge: true }),
-            helperPlans: [{ helperId: 'x', phase: 'pre', githubWriting: false, input: { secret: 'nope' } }],
-        }) as string;
+        const prompt = resolve({ ...OBJECTIVE, command: 'do the secret work' }) as string;
         expect(prompt).not.toContain('secret');
-        expect(prompt).not.toContain('nope');
         expect(prompt.length).toBeLessThanOrEqual(MASTER_PROMPT_LIMIT);
     });
 });
@@ -555,15 +183,9 @@ describe('resolveTurnContext: repository-free', () => {
 
 describe('claimPromptInput: repository-free', () => {
     it('marks a claim repository-free exactly when its row has no repo', () => {
-        const row = {
-            mode: OBJECTIVE_MODE,
-            workflow_node: null,
-            workflow_name: null,
-            skills: [] as string[],
-            command: 'x',
-        } as const;
-        expect(claimPromptInput({ ...row, repo: null }, null, undefined).repoless).toBe(true);
-        expect(claimPromptInput({ ...row, repo: 'acme/web' }, null, undefined).repoless).toBe(false);
+        const row = { skills: [] as string[], command: 'x' } as const;
+        expect(claimPromptInput({ ...row, repo: null }).repoless).toBe(true);
+        expect(claimPromptInput({ ...row, repo: 'acme/web' }).repoless).toBe(false);
     });
 });
 
@@ -591,15 +213,12 @@ describe('a read-only run', () => {
 
     it('is what a claimed row with read access resolves to, and a row with write access does not', () => {
         const row = {
-            mode: OBJECTIVE.mode,
-            workflow_node: null,
-            workflow_name: null,
             skills: [],
             command: 'x',
             repo: 'acme/web',
         };
-        expect(claimPromptInput({ ...row, access: 'read' }, null, undefined).readOnly).toBe(true);
-        expect('readOnly' in claimPromptInput({ ...row, access: 'write' }, null, undefined)).toBe(false);
+        expect(claimPromptInput({ ...row, access: 'read' }).readOnly).toBe(true);
+        expect('readOnly' in claimPromptInput({ ...row, access: 'write' })).toBe(false);
     });
 });
 
@@ -626,16 +245,9 @@ describe('resolveTurnContext: a request another task asked for', () => {
     });
 
     it('is read from the claimed row by claimPromptInput', () => {
-        const row = {
-            mode: OBJECTIVE.mode,
-            workflow_node: null,
-            workflow_name: null,
-            skills: [],
-            command: 'x',
-            repo: 'a/b',
-        };
-        expect(claimPromptInput({ ...row, asked_by_task: true }, null, undefined).askedByTask).toBe(true);
-        expect(claimPromptInput({ ...row, asked_by_task: false }, null, undefined)).not.toHaveProperty('askedByTask');
+        const row = { skills: [], command: 'x', repo: 'a/b' };
+        expect(claimPromptInput({ ...row, asked_by_task: true }).askedByTask).toBe(true);
+        expect(claimPromptInput({ ...row, asked_by_task: false })).not.toHaveProperty('askedByTask');
     });
 });
 
@@ -724,36 +336,27 @@ describe('a subtask', () => {
 
     it('is what a claimed row with a source resolves to, from the source’s repository and its own', () => {
         const row = {
-            mode: OBJECTIVE.mode,
-            workflow_node: null,
-            workflow_name: null,
             skills: [],
             command: 'x',
             access: 'read' as const,
             source_root_job_id: '99999999-9999-4999-8999-999999999999',
             source_found: true,
         };
-        expect(
-            claimPromptInput({ ...row, repo: 'acme/web', source_repo: 'acme/web' }, null, undefined).subtask
-        ).toEqual({
+        expect(claimPromptInput({ ...row, repo: 'acme/web', source_repo: 'acme/web' }).subtask).toEqual({
             sourceHasRepo: true,
             hasRepo: true,
         });
-        expect(claimPromptInput({ ...row, repo: null, source_repo: null }, null, undefined).subtask).toEqual({
+        expect(claimPromptInput({ ...row, repo: null, source_repo: null }).subtask).toEqual({
             sourceHasRepo: false,
             hasRepo: false,
         });
         expect(
-            'subtask' in
-                claimPromptInput({ ...row, source_root_job_id: null, repo: 'a/b', source_repo: null }, null, undefined)
+            'subtask' in claimPromptInput({ ...row, source_root_job_id: null, repo: 'a/b', source_repo: null })
         ).toBe(false);
     });
 
     it('is never rendered for a source that was not found: no repository would be a guess', () => {
         const row = {
-            mode: OBJECTIVE.mode,
-            workflow_node: null,
-            workflow_name: null,
             skills: [],
             command: 'x',
             access: 'read' as const,
@@ -762,6 +365,6 @@ describe('a subtask', () => {
             source_repo: null,
             source_found: false,
         };
-        expect(() => claimPromptInput(row, null, undefined)).toThrow(/source/);
+        expect(() => claimPromptInput(row)).toThrow(/source/);
     });
 });

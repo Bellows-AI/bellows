@@ -1,10 +1,10 @@
 /**
  * The worker's claim: picking the next candidate under the lease rules, resolving what the claim
  * carries (executor config and env, gates, the publish flag), and the terminal reclaim's own
- * claim/ack pair. See docs/jobs.md for the lease protocol and docs/workflows.md for the publish flag.
+ * claim/ack pair. See docs/jobs.md for the lease protocol and the publish flag.
  */
 
-import { type AgentAccess, OBJECTIVE_MODE, type JobMode } from '@factory-ai/core/contract';
+import type { AgentAccess } from '@factory-ai/core/contract';
 import { type ClaimConnections, claimConnectionsInTx, heldByProvider, rowHeld } from './job-store-connections.js';
 import type { Fragment, TransactionSql } from 'postgres';
 import type { BellowsConfig } from '../../workspace/bellows.js';
@@ -34,26 +34,18 @@ import { inBoardSpan } from '../../board-span.js';
 import { startAcquire } from './job-store-claim-probe.js';
 import { settleIfMergeClosed } from './job-store-merge.js';
 import { recordExecution } from './job-store-provenance.js';
-import type { Claim, ClaimHelperPlan } from './job-store-claim-types.js';
-import type { CreateJobStoreDeps, JobStoreContext, JobStorePrs } from './job-store-context.js';
+import type { Claim } from './job-store-claim-types.js';
+import type { CreateJobStoreDeps, JobStoreContext } from './job-store-context.js';
 import type { JobStore } from './job-store-types.js';
 import type { ReviewerSpec } from './job-store-reviews.js';
 import { type ClaimGate, REFUSED, slotsFor } from './job-store-claim-slots.js';
 import { type ClaimCandidateRow, rootRowClaimFields, withClaimAttachments } from './job-store-claim-row.js';
-import type { ClaimWorkflowRow } from './job-store-claim-row.js';
-import { settleFencedRun } from './job-store-claim-fence.js';
+import type { ClaimPromptRow } from './job-store-claim-row.js';
+import { settleCoveredRun } from './job-store-claim-fence.js';
 import { lockCandidate } from './job-store-claim-lock.js';
 import { claimCommandAndReports } from '../follow-up-recap.js';
 import { claimPromptInput, resolveMasterPrompt, resolveTurnContext } from '../master-prompt.js';
 import { activeOrgOf } from '../org-status.js';
-import { isCancelledContinuation, sweepRuntimeWakes } from '../workflows/workflow-blocks/runtime.js';
-import {
-    type WorkflowDefinition,
-    isAgentlessNode,
-    isPublishNode,
-    nodeOf,
-    nodeSkipsGates,
-} from '../workflows/workflow-schema.js';
 import { logger } from '../../log.js';
 
 /** The worker claim of the next queued job. */
@@ -128,7 +120,6 @@ interface ReservedCandidate {
     /** The thread root's `execution_user_id`: the identity every row of the thread runs as. */
     run_as: string | null;
     repo: string | null;
-    workflow_node: string | null;
     base_branch: string | null;
     /** The deferral the reservation overwrote, restored when a budget refuses the candidate. */
     prior_deferral: Date | null;
@@ -165,9 +156,7 @@ const NEXT_CANDIDATE = Symbol('next candidate');
  *
  * `ownSession` is whether the row's session was minted by one of its own attempts,
  * read in the acquisition's RETURNING off the post-update row. Every inherited session is copied
- * from an earlier row of the thread — a follow-up's from its parent or the workflow's primary
- * session (`followUpInTx`), a resume node's from the primary session (`insertWorkflowSuccessor`,
- * a block-wait wake's round) — so a minted one is on no row created at or before this one: one
+ * from an earlier row of the thread — a follow-up's from its parent (`followUpInTx`) — so a minted one is on no row created at or before this one: one
  * indexed lookup by root, like the exclusion.
  */
 function claimRules({ sql, orgId }: JobStoreContext) {
@@ -252,7 +241,7 @@ async function reserveCandidate(
         update job set claim_deferred_until = now() + make_interval(secs => ${CLAIM_PREPARE_SECONDS}::int)
         from picked
         where job.org_id = ${orgId} and job.id = picked.id
-        returning job.id, job.root_job_id, job.claim_seq, job.repo, job.workflow_node,
+        returning job.id, job.root_job_id, job.claim_seq, job.repo,
                   (select r.execution_user_id from job r where r.org_id = job.org_id and r.id = job.root_job_id) as run_as,
                   (select r.access from job r where r.org_id = job.org_id and r.id = job.root_job_id) as access,
                   ${baseBranch} as base_branch, picked.prior_deferral
@@ -261,17 +250,13 @@ async function reserveCandidate(
 }
 
 /**
- * The claim's slow half, outside every transaction: the plan read through the GitHub API. A
- * cancelled continuation never reads the plan, which the acquisition settles — so an outage of the plan source never holds up the
- * cancellation fence. A read that throws propagates, and the reservation stays as the candidate's
- * backoff.
+ * The claim's slow half, outside every transaction: the plan read through the GitHub API. A read
+ * that throws propagates, and the reservation stays as the candidate's backoff.
  */
 async function prepareCandidate(ctx: JobStoreContext, reserved: ReservedCandidate): Promise<ResolvedClaimGates> {
-    const { sql, orgId, planReader } = ctx;
+    const { orgId, planReader } = ctx;
     // A read-only run has no gates, services, policy or reviewers: nothing of the plan reaches it.
-    const skip =
-        reserved.access !== 'write' ||
-        (reserved.workflow_node !== null && (await isCancelledContinuation(sql, orgId, reserved.id)));
+    const skip = reserved.access !== 'write';
     return resolveClaimGates(skip ? undefined : planReader, { orgId, rootJobId: reserved.root_job_id }, reserved);
 }
 
@@ -296,7 +281,7 @@ async function prepareCandidate(ctx: JobStoreContext, reserved: ReservedCandidat
  * resolution takes. An advisory xact lock queues claims against each other and nothing else, and is
  * keyed per root so different threads never block each other.
  *
- * The rest of the claim — env and executor resolution, the workflow snapshot, the evidence stamp —
+ * The rest of the claim — env and executor resolution, the evidence stamp —
  * resolves on this transaction, so a throw rolls the half-claim back: the row is never `running`
  * with a lease nobody holds. The reservation outlives the rollback as the candidate's backoff.
  */
@@ -381,7 +366,7 @@ async function acquireCandidate(
                 -- starts unsampled: the started_at reset, one row down.
                 runtime          = null,
                 -- Likewise the gate report: an attempt that never reports gates must not leave
-                -- the previous attempt's red report for the workflow engine to read.
+                -- the previous attempt's red report.
                 gates            = null,
                 claim_deferred_until = null,
                 (admission_slot_global, admission_slot_org, admission_slot_repo) = row(${slots}),
@@ -404,7 +389,7 @@ async function acquireCandidate(
             -- stopped, and is never claimed again.
             returning id, command, attempts, max_attempts, claim_seq, lease_token, ingest_token, lease_expires_at,
                       (select r.execution_user_id from job r where r.org_id = job.org_id and r.id = job.root_job_id) as run_as,
-                      session_id, repo, parent_job_id, executor, executor_scope, agent_model, workflow_node, workflow_name, mode,
+                      session_id, repo, parent_job_id, executor, executor_scope, agent_model,
                       -- The post-update row: whether this attempt's loss would retire the job.
                       ${exhausted} as last_attempt,
                       extract(epoch from clock_timestamp() - ${locked.queued_since}::timestamptz)::float8 as queue_age,
@@ -455,7 +440,7 @@ async function acquireCandidate(
             return NEXT_CANDIDATE;
         }
         probe.aged(locked.status === 'queued' ? 'new' : 'takeover', row.queue_age, row.takeover_refunded);
-        if (await settleFencedRun(ctx, tx, row, rootJobId)) return NEXT_CANDIDATE;
+        if (await settleCoveredRun(ctx, tx, row, rootJobId)) return NEXT_CANDIDATE;
         await recordExecution(tx, orgId, row.id);
         const connections = await claimConnectionsInTx(tx, { orgId, rootJobId }, row, locked.status === 'running');
         return withClaimAttachments(tx, orgId, await assembleClaim(ctx, tx, row, { rootJobId, gates, connections }));
@@ -514,17 +499,14 @@ async function assembleClaim(
         base_branch: string | null;
         executor: string | null;
         executor_scope: string | null;
-        workflow_node: string | null;
-        workflow_name: string | null;
-        mode: JobMode;
     },
     prepared: { rootJobId: string; gates: ResolvedClaimGates; connections: ClaimConnections }
 ): Promise<Omit<Claim, 'attachments' | 'gatewayToken'>> {
-    const { orgId, githubApp, prs } = ctx;
+    const { orgId, githubApp } = ctx;
     const { rootJobId, connections } = prepared;
     const executor = await recordClaimedExecutor(tx, orgId, row, await claimedExecutorOf(tx, ctx, row));
     const gates = { ...prepared.gates, claimPath: workspacePathFor(orgId, row.run_as) };
-    const workflow = await resolveClaimWorkflow(tx, { orgId, rootJobId, prs }, row, gates);
+    const prompt = resolveClaimPrompt(row);
     const evidence = await resolveClaimEvidence(tx, { orgId, rootJobId }, row, gates);
     const { command, lastGateReports } = await claimCommandAndReports(tx, orgId, rootJobId, row);
     // The thread root's selection checked against what this claim's env authorizes: names
@@ -542,7 +524,7 @@ async function assembleClaim(
     const claim = buildClaimResult({ ...row, command }, rootJobId, {
         ...executor,
         ...gates,
-        ...workflow,
+        ...prompt,
         ...evidence,
         skillRefusal,
     });
@@ -552,7 +534,7 @@ async function assembleClaim(
 
 /** The settle passes a claim runs before it looks for a candidate, each committed on its own. */
 async function sweepBeforeClaim(ctx: JobStoreContext): Promise<void> {
-    const { sql, orgId, wallTick, prs } = ctx;
+    const { sql, wallTick } = ctx;
     // Outside every transaction below: the conversion takes pool connections of its own.
     await ctx.executorConfig?.ready?.();
 
@@ -561,12 +543,6 @@ async function sweepBeforeClaim(ctx: JobStoreContext): Promise<void> {
     // staged row is invisible to each of them until it is committed — a row that expires after this
     // pass waits for the next poll.
     await commitStagedConclusions(ctx);
-    // The wake sweep, before looking for queued work: a parked block-wait round with
-    // folded deliveries becomes exactly one queued continuation here, so claimNextCandidate below
-    // can find it like any other row. Each candidate wakes in its own transaction, under that
-    // thread's per-root advisory lock — never inside a claim transaction, whose failure must not
-    // roll back a wake that already committed for an unrelated thread.
-    await sweepRuntimeWakes({ sql, orgId, prs });
     /*
      * Settle the stops nobody could deliver, before looking for work.
      * A `running` row stamped `cancel_requested_at` whose lease has expired is a stop
@@ -726,7 +702,7 @@ export async function resolveClaimGates(
 async function resolveClaimEvidence(
     tx: TransactionSql,
     ctx: { orgId: string; rootJobId: string },
-    row: { id: string; mode: JobMode },
+    row: { id: string },
     declared: Pick<ResolvedClaimGates, 'claimPolicy' | 'claimReviewers'>
 ): Promise<ResolvedClaimEvidence> {
     const { orgId, rootJobId } = ctx;
@@ -738,140 +714,33 @@ async function resolveClaimEvidence(
     await tx`update job set policy = ${stamp}, reviewers = ${profiles} where org_id = ${orgId} and id = ${row.id}`;
     if (policy === null) return {};
     if (!policy.review) return { policy };
-    // An objective thread has no graph; its reviewers are the named profiles its callers invoke.
-    const snapshot = row.mode === OBJECTIVE_MODE ? null : await readSnapshot(tx, orgId, rootJobId);
-    return { policy, review: await readReviewEvidence(tx, { orgId, rootJobId }, snapshot) };
+    return { policy, review: await readReviewEvidence(tx, { orgId, rootJobId }) };
 }
 
 export interface ResolvedClaimPublish {
-    publish: boolean | undefined;
-    /** `false` only for an agent-less workflow node; absent otherwise. */
-    agent?: false;
-    claimGates: BellowsConfig | null;
-    claimServices: readonly ServiceSpec[];
-    planRevision: string | null;
-    planRefusal: string | null;
+    /** `false` only for a sealed claim (a replay or a read-only run); absent otherwise, which the driver reads as "publish". */
+    publish: false | undefined;
 }
 
-type ClaimGatesRead = Pick<ResolvedClaimGates, 'claimGates' | 'claimServices' | 'planRevision' | 'planRefusal'>;
+/** What claim()'s prompt resolution reads of the claimed row. */
+export type ClaimPrompt = ResolvedClaimPublish & { masterPrompt: string | null; turnContext: string | null };
 
 /**
- * claim()'s ONE read of the root row's frozen workflow snapshot — the graph every per-node
- * decision below is computed off. Shared by `resolveClaimPublish` and `resolveClaimHelperPlans`
- * so a claim of a workflow node pays this query once, not once per resolver: both run inside the
- * same claim transaction, which already holds the thread's advisory lock for its duration.
+ * claim()'s prompt half: the master prompt and turn context, and the publish flag. A replay never
+ * publishes, nor does a read-only run, whose gates are already absent (`prepareCandidate`): the
+ * gates and the agent turn stay.
  */
-async function readSnapshot(tx: TransactionSql, orgId: string, rootJobId: string): Promise<WorkflowDefinition | null> {
-    const [root] = await tx<{ workflow_snapshot: WorkflowDefinition | null }[]>`
-        select workflow_snapshot from job
-        where org_id = ${orgId} and id = ${rootJobId}
-    `;
-    return root?.workflow_snapshot ?? null;
-}
-
-/**
- * claim()'s workflow read: the graph's per-node decisions, computed off the ROOT row's snapshot.
- * `publish` is the board's answer to "may this run push" — true only out of a publish node, false
- * on every other workflow node, and ABSENT (undefined) on a workflow-less row, which the driver
- * reads as "publish": the exact behavior before 027. A node may also opt its run out of the gates
- * — a fresh-eyes review need not pay suite minutes, and must not fail the thread on a gate it did
- * not touch — in which case neither gates nor a gate error ride the claim.
- */
-export function resolveClaimPublish(
-    snapshot: WorkflowDefinition | null,
-    workflowNode: string | null,
-    gates: ClaimGatesRead
-): ResolvedClaimPublish {
-    if (workflowNode === null) return { publish: undefined, ...gates };
-    if (snapshot === null) {
-        // A node without a snapshot cannot happen on a live thread (the transition insert always
-        // copies the id and the root carries the snapshot); answering "do not publish" is the
-        // safe arm of the branch.
-        return { publish: false, ...gates };
-    }
-    const publish = isPublishNode(snapshot, workflowNode);
-    const agent = isAgentlessNode(snapshot, workflowNode) ? { agent: false as const } : {};
-    if (nodeSkipsGates(snapshot, workflowNode)) {
-        return { publish, ...agent, claimGates: null, claimServices: [], planRevision: null, planRefusal: null };
-    }
-    return { publish, ...agent, ...gates };
-}
-
-/**
- * claim()'s block-helper read: the snapshot node's own declared `helperPlans` (issue #207's
- * transport, #122's first producer), each resolved into a runtime plan by injecting ONE generic
- * value every helperId alike may use — the thread's recorded PR publication, when it has one.
- * This resolver knows no helperId's own meaning, exactly as `resolveClaimPublish` knows no
- * block's: a block's `expand()` is the only place that decides what a helper does with its input.
- * Absent (undefined) on a workflow-less claim and on any workflow node that declares no
- * `helperPlans` — the ordinary case for every plain `agent` node today, unchanged from before
- * this field existed.
- */
-export async function resolveClaimHelperPlans(
-    tx: TransactionSql,
-    ctx: {
-        rootJobId: string;
-        workflowNode: string | null;
-        snapshot: WorkflowDefinition | null;
-        prs: JobStorePrs | undefined;
-    }
-): Promise<ClaimHelperPlan[] | undefined> {
-    const { rootJobId, workflowNode, snapshot, prs } = ctx;
-    if (workflowNode === null || snapshot === null) return undefined;
-    const declared = nodeOf(snapshot, workflowNode)?.helperPlans;
-    if (!declared || declared.length === 0) return undefined;
-    const publication = prs ? await prs.publicationOf(rootJobId, tx) : null;
-    return declared.map((plan) => ({
-        helperId: plan.helperId,
-        phase: plan.phase,
-        githubWriting: plan.githubWriting,
-        input: { publication },
-    }));
-}
-
-/**
- * claim()'s one bundle of every workflow-shaped decision: the snapshot read, the publish flag, the
- * declared helper plans, and the master prompt they all feed — pulled out of
- * `claimNextCandidate` purely to keep that function's own complexity readable, no behavior change.
- * Reads the snapshot for a workflow-mode member follow-up too (workflow_node null, workflow_name not): the
- * master prompt's graph-wide capabilities (publish path, review/merge-conflict blocks) still apply
- * to that turn, even though it carries no node of its own — `resolveClaimPublish` and
- * `resolveClaimHelperPlans` both branch on workflowNode first, so this widening changes neither of
- * their answers.
- */
-async function resolveClaimWorkflow(
-    tx: TransactionSql,
-    ctx: { orgId: string; rootJobId: string; prs: JobStorePrs | undefined },
-    row: ClaimWorkflowRow,
-    gates: ClaimGatesRead
-): Promise<
-    ResolvedClaimPublish & {
-        helperPlans: ClaimHelperPlan[] | undefined;
-        masterPrompt: string | null;
-        turnContext: string | null;
-    }
-> {
-    const { orgId, rootJobId, prs } = ctx;
-    // The stored mode decides (051): an objective row never reads a snapshot, so it resolves no
-    // publish, no helper plans and an objective master prompt.
-    const snapshot = row.mode === OBJECTIVE_MODE ? null : await readSnapshot(tx, orgId, rootJobId);
-    const resolved = resolveClaimPublish(snapshot, row.workflow_node, gates);
-    // A replay never publishes and runs no helper steps: the gates and the agent turn stay.
-    // Nor does a read-only run, whose gates are already absent (`prepareCandidate`).
+function resolveClaimPrompt(row: ClaimPromptRow): ClaimPrompt {
     const sealed = row.replay_start_revision !== null || row.access !== 'write';
-    const published = sealed ? { ...resolved, publish: false } : resolved;
-    const planInput = { rootJobId, workflowNode: row.workflow_node, snapshot, prs };
-    const helperPlans = sealed ? undefined : await resolveClaimHelperPlans(tx, planInput);
-    const promptInput = claimPromptInput(row, snapshot, helperPlans);
+    const promptInput = claimPromptInput(row);
     return {
-        ...published,
-        helperPlans,
+        publish: sealed ? false : undefined,
         masterPrompt: resolveMasterPrompt(promptInput),
         turnContext: resolveTurnContext(promptInput),
     };
 }
 
-/** claim()'s answer, assembled from the claimed row plus its resolved env/gates/workflow halves. */
+/** claim()'s answer, assembled from the claimed row plus its resolved env/gates/prompt halves. */
 export function buildClaimResult(
     row: ClaimCandidateRow,
     rootJobId: string,
@@ -879,7 +748,6 @@ export function buildClaimResult(
         ResolvedClaimGates &
         ResolvedClaimPublish &
         ResolvedClaimEvidence & {
-            helperPlans: ClaimHelperPlan[] | undefined;
             masterPrompt: string | null;
             turnContext: string | null;
             skillRefusal: string | null;
@@ -896,8 +764,6 @@ export function buildClaimResult(
         planRevision,
         planRefusal,
         publish,
-        agent,
-        helperPlans,
         masterPrompt,
         turnContext,
         policy,
@@ -948,8 +814,6 @@ export function buildClaimResult(
         ...(review ? { review } : {}),
         ...(claimReviewers.length > 0 ? { reviewerProfiles: claimReviewers.map((profile) => profile.name) } : {}),
         ...(publish !== undefined ? { publish } : {}),
-        ...(agent === false ? { agent } : {}),
-        ...(helperPlans !== undefined ? { helperPlans } : {}),
     };
 }
 

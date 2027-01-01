@@ -18,7 +18,7 @@ export const EXIT_TIMEOUT = 3;
 export const EXIT_TASK_FAILED = 4;
 /** The awaited run was stopped on the board — a remote cancellation. */
 export const EXIT_CANCELLED = 5;
-/** The thread is parked on a workflow wait that nothing a wait can do will move. */
+/** The thread waits on an agent question that only an answer moves. */
 export const EXIT_NEEDS_ATTENTION = 6;
 /** The board could not be reached at all. */
 export const EXIT_UNREACHABLE = 7;

@@ -92,7 +92,7 @@ describe('createOrgRegistry', () => {
         expect(bareRuntime?.jobs).toBeUndefined();
         const fullRuntime = await full.for(LOCAL_ORG_ID);
         expect(fullRuntime?.jobs).toBeDefined();
-        // The periodic PR read behind the webhook-only paths rides the same stores (docs/workflows.md).
+        // The periodic PR read behind the webhook-only paths rides the same stores (docs/pr-follower.md).
         expect(bareRuntime?.prFollower).toBeUndefined();
         expect(fullRuntime?.prFollower).toBeDefined();
     });

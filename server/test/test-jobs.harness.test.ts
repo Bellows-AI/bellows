@@ -104,7 +104,7 @@ describe('the test-jobs harness', () => {
 
     // /api/health answers while the migrations still run; the truncate needs the schema they create.
     it('waits for the migrated board, not the live one, before it touches the schema', () => {
-        const boot = SCRIPT.slice(0, SCRIPT.indexOf("-c 'truncate job, workflow cascade'"));
+        const boot = SCRIPT.slice(0, SCRIPT.indexOf("-c 'truncate job cascade'"));
         expect(boot).toContain('[ "$(status "$(api GET /api/ready)")" = \'200\' ]');
         expect(boot).not.toContain('api GET /api/health)")" = \'200\'');
     });
@@ -112,8 +112,8 @@ describe('the test-jobs harness', () => {
     // job_question references job: a plain truncate of a named list is refused
     // by postgres the day a migration adds a referencing table, which is how the harness broke.
     it('empties every table that references a job, not a list that rots', () => {
-        expect(SCRIPT).toContain("-c 'truncate job, workflow cascade'");
-        expect(SCRIPT).not.toMatch(/truncate job, workflow, /);
+        expect(SCRIPT).toContain("-c 'truncate job cascade'");
+        expect(SCRIPT).not.toMatch(/truncate job, /);
     });
 
     // The route is gone from the board (404 Route not found); the claim's resumeSessionId has no
@@ -145,19 +145,19 @@ describe('the test-jobs harness', () => {
         expect(SCRIPT).toContain('followUp false');
     });
 
-    it('truncates the queue and the workflow table before the board checks', () => {
-        expect(SCRIPT.indexOf("-c 'truncate job, workflow cascade'")).toBeLessThan(
+    it('truncates the queue before the board checks', () => {
+        expect(SCRIPT.indexOf("-c 'truncate job cascade'")).toBeLessThan(
             SCRIPT.indexOf("expect_status 'stores the task-selectable executors'")
         );
     });
 
     it('the truncate must succeed before the queue checks run', () => {
         // Every warm-up that answered 201 queued a real job, and the truncate is the only cleanup:
-        // run unchecked, a failed truncate leaves those rows — and the seeded workflow — in place,
+        // run unchecked, a failed truncate leaves those rows in place,
         // and the claim checks below then fail with queue or lease symptoms instead of naming the
         // fixture as the cause. A failed truncate stops the harness.
-        expect(SCRIPT).toMatch(/truncate job, workflow cascade' >\/dev\/null 2>&1 \|\| \{/);
-        expect(SCRIPT).toContain("echo 'test-jobs: could not truncate job, workflow'");
+        expect(SCRIPT).toMatch(/truncate job cascade' >\/dev\/null 2>&1 \|\| \{/);
+        expect(SCRIPT).toContain("echo 'test-jobs: could not truncate job'");
     });
 
     // POST /api/jobs refuses a create whose repo the board does not track — every check from 'queues a

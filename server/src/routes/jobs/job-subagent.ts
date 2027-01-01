@@ -107,8 +107,7 @@ export async function answeredRepeat(
 export const SUBAGENT_CALLER_MESSAGE = 'Only a running task starts a task as a subagent';
 
 /**
- * What a create asked for with `subagent` runs: the composed command, for a running task alone and never beside a
- * workflow, whose own prompts lead the run. Null once a refusal is on `reply`; nothing is created.
+ * What a create asked for with `subagent` runs: the composed command, for a running task alone. Null once a refusal is on `reply`; nothing is created.
  */
 export async function launchTaskAsSubagent(
     orgs: OrgRegistry,
@@ -119,7 +118,6 @@ export async function launchTaskAsSubagent(
         command: string;
         repo: string | null;
         branch: string | null;
-        workflow: boolean;
         keyed: Omit<KeyedAsk, 'userId'>;
     }
 ): Promise<SubagentLaunch | null> {
@@ -128,10 +126,6 @@ export async function launchTaskAsSubagent(
     const caller = callerOf(request);
     if (field.name !== null && !caller?.task) {
         bad(reply, ERROR_CODES.FORBIDDEN, SUBAGENT_CALLER_MESSAGE, HTTP_FORBIDDEN);
-        return null;
-    }
-    if (field.name !== null && asked.workflow) {
-        bad(reply, ERROR_CODES.BAD_SUBAGENT, 'subagent cannot be combined with a workflow');
         return null;
     }
     const { command, repo, branch } = asked;

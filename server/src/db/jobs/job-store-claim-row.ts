@@ -1,4 +1,4 @@
-import type { AgentAccess, JobMode } from '@factory-ai/core/contract';
+import type { AgentAccess } from '@factory-ai/core/contract';
 import type { TransactionSql } from 'postgres';
 import { effectiveAttachments } from './job-store-attachments.js';
 import type { HiddenSkill, PinnedSkill } from './job-store-skill-pin.js';
@@ -26,9 +26,6 @@ export interface ClaimCandidateRow {
     parent_job_id: string | null;
     executor: string | null;
     follow_up: boolean;
-    workflow_node: string | null;
-    workflow_name: string | null;
-    mode: JobMode;
     root_command: string;
     /** The thread ROOT's selected skills (055), read in the claim's RETURNING. */
     skills: string[];
@@ -71,18 +68,18 @@ export interface ClaimCandidateRow {
 }
 
 /** The claim fields read from the thread root's row: each is present only where the root holds a value. */
-/** What `resolveClaimWorkflow` reads of the claimed row. */
-export type ClaimWorkflowRow = Pick<
+/** What `resolveClaimPrompt` reads of the claimed row. */
+export type ClaimPromptRow = Pick<
     ClaimCandidateRow,
-    | 'workflow_node'
-    | 'workflow_name'
-    | 'mode'
     | 'skills'
     | 'command'
     | 'repo'
     | 'replay_start_revision'
     | 'access'
     | 'asked_by_task'
+    | 'source_root_job_id'
+    | 'source_repo'
+    | 'source_found'
 >;
 
 export const rootRowClaimFields = (

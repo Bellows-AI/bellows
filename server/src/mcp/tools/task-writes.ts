@@ -86,7 +86,7 @@ export const createTask = defineTool({
             .max(MAX_NAME_CHARS)
             .optional()
             .describe(
-                'owner/name of the repository (list_repos). Omit it for a repository-free task: an empty workspace with no gates, no pull request, and no baseBranch or workflow. A task with a repository must pass its own.'
+                'owner/name of the repository (list_repos). Omit it for a repository-free task: an empty workspace with no gates, no pull request, and no baseBranch. A task with a repository must pass its own.'
             ),
         subagent: z
             .string()
@@ -240,7 +240,7 @@ const EditedSchema = z.object({ id: z.string(), status: z.string(), command: z.s
 export const editTask = defineTool({
     name: 'edit_task',
     description:
-        'Replace the command of a task that is still queued (not yet claimed), when you queued it. The board refuses an edit once a worker has claimed it, on a task you did not queue, and on a workflow task. The same task keeps its id.',
+        'Replace the command of a task that is still queued (not yet claimed), when you queued it. The board refuses an edit once a worker has claimed it, and on a task you did not queue. The same task keeps its id.',
     scope: 'factory:write',
     routes: [['PATCH', '/api/jobs/:id']],
     annotations: WRITES,
@@ -377,7 +377,7 @@ const ArchivedSchema = z.object({ id: z.string(), archived: z.boolean() });
 export const archiveTask = defineTool({
     name: 'archive_task',
     description:
-        'Archive a task: it leaves the active list, and its thread, runs, logs, PR links and attachments stay readable (list_tasks with state archived). A queued or running task is stopped first, and its open PR wait is cancelled. Everything below it is archived with it, at any depth (the tasks it started, and theirs), and their unfinished runs are stopped, also when the task itself had none; the board counts them before an archive (GET /api/jobs/:id/archive-preview), the dashboard and the CLI say how many. Archived tasks are not subject to plan retention, and take no follow-up or retry until unarchived (unarchive_task). A repeat changes nothing. Requires confirm: true because it stops running tasks.',
+        'Archive a task: it leaves the active list, and its thread, runs, logs, PR links and attachments stay readable (list_tasks with state archived). A queued or running task is stopped first. Everything below it is archived with it, at any depth (the tasks it started, and theirs), and their unfinished runs are stopped, also when the task itself had none; the board counts them before an archive (GET /api/jobs/:id/archive-preview), the dashboard and the CLI say how many. Archived tasks are not subject to plan retention, and take no follow-up or retry until unarchived (unarchive_task). A repeat changes nothing. Requires confirm: true because it stops running tasks.',
     scope: 'factory:write',
     routes: [['POST', '/api/jobs/:id/archive']],
     annotations: { ...DESTRUCTIVE, idempotentHint: true },

@@ -8,7 +8,6 @@
 
 import type { Board, BoardJob, LeaseState, VerdictEvidence } from '../board/board.js';
 import { runTimeoutMs } from '../claim.js';
-import type { HelperFailureReport } from '../supervisor/helpers.js';
 import { type GateFailure, setupFailureNote } from './loop-gates.js';
 import {
     causeOf,
@@ -43,9 +42,8 @@ function publishDue(job: BoardJob, ledger: Ledger): boolean {
  */
 export function publishModeOf(job: BoardJob, ledger: Ledger): 'publish' | 'draft' | null {
     if (publishDue(job, ledger)) return 'publish';
-    // An objective claim carries no `publish` key; a workflow node's publish is the graph's to
-    // order, so its failed gate follows the node's `failed` edge instead of shipping a draft.
-    return draftable(ledger, job.publish === undefined) && job.publish !== false ? 'draft' : null;
+    // A sealed replay's claim says `publish: false`, so it ships nothing, not even a draft.
+    return draftable(ledger, true) && job.publish !== false ? 'draft' : null;
 }
 
 /** The push's options for `mode`, bound to `revision` when the policy named one; none for a plain publish. */
@@ -86,7 +84,6 @@ export interface FinishCtx {
     deadServices: readonly DeadService[];
     /** The services found dead before the gates and restarted for them: noted, never faults. */
     recoveredServices: readonly DeadService[];
-    helperFailure: HelperFailureReport | null;
     published: PublishResult | null;
     /** When the run ended — the stamp the timeout note's ages are measured from. */
     endedAt: number;
@@ -206,9 +203,9 @@ function verdictOf(rt: LoopRuntime, finish: FinishCtx): VerdictBody {
 
 /** The line a delivered verdict leaves in the log. */
 function finishLine(finish: FinishCtx, verdict: LeaseState, status: string, exitCode: number | null): string {
-    const { job, failure, helperFailure } = finish;
+    const { job, failure } = finish;
     if (verdict === 'lost') return `job ${job.id}: finished ${status}, but the board had already reclaimed it`;
-    return `job ${job.id}: ${status} (exit ${exitCode}${failure ? ', gates' : ''}${helperFailure ? ', helper' : ''})`;
+    return `job ${job.id}: ${status} (exit ${exitCode}${failure ? ', gates' : ''})`;
 }
 
 export async function report(

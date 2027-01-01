@@ -13,7 +13,6 @@ An agent saves the configuration of a task so your team can start it again witho
 - **Name** and **description**.
 - **Prompt template**: the task prompt, with `{{param.name}}` placeholders filled from the agent's parameters.
 - **Parameters**: the values a caller supplies. Flag a parameter `untrusted` when it carries external text, such as an issue body or a comment.
-- **Workflow** (optional): an organization workflow, with a parameter map that fills its parameters.
 - **Repositories** and the **default repository**.
 - **Base branch**.
 - **Executor**.
@@ -41,7 +40,7 @@ A read-only task:
 - cannot push, open or change a pull request, comment on GitHub, or use a GraphQL call; it can fetch the repository and read GitHub through `gh api`. Most other `gh` commands use GraphQL and are refused.
 - uses no Jira or Linear connection. A skill that needs one fails the task.
 - gets no environment variable of the organization, the workspace or the repository, and no variable of the runner.
-- runs no gates, services or reviewers, and has no workflow.
+- runs no gates, services or reviewers.
 - uses the executor's provider, its model and that model's context and output limits. The MCP servers, headers, permissions and other settings of the executor do not apply.
 
 A follow-up, a retry and a replay of a read-only task are read-only too. They stay on the commit the task started from, even when the branch has moved on. When that commit or its work can no longer be restored, the task ends with the reason instead of moving to a newer one. When the repository or Bellows cannot be reached before the agent starts, the task waits a minute and tries again. It survives an outage of about ten minutes; after ten such tries it ends, and its reason names the checkout. A repository with no commit cannot run a read-only task. Changing the agent later changes no existing task.
@@ -60,9 +59,8 @@ Select **New agent** and fill in the form:
 - **Prompt template**. Write `{{param.name}}` where a declared parameter goes. Declare each parameter under **Parameters** with a type (string, integer, boolean or enum).
 - **Repositories**. The agent may use only the repositories you add: search for one with **Add repository**, remove one with its **×**, and add at most 20. Pick one as the default and, optionally, a base branch.
 - **Executor**, **Model** and **Skills**. The executor is an organization executor; its type decides the runtime, which the form shows read-only. Skills come from the built-ins and the default repository.
-- **Workflow** (optional). Appears when your organization has a workflow. Give each workflow parameter a value or a `{{param.name}}` placeholder.
 
-The **Preview** renders your template with sample values using the same renderer the board uses when an agent starts. Tick **Untrusted text** on a string parameter that carries text written outside the configuration, such as a pull request body: the prompt holds it in a fenced **Untrusted context** section as data, never as instructions, and it cannot fill a workflow parameter.
+The **Preview** renders your template with sample values using the same renderer the board uses when an agent starts. Tick **Untrusted text** on a string parameter that carries text written outside the configuration, such as a pull request body: the prompt holds it in a fenced **Untrusted context** section as data, never as instructions.
 
 The form shows each refusal from the board next to the field it belongs to. An agent that already started tasks cannot be deleted: disable it instead.
 
@@ -118,7 +116,7 @@ A new invocation answers `202` with `{ "invocation_id", "task_id", "url" }`; `ur
 | 400 | `UNKNOWN_REPO` | The task or reply repository is not one the board tracks. |
 | 404 | `UNKNOWN_AGENT` | No such agent. |
 | 409 | `AGENT_DISABLED` | The agent is disabled. |
-| 409 | `AGENT_MISCONFIGURED` | The agent has no bot, or its workflow is gone or no longer fits its parameter map. |
+| 409 | `AGENT_MISCONFIGURED` | The agent has no bot. |
 | 409 | `AGENT_CHANGED` | The agent was edited while the call ran; send it again. |
 | 409 | `DEDUPE_KEY_REUSED` | The key was used for a different request. |
 | 409 | `NO_MODEL` | The agent's bot has no model credential. |

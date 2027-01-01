@@ -100,8 +100,7 @@ setup, reproducing a failed gate step. To check a change, prefer a declared gate
   it never runs the environment's pending `setup` first.
 - Exec runs are not gate evidence; never report an exec run as a passed gate. Nothing records them,
   and `exitCode` is the command's own status.
-- Exit 3 means there is no environment image here (the repository declares no `environment`, or this
-  workflow step runs without one, as a `gates: false` node does): run the command in your own shell
+- Exit 3 means there is no environment image here (the repository declares no `environment`): run the command in your own shell
   instead. Exit 75 means no usable answer came: the command may or may not have run, so check its
   effects before you ask again. Exit 22 is an answer that is not a 2xx (its body printed, the status
   on stderr).

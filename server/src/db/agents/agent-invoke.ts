@@ -7,7 +7,6 @@ import {
 } from '@factory-ai/core/contract';
 import type { TransactionSql } from 'postgres';
 import { planLimits } from '../plan-limits.js';
-import type { CreateTarget } from '../jobs/job-store-action-types.js';
 import type { JobStoreContext } from '../jobs/job-store-context.js';
 import { insertJobInTx } from '../jobs/job-store-thread-actions.js';
 import type { AgentSnapshot } from './agent-store.js';
@@ -42,7 +41,6 @@ export interface AgentInvokeInput {
     command: string;
     repo: string;
     baseBranch: string | null;
-    workflow: CreateTarget['workflow'];
     link: AgentLinkInput | null;
     /** The commit a read-only agent's task starts from; without one the first checkout decides. */
     revision?: string | null;
@@ -186,7 +184,6 @@ export async function invokeAgentInTx(
             ...(input.snapshot.model === null ? {} : { agentModel: input.snapshot.model }),
             skills: input.snapshot.skills,
             baseBranch: input.baseBranch,
-            ...(input.workflow ? { workflow: input.workflow } : {}),
             agent: { id: input.agentId, snapshot: input.snapshot },
         },
         queuedCap: queued,

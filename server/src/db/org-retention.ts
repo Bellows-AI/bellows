@@ -115,7 +115,7 @@ const leaseSecs = (deps: OrgRetentionDeps) => (deps.passMs ?? RETENTION_PASS_MS)
 
 /**
  * The thread `root` is settled before `cutoff`: every member and every review of one is terminal and finished before
- * it, and no workflow wait of the root and no wait for others (210) is pending. Suspended-interrupted runs are queued again, never terminal.
+ * it, and no wait for others (210) is pending. Suspended-interrupted runs are queued again, never terminal.
  * An archived thread is never settled: archiving keeps the thread, its runs and its objects. A thread an archive above
  * has not reached yet is kept by `notArchiveAsked`, where a unit is judged.
  */
@@ -130,9 +130,6 @@ function settledBefore(sql: Sql | TransactionSql, orgId: string, root: Fragment,
             select 1 from job m join job v on v.org_id = m.org_id and v.review_of = m.id
             where m.org_id = ${orgId} and m.root_job_id = ${root}
               and (not ${terminalFragment(sql, 'v.status')} or coalesce(v.finished_at, v.created_at) >= ${cutoff}))
-        and not exists (
-            select 1 from workflow_wait w where w.org_id = ${orgId} and w.root_job_id = ${root}
-              and w.completed_at is null and w.cancelled_at is null)
         and not exists (
             select 1 from task_wait t where t.org_id = ${orgId} and t.parent_root_job_id = ${root} and t.state = 'pending')
     )`;
@@ -561,7 +558,7 @@ async function expireRows(pass: OrgPass, unit: Unit): Promise<RetentionError | n
         // The versions of every thread of the unit are locked once, after the removals (artifact-grant-store.ts).
         await removingVersionsInTx(ftx, orgId, roots, async () => {
             for (const root of roots) {
-                const removed = await removeLockedThreadInTx(ftx, { orgId, prs: undefined }, root, null);
+                const removed = await removeLockedThreadInTx(ftx, { orgId }, root, null);
                 if (typeof removed === 'string' && removed !== 'missing') throw new ThreadRefusedError();
             }
         });
@@ -569,7 +566,6 @@ async function expireRows(pass: OrgPass, unit: Unit): Promise<RetentionError | n
         await ftx`delete from artifact_chunk where org_id = ${orgId} and job_id = any(${jobIds})`;
         await ftx`delete from artifact_manifest where org_id = ${orgId} and job_id = any(${jobIds})`;
         await ftx`delete from job_pr where org_id = ${orgId} and root_job_id = any(${stamped})`;
-        await ftx`delete from workflow_wait where org_id = ${orgId} and root_job_id = any(${stamped})`;
         await ftx`delete from notification_event where org_id = ${orgId} and root_job_id = any(${stamped})`;
         await ftx`
             update thread_expiry set rows_deleted_at = now(), last_error = null

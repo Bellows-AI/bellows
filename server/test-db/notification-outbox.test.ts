@@ -143,10 +143,8 @@ const fields = (over: Partial<SubscriptionFields> = {}): SubscriptionFields => (
 
 interface Emit {
     store?: JobSlices;
-    org?: string;
     command?: string;
     repo?: string | null;
-    workflow?: string | null;
     /** The task starter (the thread root's execution_user_id). */
     user?: string | null;
 }
@@ -154,17 +152,12 @@ interface Emit {
 /** Queues, claims and settles one task through the real job store; returns the job id. */
 async function emit({
     store = jobs,
-    org = ORG,
     command = 'ship the thing',
     repo = null,
-    workflow = null,
     user = null,
 }: Emit = {}): Promise<string> {
     const created = await store.create(command, user, { repo, executor: null });
     if (typeof created === 'string') throw new Error(created);
-    if (workflow !== null) {
-        await sql`update job set workflow_name = ${workflow} where org_id = ${org} and id = ${created.id}`;
-    }
     const claim = await store.claim(WORKER, 300);
     if (claim?.id !== created.id) throw new Error('the task was not the one claimed');
     await store.complete(created.id, claim.leaseToken, { status: 'succeeded', exitCode: 0, output: 'done' });
@@ -232,8 +225,8 @@ describe.skipIf(!enabled)('notification outbox — fan-out at emission', () => {
         await subs.create(ORG_OWNER, fields({ eventKinds: ['task.blocked'] }), credential());
         await subs.create(ORG_OWNER, fields({ repos: ['acme/api'] }), credential());
 
-        await emit({ repo: null, workflow: null });
-        await emit({ repo: 'acme/web', workflow: 'review' });
+        await emit({ repo: null });
+        await emit({ repo: 'acme/web' });
 
         const found = await rows();
         expect(found).toHaveLength(2);
@@ -242,18 +235,8 @@ describe.skipIf(!enabled)('notification outbox — fan-out at emission', () => {
 
     it('fans out on the repo a filter names', async () => {
         const filtered = await subs.create(ORG_OWNER, fields({ repos: ['acme/api'] }), credential());
-        await emit({ repo: 'acme/api', workflow: 'build' });
+        await emit({ repo: 'acme/api' });
         expect((await rows()).map((r) => r.subscription_id)).toEqual([filtered.id]);
-    });
-
-    it('ignores a workflows value an older build stored: the row matches every workflow', async () => {
-        const stale = await subs.create(ORG_OWNER, fields(), credential());
-        await sql`update notification_subscription set workflows = '{build}' where id = ${stale.id}`;
-        await emit({ repo: 'acme/web', workflow: 'review' });
-        await emit({ repo: null, workflow: null });
-        const found = await rows();
-        expect(found).toHaveLength(2);
-        expect(new Set(found.map((r) => r.subscription_id))).toEqual(new Set([stale.id]));
     });
 
     it('does not fan out to a disabled subscription', async () => {
@@ -643,7 +626,7 @@ describe.skipIf(!enabled)('notification outbox — pass bounds and scope', () =>
         await subs.create(ORG_OWNER, fields(), credential());
         await otherSubs.create(ORG_OWNER, fields(), credential());
         await emit();
-        await emit({ store: otherJobs, org: OTHER });
+        await emit({ store: otherJobs });
 
         const mine = await outboxFor(ORG).lease(10, LEASE_MS);
         const theirs = await outboxFor(OTHER).lease(10, LEASE_MS);
@@ -871,7 +854,7 @@ describe.skipIf(!enabled)('notification outbox — personal subscriptions', () =
         await subs.create(owner(ALICE), fields({ eventKinds: ['task.blocked'] }), credential());
         await subs.create(owner(ALICE), fields({ repos: ['acme/other'] }), credential());
         const ok = await subs.create(owner(ALICE), fields({ repos: ['acme/api'] }), credential());
-        await emit({ user: ALICE, repo: 'acme/api', workflow: 'build' });
+        await emit({ user: ALICE, repo: 'acme/api' });
         expect(await targets()).toEqual([ok.id]);
     });
 

@@ -6,8 +6,6 @@ import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
 import { createPrLifecycleStore } from '../src/db/pr-lifecycle-store.js';
 import { createProviderConnectionStore } from '../src/db/provider-connection-store.js';
 import { createUserExecutorStore } from '../src/db/user-executor-store.js';
-import { sweepRuntimeWakes } from '../src/db/workflows/workflow-blocks/runtime.js';
-import type { WorkflowDefinition } from '../src/db/workflows/workflow-schema.js';
 import { useTestDb } from './harness.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
 import { oauthConnection } from './fixtures-connections.js';
@@ -42,7 +40,6 @@ const envTargets: { userId: string | null; repo: string | null }[] = [];
 
 const ORG = testOrg();
 const OTHER_ORG = testOrg();
-const REPO = 'acme/widgets';
 const LEASE_SECONDS = 300;
 const AUTHOR_USER = testUser('author-admin-actions');
 const ADMIN_USER = testUser('admin-admin-actions');
@@ -52,22 +49,6 @@ const ADMIN = ADMIN_USER.id;
 const MEMBER = MEMBER_USER.id;
 
 const db = useTestDb({ orgs: [ORG, OTHER_ORG], users: [AUTHOR_USER, ADMIN_USER, MEMBER_USER], max: 8 });
-
-const waitingWorkflow: WorkflowDefinition = {
-    entry: 'verify',
-    params: [],
-    nodes: [
-        { name: 'verify', kind: 'agent', session: 'fresh', publish: true, prompt: 'verify' },
-        {
-            name: 'review',
-            kind: 'agent',
-            session: 'fresh',
-            prompt: 'react to review',
-            runtime: { runtime: 'pr-delivery-wait', block: 'fake/test-block', params: {} },
-        },
-    ],
-    edges: [{ from: 'verify', to: 'review', when: 'succeeded' }],
-};
 
 beforeAll(async () => {
     if (!enabled) return;
@@ -263,107 +244,5 @@ describe.skipIf(!enabled)('admin follow-up and retry', () => {
         );
 
         expect((await count())[0]!.n).toBe(before);
-    });
-});
-
-const publishedThread = async (prNumber: number): Promise<string> => {
-    const { id: root } = await mustCreate(
-        store.create('start the thread', AUTHOR, {
-            repo: REPO,
-            executor: null,
-            workflow: {
-                id: randomUUID(),
-                name: `admin-wait-${prNumber}`,
-                node: waitingWorkflow.entry,
-                snapshot: waitingWorkflow,
-                params: {},
-            },
-        })
-    );
-    const claim = await claimOf(root);
-    await store.session(claim.id, claim.leaseToken, `sess-${prNumber}`);
-    await store.complete(claim.id, claim.leaseToken, {
-        status: 'succeeded',
-        exitCode: 0,
-        output: 'published',
-        publication: {
-            repo: REPO,
-            prNumber,
-            prUrl: `https://github.com/${REPO}/pull/${prNumber}`,
-            headBranch: `factory/${root}`,
-            baseBranch: 'main',
-        },
-    });
-    return root;
-};
-
-const continuationOf = async (root: string) => {
-    const rows = await sql<{ id: string; created_by: string | null }[]>`
-        select id, created_by from job where org_id = ${ORG} and root_job_id = ${root} and workflow_node = 'review'
-    `;
-    return rows;
-};
-
-describe.skipIf(!enabled)('admin wait control', () => {
-    it("an admin cancels another member's wait; a member is forbidden", async () => {
-        const root = await publishedThread(9101);
-
-        expect(await store.cancelWait(root, MEMBER, false)).toBe('forbidden');
-        expect(await store.cancelWait(root, ADMIN, true)).toEqual({ result: 'ok' });
-
-        const [wait] = await sql<{ cancelled_by: string | null }[]>`
-            select cancelled_by from workflow_wait where org_id = ${ORG} and root_job_id = ${root}
-        `;
-        expect(wait?.cancelled_by).toBe(ADMIN);
-    });
-
-    it("an admin pokes another member's wait: the continuation is the admin's turn", async () => {
-        const root = await publishedThread(9102);
-
-        expect(await store.pokeWait(root, MEMBER, false)).toBe('forbidden');
-        expect(await store.pokeWait(root, ADMIN, true)).toEqual({ result: 'ok', woken: true });
-
-        const [continuation] = await continuationOf(root);
-        expect(continuation?.created_by).toBe(ADMIN);
-        const chain = await store.thread(root);
-        expect(chain?.find((job) => job.id === continuation!.id)?.actingFor?.id).toBe(AUTHOR);
-        const claim = await claimOf(continuation!.id);
-        expect(claim.workspacePath).toBe(`${ORG}/${AUTHOR}`);
-        expect(claim.userId).toBe(AUTHOR);
-    });
-
-    it("the author's own poke is unchanged", async () => {
-        const root = await publishedThread(9103);
-
-        expect(await store.pokeWait(root, AUTHOR)).toEqual({ result: 'ok', woken: true });
-
-        const [continuation] = await continuationOf(root);
-        expect(continuation?.created_by).toBe(AUTHOR);
-        expect((await store.thread(root))?.find((job) => job.id === continuation!.id)?.actingFor).toBeNull();
-    });
-
-    it('an admin who is the owner pokes as an ordinary author', async () => {
-        const root = await publishedThread(9104);
-
-        expect(await store.pokeWait(root, AUTHOR, true)).toEqual({ result: 'ok', woken: true });
-
-        expect((await continuationOf(root))[0]?.created_by).toBe(AUTHOR);
-    });
-
-    it('a sweep wake records no actor', async () => {
-        const root = await publishedThread(9105);
-        await prs.recordDelivery({
-            deliveryId: `d-${randomUUID()}`,
-            event: 'pull_request_review',
-            action: 'submitted',
-            repo: REPO,
-            prNumber: 9105,
-        });
-
-        await sweepRuntimeWakes({ sql, orgId: ORG, prs });
-
-        const rows = await continuationOf(root);
-        expect(rows).toHaveLength(1);
-        expect(rows[0]?.created_by).toBe(AUTHOR);
     });
 });

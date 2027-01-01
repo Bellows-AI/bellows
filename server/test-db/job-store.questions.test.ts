@@ -612,11 +612,10 @@ async function queuedRoot(replay: boolean): Promise<string> {
 }
 
 describe.skipIf(!enabled)('the sealed replay claim — database', () => {
-    it('seals a replay claim: publish false and no helper plans', async () => {
+    it('seals a replay claim: publish false', async () => {
         await queuedRoot(true);
         const claim = (await store.claim('w1', LEASE_SECONDS)) as Claim;
         expect(claim).toMatchObject({ replayStartRevision: START, publish: false });
-        expect(claim.helperPlans).toBeUndefined();
     });
 
     it('keeps the seal on the claim that takes the replay over', async () => {
@@ -625,7 +624,6 @@ describe.skipIf(!enabled)('the sealed replay claim — database', () => {
         await expireLease(sql, id);
         const claim = (await store.claim('w2', LEASE_SECONDS)) as Claim;
         expect(claim).toMatchObject({ id, replayStartRevision: START, publish: false });
-        expect(claim.helperPlans).toBeUndefined();
     });
 
     it('leaves an ordinary claim unsealed', async () => {

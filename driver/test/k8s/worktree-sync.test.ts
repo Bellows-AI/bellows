@@ -776,7 +776,7 @@ describe('the terminal reclaim', () => {
 });
 
 /*
- * Publishing, ported (docs/jobs.md): the same publishCheckout workflow the docker runner runs, over
+ * Publishing, ported (docs/jobs.md): the same publishCheckout procedure the docker runner runs, over
  * this executor's transport — one supervised step per publish step, in the attempt's group, the
  * claim env (and the board's fresh token) riding the step itself. The flow tests script each step's
  * (exit code, output) pair in order, because every step asks the same channel.
@@ -804,7 +804,7 @@ describe('publishing the produced work', () => {
 
     /**
      * The supervisor's answers to a publish, by what each step IS rather than by its place in the
-     * sequence — the workflow orders its steps (publish.ts), this only answers them: the probe
+     * sequence — the procedure orders its steps (publish.ts), this only answers them: the probe
      * with `probe`, HEAD with a sha, the publication ledger empty, `git switch` as a branch that
      * needs creating, no PR yet, the PR it opens, and every other step a quiet success unless
      * `step` overrides it.
@@ -1005,7 +1005,7 @@ describe('publishing the produced work', () => {
         expect(publishStepsOf(steps).every((step) => !('GITHUB_TOKEN' in step.env))).toBe(true);
     });
 
-    // Executor parity for the publish flag (docs/workflows.md): the flag is read in exactly ONE
+    // Executor parity for the publish flag: the flag is read in exactly ONE
     // place — the loop, shared by both executors — so this transport must have no opinion of its
     // own. A `publish: false` claim that reached publishGit anyway would publish; the loop tests
     // pin that the loop never lets it through. If this runner grew its own gate, the flag would

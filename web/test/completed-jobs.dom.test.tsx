@@ -1,4 +1,3 @@
-import { OBJECTIVE_MODE } from '@factory-ai/core/contract';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { subscribeUnauthenticated } from '../src/api/unauthenticated.js';
@@ -37,9 +36,6 @@ const job = (id: string): Job => ({
     executorScope: 'user',
     agentModel: null,
     resolvedModel: null,
-    workflowNode: null,
-    workflowName: null,
-    mode: OBJECTIVE_MODE,
     followUpTo: null,
     rootJobId: id,
     doneAt: null,
@@ -53,9 +49,6 @@ const job = (id: string): Job => ({
     setupMs: null,
     interruptions: [],
     taskWallClockMs: null,
-    waitReason: null,
-    waitingSince: null,
-    waitTerminalReason: null,
     providerHold: null,
     questions: [],
     connections: [],

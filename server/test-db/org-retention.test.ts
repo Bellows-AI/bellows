@@ -308,7 +308,7 @@ describe.skipIf(!enabled)('a task and everything below it', () => {
         expect(await db.sql`select 1 from task_stop where org_id = ${org} and root_job_id = ${top}`).toHaveLength(1);
     });
 
-    it('keeps all of them while one below runs, waits, or is inside the window', async () => {
+    it('keeps all of them while one below runs, is queued, or is inside the window', async () => {
         await settle(org, 7);
         const shapes: CraftShape[] = [
             { status: 'running', createdMinutesAgo: 30 * DAY, startedMinutesAgo: 30 * DAY },
@@ -323,14 +323,6 @@ describe.skipIf(!enabled)('a task and everything below it', () => {
             for (const id of [top, child, grandchild]) expect(await present(id), JSON.stringify(shape)).toBe(true);
             expect(await unitOf(top)).toBeUndefined();
         }
-        const waiting = await thread(org, 30 * DAY);
-        const below = await childOf(org, waiting, 30 * DAY);
-        await db.sql`
-            insert into workflow_wait (org_id, root_job_id, reason, repo, pr_number)
-            values (${org}, ${below}, 'review', 'acme/widgets', 7)
-        `;
-        await pass();
-        for (const id of [waiting, below]) expect(await present(id), 'wait').toBe(true);
     });
 
     it('an archived task keeps everything above it, and a settled sibling subtree still goes', async () => {

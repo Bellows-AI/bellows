@@ -32,7 +32,7 @@ async function newInput(over: Partial<AgentInvokeInput> = {}) {
     const input: AgentInvokeInput = {
         agentId: view.id,
         agentUpdatedAt: view.updatedAt,
-        snapshot: snapshotOf(view, null),
+        snapshot: snapshotOf(view),
         source: 'api',
         sourceRef: null,
         dedupeKey: `k-${randomUUID()}`,
@@ -44,7 +44,6 @@ async function newInput(over: Partial<AgentInvokeInput> = {}) {
         command: 'Fix it',
         repo: 'acme/web',
         baseBranch: null,
-        workflow: null,
         link: null,
         revision: null,
         ...over,
@@ -216,7 +215,7 @@ describe.skipIf(!enabled)('agent invoke transaction', () => {
         await agents.update(view.id, agentWrite({ access: 'read' }));
         const readOnly = (await agents.get(view.id))!;
         const store = jobStoreOf({ sql: db.sql, orgId: ORG });
-        const ready = { ...input, agentUpdatedAt: readOnly.updatedAt, snapshot: snapshotOf(readOnly, null) };
+        const ready = { ...input, agentUpdatedAt: readOnly.updatedAt, snapshot: snapshotOf(readOnly) };
         const rowOf = async (over: Partial<AgentInvokeInput>) => {
             const made = await store.invokeAgent({ ...ready, dedupeKey: `k-${randomUUID()}`, ...over });
             if (made.kind !== 'created') throw new Error(`not created: ${JSON.stringify(made)}`);
@@ -226,7 +225,7 @@ describe.skipIf(!enabled)('agent invoke transaction', () => {
         expect(await rowOf({ revision: null })).toEqual({ access: 'read', start_revision: null });
     });
 
-    it('does not bring back the workflow or the access of an agent that became read-only meanwhile', async () => {
+    it('does not bring back the access of an agent that became read-only meanwhile', async () => {
         const { agents, view, input } = await newInput();
         const before = await count('job', '');
         await db.sql`select pg_sleep(0.01)`;

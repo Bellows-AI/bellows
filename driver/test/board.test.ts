@@ -153,7 +153,6 @@ describe('the worker token', () => {
 
 /** A claim field the client must leave off the job entirely, not set to `undefined`. */
 const ABSENT = Symbol('absent');
-const PLANS = [{ helperId: 'noop', phase: 'pre', input: { a: 1 }, githubWriting: false }];
 
 describe('the claimed job', () => {
     it.each<[string, Record<string, unknown>, string, unknown]>([
@@ -204,16 +203,6 @@ describe('the claimed job', () => {
         ['carries the environment the board resolved', { env: { CORE: 'value' } }, 'env', { CORE: 'value' }],
         // A board that predates the field omits it; `{}` keeps the runner spawn honest.
         ['reads a missing environment as empty', {}, 'env', {}],
-        // Issue #207: declared block-helper plans, read the same way every field added after launch
-        // is — a board that predates the field, or a job with none, simply omits it.
-        ['carries the declared block-helper plans', { helperPlans: PLANS }, 'helperPlans', PLANS],
-        ['reads missing block-helper plans as absent', {}, 'helperPlans', undefined],
-        [
-            'drops a malformed (non-array) helperPlans value rather than passing it through',
-            { helperPlans: 'not-an-array' },
-            'helperPlans',
-            undefined,
-        ],
         // Issue #774: the claim names the reviewer profiles the pod must hold a reviewer for.
         ['carries the reviewer profile names', { reviewerProfiles: ['security'] }, 'reviewerProfiles', ['security']],
         ['reads missing reviewer profiles as absent', {}, 'reviewerProfiles', undefined],

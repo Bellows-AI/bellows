@@ -4,12 +4,9 @@ import type { Sql } from 'postgres';
 import { notificationEventOf } from '@factory-ai/core/contract';
 import type { IdempotencyInput } from '../src/db/jobs/job-store-idempotency.js';
 import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
-import { createPrLifecycleStore } from '../src/db/pr-lifecycle-store.js';
 import { createNotificationOutboxStore } from '../src/notifications/outbox-store.js';
 import { createNotificationSubscriptionStore } from '../src/notifications/subscription-store.js';
 import type { NotificationSubscriptionStore, SubscriptionFields } from '../src/notifications/subscription-store.js';
-import { sweepRuntimeWakes } from '../src/db/workflows/workflow-blocks/runtime.js';
-import type { WorkflowDefinition } from '../src/db/workflows/workflow-schema.js';
 import type { SecretStore } from '../src/secrets/secret-store.js';
 import { testSecretStore } from './env-secrets-harness.js';
 import { ORG_OWNER } from '../src/notifications/subscription-store.js';
@@ -28,12 +25,11 @@ const jobStoreOf = (deps: CreateJobStoreDeps) =>
 type JobSlices = ReturnType<typeof jobStoreOf>;
 
 /**
- * An org admin's follow-up, retry, wait poke or wait cancel on another member's task emits one
+ * An org admin's follow-up or retry on another member's task emits one
  * task.admin_action in the action's transaction, naming the actor and the author (docs/notifications.md).
  */
 const enabled = Boolean(process.env.DATABASE_URL);
 const ORG = testOrg();
-const REPO = 'acme/widgets';
 const PUBLIC_URL = 'https://board.example.test';
 const AUTHOR_USER = testUser('author-admin-event');
 const ADMIN_USER = testUser('admin-admin-event');
@@ -43,33 +39,15 @@ const ADMIN = ADMIN_USER.id;
 const MEMBER = MEMBER_USER.id;
 const db = useTestDb({ orgs: [ORG], users: [AUTHOR_USER, ADMIN_USER, MEMBER_USER], max: 6 });
 
-const waitingWorkflow: WorkflowDefinition = {
-    entry: 'verify',
-    params: [],
-    nodes: [
-        { name: 'verify', kind: 'agent', session: 'fresh', publish: true, prompt: 'verify' },
-        {
-            name: 'review',
-            kind: 'agent',
-            session: 'fresh',
-            prompt: 'react to review',
-            runtime: { runtime: 'pr-delivery-wait', block: 'fake/test-block', params: {} },
-        },
-    ],
-    edges: [{ from: 'verify', to: 'review', when: 'succeeded' }],
-};
-
 let sql: Sql;
 let store: JobSlices;
-let prs: ReturnType<typeof createPrLifecycleStore>;
 let subs: NotificationSubscriptionStore;
 let secrets: SecretStore;
 
 beforeAll(() => {
     if (!enabled) return;
     sql = db.sql;
-    prs = createPrLifecycleStore({ sql, orgId: ORG });
-    store = jobStoreOf({ sql, orgId: ORG, prs });
+    store = jobStoreOf({ sql, orgId: ORG });
     secrets = testSecretStore(sql);
     subs = createNotificationSubscriptionStore({ sql, orgId: ORG, secrets, secretLog: () => {} });
 });
@@ -100,37 +78,6 @@ const finishedTask = async (): Promise<string> => {
     await store.session(claim.id, claim.leaseToken, randomUUID());
     await store.complete(claim.id, claim.leaseToken, { status: 'succeeded', exitCode: 0, output: 'done' });
     return id;
-};
-
-const publishedThread = async (prNumber: number): Promise<string> => {
-    const { id: root } = await mustCreate(
-        store.create('start the thread', AUTHOR, {
-            repo: REPO,
-            executor: null,
-            workflow: {
-                id: randomUUID(),
-                name: `admin-event-${prNumber}`,
-                node: waitingWorkflow.entry,
-                snapshot: waitingWorkflow,
-                params: {},
-            },
-        })
-    );
-    const claim = await claimOf(root);
-    await store.session(claim.id, claim.leaseToken, `sess-${prNumber}`);
-    await store.complete(claim.id, claim.leaseToken, {
-        status: 'succeeded',
-        exitCode: 0,
-        output: 'published',
-        publication: {
-            repo: REPO,
-            prNumber,
-            prUrl: `https://github.com/${REPO}/pull/${prNumber}`,
-            headBranch: `factory/${root}`,
-            baseBranch: 'main',
-        },
-    });
-    return root;
 };
 
 const must = <T extends { id: string }>(ref: T | string): T => {
@@ -194,51 +141,13 @@ describe.skipIf(!enabled)('task.admin_action — database', () => {
         expect(rows[0]).toMatchObject({ action: 'retry', job_id: ref.id, actor_user_id: ADMIN });
     });
 
-    it('an admin poke emits action wait-poke for the continuation', async () => {
-        const root = await publishedThread(9201);
-        expect(await store.pokeWait(root, ADMIN, true)).toEqual({ result: 'ok', woken: true });
-
-        const [continuation] = await sql<{ id: string }[]>`
-            select id from job where org_id = ${ORG} and root_job_id = ${root} and workflow_node = 'review'
-        `;
-        const rows = await adminEvents(root);
-        expect(rows).toHaveLength(1);
-        expect(rows[0]).toMatchObject({ action: 'wait-poke', job_id: continuation!.id, author_user_id: AUTHOR });
-    });
-
-    it('an admin cancel emits one event for the root; a second cancel emits nothing', async () => {
-        const root = await publishedThread(9202);
-        expect(await store.cancelWait(root, ADMIN, true)).toEqual({ result: 'ok' });
-        expect(await store.cancelWait(root, ADMIN, true)).toBe('no_wait');
-
-        const rows = await adminEvents(root);
-        expect(rows).toHaveLength(1);
-        expect(rows[0]).toMatchObject({ action: 'wait-cancel', job_id: root, actor_user_id: ADMIN });
-    });
-
     it("the owner's own actions emit nothing, even when the owner is an admin", async () => {
-        const root = await publishedThread(9203);
-        expect(await store.pokeWait(root, AUTHOR, false)).toEqual({ result: 'ok', woken: true });
-        expect(await store.cancelWait(root, AUTHOR, true)).not.toBe('forbidden');
         const followed = await finishedTask();
         must(await store.createFollowUp(followed, 'mine', AUTHOR, undefined, undefined, true));
         const retried = await finishedTask();
         must(await store.createRetry(retried, AUTHOR, undefined, true));
 
-        for (const thread of [root, followed, retried]) expect(await adminEvents(thread)).toHaveLength(0);
-    });
-
-    it('a sweep wake emits nothing', async () => {
-        const root = await publishedThread(9204);
-        await prs.recordDelivery({
-            deliveryId: `d-${randomUUID()}`,
-            event: 'pull_request_review',
-            action: 'submitted',
-            repo: REPO,
-            prNumber: 9204,
-        });
-        await sweepRuntimeWakes({ sql, orgId: ORG, prs });
-        expect(await adminEvents(root)).toHaveLength(0);
+        for (const thread of [followed, retried]) expect(await adminEvents(thread)).toHaveLength(0);
     });
 
     it('a refused member action emits nothing', async () => {

@@ -4,8 +4,6 @@ import type { Sql } from 'postgres';
 import { reviewRefOf, reviewMethods } from '../src/db/jobs/job-store-reviews.js';
 import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
 import type { ReviewerSpec } from '../src/db/jobs/job-store-reviews.js';
-import { createWorkflowStore } from '../src/db/workflows/workflow-store.js';
-import type { WorkflowDefinition } from '../src/db/workflows/workflow-schema.js';
 import { useTestDb } from './harness.js';
 import { testOrg } from './fixtures-accounts.js';
 import { expireLease, mustCreate, spendInterruptionBudget } from './fixtures-jobs.js';
@@ -173,52 +171,6 @@ describe.skipIf(!enabled)('execution provenance — database', () => {
 
         expect(await executions(followUp.id)).toMatchObject([{ root_job_id: id, resumed: true }]);
         expect(await sessions(followUp.id)).toMatchObject([{ session_id: session, origin: 'inferred_at_claim' }]);
-    });
-
-    it('records a workflow resume node with the primary session and a fresh node with none', async () => {
-        const definition: WorkflowDefinition = {
-            entry: 'implement',
-            params: [],
-            nodes: [
-                { name: 'implement', kind: 'agent', session: 'resume', prompt: 'implement' },
-                { name: 'review', kind: 'agent', session: 'fresh', prompt: 'review' },
-                { name: 'fix', kind: 'agent', session: 'resume', prompt: 'fix: {{review.output}}' },
-            ],
-            edges: [
-                { from: 'implement', to: 'review', when: 'succeeded' },
-                { from: 'review', to: 'fix', when: { marker: 'VERDICT: BLOCKERS' } },
-            ],
-        } as WorkflowDefinition;
-        const workflows = createWorkflowStore({ sql, orgId: ORG });
-        const created = await workflows.create({ name: 'walk', scope: { kind: 'org' }, definition, createdBy: null });
-        const root = await mustCreate(
-            store.create('fix it', null, {
-                repo: null,
-                executor: null,
-                workflow: {
-                    id: (created as { id: string }).id,
-                    name: 'walk',
-                    node: 'implement',
-                    snapshot: definition,
-                    params: {},
-                },
-            })
-        );
-        const session = randomUUID();
-        const implement = await claim();
-        await store.session(implement.id, implement.leaseToken, session);
-        await store.complete(implement.id, implement.leaseToken, { status: 'succeeded', exitCode: 0, output: 'ok' });
-        const review = await claim();
-        await store.complete(review.id, review.leaseToken, {
-            status: 'succeeded',
-            exitCode: 0,
-            output: 'VERDICT: BLOCKERS',
-        });
-        const fix = await claim();
-
-        expect(await sessions(review.id)).toEqual([]);
-        expect(await sessions(fix.id)).toMatchObject([{ session_id: session, origin: 'inferred_at_claim' }]);
-        expect((await executions(fix.id))[0]).toMatchObject({ root_job_id: root.id, resumed: true });
     });
 
     const reviewingStore = () =>

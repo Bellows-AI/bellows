@@ -235,7 +235,7 @@ describe.skipIf(!enabled)('the access of a run', () => {
             await sql`insert into job ${sql(row)}`;
             return accessOf(id);
         };
-        // A workflow successor, a wake and any later member path name the root; a reviewer is its own root and names its caller.
+        // A wake and any later member path name the root; a reviewer is its own root and names its caller.
         expect(await insert({ root_job_id: root.id })).toBe('read');
         expect(await insert(REVIEW_OF(root.id))).toBe('read');
         expect(await insert({ replay_of: root.id, is_replay: true })).toBe('read');
@@ -272,12 +272,9 @@ describe.skipIf(!enabled)('the access of a run', () => {
         expect([await accessOf(read.id), await accessOf(write.id)]).toEqual(['read', 'write']);
     });
 
-    it('refuses an unknown access, and a read-only agent with a workflow', async () => {
+    it('refuses an unknown access', async () => {
         const agent = await newAgent(sql, ORG);
         await expect(sql`update agent set access = 'all' where id = ${agent.id}`).rejects.toThrow('agent_access_ck');
-        await expect(
-            sql`update agent set access = 'read', workflow_id = ${randomUUID()}, param_map = '{}' where id = ${agent.id}`
-        ).rejects.toThrow('agent_access_ck');
     });
 });
 

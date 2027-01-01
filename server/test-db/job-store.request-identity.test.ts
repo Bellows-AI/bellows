@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import type { Sql, TransactionSql } from 'postgres';
+import type { Sql } from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { USER_SCOPE } from '@factory-ai/core/contract';
 import { agentInvokeMethods, type AgentLinkInput } from '../src/db/agents/agent-invoke.js';
 import { snapshotOf } from '../src/db/agents/agent-store.js';
 import { agentThreadMethods } from '../src/db/agents/agent-thread.js';
@@ -10,7 +9,6 @@ import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
 import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
 import { replayMethods } from '../src/db/jobs/job-store-replays.js';
 import { reviewMethods, reviewRefOf, type ReviewerSpec } from '../src/db/jobs/job-store-reviews.js';
-import { insertWorkflowSuccessor } from '../src/db/jobs/job-store-rows.js';
 import { runControlMethods } from '../src/db/jobs/job-store-run-control.js';
 import { requestIdFragment } from '../src/db/jobs/job-store-sql-fragments.js';
 import { threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js';
@@ -19,8 +17,6 @@ import { workerMethods } from '../src/db/jobs/job-store-worker.js';
 import { orgSql, REQUEST_ROLE } from '../src/db/org-sql.js';
 import { boardPool } from '../src/db/pool.js';
 import { createPrLifecycleStore } from '../src/db/pr-lifecycle-store.js';
-import { sweepRuntimeWakes } from '../src/db/workflows/workflow-blocks/runtime.js';
-import type { WorkflowDefinition } from '../src/db/workflows/workflow-schema.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
 import { newAgent } from './fixtures-agents.js';
 import { expireLease } from './fixtures-jobs.js';
@@ -113,76 +109,6 @@ const run = async (id: string, verdict: typeof OK | typeof FAILED = OK): Promise
 };
 const followUp = async (id: string): Promise<string> => idOf(await store.createFollowUp(id, 'more', USER.id));
 
-const walkOf = (definition: WorkflowDefinition) =>
-    store
-        .create('go', USER.id, {
-            repo: REPO,
-            executor: null,
-            workflow: {
-                id: randomUUID(),
-                name: 'walk',
-                node: definition.entry,
-                snapshot: definition,
-                params: {},
-            },
-        })
-        .then(idOf);
-/** The one run of `node` in the thread. */
-const atNode = async (root: string, node: string): Promise<string> => {
-    const rows = await sql<{ id: string }[]>`
-        select id from job where org_id = ${ORG} and root_job_id = ${root} and workflow_node = ${node}
-    `;
-    expect(rows).toHaveLength(1);
-    return rows[0]!.id;
-};
-
-const CHAIN: WorkflowDefinition = {
-    entry: 'plan',
-    params: [],
-    nodes: [
-        { name: 'plan', kind: 'agent', session: 'resume', prompt: 'plan' },
-        { name: 'build', kind: 'agent', session: 'resume', prompt: 'build' },
-        { name: 'check', kind: 'agent', session: 'fresh', publish: true, prompt: 'check' },
-    ],
-    edges: [
-        { from: 'plan', to: 'build', when: 'succeeded' },
-        { from: 'build', to: 'check', when: 'succeeded' },
-    ],
-};
-
-/** `publish` opens the PR, then the thread parks until a review arrives. */
-const WAITING: WorkflowDefinition = {
-    entry: 'publish',
-    params: [],
-    nodes: [
-        { name: 'publish', kind: 'agent', session: 'fresh', publish: true, prompt: 'publish' },
-        {
-            name: 'react',
-            kind: 'agent',
-            session: 'fresh',
-            prompt: 'react to the review',
-            runtime: { runtime: 'pr-delivery-wait', block: 'fake/test-block', params: {} },
-        },
-    ],
-    edges: [{ from: 'publish', to: 'react', when: 'succeeded' }],
-};
-
-const successorOf = (parentJobId: string) => (tx: TransactionSql) =>
-    insertWorkflowSuccessor(tx, {
-        orgId: ORG,
-        command: 'next step',
-        createdBy: USER.id,
-        repo: REPO,
-        executor: null,
-        executorScope: USER_SCOPE,
-        parentJobId,
-        sessionId: null,
-        rootJobId: parentJobId,
-        workflowId: null,
-        workflowName: 'walk',
-        workflowNode: 'next',
-    });
-
 const reviewOf = async (on: JobSlices, caller: Claim): Promise<string> => {
     const key = `sec-${randomUUID().slice(0, 8)}`;
     const asked = await on.requestReview(caller.id, caller.leaseToken, {
@@ -215,7 +141,7 @@ describe.skipIf(!enabled)('the request a run belongs to — database', () => {
             const made = await store.invokeAgent({
                 agentId: view.id,
                 agentUpdatedAt: view.updatedAt,
-                snapshot: snapshotOf(view, null),
+                snapshot: snapshotOf(view),
                 source: 'github_comment',
                 sourceRef: `${REPO}#12`,
                 dedupeKey: randomUUID(),
@@ -227,7 +153,6 @@ describe.skipIf(!enabled)('the request a run belongs to — database', () => {
                 command: 'Fix it',
                 repo: REPO,
                 baseBranch: null,
-                workflow: null,
                 link: ISSUE,
             });
             if (made.kind !== 'created') throw new Error(`invoke refused: ${JSON.stringify(made)}`);
@@ -313,48 +238,6 @@ describe.skipIf(!enabled)('the request a run belongs to — database', () => {
         expect(await requestOf(caller.id)).toEqual(continues(request));
     });
 
-    it('a chain of two workflow transitions names the first run', async () => {
-        const root = await walkOf(CHAIN);
-        await run(root);
-        const build = await atNode(root, 'build');
-        await run(build);
-        expect(await requestOf(build)).toEqual(continues(root));
-        expect(await requestOf(await atNode(root, 'check'))).toEqual(continues(root));
-    });
-
-    it('a transition after a follow-up keeps the follow-up’s request', async () => {
-        const root = await walkOf(CHAIN);
-        await run(root, FAILED);
-        const asked = await followUp(root);
-        await run(asked);
-        expect(await requestOf(await atNode(root, 'build'))).toEqual(continues(asked));
-    });
-
-    it('a wait wake keeps the request of the run that parked, though a follow-up ran since', async () => {
-        const root = await walkOf(WAITING);
-        const claim = await claimOf(root);
-        await store.complete(root, claim.leaseToken, {
-            ...OK,
-            publication: {
-                repo: REPO,
-                prNumber: 7,
-                prUrl: `https://github.com/${REPO}/pull/7`,
-                headBranch: `factory/${root}`,
-                baseBranch: 'main',
-            },
-        });
-        await run(await followUp(root), FAILED);
-        await prs.recordDelivery({
-            deliveryId: randomUUID(),
-            event: 'pull_request_review',
-            action: 'submitted',
-            repo: REPO,
-            prNumber: 7,
-        });
-        await sweepRuntimeWakes({ sql, orgId: ORG, prs });
-        expect(await requestOf(await atNode(root, 'react'))).toEqual(continues(root));
-    });
-
     it('a declared review belongs to its caller’s request', async () => {
         const root = await create();
         const first = await claimOf(root);
@@ -370,7 +253,6 @@ describe.skipIf(!enabled)('the request a run belongs to — database', () => {
         const scopedSql = orgSql(requestPool, ORG);
         const scoped = storeOn(scopedSql);
         const { caller, request } = await continuingCaller();
-        expect(await requestOf(await scopedSql.begin(successorOf(caller.id)))).toEqual(continues(request));
         expect(await requestOf(await reviewOf(scoped, caller))).toEqual(continues(request));
 
         const [target] = await sql<{ id: string }[]>`
@@ -399,20 +281,5 @@ describe.skipIf(!enabled)('the request a run belongs to — database', () => {
             select request_parent_root_job_id as asked_by, idempotency_key as key from job where id = ${asked}
         `;
         expect(row).toEqual({ asked_by: asking!.root_job_id, key: `task/${asking!.root_job_id}/${key}` });
-    });
-
-    it('never copies from, and inserts nothing for, a run of another organization', async () => {
-        const foreign = idOf(
-            await jobStoreOf({ sql, orgId: OTHER_ORG }).create('theirs', USER.id, { repo: null, executor: null })
-        );
-        // A successor of a run its own organization does not have is refused: the request, the skills and the asker of that
-        // run are never read as "none", least of all the asker, where none means "a person asked" (204).
-        for (const on of [sql, orgSql(requestPool, ORG)]) {
-            await expect(on.begin(successorOf(foreign))).rejects.toThrow('was not found');
-            const [made] = await sql<{ n: number }[]>`
-                select count(*)::int as n from job where parent_job_id = ${foreign}
-            `;
-            expect(made!.n).toBe(0);
-        }
     });
 });

@@ -6,8 +6,7 @@ import { stepLost } from './step-control.js';
 /**
  * The supervised half of the operation ledger (scripts/operation-ledger.cjs): one JSON file in the
  * task worktree's `.factory/` namespace, on the task volume, so an adopted or retried attempt — a
- * new pod, a new driver — reads what the lost one did. Publication (`publish-reconcile.ts`) and
- * block-helper receipts (`helper-receipts.ts`) each keep their own file and their own states.
+ * new pod, a new driver — reads what the lost one did. Publication (`publish-reconcile.ts`) keeps its own file and its own states.
  */
 
 const operationLedgerScript = containerScript('operation-ledger.cjs');

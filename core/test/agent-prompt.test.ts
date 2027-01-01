@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentParam } from '../src/agents.js';
-import { checkAgentInput, renderAgentParamMap, renderAgentPrompt } from '../src/agents.js';
+import { checkAgentInput, renderAgentPrompt } from '../src/agents.js';
 
 describe('renderAgentPrompt', () => {
     it('types declared values and lists undeclared keys', () => {
@@ -39,7 +39,6 @@ describe('renderAgentPrompt', () => {
         const fenced = renderAgentPrompt({ promptTemplate: 'a{{param.constructor}}b', params: [untrusted] }, {});
         expect(fenced).toMatchObject({ ok: true, prompt: 'a[untrusted context: constructor]b' });
         expect(renderAgentPrompt({ promptTemplate: 'x', params: [untrusted] }, {})).toMatchObject({ prompt: 'x' });
-        expect(renderAgentParamMap({ k: '{{param.constructor}}' }, [optional], {})).toEqual({ k: '' });
     });
 
     it('refuses bad values and names the parameter', () => {
@@ -113,15 +112,5 @@ describe('renderAgentPrompt', () => {
             ok: false,
             message: 'input.task must be at most 20 characters',
         });
-    });
-
-    it('renders a parameter map from trusted values only', () => {
-        const params: AgentParam[] = [
-            { name: 'branch', type: 'string', required: true, untrusted: false },
-            { name: 'note', type: 'string', required: true, untrusted: true },
-        ];
-        expect(
-            renderAgentParamMap({ target: '{{param.branch}}-{{param.note}}' }, params, { branch: 'main', note: 'x' })
-        ).toEqual({ target: 'main-' });
     });
 });

@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import type { FailureCause, FailureKind } from '../src/board/board.js';
-import type { HelperFailureReason, HelperFailureReport } from '../src/supervisor/helpers.js';
 import {
     agentFaults,
     causeOf,
@@ -26,13 +25,11 @@ const outcome = (over: Partial<RunOutcome> = {}): RunOutcome => ({
 });
 
 const dead: DeadService = { name: 'db', image: 'mongo', state: 'failed', exitCode: 1, reason: null, logTail: '' };
-const helper = { helperId: 'h', result: { reason: 'boom', message: 'm' } } as unknown as HelperFailureReport;
 
 const parts = (over: Partial<LedgerParts> = {}): LedgerParts => ({
     outcome: outcome(),
     failure: null,
     deadServices: [],
-    helperFailure: null,
     published: null,
     ...over,
 });
@@ -51,7 +48,6 @@ const SINGLE: Record<
     blocked: parts({ outcome: outcome({ blockedLine: 'x' }) }),
     services: parts({ deadServices: [dead] }),
     gate: parts({ failure: { name: 't', exitCode: 1, output: '' } }),
-    helper: parts({ helperFailure: helper }),
     policy: parts({ policyRefusal: 'declared gates are required and did not pass' }),
     publish: parts({ published: { ok: false, published: false, reason: 'r' } as never }),
     runner_error: parts({ outcome: outcome({ exitCode: 2 }) }),
@@ -68,7 +64,6 @@ const merge = (a: LedgerParts, b: LedgerParts): LedgerParts => ({
     },
     failure: a.failure ?? b.failure,
     deadServices: [...a.deadServices, ...b.deadServices],
-    helperFailure: a.helperFailure ?? b.helperFailure,
     published: a.published ?? b.published,
     policyRefusal: a.policyRefusal ?? b.policyRefusal ?? null,
 });
@@ -122,9 +117,7 @@ describe('a draftable ledger (issues #560, #573)', () => {
     it('admits a failed gate only when asked, and never over another fault', () => {
         expect(draftable(ledgerOf(gateFailed), false)).toBe(false);
         expect(draftable(ledgerOf(gateFailed), true)).toBe(true);
-        expect(
-            draftable(ledgerOf({ ...gateFailed, helperFailure: parts({ helperFailure: helper }).helperFailure }), true)
-        ).toBe(false);
+        expect(draftable(ledgerOf({ ...gateFailed, policyRefusal: 'declared gates are required' }), true)).toBe(false);
     });
 });
 
@@ -150,9 +143,9 @@ describe('the fault ledger', () => {
         }
     });
 
-    it('lets only a timeout, a gate, services, a helper or a publish leave the gates running', () => {
+    it('lets only a timeout, a gate, services or a publish leave the gates running', () => {
         const runs = (kind: FailureKind): boolean => gatesEligible(ledgerOf(single(kind)));
-        expect(RANK.filter(runs)).toEqual(['timeout', 'services', 'gate', 'helper', 'policy', 'publish']);
+        expect(RANK.filter(runs)).toEqual(['timeout', 'services', 'gate', 'policy', 'publish']);
         // A non-zero exit that is the timeout's own kill still leaves the work to judge.
         expect(gatesEligible(agentFaults(outcome({ timedOut: true, exitCode: 137 })))).toBe(true);
     });
@@ -206,34 +199,18 @@ describe('the fault ledger', () => {
     });
 
     it('places the gates-skipped line after the last skipping fault', () => {
-        const ledger = ledgerOf(merge(SINGLE.blocked, SINGLE.helper));
+        const ledger = ledgerOf(merge(SINGLE.blocked, SINGLE.gate));
         const lines = outputOf(ledger, 'the agent reported it is blocked').split('\n[driver] ').slice(1);
-        expect(lines.map((line) => line.split(' ')[0])).toEqual(['the', 'gates', 'helper']);
+        expect(lines.map((line) => line.split(' ')[0])).toEqual(['the', 'gates', 'gate']);
     });
 });
 
 describe('the failure cause (#581)', () => {
-    const helperFailing = (reason: HelperFailureReason): LedgerParts =>
-        parts({ helperFailure: { helperId: 'h', result: { ok: false, reason, message: 'm' } } as HelperFailureReport });
     const publishFailing = (cause: FailureCause): LedgerParts =>
         parts({ published: { ok: false, published: false, reason: 'r', cause } as never });
 
     it('names a failed gate a verification failure', () => {
         expect(causeOf(ledgerOf(SINGLE.gate))).toBe('verification');
-    });
-
-    it.each<[HelperFailureReason, FailureCause]>([
-        ['auth_failed', 'denied'],
-        ['timeout', 'transport'],
-        ['runner_error', 'transport'],
-        ['unknown_helper', 'config'],
-        ['wrong_version', 'config'],
-        ['invalid_control', 'config'],
-        ['invalid_composite_plan', 'config'],
-        ['malformed_output', 'unknown'],
-        ['oversized_output', 'unknown'],
-    ])('reads a helper failing with %s as %s', (reason, cause) => {
-        expect(causeOf(ledgerOf(helperFailing(reason)))).toBe(cause);
     });
 
     it('carries the publish result its own cause', () => {
@@ -245,7 +222,6 @@ describe('the failure cause (#581)', () => {
         const ledger = ledgerOf(merge(SINGLE.gate, publishFailing('denied')));
         expect(kindOf(ledger)).toBe('gate');
         expect(causeOf(ledger)).toBe('verification');
-        expect(causeOf(ledgerOf(merge(helperFailing('auth_failed'), publishFailing('transport'))))).toBe('denied');
     });
 
     it('names no cause for a success or any other kind', () => {

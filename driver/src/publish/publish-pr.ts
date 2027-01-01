@@ -15,8 +15,8 @@ import {
 } from './publish-reconcile.js';
 
 /**
- * The publish workflow's pull-request half and its push, split from `publish.ts` (which keeps the
- * workflow itself): reuse or open the branch's PR, retarget it, and the push with the publication
+ * The publish procedure's pull-request half and its push, split from `publish.ts` (which keeps the
+ * procedure itself): reuse or open the branch's PR, retarget it, and the push with the publication
  * ledger and the remote read that keep a retried publish from repeating an effect that landed.
  */
 

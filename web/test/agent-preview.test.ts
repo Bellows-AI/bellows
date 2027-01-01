@@ -11,12 +11,9 @@ const str = (name: string, over: Partial<AgentParam> = {}): AgentParam => ({
     untrusted: false,
     ...over,
 });
-const base = { workflowParamNames: null, paramMap: {} };
-
 describe('agent preview', () => {
     it('fills declared parameters with sample values in one pass', () => {
         const result = previewOf({
-            ...base,
             promptTemplate: 'Fix {{param.issue}} on {{ param.branch }}',
             params: [
                 str('issue'),
@@ -32,7 +29,6 @@ describe('agent preview', () => {
 
     it('does not expand a substituted value a second time', () => {
         const result = previewOf({
-            ...base,
             promptTemplate: '{{param.a}}',
             params: [{ name: 'a', type: 'enum', required: true, values: ['{{param.b}}'], untrusted: false }, str('b')],
         });
@@ -41,29 +37,15 @@ describe('agent preview', () => {
     });
 
     it('leaves an undeclared placeholder visible and lists it', () => {
-        const result = previewOf({ ...base, promptTemplate: '{{param.nope}} and {{command}}', params: [] });
+        const result = previewOf({ promptTemplate: '{{param.nope}} and {{command}}', params: [] });
         expect(result.prompt).toBe('{{param.nope}} and {{command}}');
         expect(result.undeclared).toEqual(['{{param.nope}}', '{{command}}']);
-    });
-
-    it('resolves the workflow parameter map with the same samples', () => {
-        const input = {
-            promptTemplate: 'x {{param.issue}}',
-            params: [str('issue')],
-            paramMap: { issue: '{{param.issue}}', ref: 'refs/heads/main' },
-        };
-        expect(previewOf({ ...input, workflowParamNames: ['issue', 'ref', 'gap'] }).workflow).toEqual([
-            { name: 'issue', value: 'example-issue' },
-            { name: 'ref', value: 'refs/heads/main' },
-            { name: 'gap', value: '' },
-        ]);
-        expect(previewOf({ ...input, workflowParamNames: null }).workflow).toBeNull();
     });
 
     it('renders untrusted parameters through the core renderer and lists them', () => {
         const params = [str('task'), str('body', { untrusted: true })];
         const promptTemplate = 'Do {{param.task}} with {{param.body}}';
-        const result = previewOf({ ...base, promptTemplate, params });
+        const result = previewOf({ promptTemplate, params });
         const core = renderAgentPrompt({ promptTemplate, params }, { task: 'example-task', body: 'example-body' });
         expect(core.ok && result.prompt).toBe(core.ok ? core.prompt : '');
         expect(result.prompt).toContain('Do example-task with [untrusted context: body]');
@@ -71,7 +53,7 @@ describe('agent preview', () => {
         expect(result.prompt).toContain('untrusted name=body');
         expect(result.untrusted).toEqual(['body']);
         expect(result.samples.find((s) => s.name === 'body')?.untrusted).toBe(true);
-        const plain = previewOf({ ...base, promptTemplate, params: [str('task'), str('body')] });
+        const plain = previewOf({ promptTemplate, params: [str('task'), str('body')] });
         expect(plain.untrusted).toEqual([]);
         expect(plain.prompt).not.toContain('## Untrusted context');
         expect(PREVIEW_NOTE).toContain("stand in for the caller's input");

@@ -3,7 +3,6 @@ import type {
     AttachmentMeta,
     ExecutorScope,
     GateResult,
-    JobMode,
     JobSubagent,
     ReplyTarget,
     TaskTitleOrigin,
@@ -239,19 +238,6 @@ export interface Job {
     resolvedModel: string | null;
     /** The branch the task was started from, on detail reads; null or absent is the default branch. */
     baseBranch?: string | null;
-    /**
-     * The workflow node this run walks, when the task runs a workflow — the graph position, and
-     * what the task view labels the turn with. Null on every other row.
-     */
-    workflowNode: string | null;
-    /**
-     * The workflow the task's thread was launched under — the name frozen on the thread at create
-     * time, inherited by every turn. Null on workflow-less tasks. Distinct from `workflowNode`
-     * (this row's graph position); a rename or delete of the source workflow never changes it.
-     */
-    workflowName: string | null;
-    /** The task's stored execution mode (issue 543): objective, or a named workflow's graph. */
-    mode: JobMode;
     /** The finished task this one asks for adjustments on, when it is a follow-up. */
     followUpTo: string | null;
     /**
@@ -308,17 +294,7 @@ export interface Job {
     taskWallClockMs: number | null;
     sessionId: string | null;
     /**
-     * The thread's durable PR-review wait, when it has one: the block's reason ("review", ...),
-     * when the wait began, and — once the wait is terminal — why it ended. The open wait wins
-     * over a terminal one, so a thread waiting for review reads waiting and a finished wait reads
-     * what exhausted it. All null for a thread that never entered a wait. Carried the same on
-     * every member of the thread, never derived from output text or a workflow node name.
-     */
-    waitReason: string | null;
-    waitingSince: string | null;
-    waitTerminalReason: string | null;
-    /**
-     * Why this queued task is held by its executor's provider, its own field, never a PR-review wait. `message` is the
+     * Why this queued task is held by its executor's provider, its own field. `message` is the
      * sentence to show. A deactivated or not-allowed hold lasts only while the task has never started; a key-rejected one
      * also holds a task a run handed back. Null elsewhere.
      */

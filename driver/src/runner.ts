@@ -7,7 +7,6 @@
 
 import { createHash } from 'node:crypto';
 import type { BoardJob, ReviewClaim, ServiceStatus } from './board/board.js';
-import type { HelperCall, HelperPlan, HelperResult } from './supervisor/helpers.js';
 import type { ModelUsage } from './model-usage.js';
 import type { Bound } from './poll.js';
 import type { PublishOptions, PublishResult, SyncResult, ReclaimResult, TreeProbe } from './publish/publish.js';
@@ -373,7 +372,7 @@ export interface Runner {
     deadServices(job: BoardJob): Promise<DeadService[]>;
     /**
      * Starts the attempt's `.bellows.yaml` services. The loop's setup phase calls it for every
-     * attempt, agent-less ones included, before the gate environment's `environment.setup` (which
+     * attempt, before the gate environment's `environment.setup` (which
      * may migrate or seed one) and before run(), which starts none. Answers a refused outcome for
      * an author's refusal (a bad `.bellows.yaml`), null once every service runs; throws
      * `ServicesNotRunning` for one that never does, and any other error for an infrastructure
@@ -518,20 +517,9 @@ export interface Runner {
      */
     dockerdRestarts?(job: BoardJob, signal: AbortSignal): Promise<Read<DaemonState>>;
     /**
-     * Runs one declared block-helper step: an allowlisted, board-owned script an
-     * expanded workflow `block` node names to run before or after its agent turn. A github-writing helper (`plan.githubWriting`) runs as a `github` step: the supervisor adds the gateway pair to
-     * its environment; a read-only helper gets neither. A job with no `helperPlans` never calls it. An aborted `call.signal` (the
-     * attempt's stand-down) ends a kubernetes helper's poll and reaps its Job; on docker it
-     * detaches the client and the container is removed by name, a github-writing one included.
-     * `call.effectId` names the call's logical effect across claims (`helperEffectId`). A
-     * lost supervisor rejects (`stepLost`) rather than answering a helper failure.
-     */
-    runHelper(job: BoardJob, plan: HelperPlan, call?: HelperCall): Promise<HelperResult>;
-    /**
      * Runs one declared gate (or the setup) in the attempt's task group: a supervised
      * step the supervisor hands the group's gate container — the declared image, over the task
-     * worktree. A group is made on demand for an attempt whose sync made none (an adopted run, an
-     * agent-less node), as for every other step. An abort of `signal` cancels it through the step
+     * worktree. A group is made on demand for an attempt whose sync made none (an adopted run), as for every other step. An abort of `signal` cancels it through the step
      * channel. A lost supervisor rejects (`stepLost`): no verdict on the gate, the attempt's loss.
      */
     runGate(job: BoardJob, gate: GateStepRequest, signal?: AbortSignal): Promise<StepResult>;
@@ -634,7 +622,6 @@ const ADDRESSING: Record<keyof Runner, 'group' | 'attempt'> = {
     releaseFence: 'group',
     groupTakenAway: 'group',
     dockerdRestarts: 'group',
-    runHelper: 'group',
     runGate: 'group',
     resizeGate: 'group',
     resizeReviewer: 'group',

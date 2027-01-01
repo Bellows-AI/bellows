@@ -20,12 +20,8 @@ const restored: ComposerDraftInput = {
     executorScope: 'user',
     repo: 'acme/web',
     repoTouched: true,
-    workflowRepo: 'acme/web',
     baseBranch: '',
     model: '',
-    workflow: '',
-    storedParams: { workflowId: null, values: {} },
-    paramTouched: {},
 };
 
 describe('the composer while only the repositories have answered', () => {
@@ -42,7 +38,6 @@ describe('the composer while only the repositories have answered', () => {
                     onRetryWorkspace={() => {}}
                     executors={[]}
                     defaultExecutor={null}
-                    workflows={null}
                     actionError={null}
                     sending={false}
                     onSend={async () => null}

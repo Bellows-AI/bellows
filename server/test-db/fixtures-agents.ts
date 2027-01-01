@@ -10,8 +10,6 @@ export const agentWrite = (over: Partial<AgentWrite> = {}): AgentWrite => ({
     description: '',
     promptTemplate: 'Look at it',
     params: [],
-    workflowId: null,
-    paramMap: null,
     repos: ['acme/web'],
     repo: 'acme/web',
     baseBranch: null,
@@ -28,5 +26,5 @@ export async function newAgent(sql: Sql, orgId: string, over: Partial<AgentWrite
     const made = await store.create(agentWrite(over), null);
     if ('refused' in made) throw new Error(`agent refused: ${made.code}`);
     const view = (await store.get(made.id))!;
-    return { store, id: made.id, botUserId: view.botUserId!, view, snapshot: snapshotOf(view, null) };
+    return { store, id: made.id, botUserId: view.botUserId!, view, snapshot: snapshotOf(view) };
 }

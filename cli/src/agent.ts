@@ -32,7 +32,6 @@ export interface AgentView {
     executor: string;
     model: string | null;
     skills: string[];
-    workflow: { id: string; name: string | null } | null;
     params: AgentParamView[];
 }
 

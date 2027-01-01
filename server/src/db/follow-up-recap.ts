@@ -14,10 +14,8 @@ import type { LastGateReport } from './jobs/job-store-job-types.js';
 /** One earlier turn of the thread, oldest first. */
 export interface RecapTurn {
     status: string;
-    /** The person's own command: the root's, or a member follow-up's. Null on an engine-written node row. */
-    command: string | null;
-    /** The node an engine-written row ran; null on a person's turn. */
-    workflowNode: string | null;
+    /** The person's own command: the root's, or a member follow-up's. */
+    command: string;
     summary: string | null;
     output: string | null;
 }
@@ -31,8 +29,7 @@ const head = (text: string): string => (text.length > FIELD_LIMIT ? `${text.slic
 const tail = (text: string): string => (text.length > FIELD_LIMIT ? `[…] ${text.slice(-FIELD_LIMIT)}` : text);
 
 function renderTurn(turn: RecapTurn, index: number): string {
-    const what =
-        turn.command !== null ? head(turn.command.trim()) : `(workflow step: ${turn.workflowNode ?? 'unknown'})`;
+    const what = head(turn.command.trim());
     const result = turn.summary?.trim() || turn.output?.trim();
     return `Turn ${index + 1} (${turn.status}): ${what}\nResult: ${result ? tail(result) : '(none recorded)'}`;
 }
@@ -65,25 +62,20 @@ export async function readRecapTurns(
         {
             status: string;
             command: string;
-            workflow_node: string | null;
-            is_root: boolean;
             summary: string | null;
             output: string | null;
         }[]
     >`
-        select j.status, j.command, j.workflow_node, j.id = j.root_job_id as is_root, j.summary, j.output
+        select j.status, j.command, j.summary, j.output
         from job j, job self
         where self.org_id = ${orgId} and self.id = ${jobId}
           and j.org_id = ${orgId} and j.root_job_id = ${rootJobId}
           and j.id <> self.id and j.created_at <= self.created_at
         order by j.created_at, j.id
     `;
-    // An engine-written node row's command is the node's own prompt, often a board marker
-    // instruction; quoting it would hand the agent an order meant for a different turn.
     return rows.map((row) => ({
         status: row.status,
-        command: row.is_root || row.workflow_node === null ? row.command : null,
-        workflowNode: row.workflow_node,
+        command: row.command,
         summary: row.summary,
         output: row.output,
     }));
@@ -113,12 +105,11 @@ export async function claimCommandAndReports(
         parent_job_id: string | null;
         session_id: string | null;
         own_session: boolean;
-        workflow_node: string | null;
         resumes_interrupted: boolean;
     }
 ): Promise<{ command: string; lastGateReports: LastGateReport[] }> {
     const reports = await readThreadGateReports(tx, orgId, rootJobId, row);
-    const memberFollowUp = row.follow_up && row.workflow_node === null;
+    const memberFollowUp = row.follow_up;
     const failed = memberFollowUp ? renderFailedGates(reports.parent, row.command) : '';
     const command = failed ? `${row.command}${COMMAND_REPORT_SEPARATOR}${failed}` : row.command;
     // Whether the attempt's first claim ran sessionless: for a continuation, when the session it

@@ -109,7 +109,7 @@ export interface JobState {
     /**
      * Reports this claim's launch as observed once something proves the runner ran:
      * its first output, its first runtime sample, or a finished outcome. Null where this claim
-     * launched nothing (adopted, taken over, agent-less) or has no session to name; the report is
+     * launched nothing (adopted, taken over) or has no session to name; the report is
      * made once, and a failed one is logged, never a failed run.
      */
     confirmLaunch: ((imageId: string | null) => Promise<boolean>) | null;

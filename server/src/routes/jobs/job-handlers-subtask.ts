@@ -121,7 +121,7 @@ async function resolveSubtask(
  * `POST /api/jobs/subtasks`: a read-only run that reads the caller's volume. The body is `command`, and optionally
  * `repo` (a coordinator's read-only checkout; a task's own repository is the default and the only choice), `executor`,
  * `executorScope`, `model` and `subagent` (a name from `list_subagents`; its instructions go below `command`), each
- * defaulting to the caller's own. Never the agent, skills, workflow or title.
+ * defaulting to the caller's own. Never the agent, skills or title.
  */
 export async function handleCreateSubtask(orgs: OrgRegistry, request: FastifyRequest, reply: FastifyReply) {
     const caller = callerOf(request);

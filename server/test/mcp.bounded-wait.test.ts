@@ -24,8 +24,8 @@ const CLI_TERMINAL_OUTCOME = {
     dead: 'failed',
     stopped: 'cancelled',
 } as const;
-/** `runWait` of the same file: a parked head is `needsAttention`, a spent budget is `timeout`. */
-const CLI_PARKED_OUTCOME = 'needs_attention';
+/** `runWait` of the same file: a head on a question is `needsAttention`, a spent budget is `timeout`. */
+const CLI_QUESTION_OUTCOME = 'needs_attention';
 const CLI_TIMEOUT_OUTCOME = 'timeout';
 
 describe('boundedWait', () => {
@@ -158,7 +158,6 @@ const run = (overrides: Record<string, unknown> = {}) => ({
     summary: null,
     output: null,
     gates: null,
-    waitReason: null,
     publication: null,
     author: { login: 'octocat' },
     questions: [],
@@ -198,7 +197,6 @@ const settle = (result: string, headStatus: string, extra: Record<string, unknow
         rootJobId: TASK,
         headJobId: TASK,
         headStatus,
-        waitReason: null,
         job: run({ status: headStatus }),
         ...extra,
     });
@@ -341,28 +339,9 @@ describe('wait_task', () => {
             expect(seen[status], status).toBe(expected);
         }
         expect(seen).toEqual(CLI_TERMINAL_OUTCOME);
-        const parked = rig({
-            holds: [{ spend: 1, outcome: settle('parked', 'succeeded', { waitReason: 'pr_review' }) }],
-            thread: threadOf(run({ status: 'succeeded' })),
-        });
-        const out = await parked.call();
-        expect(out.structuredContent).toMatchObject({ result: CLI_PARKED_OUTCOME, waitReason: 'pr_review' });
         const spent = rig({ holds: [{ spend: 42, outcome: settle('timeout', 'running') }], thread: threadOf(run()) });
         expect((await spent.call()).structuredContent?.result).toBe(CLI_TIMEOUT_OUTCOME);
     });
-
-    it.each(['queued', 'running'])(
-        'answers needs_attention on a parked poll whatever the head status (%s), after exactly one hold',
-        async (status) => {
-            const { call, holdsAt } = rig({
-                holds: [{ spend: 1, outcome: settle('parked', status, { waitReason: 'pr_review' }) }],
-                thread: threadOf(run({ status })),
-            });
-            const out = await call();
-            expect(out.structuredContent).toMatchObject({ result: 'needs_attention', waitReason: 'pr_review', status });
-            expect(holdsAt).toHaveLength(1);
-        }
-    );
 
     it('answers needs_attention on a question poll while the head runs, after exactly one hold', async () => {
         const { call, holdsAt } = rig({
@@ -370,7 +349,7 @@ describe('wait_task', () => {
             thread: threadOf(run({ status: 'running', questions: [QUESTION] })),
         });
         const out = await call();
-        expect(out.structuredContent).toMatchObject({ result: CLI_PARKED_OUTCOME, status: 'running' });
+        expect(out.structuredContent).toMatchObject({ result: CLI_QUESTION_OUTCOME, status: 'running' });
         expect(holdsAt).toHaveLength(1);
     });
 

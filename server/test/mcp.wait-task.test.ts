@@ -54,7 +54,6 @@ const RUN = {
     summary: 'shipped',
     output: null,
     gates: null,
-    waitReason: null,
     publication: null,
     author: { login: 'reader' },
     questions: [],
@@ -96,7 +95,7 @@ async function boot(settle: { holds: number[]; result: string }) {
             waitForSettle: async (_id: string, timeoutMs: number) => {
                 holdsAsked.push(timeoutMs);
                 const result = settle.holds.shift() === undefined ? settle.result : 'timeout';
-                return { result, rootJobId: JOB, headJobId: JOB, headStatus: 'succeeded', waitReason: null };
+                return { result, rootJobId: JOB, headJobId: JOB, headStatus: 'succeeded' };
             },
         }),
     });

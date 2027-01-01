@@ -34,8 +34,6 @@ const write = (overrides: Partial<AgentWrite> = {}): AgentWrite => ({
     description: '',
     promptTemplate: 'Look at the issue',
     params: [],
-    workflowId: null,
-    paramMap: null,
     repos: ['acme/web'],
     repo: 'acme/web',
     baseBranch: null,

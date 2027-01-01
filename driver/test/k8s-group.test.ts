@@ -284,13 +284,12 @@ const runner = (request: K8sRequest, sink: StepSink, endpoint?: SupervisorEndpoi
 const kinds = (s: { submitted: StepRequest[] }): string[] => s.submitted.map((step) => step.kind);
 
 describe('the task group of one attempt', () => {
-    it('creates one Job for the whole attempt: the sync, probe, snapshot, publish, helper and finish create none of their own', async () => {
+    it('creates one Job for the whole attempt: the sync, probe, snapshot, publish and finish create none of their own', async () => {
         const api = cluster({ ended: true });
         const s = steps((step) => {
             if (step.kind === 'sync') return ok('{"ok":true,"reason":null,"fingerprint":"fp"}');
             if (step.kind === 'probe') return ok(`${JSON.stringify({ cloned: false })}\n`);
             if (step.kind === 'snapshot') return ok('{"ok":true}');
-            if (step.kind === 'helper') return ok('{}');
             return ok();
         });
         const k8s = runner(api.request, s.sink);
@@ -298,7 +297,6 @@ describe('the task group of one attempt', () => {
         expect(await k8s.syncCheckout(job, undefined, SESSION)).toMatchObject({ ok: true });
         await k8s.probeTree(job);
         await k8s.snapshotTree(job, 'review-1');
-        await k8s.runHelper(job, { phase: 'pre', helperId: 'noop', input: {}, githubWriting: false } as never);
         await k8s.publishGit(job);
         await k8s.finish(job);
 
@@ -306,7 +304,7 @@ describe('the task group of one attempt', () => {
         expect(api.created.jobs).toEqual([
             { name: runnerJobName(job), containers: [AGENT_CONTAINER, 'supervisor', 'exporter'] },
         ]);
-        expect(kinds(s)).toEqual(expect.arrayContaining(['sync', 'probe', 'snapshot', 'helper', 'finish']));
+        expect(kinds(s)).toEqual(expect.arrayContaining(['sync', 'probe', 'snapshot', 'finish']));
         expect(s.tokens).toEqual(new Set([CONTROL_TOKEN]));
         // One Secret — the runner's — under the name the admission policy admits; none for a step.
         expect(api.created.secrets).toEqual([secretName(job)]);

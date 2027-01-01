@@ -236,7 +236,7 @@ describe('the publish relay: what an attempt may publish', () => {
         expect(calls.published).toHaveLength(1);
     });
 
-    it('is the board’s on a workflow task whose publication belongs to another step', async () => {
+    it('is forbidden to a claim the board said may not publish', async () => {
         const { relay, calls } = relayFor({ job: { publish: false } });
         await expect(relay.publish()).resolves.toBe('forbidden');
         expect(calls.published).toEqual([]);

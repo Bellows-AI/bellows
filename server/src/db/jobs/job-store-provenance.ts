@@ -171,7 +171,7 @@ export async function recordLaunchOutcome(
 
 /**
  * Marks every execution of the jobs a removal is about to delete, in the removal's own
- * transaction. Task rows, follow-ups, workflow nodes and the thread's named reviews are all
+ * transaction. Task rows, follow-ups and the thread's named reviews are all
  * listed by the caller, so the executions of a review whose requester leaves go with it. Nothing
  * else changes: the rows keep their ids and attribution, and a second removal stamps nothing.
  *

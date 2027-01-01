@@ -74,7 +74,6 @@ interface LeasedRow {
     job_id: string;
     root_job_id: string;
     repo: string | null;
-    workflow: string | null;
     command: string;
     reason: string | null;
     pr_url: string | null;
@@ -141,7 +140,7 @@ export function createNotificationOutboxStore({
                 `;
                 const found = await tx<LeasedRow[]>`
                     select o.event_id, o.subscription_id, s.connector_kind, s.connector_config, s.secret_ref, s.secret_version, s.user_id,
-                           e.kind, e.job_id, e.root_job_id, e.repo, e.workflow, e.command, e.reason, e.pr_url,
+                           e.kind, e.job_id, e.root_job_id, e.repo, e.command, e.reason, e.pr_url,
                            e.question_id, e.questions, e.action, e.actor_user_id, e.actor_login,
                            e.author_user_id, e.author_login, e.occurred_at,
                            e.replay_source_id, e.replay_status, e.replay_start_exact
@@ -169,7 +168,6 @@ export function createNotificationOutboxStore({
                             jobId: r.job_id,
                             rootJobId: r.root_job_id,
                             repo: r.repo,
-                            workflow: r.workflow,
                             command: r.command,
                             reason: r.reason,
                             prUrl: r.pr_url,

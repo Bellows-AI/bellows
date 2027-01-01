@@ -36,7 +36,7 @@ const isFullSha = (value: unknown): value is string => typeof value === 'string'
 const optional = (raw: unknown, valid: (value: unknown) => value is string): string | null | undefined =>
     raw === undefined || raw === null ? null : valid(raw) ? raw : undefined;
 
-/** The seven fields an invoke body may carry; every other key (source, actor, executor, workflow, access, ...) is ignored. */
+/** The seven fields an invoke body may carry; every other key (source, actor, executor, access, ...) is ignored. */
 export function parseInvokeBody(fields: Record<string, unknown>): ParsedInvokeBody {
     const { input } = fields;
     if (input !== undefined && input !== null && (typeof input !== 'object' || Array.isArray(input))) {

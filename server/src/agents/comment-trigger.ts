@@ -117,10 +117,7 @@ export function parseCommentEvent(payload: CommentPayload): CommentEvent | null 
 /** The deps of an org's runtime; null when the board lacks the agents, triggers, GitHub client or job store. */
 export function commentTriggerDepsOf(
     rt:
-        | Pick<
-              OrgRuntime,
-              'agents' | 'agentTriggers' | 'agentTriggerGitHub' | 'agentReplyComments' | 'jobs' | 'workflows' | 'repos'
-          >
+        | Pick<OrgRuntime, 'agents' | 'agentTriggers' | 'agentTriggerGitHub' | 'agentReplyComments' | 'jobs' | 'repos'>
         | null
         | undefined,
     checks: InvokeChecks

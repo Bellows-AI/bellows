@@ -10,13 +10,11 @@
 import {
     ERROR_CODES,
     USER_SCOPE,
-    WORKFLOW_MODE,
     type ExecutorScope,
     type JobSubagent,
     type ReplayOverrides,
 } from '@factory-ai/core/contract';
 import type { TransactionSql } from 'postgres';
-import type { ParamValues, WorkflowDefinition } from '../workflows/workflow-schema.js';
 import type { CreateTarget } from './job-store-action-types.js';
 import type { JobStoreContext } from './job-store-context.js';
 import { refuseAtReplayCap } from './job-store-replay-cap.js';
@@ -75,12 +73,6 @@ interface SourceRow {
     agent_model: string | null;
     skills: string[];
     base_branch: string | null;
-    mode: string;
-    workflow_id: string | null;
-    workflow_name: string | null;
-    workflow_node: string | null;
-    workflow_snapshot: WorkflowDefinition | null;
-    workflow_params: ParamValues | null;
     start_revision: string | null;
     gate_fix_rounds: number;
     source_root_job_id: string | null;
@@ -128,7 +120,7 @@ async function readSource(
 ): Promise<SourceRow | 'missing' | 'invalid' | 'subtask'> {
     const [row] = await tx<SourceRow[]>`
         select id, root_job_id, review_of, is_replay, repo, command, executor, executor_scope, agent_model, skills,
-               base_branch, mode, workflow_id, workflow_name, workflow_node, workflow_snapshot, workflow_params,
+               base_branch,
                start_revision, gate_fix_rounds, source_root_job_id, subagent
         from job where org_id = ${orgId} and id = ${id} for share
     `;
@@ -155,16 +147,6 @@ function targetOf(source: SourceRow, request: ReplayRequest): CreateTarget {
         baseBranch: source.base_branch,
         // A copied command holds the subagent's instructions, so the replay says whose they are; another prompt does not.
         subagent: overrides.prompt === undefined ? (source.subagent ?? undefined) : undefined,
-        workflow:
-            source.mode === WORKFLOW_MODE
-                ? {
-                      id: source.workflow_id!,
-                      name: source.workflow_name!,
-                      node: source.workflow_node!,
-                      snapshot: source.workflow_snapshot!,
-                      params: source.workflow_params ?? {},
-                  }
-                : null,
     };
 }
 

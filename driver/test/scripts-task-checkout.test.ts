@@ -217,7 +217,7 @@ describe.skipIf(!hasGit())('the task checkout script', () => {
         const exclude = readFileSync(join(fx.checkout(), '.git', 'info', 'exclude'), 'utf8');
         expect(exclude.split('\n').filter((line) => line === '/.factory/')).toHaveLength(1);
         mkdirSync(join(fx.checkout(), '.factory'), { recursive: true });
-        writeFileSync(join(fx.checkout(), '.factory', 'merge-conflict-probe.json'), '{}\n');
+        writeFileSync(join(fx.checkout(), '.factory', 'probe-state.json'), '{}\n');
         expect(git(fx.checkout(), 'status', '--porcelain')).toBe('');
     });
 

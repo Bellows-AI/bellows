@@ -9,8 +9,7 @@ import { STOP_PASS_BUDGET_MS } from './stop-cascade.js';
  * (`succeeded`, `failed`, `dead` or `stopped`), in bounded pages, and stops each one through `stopBelow`, which writes no
  * fence and leaves a run alone that was already asked to stop. Safe on every replica: a stop re-reads the row under its lock.
  *
- * The one row named by `asked_by_job_id` is judged, never its request: a workflow that goes on with its next step, or a
- * coordinator woken again, is a new run, and the subtask its earlier run asked for ends. A run still `queued` or `running`
+ * The one row named by `asked_by_job_id` is judged, never its request: a coordinator woken again is a new run, and the subtask its earlier run asked for ends. A run still `queued` or `running`
  * is going, also while it moves to another runner. A null asker (a person asked) never ends it. A read that fails, or an
  * asker row that is not found, proves nothing: the run is left alone, logged, and looked at again.
  */

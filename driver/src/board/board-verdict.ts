@@ -29,12 +29,12 @@ export interface CompleteResult {
     answer?: string | null;
     /**
      * The structured terminal reason: why a failed run failed — the timeout
-     * kill, a cache loss, a blocked agent, a failed gate, an unlanded publish, a failed
-     * helper, or the runner erroring. Absent when the run succeeded, so the board stores null and the
+     * kill, a cache loss, a blocked agent, a failed gate, an unlanded publish,
+     * or the runner erroring. Absent when the run succeeded, so the board stores null and the
      * row stays queryable as "not a failure".
      */
     failureKind?: FailureKind;
-    /** What lies under a `gate`, `publish` or `helper` kind; null and absent stay off the wire. */
+    /** What lies under a `gate` or `publish` kind; null and absent stay off the wire. */
     failureCause?: FailureCause | null;
     /** The revision-bound evidence record; absent when the attempt measured none. */
     evidence?: VerdictEvidence;

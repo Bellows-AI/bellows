@@ -59,7 +59,7 @@ export type ValidExecutor = {
     name: string;
     type: ExecutorType;
     config: object;
-    /** The default workflow's gate-repair round limit this executor launches tasks with. */
+    /** The gate-repair round limit this executor launches tasks with. */
     gateFixRounds: number;
     /** What the executor is good for. Always sent: a body without it clears it. */
     description: string;

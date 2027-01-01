@@ -14,7 +14,6 @@ export const AGENT_PARAM_DEFAULT_LENGTH = 1024;
 export const AGENT_PARAM_PATTERN_LIMIT = 256;
 export const AGENT_ENUM_MAX_VALUES = 20;
 export const AGENT_ENUM_VALUE_LIMIT = 64;
-export const AGENT_PARAM_MAP_VALUE_LIMIT = 512;
 export const AGENT_PARAM_TYPES = ['string', 'integer', 'boolean', 'enum'] as const;
 export type AgentParamType = (typeof AGENT_PARAM_TYPES)[number];
 /** What an agent's runs may do outside their own checkout: `read` gives them nothing that can write (docs/agents.md). */
@@ -22,8 +21,6 @@ export const AGENT_ACCESSES = ['write', 'read'] as const;
 export type AgentAccess = (typeof AGENT_ACCESSES)[number];
 export const isAgentAccess = (value: unknown): value is AgentAccess =>
     typeof value === 'string' && (AGENT_ACCESSES as readonly string[]).includes(value);
-export const READ_ONLY_WORKFLOW_MESSAGE =
-    'A read-only agent cannot have a workflow: its steps publish. Remove the workflow or allow writes.';
 /** Server-derived by the invoking channel, never read off a request body. `linear_comment` is reserved. */
 export const AGENT_INVOCATION_SOURCES = ['api', 'github_action', 'github_comment', 'ui', 'linear_comment'] as const;
 export type AgentInvocationSource = (typeof AGENT_INVOCATION_SOURCES)[number];
@@ -51,8 +48,6 @@ export interface AgentWrite {
     description: string;
     promptTemplate: string;
     params: AgentParam[];
-    workflowId: string | null;
-    paramMap: Record<string, string> | null;
     repos: string[];
     repo: string;
     baseBranch: string | null;
@@ -63,11 +58,10 @@ export interface AgentWrite {
     access?: AgentAccess | undefined;
 }
 
-/** The API view of a stored agent. `workflow.name` is null when the definition no longer exists. */
-export interface AgentView extends Omit<AgentWrite, 'workflowId' | 'enabled' | 'access'> {
+/** The API view of a stored agent. */
+export interface AgentView extends Omit<AgentWrite, 'enabled' | 'access'> {
     id: string;
     access: AgentAccess;
-    workflow: { id: string; name: string | null } | null;
     botUserId: string | null;
     enabled: boolean;
     createdBy: string | null;
@@ -231,25 +225,6 @@ export function renderAgentPrompt(
     const section = blocks.map((p) => `${fence} untrusted name=${p.name}\n${String(values[p.name])}\n${fence}`);
     const prompt = `${text}\n\n${UNTRUSTED_HEADING}\n\n${UNTRUSTED_NOTICE}\n\n${section.join('\n\n')}`;
     return { ok: true, prompt, values, ignored: checked.ignored };
-}
-
-/** A workflow parameter map rendered from the trusted values; an untrusted reference renders empty. */
-export function renderAgentParamMap(
-    paramMap: Record<string, string>,
-    params: readonly AgentParam[],
-    values: Record<string, AgentInputValue>
-): Record<string, string> {
-    const byName = new Map(params.map((p) => [p.name, p]));
-    const out: Record<string, string> = {};
-    for (const [key, template] of Object.entries(paramMap)) {
-        out[key] = template.replace(PLACEHOLDER, (whole: string, inner: string) => {
-            const p = byName.get(paramOf(inner) ?? '');
-            if (!p) return whole;
-            const value = p.untrusted || !Object.hasOwn(values, p.name) ? undefined : values[p.name];
-            return value === undefined ? '' : String(value);
-        });
-    }
-    return out;
 }
 
 /** Longest `dedupe_key` an invoke call may carry. */

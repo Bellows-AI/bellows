@@ -17,7 +17,6 @@ import { registerRunnerCredentialsArea } from './areas/runner-credentials.js';
 import { registerSkillsArea } from './areas/skills.js';
 import { registerStatsArea } from './areas/stats.js';
 import { registerTasksArea } from './areas/tasks.js';
-import { registerWorkflowsArea } from './areas/workflows.js';
 import type { DriverCredentialStore } from './auth/driver-credentials.js';
 import type { GitHubIdentityClient } from './auth/github.js';
 import type { OAuthStore } from './auth/oauth-store.js';
@@ -221,7 +220,6 @@ export async function buildApp({
     await registerStatsArea(app, { config, orgs, auth, store, now });
     await registerJobsArea(app, { config, orgs, metrics, attachmentMaxInFlight, uploadCapabilities, gitIdentity });
     await registerTasksArea(app, { orgs });
-    await registerWorkflowsArea(app, { orgs });
     await registerAgentsArea(app, { config, orgs });
     await registerEnvArea(app, { config, orgs });
     await registerConnectionsArea(app, { orgs, integrations, destroyRevokedSecret });

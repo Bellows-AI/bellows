@@ -65,10 +65,6 @@ function executionPairs(jobs: Job[]): [string, ReactNode][] {
         // about a run no longer going, and an unread number is no row rather than a zero.
         ['CPU', live && vitals?.cpuPercent != null ? `${Math.round(vitals.cpuPercent)}%` : null],
         ['Memory', live && vitals?.memUsedMb != null ? memory(vitals.memUsedMb, vitals.memPercent) : null],
-        ['Workflow', latest.workflowName],
-        ['Workflow node', latest.workflowNode],
-        // The thread's stored execution mode (issue 543): objective, or a workflow's graph.
-        ['Mode', latest.mode],
         // The part of the wall clock environment.setup took before the agent started (issue 733).
         ['Environment setup', setupMs !== null ? wallClock(setupMs, null) : null],
         ['Exit', exit !== null ? String(exit) : null],

@@ -21,11 +21,8 @@ import { StateNote } from '../components/StateNote.js';
  * above the draft, which stays intact.
  *
  * The draft outlives the page (F1): the shell holds it, so a trip to Settings to add an executor
- * comes back to the words, choices and workflow details the member left. It belongs to a session,
+ * comes back to the words, and choices the member left. It belongs to a session,
  * so the composer waits for the session check before it restores anything.
- *
- * Workflows are dormant: the page reads no workflow list and hands the composer null, which
- * hides the workflow chip and its parameters — every task runs in objective mode.
  */
 export function TaskComposerPage() {
     const { tasks, workspace, repos, sessionLoading } = useTasksPage();
@@ -72,7 +69,6 @@ export function TaskComposerPage() {
                         workspace.data?.orgExecutors ?? []
                     )}
                     defaultExecutor={workspace.data?.defaultExecutor ?? null}
-                    workflows={null}
                     actionError={actionError}
                     sending={sending}
                     onSend={send}

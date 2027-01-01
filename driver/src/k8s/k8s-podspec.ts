@@ -1024,7 +1024,7 @@ export interface ListedRunnerJob {
 }
 
 /**
- * A runner Job of `pair` that runs an agent. A supervisor-only group (an agentless node, the group
+ * A runner Job of `pair` that runs an agent. A supervisor-only group (the group
  * made after an adoption) ran no agent and is no run; a Job its driver suspended is none.
  */
 export const agentRunJob = (item: ListedRunnerJob, pair: BoardJob): boolean =>

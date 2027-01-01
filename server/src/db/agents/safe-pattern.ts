@@ -20,8 +20,7 @@
  *   C(value-length, MAX_QUANTIFIED_RUN) instead of exponential in the pattern.
  *
  * Everything else is refused at create (`BAD_PARAMS`) — the same loud-refusal doctrine as the
- * rest of the grammar. Split out of workflow-schema.ts purely to keep each parser under the
- * repo's complexity/line ceilings; still pure, still no I/O.
+ * rest of the grammar. Pure, no I/O.
  */
 const MAX_QUANTIFIED_ATOMS = 4;
 const MAX_QUANTIFIED_RUN = 3;

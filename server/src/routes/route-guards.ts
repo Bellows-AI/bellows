@@ -83,7 +83,7 @@ export async function resolveClaimRoute<K extends keyof JobStore = keyof JobStor
 }
 
 /**
- * The same preamble for the person-gated `:id` routes that read no board — workflows and tokens.
+ * The same preamble for the person-gated `:id` routes that read no board — tokens.
  * A missing caller is a 401 here rather than the jobs routes' 503: those refuse because the org
  * has no store, these because nobody is signed in.
  */

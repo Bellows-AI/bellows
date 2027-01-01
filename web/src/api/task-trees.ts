@@ -28,8 +28,6 @@ export interface TaskTreeLine {
     cancelRequestedAt: string | null;
     doneAt: string | null;
     archivedAt: string | null;
-    waitReason: string | null;
-    waitTerminalReason: string | null;
     waitsForTasks: boolean;
     needsAnswer: boolean;
     activityAt: string;
@@ -63,8 +61,6 @@ function isLine(value: unknown): value is TaskTreeLine {
         isNullableText(value.cancelRequestedAt) &&
         isNullableText(value.doneAt) &&
         isNullableText(value.archivedAt) &&
-        isNullableText(value.waitReason) &&
-        isNullableText(value.waitTerminalReason) &&
         typeof value.waitsForTasks === 'boolean' &&
         typeof value.needsAnswer === 'boolean' &&
         isText(value.activityAt) &&
@@ -104,9 +100,6 @@ function isItem(value: unknown): value is TaskTreeItem {
         isAuthor(value.author) &&
         isNullableText(value.activity) &&
         isNullableText(value.summary) &&
-        isNullableText(value.waitReason) &&
-        isNullableText(value.waitingSince) &&
-        isNullableText(value.waitTerminalReason) &&
         typeof value.needsAnswer === 'boolean' &&
         typeof value.waitsForTasks === 'boolean' &&
         isText(value.createdAt) &&

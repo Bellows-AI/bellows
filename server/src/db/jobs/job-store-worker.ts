@@ -1,13 +1,12 @@
 /**
  * What a leased worker reports after the claim: heartbeat, session/progress/gates reports, the gate
  * re-read, and `complete` — whose verdict transaction also records the
- * publication and walks the workflow to its next node (docs/workflows.md).
+ * publication and settles the thread.
  */
 
 import { waitAdvisoryXactLock } from '../pool.js';
 import type { TransactionSql } from 'postgres';
-import { beginRetrying, threadRests } from './caller-claim.js';
-import { USER_SCOPE, WORKFLOW_MODE, type ExecutorScope, type JobMode } from '@factory-ai/core/contract';
+import { beginRetrying } from './caller-claim.js';
 import { lockRootRowsInTx, requirementWaitOf } from '../connection-bindings.js';
 import { orgRelease } from '../org-status.js';
 import { planLimits, type StopCause } from '../plan-limits.js';
@@ -20,7 +19,7 @@ import { recordReportedSession, recordRunEnvironment, type SessionEvidence } fro
 import { answeredQuestionsOf } from './job-store-questions.js';
 import { completeKeyOf, missedSettle, recordReceipt, type SettleKey } from './job-store-receipts.js';
 import { stagedFingerprint } from './job-store-staged.js';
-import { exists, insertWorkflowSuccessor, runtimePatch, stopReviewsOf } from './job-store-rows.js';
+import { exists, runtimePatch, stopReviewsOf } from './job-store-rows.js';
 import { liveVerdictReclaim, verdictReclaimOf } from './job-store-reclaim-queue.js';
 import type {
     FailureCause,
@@ -35,12 +34,8 @@ import type {
 import type { SourceChanged } from './source-changed.js';
 import type { JobStore } from './job-store-types.js';
 import type { JobStoreContext, JobStorePrs } from './job-store-context.js';
-import { type CompletedRun, nextTransition, primarySessionId } from '../workflows/workflow-engine.js';
-import { enterRuntimeBoundary } from '../workflows/workflow-blocks/runtime.js';
-import { entersBlockHelperNode, settleBlockWaits } from '../workflows/workflow-blocks/runtime-settle.js';
 import { linkPublishedPrInTx } from '../agents/agent-thread-link.js';
-import { applyMergeClosureIfMerged, mergeClosureMarkerSet, prLockKey, settleIfMergeClosed } from './job-store-merge.js';
-import type { WorkflowDefinition, ParamValues } from '../workflows/workflow-schema.js';
+import { applyMergeClosureIfMerged, prLockKey, settleIfMergeClosed } from './job-store-merge.js';
 import type { RecordedEvidence } from '../evidence-policy.js';
 import { terminalFragment, doneFragment } from './job-store-sql-fragments.js';
 
@@ -176,7 +171,7 @@ export interface JobWorkerStore {
              * a success and a pre-column row read the same.
              */
             failureKind?: FailureKind | null;
-            /** The cause under a `gate`/`publish`/`helper` kind; absent overwrites to null. */
+            /** The cause under a `gate`/`publish` kind; absent overwrites to null. */
             failureCause?: FailureCause | null;
             /** A subtask's answer to "did the files change" (204); stored only on a thread that has a source. */
             sourceChanged?: SourceChanged | null;
@@ -481,8 +476,6 @@ export async function completeInTx(
             root_job_id: string;
             repo: string | null;
             claimed_by: string | null;
-            stop_pending: boolean;
-            workflow_node: string | null;
             policy: EvidencePolicy | null;
         }[]
     >`
@@ -519,9 +512,7 @@ export async function completeInTx(
             runtime     = ${runtimeUpdate}
         where org_id = ${orgId} and id = ${id}
           and status = 'running' and lease_token = ${leaseToken}
-        -- The subselect reads the row as the statement began: the stamp this UPDATE cleared.
-        returning id, root_job_id, repo, claimed_by, workflow_node, policy,
-            (select cancel_requested_at is not null from job where org_id = ${orgId} and id = ${id}) as stop_pending
+        returning id, root_job_id, repo, claimed_by, policy
     `;
     // The identical verdict replayed after its answer was lost answers that answer again
     // — read here, after the update waited out a concurrent identical one. Any
@@ -537,14 +528,12 @@ interface VerdictRow {
     root_job_id: string;
     repo: string | null;
     claimed_by: string | null;
-    stop_pending: boolean;
-    workflow_node: string | null;
     policy: EvidencePolicy | null;
 }
 
 /**
  * Everything the verdict's transaction does once the row landed: the reviews it ends, the
- * publication, the completion policy, the workflow walk and the thread's done-ness — and the
+ * publication, the completion policy and the thread's done-ness — and the
  * receipt that answers its replay.
  */
 async function settleVerdict(
@@ -558,14 +547,13 @@ async function settleVerdict(
     },
     tally: OutcomeTally
 ): Promise<CompleteOutcome> {
-    const { orgId, wallTick, prs } = ctx;
+    const { orgId, wallTick } = ctx;
     const { row, key, result, staged } = landed;
     const { status, output, publication } = result;
     const failureKindPatch = result.failureKind ?? null;
     const completedId = row.id;
     const rootJobId = row.root_job_id;
     const jobRepo = row.repo;
-    const stopPending = row.stop_pending;
 
     // The root row first, ahead of the PR lock and every advisory lock below: a webhook holds roots then the
     // PR lock, and this verdict may close a root through it. Exception (b): the caller's own running row landed, and
@@ -579,52 +567,24 @@ async function settleVerdict(
 
     await maybeRecordPublicationAndClose(tx, ctx, { rootJobId, jobRepo, publication: publication ?? null });
 
-    // The workflow transition, when this thread walks a graph — decided HERE, in the
-    // verdict's transaction (docs/workflows.md). A workflow-less thread has no
-    // snapshot on its root and skips it: its completes behave byte-identically to
-    // before 027.
-    const [root] = await tx<WorkflowTransitionRoot[]>`
-        select mode, workflow_id, workflow_name, workflow_snapshot, workflow_params, command, created_by, repo
-        from job
-        where org_id = ${orgId} and id = ${rootJobId}
-    `;
     // The policy gate on completion: a succeeded verdict that ENDS work must carry the
     // evidence the repository requires, however the agent ran. A refusal rewrites the verdict
     // to a failed `policy` one inside this transaction, so the thread never sees the success.
     const verdict = await enforceCompletionPolicy(
         tx,
         { orgId, rootJobId, id: completedId },
-        {
-            node: row.workflow_node,
-            snapshot: root?.workflow_snapshot,
-            policy: staged ? staged.policy : row.policy,
-            evidence: result.evidence,
-        },
+        { policy: staged ? staged.policy : row.policy, evidence: result.evidence },
         { status: status as JobOutcome, output, failureKind: failureKindPatch }
     );
     // The verdict as it landed: a success the policy refused counts as the failed `policy` one.
     tally.settled(verdict.status, verdict.failureKind ?? 'none');
-
-    // A Stop the verdict outran is honored: the thread stays where the Stop left it.
-    if (root && !stopPending) {
-        await runWorkflowTransition(tx, {
-            orgId,
-            rootJobId,
-            root,
-            completedId,
-            ...verdict,
-            prs,
-        });
-    }
 
     // The thread's state, read off the root column the row already carries (022) —
     // every member answers to the same root_job_id. The just-updated row's verdict
     // status is visible here, and the aggregate answers in one row: terminal means
     // every member reached `succeeded`/`failed`/`dead`/`stopped`; done means ONE member carries
     // the user's `done_at` (the UI marks the thread's head, so the column can sit on
-    // any member). Both must hold before the tree may go. A transition-inserted row
-    // above is queued, not terminal — the aggregate then says the thread moves on,
-    // which is exactly why this read runs after the insert decision.
+    // any member). Both must hold before the tree may go.
     const [thread] = await tx<{ total: number; terminal: number; done: number }[]>`
         select count(*)::int as total,
                count(*) filter (where ${terminalFragment(tx)})::int as terminal,
@@ -686,200 +646,6 @@ async function maybeRecordPublicationAndClose(
     await maybeRecordPublication(tx, ctx.prs, verdict);
     await linkPublishedPrInTx(tx, ctx.orgId, { rootJobId, repo: publication.repo, prNumber: publication.prNumber });
     await applyMergeClosureIfMerged(tx, ctx, publication, rootJobId);
-}
-
-export interface WorkflowTransitionRoot {
-    mode: JobMode;
-    workflow_id: string | null;
-    workflow_name: string | null;
-    workflow_snapshot: WorkflowDefinition | null;
-    workflow_params: ParamValues | null;
-    command: string;
-    created_by: string | null;
-    repo: string | null;
-}
-
-/**
- * complete()'s workflow half, when this thread walks a graph — decided HERE, in the verdict's
- * transaction (docs/workflows.md): the driver reports one verdict and the board inserts the next
- * row, or rests the thread. A workflow-less thread has no snapshot on its root and skips all of
- * this: its completes behave byte-identically to before 027.
- */
-export interface WorkflowTransitionInput {
-    orgId: string;
-    rootJobId: string;
-    root: WorkflowTransitionRoot;
-    completedId: string;
-    status: JobOutcome;
-    output: string | null;
-    /** The verdict's failure kind — a `blocked` run rests the thread before any edge. */
-    failureKind: FailureKind | null;
-    prs: JobStorePrs | undefined;
-}
-
-/**
- * The completed row's stored state and the halted node the transition evaluates FROM — extracted
- * so the walk below reads as the decision it is. The completed row's `gates` and `output` here
- * are THIS run's (the verdict UPDATE landed them moments ago): what the edge rules evaluate
- * against (markers read the tail). The halted node is the
- * completed row's own node, or (an off-graph user follow-up completing) the thread's newest
- * carried node, mirroring workflow-engine.ts's own private `haltedNode` exactly (its own module
- * comment: "the current node is the completed row's own workflow_node — or, for an off-graph row,
- * the halted node"). Recomputed here rather than exported, since only this settle call and the
- * no-publication guard need it outside the engine itself.
- */
-function transitionContextOf(
-    threadRows: {
-        id: string;
-        workflow_node: string | null;
-        gates: GateReport[] | null;
-        repo: string | null;
-        executor: string | null;
-        executor_scope: string | null;
-        agent_model: string | null;
-    }[],
-    verdict: Pick<WorkflowTransitionInput, 'completedId' | 'status' | 'output' | 'failureKind'>
-): { completed: (typeof threadRows)[number] | undefined; completedRun: CompletedRun; halted: string | null } {
-    const { completedId, status, output, failureKind } = verdict;
-    const completed = threadRows.find((row) => row.id === completedId);
-    const completedRun: CompletedRun = {
-        id: completedId,
-        node: completed?.workflow_node ?? null,
-        status,
-        output,
-        gates: completed?.gates ?? null,
-        failureKind,
-    };
-    const halted =
-        completedRun.node ??
-        threadRows
-            .slice()
-            .reverse()
-            .find((row) => row.id !== completedId && row.workflow_node !== null)?.workflow_node ??
-        null;
-    return { completed, completedRun, halted };
-}
-
-/** The completed run's chosen model, for its successor; none when the run is not in the thread read. */
-const chosenModelOf = (row: { agent_model: string | null } | undefined) => ({ agentModel: row?.agent_model ?? null });
-
-export async function runWorkflowTransition(tx: TransactionSql, input: WorkflowTransitionInput): Promise<void> {
-    const { orgId, rootJobId, root, completedId, prs } = input;
-    // An objective-mode thread (051) has no graph: its verdict is the whole story. A red gate was
-    // already repaired inside the run (finish passes), so nothing is queued after it.
-    if (root.mode !== WORKFLOW_MODE || !root.workflow_snapshot) return;
-    // The same per-root advisory lock the claim takes: a transition insert must not interleave
-    // with a claim's select-lock-claim of this thread, or two rows of one thread could end up
-    // claimed against the one-worktree guarantee.
-    await waitAdvisoryXactLock(tx, rootJobId);
-
-    // A merge-closed thread walks no further: no successor insert, no re-park into a
-    // durable wait — the PR it would wait on can never reopen. Decided on a marker read UNDER the
-    // lock, never on a pre-read: a merge delivery committing while this verdict waited on the
-    // lock must rest this transition too, and a pre-lock read would have answered stale. The
-    // wait cancellation the closure ran is what makes resting safe (settleBlockWaits would
-    // no-op, and is skipped), and any continuation woken before the closure commits is settled
-    // at claim by the existing cancellation fence. A MANUAL done keeps its documented
-    // mid-flight behavior — successors still insert — because the marker, not done_at, is the
-    // discriminator.
-    if (await mergeClosureMarkerSet(tx, orgId, rootJobId)) return;
-    // An archived thread walks no further either, nor a run a stop above covers, nor one that ended to wait for tasks.
-    if (await threadRests(tx, { orgId, rootJobId, completedId })) return;
-
-    // The whole thread, oldest first — the audit trail the decision derives from: loop counts
-    // are row counts per node (dead rows included), the halted node is the newest carried node,
-    // the primary session is the first resume run's, and the placeholder tails are prior rows'
-    // stored outputs.
-    const threadRows = await tx<
-        {
-            id: string;
-            workflow_node: string | null;
-            status: string;
-            output: string | null;
-            gates: GateReport[] | null;
-            session_id: string | null;
-            repo: string | null;
-            executor: string | null;
-            executor_scope: string | null;
-            agent_model: string | null;
-        }[]
-    >`
-        select id, workflow_node, status, output, gates, session_id, repo, executor, executor_scope, agent_model
-        from job
-        where org_id = ${orgId} and root_job_id = ${rootJobId}
-        order by created_at, id
-    `;
-    const engineRows = threadRows.map((row) => ({
-        id: row.id,
-        node: row.workflow_node,
-        status: row.status,
-        output: row.output,
-        gates: row.gates,
-        sessionId: row.session_id,
-    }));
-    const { completed, completedRun, halted } = transitionContextOf(threadRows, input);
-
-    let transition = nextTransition({
-        snapshot: root.workflow_snapshot,
-        // The launch values frozen on the root (030): `{{param.*}}` resolves from them on every
-        // row of the thread, and `{{command}}` from the root's own command — for a workflow
-        // thread, the interpolated entry prompt.
-        params: root.workflow_params ?? {},
-        command: root.command,
-        rows: engineRows,
-        completed: completedRun,
-    });
-
-    // A transition entering a block's own helper-driven node from outside that block's scope (a
-    // fresh entry, never its internal round-trip) with no recorded publication rests instead of
-    // inserting: every declared helper plan is handed `{publication}` generically
-    // (`resolveClaimHelperPlans`), and a null publication is nothing the helper can act on — the
-    // same "never falls back to a runnable insert" doctrine `enterRuntimeBoundary` already applies
-    // to a durable wait boundary, extended here to every block entry.
-    if (entersBlockHelperNode(halted, transition) && (!prs || (await prs.publicationOf(rootJobId, tx)) === null)) {
-        transition = { action: 'rest', reason: 'no_publication' };
-    }
-
-    if (halted !== null) {
-        await settleBlockWaits(tx, prs, { rootJobId, snapshot: root.workflow_snapshot, from: halted, transition });
-    }
-
-    if (transition.action !== 'insert') {
-        // `rest` lands nothing: an exhausted loop, an unmatched verdict or marker absence leaves
-        // the thread where the run ended — visible and follow-up-able, never silently continued
-        // (docs/workflows.md).
-        return;
-    }
-    // A resume node carries the thread's PRIMARY session from insert (design.md Decision 3); a
-    // fresh node carries none and mints its own at claim. The row is an ordinary queued job: the
-    // driver claims it through the existing lease/fence machinery, `max_attempts` governing it
-    // individually.
-    const session = transition.session === 'resume' ? primarySessionId(root.workflow_snapshot, engineRows) : null;
-    const successor = {
-        orgId,
-        command: transition.command,
-        createdBy: root.created_by,
-        repo: completed?.repo ?? root.repo,
-        executor: completed?.executor ?? null,
-        executorScope: (completed?.executor_scope ?? USER_SCOPE) as ExecutorScope,
-        // The agent default frozen on the thread rides with the label, never re-resolved.
-        ...chosenModelOf(completed),
-        parentJobId: completedId,
-        sessionId: session,
-        rootJobId,
-        workflowId: root.workflow_id,
-        workflowName: root.workflow_name,
-        workflowNode: transition.node.name,
-    };
-    if (transition.node.runtime !== undefined) {
-        // A durable wait boundary: this park replaces the ordinary insert below
-        // entirely — the caller (enterRuntimeBoundary) rests the thread instead when the runtime
-        // is unrecognized, no PR store is configured, or the thread has not published yet, never
-        // falling back to an immediately runnable row.
-        await enterRuntimeBoundary(tx, prs, transition.node, successor);
-        return;
-    }
-    await insertWorkflowSuccessor(tx, successor);
 }
 
 /** The worker-report slice of the store: lease heartbeat, the run's reports, and the verdict. */

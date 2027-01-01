@@ -3,10 +3,7 @@ import {
     ERROR_CODES,
     githubThreadOf,
     parseReplyTarget,
-    renderAgentParamMap,
     renderAgentPrompt,
-    type AgentInputValue,
-    type AgentParam,
     type AgentInvocationSource,
     type AgentView,
 } from '@factory-ai/core/contract';
@@ -18,8 +15,6 @@ import type {
     AgentLinkInput,
 } from '../db/agents/agent-invoke.js';
 import { snapshotOf } from '../db/agents/agent-store.js';
-import type { WorkflowDefinition } from '../db/workflows/workflow-schema.js';
-import type { WorkflowStore } from '../db/workflows/workflow-store.js';
 import type { OrgRuntime } from '../orgs.js';
 import { sameRepo } from '../identifiers.js';
 
@@ -31,29 +26,16 @@ export interface InvokeChecks {
     /** The command check of ordinary task creation: a non-empty string within `COMMAND_LIMIT`. */
     validateCommandField(raw: unknown): { ok: true; value: string } | { ok: false; message: string };
     validateBaseBranchField(raw: unknown): { ok: true; value: string | null } | { ok: false; message: string };
-    checkParamMap(
-        raw: unknown,
-        workflowParams: readonly string[] | null,
-        params: readonly AgentParam[]
-    ): { ok: true; value: Record<string, string> | null } | { ok: false };
     checkReposVisible(
         repos: NonNullable<OrgRuntime['repos']>,
         selection: readonly { owner: string; name: string }[],
         opts: { subject: string }
     ): Promise<{ ok: true } | { ok: false; status?: number; code: string; message: string }>;
-    buildWorkflowSelection(
-        found: { id: string; name: string; definition: WorkflowDefinition },
-        workflowParams: unknown,
-        command: string
-    ):
-        | { ok: true; value: NonNullable<AgentInvokeInput['workflow']>; command: string }
-        | { ok: false; code: string; message: string };
 }
 
 export interface InvokeDeps {
     checks: InvokeChecks;
     jobs: AgentInvokeStore;
-    workflows: Pick<WorkflowStore, 'getOrgLevel'> | null;
     /** The org's tracked repositories (the installation's list); null skips the reply reachability check. */
     repos: OrgRuntime['repos'] | null;
 }
@@ -85,11 +67,8 @@ export type Prepared =
     | { kind: 'done'; result: AgentInvokeResult };
 
 /** The deps of an org's runtime; null when the board has no job store. */
-export function invokeDepsOf(
-    rt: Pick<OrgRuntime, 'jobs' | 'workflows' | 'repos'> | null,
-    checks: InvokeChecks
-): InvokeDeps | null {
-    return rt?.jobs ? { jobs: rt.jobs, workflows: rt.workflows ?? null, repos: rt.repos ?? null, checks } : null;
+export function invokeDepsOf(rt: Pick<OrgRuntime, 'jobs' | 'repos'> | null, checks: InvokeChecks): InvokeDeps | null {
+    return rt?.jobs ? { jobs: rt.jobs, repos: rt.repos ?? null, checks } : null;
 }
 
 export function canonicalJson(value: unknown): string {
@@ -208,54 +187,8 @@ async function replyTargetOf(
     return { target: parsed.target };
 }
 
-/** The workflow half of an agent task, read and re-validated now (the agent holds no foreign key to it). */
-async function workflowOf(
-    deps: InvokeDeps,
-    agent: AgentView,
-    rendered: { prompt: string; values: Record<string, AgentInputValue> }
-): Promise<
-    | {
-          record: Awaited<ReturnType<NonNullable<InvokeDeps['workflows']>['getOrgLevel']>>;
-          command: string;
-          workflow: AgentInvokeInput['workflow'];
-      }
-    | Refusal
-> {
-    if (agent.workflow === null) return { record: null, command: rendered.prompt, workflow: null };
-    if (!deps.workflows) {
-        return refused(HTTP_UNAVAILABLE, ERROR_CODES.AGENTS_UNAVAILABLE, 'No workflow store for this organization');
-    }
-    const record = await deps.workflows.getOrgLevel(agent.workflow.id);
-    if (record === null) {
-        return refused(
-            HTTP_CONFLICT,
-            ERROR_CODES.AGENT_MISCONFIGURED,
-            'The agent workflow no longer exists at organization level'
-        );
-    }
-    const map = deps.checks.checkParamMap(
-        agent.paramMap,
-        record.definition.params.map((p) => p.name),
-        agent.params
-    );
-    if (!map.ok || map.value === null) {
-        return refused(
-            HTTP_CONFLICT,
-            ERROR_CODES.AGENT_MISCONFIGURED,
-            'The agent parameter map no longer fits its workflow'
-        );
-    }
-    const selection = deps.checks.buildWorkflowSelection(
-        record,
-        renderAgentParamMap(map.value, agent.params, rendered.values),
-        rendered.prompt
-    );
-    if (!selection.ok) return refused(HTTP_BAD_REQUEST, selection.code, selection.message);
-    return { record, command: selection.command, workflow: selection.value };
-}
-
 /**
- * Everything that needs no write: repeat shortcut, agent state, allowlists, reply target, input, workflow. A
+ * Everything that needs no write: repeat shortcut, agent state, allowlists, reply target, input. A
  * `ready` result is what `commitInvocation` writes; a `done` one is a replay or a refusal.
  */
 export async function prepareInvocation(deps: InvokeDeps, req: InvokeRequest): Promise<Prepared> {
@@ -286,15 +219,13 @@ export async function prepareInvocation(deps: InvokeDeps, req: InvokeRequest): P
     if (!command.ok) return refused(HTTP_BAD_REQUEST, ERROR_CODES.BAD_AGENT_INPUT, command.message);
     const branch = deps.checks.validateBaseBranchField(req.baseBranch);
     if (!branch.ok) return refused(HTTP_BAD_REQUEST, ERROR_CODES.BAD_BASE_BRANCH, branch.message);
-    const flow = await workflowOf(deps, agent, rendered);
-    if ('kind' in flow) return flow;
     return {
         kind: 'ready',
         ignored: rendered.ignored,
         input: {
             agentId: agent.id,
             agentUpdatedAt: agent.updatedAt,
-            snapshot: snapshotOf(agent, flow.record),
+            snapshot: snapshotOf(agent),
             source: req.source,
             sourceRef: req.sourceRef,
             dedupeKey: req.dedupeKey,
@@ -303,10 +234,9 @@ export async function prepareInvocation(deps: InvokeDeps, req: InvokeRequest): P
             replyTarget: reply.target,
             actor: req.actor,
             createdBy: req.createdBy,
-            command: flow.command,
+            command: rendered.prompt,
             repo,
             baseBranch: req.baseBranch ?? agent.baseBranch,
-            workflow: flow.workflow,
             link: req.link ? { ...req.link, repo: req.link.repo.toLowerCase() } : null,
             revision: req.revision ?? null,
         },

@@ -1,5 +1,5 @@
 /**
- * What members do to tasks: create, follow up, retry, edit, mark done, remove, control a parked PR wait
+ * What members do to tasks: create, follow up, retry, edit, mark done, remove
  * and reopen — and the reclaim a thread queues once its last member is done.
  */
 
@@ -9,10 +9,10 @@ import { waitAdvisoryXactLock } from '../pool.js';
 import { refuseCreateLimits, refuseOverBudget, type OrchestrationLimits } from './job-store-orchestration.js';
 import { replayColumns } from './job-store-replay-insert.js';
 import type { Sql, TransactionSql } from 'postgres';
-import { type DeploymentMode, OBJECTIVE_MODE, USER_SCOPE, WORKFLOW_MODE } from '@factory-ai/core/contract';
+import { type DeploymentMode, USER_SCOPE } from '@factory-ai/core/contract';
 import { lockThreadRootInTx } from '../connection-bindings.js';
 import { ConfiguredDefaultUnusableError, resolveConfiguredDefault } from '../executor-default-store.js';
-import { cancelWaitsWithEvent, insertAdminActionEvent } from './job-store-admin-event.js';
+import { insertAdminActionEvent } from './job-store-admin-event.js';
 import { addFollowUpBindings, bindOnCreate } from './job-store-connections.js';
 import { bindAttachmentsInTx, revokeThreadAttachmentsInTx } from './job-store-attachments.js';
 import * as grants from '../artifact-grant-store.js';
@@ -29,7 +29,6 @@ import type { JobStatus } from './job-store-job-types.js';
 import type { JobStore } from './job-store-types.js';
 import type { JobStoreContext } from './job-store-context.js';
 import { markExecutionsRemoved } from './job-store-provenance.js';
-import { pokeRounds } from '../workflows/workflow-blocks/runtime.js';
 import {
     authorOwnsFragment,
     terminalFragment,
@@ -43,7 +42,7 @@ import { PlanLimitError } from '../plan-limits.js';
 import { refuseOverTokens } from '../plan-allowances.js';
 import { refuseInactiveOrg } from '../org-status.js';
 
-/** A workflow column's value: the JSON when a workflow was named, SQL null otherwise. */
+/** A JSON column's value: the JSON when given, SQL null otherwise. */
 const jsonOrNull = (sql: Sql, value: object | undefined) => (value ? sql.json(value as never) : null);
 
 /**
@@ -126,30 +125,16 @@ export async function insertJobInTx(
     await refuseAtQueuedCap(tx, orgId, queuedCap);
     const { askedBy: askedByRun, source } = await refuseCreateLimits(tx, orgId, target, ctx.orchestration);
     // id and root_job_id are the SAME uuid, computed once in the select so the column can
-    // be not null from insert — the root's root is itself (022). The workflow triple rides
-    // the same insert when a workflow was named: workflow_id names what the task walks,
-    // workflow_name freezes the resolved record's NAME on the row (033), workflow_node is
-    // the entry the first run carries, the snapshot freezes the graph onto
-    // the root — where every transition decision reads it — and workflow_params freezes the
-    // validated launch values beside it (030). The mode (051) is decided here, once: no
-    // named workflow is objective, and the thread inherits it.
-    const mode = target.workflow ? WORKFLOW_MODE : OBJECTIVE_MODE;
+    // be not null from insert — the root's root is itself (022).
     const replayValues = replayColumns(replayInsert);
     const rows = await tx<{ id: string; access: string }[]>`
             insert into job (
                 org_id, command, created_by, repo, executor, executor_scope, id, root_job_id,
-                workflow_id, workflow_name, workflow_node, workflow_snapshot, workflow_params, mode,
                 execution_user_id, skills, base_branch, skill_pin, skill_hidden, agent_model, gate_fix_rounds,
                 agent_id, agent_snapshot, subagent, orchestrator_root_job_id, request_parent_root_job_id,
                 source_root_job_id, asked_by_job_id, is_replay, replay_of, replay_overrides, replay_start_revision, replay_start_exact
             )
             select ${orgId}, ${command}, ${createdBy}, ${target.repo}, ${target.executor}, ${target.executorScope ?? USER_SCOPE}, x, x,
-                   ${target.workflow?.id ?? null},
-                   ${target.workflow?.name ?? null},
-                   ${target.workflow?.node ?? null},
-                   ${jsonOrNull(sql, target.workflow?.snapshot)},
-                   ${jsonOrNull(sql, target.workflow?.params)},
-                   ${mode},
                    ${executionUser},
                    ${sql.array([...(target.skills ?? [])])}::text[],
                    ${target.baseBranch ?? null},
@@ -199,12 +184,7 @@ export async function insertJobInTx(
  * with them — the child joins the SAME conversation (022), whether its parent is a root or a
  * mid-chain turn.
  *
- * WHICH session: a pre-workflow thread copies the PARENT's session — the newest run's, the
- * conversation chaining forward exactly as it always has. A workflow thread copies its PRIMARY
- * session — the first `resume`-policy run's, read off the root's snapshot (design.md Decision 3):
- * the newest row of a workflow thread is often a fresh-eyes review, whose session is a side
- * branch, and a follow-up must continue the thread, not the branch. The coalesce answers the
- * parent's session when no resume run has reported one yet. A session is never a precondition —
+ * WHICH session: the PARENT's — the newest run's, the conversation chaining forward. A session is never a precondition —
  * only done or removed closes a task: with none to resume the child starts a fresh session, and
  * its claim delivers a recap of the earlier turns ahead of the command (`job-store-claim.ts`).
  */
@@ -379,7 +359,7 @@ export async function followUpInTx(tx: TransactionSql, input: FollowUpRowInput):
                            select 1 from job r join job replaced on replaced.org_id = r.org_id and replaced.id = r.source_replaced_job_id
                            where r.org_id = ${orgId} and r.id = job.root_job_id
                              and (job.created_at, job.id) < (replaced.created_at, replaced.id)
-                       ) then null else session_id end as session_id, workflow_name, mode, agent_id, agent_snapshot,
+                       ) then null else session_id end as session_id, agent_id, agent_snapshot,
                        case when ${input.continuesRunId ?? null}::uuid is null then asked_by_job_id
                             else (select c.asked_by_job_id from job c
                                   where c.org_id = ${orgId} and c.id = ${input.continuesRunId ?? null}::uuid) end as asked_by_job_id,
@@ -394,41 +374,17 @@ export async function followUpInTx(tx: TransactionSql, input: FollowUpRowInput):
                   -- ordinary job with the author's full env and token.
                   and review_of is null
                 for update
-            ),
-            root as (
-                select root.id as root_id, root.workflow_snapshot as snapshot
-                from parent, job root
-                where root.org_id = ${orgId} and root.id = parent.root_job_id
-            ),
-            primary_session as (
-                select
-                    case
-                        when root.snapshot is null then parent.session_id
-                        else (
-                            select r.session_id
-                            from job r
-                            where r.org_id = ${orgId} and r.root_job_id = root.root_id
-                              and r.session_id is not null
-                              and exists (
-                                  select 1 from jsonb_array_elements(root.snapshot -> 'nodes') node
-                                  where node->>'name' = r.workflow_node and node->>'session' = 'resume'
-                              )
-                            order by r.created_at, r.id
-                            limit 1
-                        )
-                    end as session_id
-                from parent, root
             )
-            insert into job (org_id, command, created_by, repo, executor, executor_scope, agent_model, parent_job_id, session_id, root_job_id, workflow_name, mode, skill_pin, skill_hidden, agent_id, agent_snapshot, request_parent_root_job_id, request_job_id, asked_by_job_id)
+            insert into job (org_id, command, created_by, repo, executor, executor_scope, agent_model, parent_job_id, session_id, root_job_id, skill_pin, skill_hidden, agent_id, agent_snapshot, request_parent_root_job_id, request_job_id, asked_by_job_id)
             select ${orgId}, ${command}, ${createdBy}, parent.repo, coalesce(parent.executor, ${fallback?.name ?? null}::text),
                    case when parent.executor is null then ${fallback?.scope ?? null}::text else parent.executor_scope end,
                    coalesce(${input.model ?? null}::text, parent.agent_model), parent.id,
-                   coalesce(primary_session.session_id, parent.session_id),
-                   parent.root_job_id, parent.workflow_name, parent.mode, '[]'::jsonb, '[]'::jsonb,
+                   parent.session_id,
+                   parent.root_job_id, '[]'::jsonb, '[]'::jsonb,
                    parent.agent_id, parent.agent_snapshot, ${askedBy}::uuid,
                    case when ${input.continuation === true}::boolean then parent.request_id end,
                    coalesce(${input.callerClaim?.jobId ?? null}::uuid, case when ${input.continuation === true}::boolean then parent.asked_by_job_id end)
-            from parent, root, primary_session
+            from parent
             -- Eligibility is the THREAD's, as a retry's is: a finished parent whose thread
             -- still holds unfinished work, or carries a done on any member, refuses — so a repeat
             -- never queues a second follow-up, and a closed thread never gets queued work.
@@ -483,7 +439,7 @@ async function replayedFor(
  * terminal head whose thread the user closed anywhere refuses task_done. The refusal below names
  * the thread as it is now, never a stale snapshot.
  *
- * What is copied comes from the thread HEAD: its command, repo, executor, workflow_name and
+ * What is copied comes from the thread HEAD: its command, repo, executor and
  * root_job_id. What is deliberately ABSENT is the follow-up's other two columns: no
  * `parent_job_id` and no `session_id`. The claim computes `followUp` from `parent_job_id` and
  * keeps `session_id` only on a follow-up, so this row is delivered as an ordinary first run —
@@ -530,7 +486,7 @@ async function retryInTx(tx: TransactionSql, input: RetryRowInput): Promise<Retr
                 for update
             ),
             head as (
-                select id, command, repo, executor, executor_scope, agent_model, root_job_id, workflow_name, mode, agent_id, agent_snapshot,
+                select id, command, repo, executor, executor_scope, agent_model, root_job_id, agent_id, agent_snapshot,
                        skill_pin, skill_hidden
                 from job
                 where org_id = ${orgId} and root_job_id = (select root_job_id from named)
@@ -538,10 +494,10 @@ async function retryInTx(tx: TransactionSql, input: RetryRowInput): Promise<Retr
                 limit 1
             )
             -- The pin is the head's, as the command is: a retry re-runs the head with the versions it was locked to.
-            insert into job (org_id, command, created_by, repo, executor, executor_scope, agent_model, root_job_id, workflow_name, mode, skill_pin, skill_hidden, agent_id, agent_snapshot, request_parent_root_job_id, asked_by_job_id)
+            insert into job (org_id, command, created_by, repo, executor, executor_scope, agent_model, root_job_id, skill_pin, skill_hidden, agent_id, agent_snapshot, request_parent_root_job_id, asked_by_job_id)
             select ${orgId}, head.command, ${createdBy}, head.repo, coalesce(head.executor, ${fallback?.name ?? null}::text),
                    case when head.executor is null then ${fallback?.scope ?? null}::text else head.executor_scope end,
-                   head.agent_model, head.root_job_id, head.workflow_name, head.mode, head.skill_pin, head.skill_hidden, head.agent_id, head.agent_snapshot,
+                   head.agent_model, head.root_job_id, head.skill_pin, head.skill_hidden, head.agent_id, head.agent_snapshot,
                    ${askedBy}::uuid, ${input.callerClaim?.jobId ?? null}::uuid
             from named, head
             where ${threadIdleFragment(tx, orgId, 'head.root_job_id')}
@@ -560,7 +516,7 @@ async function retryInTx(tx: TransactionSql, input: RetryRowInput): Promise<Retr
 
 /**
  * editCommand's body. One conditional UPDATE carries every precondition — queued,
- * off-graph, the caller's own task — so an edit can never land on a row a worker already holds:
+ * the caller's own task — so an edit can never land on a row a worker already holds:
  * the UPDATE takes the row's lock, and under READ COMMITTED whichever statement gets the lock
  * second re-checks its predicates against the row's newest committed version. A claim that
  * commits first turns the edit's 0-rows answer into `not_queued`; an edit that commits first is
@@ -569,10 +525,7 @@ async function retryInTx(tx: TransactionSql, input: RetryRowInput): Promise<Retr
  * the advisory lock is the pattern for thread-wide operations (claim, remove, reopen).
  *
  * The author predicate is null-safe (`is not distinct from`): a null caller may only edit an
- * authorless row, and an authored row refuses a caller with no account. `workflow_node is null`
- * is the prompt-built discriminator: a workflow root's and a queued continuation's command are
- * interpolated prompt text, never the member's own words — there is no raw line to edit from.
- * On 0 rows, one classification read answers which precondition failed — state before author,
+ * authorless row, and an authored row refuses a caller with no account. On 0 rows, one classification read answers which precondition failed — state before author,
  * the follow-up refusal's ordering.
  */
 export async function editJobCommand(
@@ -587,17 +540,15 @@ export async function editJobCommand(
             update job set command = ${command}
             where org_id = ${orgId} and id = ${id}
               and status = 'queued'
-              and workflow_node is null
               and created_by is not distinct from ${caller}
             returning id
         `;
         if (rows[0]) return { result: 'ok', command };
-        const [row] = await tx<{ status: JobStatus; workflow_node: string | null; created_by: string | null }[]>`
-            select status, workflow_node, created_by from job where org_id = ${orgId} and id = ${id}
+        const [row] = await tx<{ status: JobStatus; created_by: string | null }[]>`
+            select status, created_by from job where org_id = ${orgId} and id = ${id}
         `;
         if (!row) return 'missing';
         if (row.status !== 'queued') return { result: 'not_queued', status: row.status };
-        if (row.workflow_node !== null) return 'workflow';
         return 'forbidden';
     });
 }
@@ -640,7 +591,7 @@ export async function markJobDone(
 /**
  * The user's archive: the thread leaves the active list and stays readable. A live member is stopped first (as the Stop
  * button does), then, under the thread's root row and lock, the stamp, the act and the stop fence are written
- * (`archiveLockedThreadInTx`); a repeat is idempotent and the thread's open PR wait is cancelled.
+ * (`archiveLockedThreadInTx`); a repeat is idempotent.
  */
 export async function archiveJobThread(
     ctx: JobStoreContext,
@@ -709,7 +660,7 @@ export async function removeJobThread(
  */
 export async function removeLockedThreadInTx(
     tx: TransactionSql,
-    { orgId, prs }: Pick<JobStoreContext, 'orgId' | 'prs'>,
+    { orgId }: Pick<JobStoreContext, 'orgId'>,
     rootJobId: string,
     removedBy: string | null
 ): ReturnType<JobStore['removeThread']> {
@@ -759,14 +710,7 @@ export async function removeLockedThreadInTx(
         where org_id = ${orgId} and id = any(${removedIds})
     `;
 
-    // The thread is gone, and with it every PR wait folded for it — the webhook's
-    // next redelivery folds into nothing, which is the point: no ghost thread wakes.
-    if (prs) await prs.cancelWaitsForRoot(rootJobId, 'task removed', tx);
-    // Any parked or already-woken block-wait round is this thread's audit data
-    // too — cancelWaitsForRoot above already makes it permanently unwakeable, this is just not
-    // leaving it behind forever.
     await revokeThreadAttachmentsInTx(tx, orgId, rootJobId);
-    await tx`delete from workflow_round where org_id = ${orgId} and root_job_id = ${rootJobId}`;
     // The merge-closure marker is the thread's audit data the same way: the rows
     // it discriminates are gone.
     await tx`delete from job_merge_close where org_id = ${orgId} and root_job_id = ${rootJobId}`;
@@ -787,112 +731,6 @@ export async function removeLockedThreadInTx(
 
     if (root.source) await reclaimSourceIfFree(tx, orgId, root.source);
     return { result: 'ok', rootJobId, repo: root.repo, workspacePath };
-}
-
-/**
- * The shared preamble of both wait-control verbs: resolve the named id to its
- * thread root and check the caller may act on the thread. `id` may be any member — the wait
- * belongs to the root, exactly as `removeThread` resolves. Author-scoped like the follow-up (the
- * woken continuation runs in the author's worktree): only the account that queued the thread —
- * or an anonymous caller on a thread with no author — gets past here.
- */
-type ControlledRoot =
-    | { ok: true; root: string; ownerId: string | null }
-    | { ok: false; refusal: 'missing' | 'forbidden' };
-
-async function resolveControlledRoot(
-    { sql, orgId }: JobStoreContext,
-    id: string,
-    caller: string | null,
-    admin: boolean | undefined
-): Promise<ControlledRoot> {
-    const [named] = await sql<{ root_job_id: string; owner_id: string | null }[]>`
-        select n.root_job_id, r.execution_user_id as owner_id
-        from job n
-        join job r on r.org_id = n.org_id and r.id = n.root_job_id
-        where n.org_id = ${orgId} and n.id = ${id}
-    `;
-    if (!named) return { ok: false, refusal: 'missing' };
-    if (named.owner_id !== caller && !adminActs(caller, admin)) return { ok: false, refusal: 'forbidden' };
-    return { ok: true, root: named.root_job_id, ownerId: named.owner_id };
-}
-
-/**
- * The user's wait-cancel: `cancelWaitsForRoot` with the user reason and the acting
- * caller, decided atomically enough — the update's `cancelled_at is null` predicate IS the
- * no-open-wait answer, so a cancel racing itself answers `ok` exactly once and `no_wait` after.
- * No advisory lock, exactly like `cancelForRepoPr`/`cancelWaitsForRoot` today: a cancel can land
- * at any time, including between a wake committing and the continuation being claimed, and the
- * claim-time cancellation fence is what makes cancellation win that race.
- */
-export async function cancelThreadWait(
-    ctx: JobStoreContext,
-    id: string,
-    cancelledBy: string | null,
-    admin?: boolean
-): ReturnType<JobStore['cancelWait']> {
-    const resolved = await resolveControlledRoot(ctx, id, cancelledBy, admin);
-    if (!resolved.ok) return resolved.refusal;
-    const cancelled = await cancelWaitsWithEvent(ctx, resolved.root, cancelledBy);
-    return cancelled > 0 ? { result: 'ok' } : 'no_wait';
-}
-
-/**
- * The user's poke: re-evaluate the parked PR now. The board's only GitHub input is
- * webhook deliveries, so "re-evaluate" cannot mean fetching GitHub here — it means running the
- * wake transaction (`wakeOneRound`) for the thread's parked rounds without the sweep's
- * `pending > 0` gate: whatever IS folded is claimed honestly (a poke that folds nothing stamps
- * `delivery_count = 0` — the audit signature of a user wake), and the continuation's own
- * claim-time pre-helper is what actually re-fetches the PR state. Pre-reads run unlocked, exactly
- * like the sweep's candidate list; `wakeOneRound` re-checks everything that matters under the
- * thread's advisory lock, so two concurrent pokes wake a round exactly once.
- */
-export async function pokeThreadWait(
-    ctx: JobStoreContext,
-    id: string,
-    pokedBy: string | null,
-    admin?: boolean
-): ReturnType<JobStore['pokeWait']> {
-    const { sql, orgId, prs } = ctx;
-    const resolved = await resolveControlledRoot(ctx, id, pokedBy, admin);
-    if (!resolved.ok) return resolved.refusal;
-    if (!prs) return 'no_wait';
-    const root = resolved.root;
-
-    // The no-open-wait refusal first — the issue's one mandated 409: a thread that never parked,
-    // or whose wait already ended, has nothing to evaluate. Distinct from the `woken: false`
-    // answer an OPEN wait with nothing parked gets below (already woken, active member, done).
-    const [open] = await sql<{ one: number }[]>`
-        select 1 as one from workflow_wait
-        where org_id = ${orgId} and root_job_id = ${root}
-          and completed_at is null and cancelled_at is null
-    `;
-    if (!open) return 'no_wait';
-
-    // The same shape the sweep's candidate query takes, scoped to this thread: an open wait
-    // joined to its parked round. `woken: false` for none — nothing parked, or already woken.
-    const parked = await sql<{ workflow_node: string }[]>`
-        select r.workflow_node
-        from workflow_round r
-        join workflow_wait w
-          on w.org_id = r.org_id and w.root_job_id = r.root_job_id and w.reason = r.workflow_node
-        where r.org_id = ${orgId}
-          and r.root_job_id = ${root}
-          and r.woken_at is null
-          and w.completed_at is null and w.cancelled_at is null
-        order by r.parked_at
-    `;
-    if (parked.length === 0) return { result: 'ok', woken: false };
-
-    // An admin's poke is an admin's turn on the owner's thread: the actor rides into the wake transaction, which stamps
-    // the continuation row with it. The slice-2 notification joins that same transaction.
-    const actor =
-        pokedBy !== null && pokedBy !== resolved.ownerId ? { userId: pokedBy, ownerId: resolved.ownerId } : undefined;
-    return pokeRounds(
-        { sql, orgId, prs, actor },
-        root,
-        parked.map((round) => round.workflow_node)
-    );
 }
 
 /**
@@ -979,7 +817,7 @@ export async function reopenJob(ctx: JobStoreContext, id: string): ReturnType<Jo
     });
 }
 
-/** The thread-action slice of the store: follow up, retry, edit, done, reopen, archive, remove, and the wait pair. */
+/** The thread-action slice of the store: follow up, retry, edit, done, reopen, archive and remove. */
 export function threadActionMethods(
     ctx: JobStoreContext
 ): Omit<JobActionStore, 'create' | 'bindConnection' | 'dismissRequirement' | 'stop' | 'suspend' | 'interrupt'> &
@@ -1044,14 +882,6 @@ export function threadActionMethods(
 
         async removeThread(id, removedBy) {
             return removeJobThread(ctx, id, removedBy);
-        },
-
-        async cancelWait(id, cancelledBy, admin) {
-            return cancelThreadWait(ctx, id, cancelledBy, admin);
-        },
-
-        async pokeWait(id, pokedBy, admin) {
-            return pokeThreadWait(ctx, id, pokedBy, admin);
         },
 
         async reopen(id) {

@@ -13,8 +13,7 @@ export type RenameOutcome =
     | { state: 'stale'; title: string; revision: number }
     | { state: 'failed'; error: string };
 
-/** What starting a task takes — bundled so the queueing call stays under the param-count limit.
- * A null `workflow` is objective mode: the prompt runs as written. */
+/** What starting a task takes — bundled so the queueing call stays under the param-count limit. */
 export interface QueueTaskInput {
     command: string;
     repo: string | null;
@@ -22,8 +21,6 @@ export interface QueueTaskInput {
     executor?: string;
     /** The scope `executor` names: the author's own profiles or the organization's. */
     executorScope?: ExecutorScope;
-    workflow: string | null;
-    workflowParams: Record<string, string> | null;
     /** The branch the task works from; null is the repository's default branch. */
     baseBranch?: string | null;
     /** The model chosen for the task; absent is Default (the executor's own). */

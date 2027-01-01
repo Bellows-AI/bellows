@@ -1,8 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Sql } from 'postgres';
-import { createWorkflowStore } from '../src/db/workflows/workflow-store.js';
-import type { WorkflowDefinition } from '../src/db/workflows/workflow-schema.js';
 import { useTestDb } from './harness.js';
 import { account, randomGithubId, testOrg } from './fixtures-accounts.js';
 import { mustCreate } from './fixtures-jobs.js';
@@ -25,7 +23,6 @@ let sql: Sql;
 let store: JobSlices;
 /** A second store on the same pool, bound to a different org. Only the org guard uses it. */
 let otherOrgStore: JobSlices;
-let workflows: ReturnType<typeof createWorkflowStore>;
 
 const ORG = testOrg();
 const OTHER_ORG = testOrg();
@@ -41,44 +38,12 @@ beforeAll(async () => {
     sql = db.sql;
     store = jobStoreOf({ sql, orgId: ORG });
     otherOrgStore = jobStoreOf({ sql, orgId: OTHER_ORG });
-    workflows = createWorkflowStore({ sql, orgId: ORG });
 });
 
 const queue = async (command: string, createdBy: string | null = null): Promise<string> => {
     const ref = await mustCreate(store.create(command, createdBy, { repo: null, executor: null }));
     return ref.id;
 };
-
-/** A two-node graph: implement then review, one edge on `succeeded` — the smallest walk. */
-const TWO_NODE: WorkflowDefinition = {
-    entry: 'implement',
-    params: [],
-    nodes: [
-        { name: 'implement', kind: 'agent', session: 'resume', prompt: 'implement' },
-        { name: 'review', kind: 'agent', session: 'fresh', prompt: 'review the work', publish: true },
-    ],
-    edges: [{ from: 'implement', to: 'review', when: 'succeeded' }],
-};
-
-/** Seeds the named definition and queues a task on it — the root row carries `workflow_node`. */
-async function queueWorkflowJob(definition: WorkflowDefinition, name = 'walk'): Promise<string> {
-    const created = await workflows.create({ name, scope: { kind: 'org' }, definition, createdBy: null });
-    expect(created).toHaveProperty('id');
-    const job = await mustCreate(
-        store.create('fix the thing', null, {
-            repo: null,
-            executor: null,
-            workflow: {
-                id: (created as { id: string }).id,
-                name,
-                node: definition.entry,
-                snapshot: definition,
-                params: {},
-            },
-        })
-    );
-    return job.id;
-}
 
 describe.skipIf(!enabled)('editCommand — a queued task\u2019s command (issue #329)', () => {
     it('edits a queued row, and edits it again', async () => {
@@ -140,37 +105,8 @@ describe.skipIf(!enabled)('editCommand — a queued task\u2019s command (issue #
         });
     });
 
-    // A workflow row's command IS the interpolated entry prompt — the raw chat line was never
-    // stored, so there is nothing to edit from. Refused, exactly as the issue allows.
-    it('refuses a queued workflow root with workflow', async () => {
-        const root = await queueWorkflowJob(TWO_NODE);
-
-        expect(await store.editCommand(root, 'echo changed', null)).toBe('workflow');
-        expect((await store.get(root))?.command).toBe('fix the thing');
-    });
-
-    // The engine's queued continuation rows are prompt-built the same way — the discriminator
-    // is `workflow_node`, not which member of the thread the row is.
-    it('refuses a queued workflow continuation with workflow', async () => {
-        const root = await queueWorkflowJob(TWO_NODE);
-        const rootClaim = await store.claim('w1', LEASE_SECONDS);
-        await store.complete(rootClaim!.id, rootClaim!.leaseToken, {
-            status: 'succeeded',
-            exitCode: 0,
-            output: 'done',
-        });
-
-        const review = (await store.thread(root))!.find((job) => job.workflowNode === 'review');
-        expect(review).toBeDefined();
-        expect(review!.status).toBe('queued');
-
-        expect(await store.editCommand(review!.id, 'echo changed', null)).toBe('workflow');
-        expect((await store.get(review!.id))?.command).toBe('review the work');
-    });
-
-    // parent_job_id is not the discriminator — a queued user follow-up is off-graph, its command
-    // is the member's own words, and it edits like any queued root.
-    it('edits a queued follow-up, which is off-graph', async () => {
+    // A queued user follow-up's command is the member's own words, and it edits like any queued root.
+    it('edits a queued follow-up', async () => {
         const parent = await queue('echo hi');
         const claim = await store.claim('w1', LEASE_SECONDS);
         await store.session(parent, claim!.leaseToken, SESSION);

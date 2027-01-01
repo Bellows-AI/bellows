@@ -36,11 +36,6 @@ const FAULT: SetupHalt = {
     verdict: { status: 'failed', exitCode: null, output: 'nope', failureKind: 'runner_error' },
 };
 const LEAVE: SetupHalt = { halt: 'leave', log: 'checkout sync threw, leaving it to the lease' };
-const CONCLUDED: SetupHalt = {
-    halt: 'concluded',
-    log: 'pre-run helper "lint" concluded the job without launching the agent',
-    verdict: { status: 'succeeded', exitCode: 0, output: '{"decided":"up-to-date"}' },
-};
 
 /**
  * One attempt's fence, stubbed down to the calls it owns: the checkout-claim release, the group's
@@ -237,20 +232,14 @@ describe('the attempt fences have exactly one owner (issue #472)', () => {
 
     // Issue #821 (D1): a verdict is staged under the lease, then completed, and only then does the
     // attempt give the claim back and tear its group down — the heartbeat stops between the two.
-    it.each([
-        ['a fault', FAULT],
-        ['a conclusion', CONCLUDED],
-    ] satisfies readonly (readonly [string, SetupHalt])[])(
-        'stages and completes %s before the claim goes back and the group ends',
-        async (_what, halt) => {
-            const { ctx, calls, lines } = fencedAttempt();
+    it('stages and completes a fault before the claim goes back and the group ends', async () => {
+        const { ctx, calls, lines } = fencedAttempt();
 
-            await end(ctx, setupDecision(halt));
+        await end(ctx, setupDecision(FAULT));
 
-            expect(calls).toEqual(['log', 'stage:job-1', 'complete:job-1', ...TEARDOWN]);
-            expect(lines.join('\n')).toContain(halt.log);
-        }
-    );
+        expect(calls).toEqual(['log', 'stage:job-1', 'complete:job-1', ...TEARDOWN]);
+        expect(lines.join('\n')).toContain(FAULT.log);
+    });
 
     // A source that never became usable within its wait is no failure either: the run never started.
     describe('a source volume that was not usable within its wait', () => {
@@ -342,14 +331,6 @@ describe('the attempt fences have exactly one owner (issue #472)', () => {
         expect(definers).toEqual(['loop-fence.ts']);
     });
 
-    it('keeps the helper steps pure — they answer data and settle for nobody', () => {
-        // The pre-helper runs inside setup and is the other setup module, so a settlement or a
-        // release of its own is a fence it should not own.
-        const helpers = loopSources().find(([file]) => file === 'loop-helpers.ts')?.[1] ?? '';
-        expect(helpers.match(/await (ctx\.)?settle\(\)/g) ?? []).toEqual([]);
-        expect(helpers.match(/releaseFence/g) ?? []).toEqual([]);
-    });
-
     it('mints the attempt one signal, never one per step', () => {
         // The gate exec, the tree probe and the gate-session cancel all take `state.signal`: a
         // controller per transport is a controller that can answer a stand-down out of step with
@@ -365,8 +346,7 @@ describe('the attempt fences have exactly one owner (issue #472)', () => {
     });
 
     it('leaves the phase files no second stand-down path and no phase-level check of their own', () => {
-        // What remains of `down(state)` are re-checks after an await INSIDE a step (loop-gates,
-        // loop-helpers); a phase boundary asks `standDown`.
+        // What remains of `down(state)` are re-checks after an await INSIDE a step (loop-gates); a phase boundary asks `standDown`.
         const phaseFiles = ['loop-run.ts', 'loop-post-run.ts', 'loop-phase-checkpoints.ts'];
         const sources = loopSources().filter(([file]) => phaseFiles.includes(file));
         expect(sources.map(([file]) => file).sort()).toEqual([...phaseFiles].sort());

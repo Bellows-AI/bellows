@@ -194,8 +194,6 @@ describe.skipIf(!enabled)('a deactivated provider connection', () => {
             reason: 'deactivated',
             message: expect.stringMatching(/^Waiting: provider Anthropic \w+ is deactivated$/),
         });
-        // Its own field: the workflow-wait fields stay untouched.
-        expect(held).toMatchObject({ waitReason: null, waitingSince: null, waitTerminalReason: null });
 
         await reactivate(admin, connectionId);
         const claimed = await claim('w3');

@@ -67,8 +67,7 @@ export function renderAgents(agents: readonly AgentView[]): string {
     if (agents.length === 0) return 'no agents\n';
     return agents
         .map((agent) => {
-            const workflow = agent.workflow ? `  workflow ${agent.workflow.name ?? agent.workflow.id}` : '';
-            const head = `${agent.slug}  ${agent.enabled ? 'enabled' : 'disabled'}  ${agent.repo}  ${agent.executor}${workflow}${agent.access === 'read' ? '  read-only' : ''}  ${agent.name}\n`;
+            const head = `${agent.slug}  ${agent.enabled ? 'enabled' : 'disabled'}  ${agent.repo}  ${agent.executor}${agent.access === 'read' ? '  read-only' : ''}  ${agent.name}\n`;
             return agent.params.length === 0 ? head : `${head}  input: ${agent.params.map(paramText).join(', ')}\n`;
         })
         .join('');

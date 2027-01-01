@@ -25,8 +25,8 @@ An organization is one GitHub App installation: it owns the repo list and partit
   re-checked through the `org_membership` join on every request, so a GitHub-side removal ends a credential's reach
   ([auth.md](auth.md)). A driver credential names a process and the orgs (or the pool) it may claim for; the org a call operates on comes from the job row.
 - **`org_id` leads every org-owned primary key** — a query always knows its organization, so the
-  key is a prefix scan rather than a filter. Org-owned-but-user-less rows (an org executor profile,
-  an org workflow) are a NULL `user_id` in the same table as the personal ones.
+  key is a prefix scan rather than a filter. Org-owned-but-user-less rows (an org executor profile)
+  are a NULL `user_id` in the same table as the personal ones.
 - **`metric_point.org_id` is the writing credential's org; its `repo` still resolves by joining `session_branch`**,
   the only table a re-attribution rewrites ([telemetry.md](telemetry.md)). `server/test-db/telemetry.org-binding.test.ts`.
 - **Ingest attribution is the credential's, never the report's.** A branch report's `repo` field is caller-controlled

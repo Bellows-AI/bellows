@@ -38,7 +38,7 @@ with a title and description summarized from the branch's commits, and answers
 `{"published":true,"prUrl":"…","prNumber":N,…}`. A pull request you opened on the task branch is
 the one the driver reuses: the same pull request is updated, never duplicated, and a retried or
 resumed task lands on it too. `published: false` means there was nothing new to push. `403` means
-this task's workflow publishes at its own step; `409` means a publish is already running, or the
+this task may not publish on request (a sealed replay); `409` means a publish is already running, or the
 repository's explicit `policy:` refused it (the body says why); `502` carries the failure's
 reason. If `/run/factory-control/control.sock` does not exist this environment cannot publish for you.
 

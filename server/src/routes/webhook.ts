@@ -17,8 +17,8 @@ const HTTP_OK = 200;
 const HTTP_UNAUTHORIZED = 401;
 
 /**
- * The delivery GUID is the webhook's dedupe key (036) and the column's length bound — a value
- * longer than the column would fail the very insert the route relies on for idempotence.
+ * The delivery GUID is `pr_merge.delivery_id`, whose check bounds it to 64 characters — a longer
+ * value would fail the very insert the merge close relies on for idempotence.
  */
 const DELIVERY_ID_LIMIT = 64;
 
@@ -66,30 +66,6 @@ function parseWebhookPayload(body: Buffer): WebhookPayload | 'invalid' {
     }
 }
 
-/**
- * The PR families whose activity wakes a PR wait (036), each action routing to a fold (more
- * activity) or a cancel (the wait's subject is gone). A rule answers null for an action this
- * deployment ignores, always with a 200 — a non-2xx makes GitHub retry a delivery this
- * deployment will never handle.
- */
-const PR_FAMILIES: Record<string, (action: unknown) => 'fold' | 'cancel' | null> = {
-    pull_request: (action) =>
-        action === 'opened' || action === 'synchronize' || action === 'reopened'
-            ? 'fold'
-            : action === 'closed'
-              ? 'cancel'
-              : null,
-    pull_request_review: (action) => (action === 'submitted' || action === 'dismissed' ? 'fold' : null),
-    pull_request_review_comment: (action) => (action === 'created' || action === 'edited' ? 'fold' : null),
-    issue_comment: (action) => (action === 'created' || action === 'edited' ? 'fold' : null),
-};
-
-/** Unknown events are ignored loudly enough to find in the log, answered 200. */
-function resolveDeed(event: unknown, action: unknown): 'fold' | 'cancel' | null {
-    const route = typeof event === 'string' ? PR_FAMILIES[event] : undefined;
-    return route === undefined ? null : route(action);
-}
-
 /** A `@bellows` command in a comment on a pull request or an issue; never throws. */
 async function startAgentFromComment(orgs: OrgRegistry, event: unknown, payload: WebhookPayload): Promise<void> {
     if (event === 'issue_comment') await handleCommentEvent({ orgs, payload, checks: INVOKE_CHECKS });
@@ -131,7 +107,7 @@ async function handleInstallationEvent(store: AuthStore, payload: WebhookPayload
     reply.code(HTTP_OK).send({ ok: true });
 }
 
-/** The events that move an org or its members rather than a PR wait: answered here, never folded. */
+/** The events that move an org or its members rather than a PR: answered here. */
 const ORG_EVENTS = new Map<string, (store: AuthStore, payload: WebhookPayload, reply: FastifyReply) => Promise<void>>([
     ['organization', handleOrganizationEvent],
     ['installation', handleInstallationEvent],
@@ -144,13 +120,11 @@ interface PrActivity {
     deliveryId: string;
 }
 
-/** A delivery without a clean installation/repo/number/guid names no wait of ours. */
-function parsePrActivity(event: string, payload: WebhookPayload, deliveryIdHeader: unknown): PrActivity | null {
+/** A delivery without a clean installation/repo/number/guid names no PR of ours. */
+function parsePrActivity(payload: WebhookPayload, deliveryId: unknown): PrActivity | null {
     const installation = payload.installation?.id;
     const repo = payload.repository?.full_name;
-    // A fold reached past the family routing, so `event` named a family — a string.
-    const number = event === 'issue_comment' ? payload.issue?.number : payload.pull_request?.number;
-    const deliveryId = deliveryIdHeader;
+    const number = payload.pull_request?.number;
     if (
         typeof installation !== 'number' ||
         typeof repo !== 'string' ||
@@ -166,17 +140,9 @@ function parsePrActivity(event: string, payload: WebhookPayload, deliveryIdHeade
     return { installation, repo, number, deliveryId };
 }
 
-interface PrEventInput {
-    event: string;
-    deed: 'fold' | 'cancel';
-    payload: WebhookPayload;
-    deliveryIdHeader: unknown;
-}
-
 /**
- * A MERGED close closes the tasks whose recorded publication names this PR, instead
- * of merely cancelling their waits. Strict `=== true`: a missing or non-boolean flag falls
- * through to the ordinary-close path — only a real merge is an automatic Done.
+ * A MERGED close closes the tasks whose recorded publication names this PR. Strict `=== true`: a
+ * missing or non-boolean flag is not a merge — only a real merge is an automatic Done.
  */
 function isMergedClose(event: unknown, payload: WebhookPayload): boolean {
     return event === 'pull_request' && payload.action === 'closed' && payload.pull_request?.merged === true;
@@ -188,63 +154,21 @@ async function handlePrMerged(
     deliveryIdHeader: unknown,
     reply: FastifyReply
 ): Promise<void> {
-    const activity = parsePrActivity('pull_request', payload, deliveryIdHeader);
+    const activity = parsePrActivity(payload, deliveryIdHeader);
     if (!activity) {
         reply.code(HTTP_OK).send({ ok: true });
         return;
     }
 
-    // The org is the installation the delivery addresses, exactly as the fold/cancel path
-    // resolves it; a runtime without both stores (an older deployment, or no job store) acks.
+    // The org is the installation the delivery addresses; a runtime without a job store acks.
     const runtime = await orgs.for(String(activity.installation));
     const merges: JobMergeStore | undefined = runtime?.jobs;
-    if (runtime?.prs === undefined || merges === undefined) {
+    if (merges === undefined) {
         reply.code(HTTP_OK).send({ ok: true });
         return;
     }
 
     await merges.closeMergedPr(activity.repo, activity.number, activity.deliveryId);
-    reply.code(HTTP_OK).send({ ok: true });
-}
-
-async function handlePrEvent(orgs: OrgRegistry, input: PrEventInput, reply: FastifyReply): Promise<void> {
-    const { event, deed, payload, deliveryIdHeader } = input;
-    // An issue comment counts as PR activity only when it sits on a pull request — plain issue
-    // chatter is the same no-op as an unrelated event.
-    if (event === 'issue_comment' && payload.issue?.pull_request === undefined) {
-        reply.code(HTTP_OK).send({ ok: true });
-        return;
-    }
-
-    const activity = parsePrActivity(event, payload, deliveryIdHeader);
-    if (!activity) {
-        // A delivery without a clean installation/repo/number/guid names no wait of ours — a
-        // 200 no-op, never a store call that could touch the wrong rows.
-        reply.code(HTTP_OK).send({ ok: true });
-        return;
-    }
-
-    // The org is the installation the delivery addresses — another org's runtimes are never
-    // consulted, and an org with no PR store (a deployment older than 036) just acks.
-    const runtime = await orgs.for(String(activity.installation));
-    if (runtime?.prs === undefined) {
-        reply.code(HTTP_OK).send({ ok: true });
-        return;
-    }
-
-    if (deed === 'fold') {
-        // The GUID is the dedupe key: a redelivery inserts nothing and folds nothing, so
-        // duplicate and out-of-order deliveries never enqueue duplicate work.
-        await runtime.prs.recordDelivery({
-            deliveryId: activity.deliveryId,
-            event,
-            action: String(payload.action),
-            repo: activity.repo,
-            prNumber: activity.number,
-        });
-    } else {
-        await runtime.prs.cancelForRepoPr(activity.repo, activity.number, 'pr closed');
-    }
     reply.code(HTTP_OK).send({ ok: true });
 }
 
@@ -279,23 +203,15 @@ export const webhookRoutes =
             const orgEvent = ORG_EVENTS.get(String(event));
             if (orgEvent) return orgEvent(store, payload, reply);
 
-            // A `@bellows` command on a pull request or an issue; never changes the answer or the PR-wait folding below.
+            // A `@bellows` command on a pull request or an issue; never changes the answer.
             await startAgentFromComment(orgs, event, payload);
 
-            // A merged close closes tasks rather than folding waits — decided before the family
-            // routing, whose `closed` action would otherwise read as an ordinary cancel.
+            // Every other delivery is a 200 that changes nothing: a non-2xx makes GitHub retry a
+            // delivery this deployment will never handle. A merged close closes the tasks whose
+            // publication names the PR; a PR closed unmerged is left to the PR follower.
             if (isMergedClose(event, payload)) {
                 return handlePrMerged(orgs, payload, request.headers['x-github-delivery'], reply);
             }
-
-            const deed = resolveDeed(event, payload.action);
-            if (deed === null) return reply.code(HTTP_OK).send({ ok: true });
-
-            // A fold reached past the family routing, so `event` named a family — a string.
-            return handlePrEvent(
-                orgs,
-                { event: event as string, deed, payload, deliveryIdHeader: request.headers['x-github-delivery'] },
-                reply
-            );
+            return reply.code(HTTP_OK).send({ ok: true });
         });
     };

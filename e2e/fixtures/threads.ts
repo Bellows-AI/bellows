@@ -1,27 +1,19 @@
 /**
  * Task threads shaped like the board's own `GET /api/jobs/:id/thread` payload — every field
  * `toJob()` (server/src/db/jobs/job-store-rows.ts) writes, in its order, spelled the way it spells
- * them (ISO stamps with milliseconds, the wait triple on every member of the thread, as
+ * them (ISO stamps with milliseconds, the clock on every member of the thread, as
  * `threadOf()` in server/src/db/jobs/job-store-reads.ts reads it). The seed only writes succeeded
  * jobs, so every other state a spec needs lives here instead of in an ad-hoc `page.route` object.
  *
  * `task-detail.spec.ts` seeds `nullAuthorThread` into the real board and asserts the thread
  * route answers it back verbatim — that parity check holds `run()`'s field set, order and
- * spelling to the board. It seeds one member with no wait, so `thread()`'s chaining, clock sum
- * and wait copy rest on the reads cited above, not on the check. The type is copied rather than imported from web/src: a fixture that shares
+ * spelling to the board. It seeds one member, so `thread()`'s chaining, clock sum
+ * and provider-hold copy rest on the reads cited above, not on the check. The type is copied rather than imported from web/src: a fixture that shares
  * the SPA's type drifts with the SPA, not with the server.
  *
  * Append-only after #278: lanes add fixtures, they never change an existing one.
  */
-import {
-    type AgentInvocationSource,
-    type AttachmentMeta,
-    type JobSubagent,
-    OBJECTIVE_MODE,
-    type ReplyTarget,
-    WORKFLOW_MODE,
-    type JobMode,
-} from '@factory-ai/core/contract';
+import type { AgentInvocationSource, AttachmentMeta, JobSubagent, ReplyTarget } from '@factory-ai/core/contract';
 import { emptyBlock, type Tokens, type UsageBlock, type UsageRow } from '@factory-ai/core/usage';
 import type { Page } from '@playwright/test';
 
@@ -118,16 +110,12 @@ export interface ThreadJob {
     resolvedModel: string | null;
     followUpTo: string | null;
     rootJobId: string;
-    workflowNode: string | null;
-    workflowName: string | null;
     /** The branch the thread bases on; null means the repository default. */
     baseBranch: string | null;
     /** The thread root's stored title, null while the command-derived fallback stands. */
     title: string | null;
     titleOrigin: 'user' | 'agent' | null;
     titleRevision: number;
-    /** The task's stored execution mode (issue 543): workflow on every row of a named workflow's thread. */
-    mode: JobMode;
     doneAt: string | null;
     cancelRequestedAt: string | null;
     workspacePath: string | null;
@@ -141,9 +129,6 @@ export interface ThreadJob {
     /** The attempts the infrastructure interrupted; empty when none was. */
     interruptions: { at: string; reason: string; claimSeq: number; refunded?: boolean }[];
     taskWallClockMs: number | null;
-    waitReason: string | null;
-    waitingSince: string | null;
-    waitTerminalReason: string | null;
     providerHold: { reason: 'deactivated' | 'not_allowed' | 'key_rejected'; message: string } | null;
     /** The matched `job_pr` row (036), null unless the run published one. */
     publication: ThreadPublication | null;
@@ -211,7 +196,7 @@ export interface ThreadRequirement {
     createdAt: string;
 }
 
-type Wait = Pick<ThreadJob, 'waitReason' | 'waitingSince' | 'waitTerminalReason' | 'providerHold'>;
+type Wait = Pick<ThreadJob, 'providerHold'>;
 
 /** The stand-in account AUTH_MODE=none attributes every action to (server/src/db/migrate.ts). */
 export const LOCAL_AUTHOR: ThreadUser = {
@@ -231,17 +216,8 @@ const OTHER_AUTHOR: ThreadUser = {
 
 const WORKER = 'e2e-worker';
 const REPO = 'acme/widgets';
-const REVIEW_WORKFLOW = 'github-review';
 
-/** A thread parked on its review wait: open (no terminal reason), active since the publish. */
-const OPEN_REVIEW_WAIT: Wait = {
-    waitReason: 'review',
-    waitingSince: '2026-09-01T12:30:00.000Z',
-    waitTerminalReason: null,
-    providerHold: null,
-};
-
-const NO_WAIT: Wait = { waitReason: null, waitingSince: null, waitTerminalReason: null, providerHold: null };
+const NO_WAIT: Wait = { providerHold: null };
 
 const publishLine = (branch: string, pr: number) =>
     `[driver] published ${branch} — https://github.com/${REPO}/pull/${pr}`;
@@ -296,13 +272,10 @@ function run(fields: RunFields): ThreadJob {
         resolvedModel: null,
         followUpTo: null,
         rootJobId: fields.id,
-        workflowNode: null,
-        workflowName: null,
         baseBranch: null,
         title: null,
         titleOrigin: null,
         titleRevision: 0,
-        mode: fields.workflowName != null ? WORKFLOW_MODE : OBJECTIVE_MODE,
         doneAt: null,
         cancelRequestedAt: null,
         workspacePath: null,
@@ -441,88 +414,16 @@ export const stoppedThread = thread([
     }),
 ]);
 
-const parkedRoot = run({
+const journeyRoot = run({
     id: 'aaaaaaaa-0000-4000-8000-000000000105',
     command: 'fix the flaky retry and open a PR',
     repo: REPO,
-    workflowName: REVIEW_WORKFLOW,
-    workflowNode: 'verify',
     sessionId: 'bbbbbbbb-0000-4000-8000-000000000105',
     summary: 'Fixed the retry and opened a pull request for review.',
     output: `retry fixed\n${publishLine('factory/flaky-retry', 12)}`,
     gates: [{ name: 'test', status: 'passed', exitCode: 0, output: 'all green' }],
     runtime: finishedRuntime('2026-09-01T12:29:00.000Z'),
 });
-
-/** Terminal and parked on its review wait: succeeded, published, open, never marked done. */
-export const parkedReviewWaitThread = thread([parkedRoot], OPEN_REVIEW_WAIT);
-
-/** The same parked thread after Mark done: done stamped, the wait fields untouched — done does
- *  not close the wait row the thread reads its wait from. */
-export const parkedReviewWaitDoneThread = thread(
-    [
-        {
-            ...parkedRoot,
-            id: 'aaaaaaaa-0000-4000-8000-000000000106',
-            sessionId: 'bbbbbbbb-0000-4000-8000-000000000106',
-            doneAt: '2026-09-01T13:00:00.000Z',
-            doneBy: LOCAL_AUTHOR,
-        },
-    ],
-    OPEN_REVIEW_WAIT
-);
-
-/** A review event woke the parked thread: the continuation is queued on the review node, a fresh
- *  session, and the wait stays open until it completes. */
-export const wokenContinuationThread = thread(
-    [
-        {
-            ...parkedRoot,
-            id: 'aaaaaaaa-0000-4000-8000-000000000107',
-            sessionId: 'bbbbbbbb-0000-4000-8000-000000000107',
-        },
-        run({
-            id: 'aaaaaaaa-0000-4000-8000-000000000108',
-            command: 'react to review',
-            status: 'queued',
-            attempts: 0,
-            claimedBy: null,
-            repo: REPO,
-            workflowName: REVIEW_WORKFLOW,
-            workflowNode: 'review',
-            createdAt: '2026-09-01T12:45:00.000Z',
-            startedAt: null,
-            ...unfinished,
-        }),
-    ],
-    OPEN_REVIEW_WAIT
-);
-
-/** The user asked for a follow-up on a parked thread: it runs on the root's session, off the
- *  graph, and the wait stays open over it. */
-export const followUpOverWaitThread = thread(
-    [
-        {
-            ...parkedRoot,
-            id: 'aaaaaaaa-0000-4000-8000-000000000109',
-            sessionId: 'bbbbbbbb-0000-4000-8000-000000000109',
-        },
-        run({
-            id: 'aaaaaaaa-0000-4000-8000-000000000110',
-            command: 'also cover the timeout path',
-            status: 'running',
-            repo: REPO,
-            workflowName: REVIEW_WORKFLOW,
-            sessionId: 'bbbbbbbb-0000-4000-8000-000000000109',
-            output: 'reading src/retry.ts',
-            runtime: liveRuntime('→ Read src/retry.ts', '2026-09-01T12:50:30.000Z'),
-            createdAt: '2026-09-01T12:50:00.000Z',
-            startedAt: '2026-09-01T12:50:01.000Z',
-            ...unfinished,
-        }),
-    ],
-    OPEN_REVIEW_WAIT
-);
 
 const failedLintGate: ThreadGate = {
     name: 'lint',
@@ -964,8 +865,6 @@ export interface TreeFixtureNode {
     cancelRequestedAt: string | null;
     doneAt: string | null;
     archivedAt: string | null;
-    waitReason: string | null;
-    waitTerminalReason: string | null;
     needsAnswer: boolean;
     open: boolean;
     waits: {
@@ -1010,8 +909,6 @@ export function treeNode(
         cancelRequestedAt: null,
         doneAt: null,
         archivedAt: null,
-        waitReason: null,
-        waitTerminalReason: null,
         needsAnswer: false,
         open: status === 'queued' || status === 'running' || status === 'failed' || status === 'dead',
         waits: [],
@@ -1251,10 +1148,10 @@ export async function sessionAuthor(page: Page): Promise<ThreadUser> {
     return { id: me.user.id, login: me.user.login, name: me.user.name, avatarUrl: null };
 }
 
-/** The parked task's first state, before it parked: the same id, still running, no wait yet. */
-export const parkedReviewWaitRunningThread = thread([
+/** The journey task's first state: still running, nothing published yet. */
+export const journeyRunningThread = thread([
     {
-        ...parkedRoot,
+        ...journeyRoot,
         status: 'running',
         summary: null,
         output: 'reading src/retry.ts',
@@ -1264,12 +1161,13 @@ export const parkedReviewWaitRunningThread = thread([
     },
 ]);
 
-/** `parkedReviewWaitThread` after Mark done, keeping its id so one task can be followed through
- *  every state — `parkedReviewWaitDoneThread` is the same state under an id of its own. */
-export const parkedReviewWaitMarkedDoneThread = thread(
-    [{ ...parkedRoot, doneAt: '2026-09-01T13:00:00.000Z', doneBy: LOCAL_AUTHOR }],
-    OPEN_REVIEW_WAIT
-);
+/** The journey task once its run succeeded and published, open and never marked done. */
+export const journeyFinishedThread = thread([journeyRoot]);
+
+/** `journeyFinishedThread` after Mark done, keeping its id so one task can be followed through every state. */
+export const journeyMarkedDoneThread = thread([
+    { ...journeyRoot, doneAt: '2026-09-01T13:00:00.000Z', doneBy: LOCAL_AUTHOR },
+]);
 
 /** `failedGateThread` after its author asked for another pass: the follow-up is queued on the
  *  root's session and repo, which is what the board gives a follow-up. */
@@ -1307,9 +1205,6 @@ export function taskSummaryOf(jobs: readonly ThreadJob[]) {
         author: root.author,
         activity: null,
         summary: head.summary,
-        waitReason: head.waitReason,
-        waitingSince: head.waitingSince,
-        waitTerminalReason: head.waitTerminalReason,
         createdAt: root.createdAt,
         activityAt: head.doneAt ?? head.finishedAt ?? head.createdAt,
         needsAnswer: jobs.some((job) => job.questions.some((question) => question.answerable)),

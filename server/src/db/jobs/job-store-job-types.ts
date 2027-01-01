@@ -6,7 +6,6 @@ import type {
     AttachmentMeta,
     ExecutorScope,
     GateResult,
-    JobMode,
     JobSubagent,
     ProviderHold,
     ReplyTarget,
@@ -19,12 +18,11 @@ import type { JobQuestion } from './job-store-questions.js';
 export type JobStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'dead' | 'stopped';
 
 /**
- * Why a settle long-poll returned: the thread's chain head is `terminal`, an open workflow wait
- * has it `parked` (nothing the poller does moves it), the running head has a pending `answerable`
- * agent question (`question`: only a person's answer moves it), or the hold's deadline passed with
- * the thread still moving (`timeout`). The wire value, copied by `cli/src/board.ts`.
+ * Why a settle long-poll returned: the thread's chain head is `terminal`, the running head has a
+ * pending `answerable` agent question (`question`: only a person's answer moves it), or the hold's
+ * deadline passed with the thread still moving (`timeout`). The wire value, copied by `cli/src/board.ts`.
  */
-export type SettleResult = 'terminal' | 'parked' | 'question' | 'timeout';
+export type SettleResult = 'terminal' | 'question' | 'timeout';
 
 /** The settle long-poll's answer: the result, and the thread identity it was judged on. */
 export interface SettleOutcome {
@@ -32,8 +30,6 @@ export interface SettleOutcome {
     rootJobId: string;
     headJobId: string;
     headStatus: JobStatus;
-    /** The open wait's reason when `parked`, else null. */
-    waitReason: string | null;
     /** The head's oldest pending answerable question when `question`, else null. */
     questionId: string | null;
 }
@@ -44,7 +40,7 @@ export type JobOutcome = 'succeeded' | 'failed';
 /**
  * The structured terminal reason of a run, stored as `job.failure_kind` and served on
  * every job read: why a failed run failed — the timeout kill, a prompt-cache loss, an agent
- * reporting itself blocked, a failed gate, an unlanded publish, a failed block-helper, a dead
+ * reporting itself blocked, a failed gate, an unlanded publish, a dead
  * declared service, or the runner erroring. Null is "not a failure": a success, or a row older
  * than the column (044). Copied here rather than imported because the driver depends on nothing;
  * the spellings are a wire contract kept in step by the route's validation.
@@ -55,7 +51,6 @@ export type FailureKind =
     | 'blocked'
     | 'gate'
     | 'publish'
-    | 'helper'
     | 'services'
     | 'config'
     | 'policy'
@@ -65,7 +60,7 @@ export type FailureKind =
     | 'runner_error';
 
 /**
- * What lies under a `gate`, `publish` or `helper` failure, stored as
+ * What lies under a `gate` or `publish` failure, stored as
  * `job.failure_cause`: a conflict or failed check, a transport loss or an environment fault, a refusal or bad configuration. Null on every other kind. Copied from the driver's `board.ts`, which depends on nothing.
  */
 export type FailureCause = 'verification' | 'conflict' | 'denied' | 'config' | 'transport' | 'environment' | 'unknown';
@@ -290,12 +285,12 @@ export interface Job {
     /**
      * The structured terminal reason — why a FAILED run failed: the timeout kill, a
      * prompt-cache loss, an agent reporting itself blocked, a failed gate, an unlanded publish, a
-     * failed block-helper, or the runner erroring. Null on every success, and on every row that predates the column (044) — "not a
+     * or the runner erroring. Null on every success, and on every row that predates the column (044) — "not a
      * failure", never "unknown failure".
      */
     failureKind: FailureKind | null;
     /**
-     * What caused a `gate`, `publish` or `helper` failure — the half that says what to do next. Null beside any other kind, on success, and when the worker reported none.
+     * What caused a `gate` or `publish` failure — the half that says what to do next. Null beside any other kind, on success, and when the worker reported none.
      */
     failureCause: FailureCause | null;
     /**
@@ -329,7 +324,7 @@ export interface Job {
      * The scope the executor label names (issue 391): `user` resolves against the author's own
      * profiles, `org` against the organization's. Normalized to `user` on every read — rows
      * stamped before the column existed carry null, which IS the pre-391 meaning. Copied by
-     * follow-ups, retries and workflow successors wherever the label is.
+     * follow-ups, and retries wherever the label is.
      */
     executorScope: ExecutorScope;
     /**
@@ -356,27 +351,6 @@ export interface Job {
      * carries the same value from insert.
      */
     rootJobId: string;
-    /**
-     * The workflow node this run walks, when the task runs a workflow (027). Null on every other
-     * row — workflow-less tasks, user follow-ups, and every job that predates workflows. This is
-     * the graph position: the loop counts and the task view's node labels read it.
-     */
-    workflowNode: string | null;
-    /**
-     * The NAME of the workflow the task's thread was launched under, frozen at create (033): the
-     * route stamps the resolved record's name onto the root row, and every successor and user
-     * follow-up inherits it. This is the reusable process the member chose — `workflowNode` is
-     * only a position in its graph. A later rename or delete of the source workflow never
-     * rewrites it (no foreign key, no read-time join — `workflow_id`'s audit doctrine), and null
-     * is honest on workflow-less tasks and on rows whose definition was already gone.
-     */
-    workflowName: string | null;
-    /**
-     * The task's execution mode (051): 'objective' for a task created without a
-     * workflow, 'workflow' for one that walks a named workflow's graph. Fixed on the root at
-     * create and inherited by every follow-up, retry and successor.
-     */
-    mode: JobMode;
     /**
      * When the user declared the task done — the verdict no run can make. Null until they say so,
      * and only settable on a finished task; it never replaces the run's own outcome.
@@ -439,18 +413,8 @@ export interface Job {
      */
     taskWallClockMs: number | null;
     /**
-     * The thread's PR-review wait (036), when it has one — the open wait first, else the most
-     * recently active terminal one, the same rule the task-summary read model follows. Carried on
-     * every member of the thread alike, since the wait belongs to the ROOT, not the run: the task
-     * view renders it beside whichever member it is looking at. Served by `get()` and `thread()`
-     * — the per-run lists answer null, exactly as they do for a thread that never waited.
-     */
-    waitReason: string | null;
-    waitingSince: string | null;
-    waitTerminalReason: string | null;
-    /**
      * Why this queued task, never started, is held by its executor's provider (deactivated, not allowed): its own
-     * field, never a workflow wait. Served by `get()` and `thread()`; null elsewhere and once the task has run.
+     * field. Served by `get()` and `thread()`; null elsewhere and once the task has run.
      */
     providerHold: ProviderHold | null;
     /**

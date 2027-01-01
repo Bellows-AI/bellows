@@ -143,8 +143,6 @@ export {
     KEY_REJECTED_MESSAGE_MAX,
     cantRunUnder,
 } from '../provider-connections.js';
-export type { JobMode } from '../job-mode.js';
-export { JOB_MODES, OBJECTIVE_MODE, WORKFLOW_MODE } from '../job-mode.js';
 export type { ReplayOverrides } from '../replay.js';
 export type { ExecutorScope, ExecutorType } from '../executors.js';
 export {
@@ -202,7 +200,6 @@ export {
     AGENT_NAME_LIMIT,
     AGENT_PARAM_DEFAULT_LENGTH,
     AGENT_PARAM_DESCRIPTION_LIMIT,
-    AGENT_PARAM_MAP_VALUE_LIMIT,
     AGENT_PARAM_MAX_LENGTH,
     AGENT_PARAM_NAME,
     AGENT_PARAM_PATTERN_LIMIT,
@@ -212,7 +209,6 @@ export {
     agentParamNamesOf,
     agentPlaceholdersOf,
     isAgentAccess,
-    READ_ONLY_WORKFLOW_MESSAGE,
 } from '../agents.js';
 export type {
     AgentAccess,
@@ -226,7 +222,6 @@ export {
     AGENT_INPUT_MAX_KEYS,
     AGENT_TRUNCATION_MARKER,
     checkAgentInput,
-    renderAgentParamMap,
     renderAgentPrompt,
     untrustedFenceOf,
 } from '../agents.js';

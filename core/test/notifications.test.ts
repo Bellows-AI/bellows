@@ -15,7 +15,6 @@ const row = (over: Partial<NotificationEventRow> = {}): NotificationEventRow => 
     jobId: '22222222-2222-4222-8222-222222222222',
     rootJobId: '33333333-3333-4333-8333-333333333333',
     repo: 'acme/widgets',
-    workflow: 'walk',
     command: 'fix the flaky test\nsecond line',
     reason: 'policy',
     prUrl: null,
@@ -37,7 +36,6 @@ describe('notificationEventOf', () => {
             jobId: '22222222-2222-4222-8222-222222222222',
             threadId: '33333333-3333-4333-8333-333333333333',
             repo: 'acme/widgets',
-            workflow: 'walk',
             title: 'fix the flaky test',
             reason: 'policy',
             prUrl: null,
@@ -61,12 +59,9 @@ describe('notificationEventOf', () => {
         expect(kindsOfChannel('discord')).toHaveLength(6);
     });
 
-    it('keeps null repo, workflow and reason', () => {
-        expect(
-            notificationEventOf(row({ repo: null, workflow: null, reason: null }), 'https://x.example')
-        ).toMatchObject({
+    it('keeps null repo and reason', () => {
+        expect(notificationEventOf(row({ repo: null, reason: null }), 'https://x.example')).toMatchObject({
             repo: null,
-            workflow: null,
             reason: null,
         });
     });

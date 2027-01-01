@@ -3,7 +3,7 @@
 // #826). One JSON file in the task worktree's `.factory/` namespace — on the task volume, so it
 // outlives the pod and the driver that wrote it — maps an operation to its record. Each ledger
 // names its own ordered states: a publication (`<branch>@<commit sha>`) moves `pushing` → `pushed`
-// → `opened`, a block-helper effect `started` → `done`. A retried or adopted attempt reads it
+// → `opened`; another ledger may name fewer states. A retried or adopted attempt reads it
 // before it repeats anything, so an effect whose response was lost is reconciled, not repeated.
 //
 // Environment (literals only, never a credential):

@@ -58,7 +58,6 @@ describe('invocationStatusOf', () => {
                     ? over.head
                     : { status: over.status ?? 'running', failureKind: over.kind ?? null },
             questionOpen: over.questionOpen ?? false,
-            continues: over.continues ?? false,
         }) as InvocationThreadFacts;
 
     it('derives each invocation status from the thread facts', () => {
@@ -72,7 +71,6 @@ describe('invocationStatusOf', () => {
         expect(invocationStatusOf(facts({ status: 'failed' }))).toBe('failed');
         expect(invocationStatusOf(facts({ status: 'failed', kind: 'blocked' }))).toBe('blocked');
         expect(invocationStatusOf(facts({ status: 'running', questionOpen: true }))).toBe('question');
-        expect(invocationStatusOf(facts({ status: 'failed', continues: true }))).toBe('running');
     });
 
     it('keeps the invocation statuses the Action waits on', () => {

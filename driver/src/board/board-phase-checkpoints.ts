@@ -13,7 +13,7 @@ const CONFLICT_CODE = 'PHASE_CHECKPOINT_CONFLICT';
  * The phases that leave a checkpoint, in the order they run (copied from the board's): the pre-agent
  * setup outcome, then the post-run phases.
  */
-export const CHECKPOINT_PHASES = ['setup', 'gates', 'post', 'publish'] as const;
+export const CHECKPOINT_PHASES = ['setup', 'gates', 'publish'] as const;
 export type CheckpointPhase = (typeof CHECKPOINT_PHASES)[number];
 
 /** One checkpoint the board stored: the claim that wrote it, the tree its phase ran against, its outcome. */

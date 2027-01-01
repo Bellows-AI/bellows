@@ -61,7 +61,7 @@ export async function bindArtifactsInTx(
 
 /**
  * The versions the job's run carries, as the claim lists files: exactly the grants of the run's own REQUEST (the first run
- * of a create, follow-up, retry or replay, which a wake, a workflow step or a review of it continues), each written in the
+ * of a create, follow-up, retry or replay, which a wake or a review of it continues), each written in the
  * transaction that made the request. Nothing is resolved through another thread, so a second review gets v2 and not v1
  * beside it, and a replay keeps its versions when its source expires. The file is named `<name> v<version>`. An unknown
  * job throws: an unconfirmed read is never "no versions".
@@ -128,7 +128,7 @@ export async function grantNewRootInTx(
  * leaves no run behind. A retry is not asked to pass the readability check again, whoever asks: it stays in the same thread,
  * which already holds that grant, so nobody gains access to a version (a coordinator that retries a child a person gave a
  * version still cannot read it). A request that names versions itself (create, follow-up) binds them with `bindArtifactsInTx`;
- * a review, wake and workflow step belong to the request they continue and need none.
+ * a review and wake belong to the request they continue and need none.
  */
 export async function copyRequestGrantsInTx(
     tx: TransactionSql,

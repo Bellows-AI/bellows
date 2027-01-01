@@ -7,7 +7,6 @@ import { renderWakeCommand, type SettledChild } from '../src/orchestration/wake-
 const turn = (over: Partial<RecapTurn> = {}): RecapTurn => ({
     status: 'succeeded',
     command: 'do the thing',
-    workflowNode: null,
     summary: null,
     output: null,
     ...over,
@@ -31,16 +30,6 @@ describe('renderFollowUpRecap', () => {
         expect(text).toContain('Turn 2 (succeeded): option B\nResult: opened the PR');
         expect(text.indexOf('Turn 1')).toBeLessThan(text.indexOf('Turn 2'));
         expect(text.endsWith('New instruction:\n\ntighten the test')).toBe(true);
-    });
-
-    it('names an engine-written step by its node, never quoting its prompt', () => {
-        const text = renderFollowUpRecap(
-            [turn({ command: null, workflowNode: 'merge-conflict-autofix--repair', output: 'MERGE-UP-TO-DATE' })],
-            'again'
-        );
-
-        expect(text).toContain('Turn 1 (succeeded): (workflow step: merge-conflict-autofix--repair)');
-        expect(text).toContain('Result: MERGE-UP-TO-DATE');
     });
 
     it('stays within the command limit, keeping the newest turns and counting the dropped ones', () => {
