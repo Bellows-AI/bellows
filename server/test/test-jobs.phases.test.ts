@@ -391,7 +391,7 @@ describe('the subtask lane phases', () => {
         expect(run('compose() { printf "%s\\n" 3; }', 'st_psql "select 1"').stdout).toBe('3');
         // A count that could not be read never counts as "nothing is running"; a zero does.
         expect(run('compose() { return 1; }', 'st_await_idle job 1').status).toBe(1);
-        expect(run('compose() { printf "%s\\n" 0; }', 'st_await_idle job 1').status).toBe(0);
+        expect(run('compose() { printf "%s\\n" 0; }', 'st_await_idle job 0').status).toBe(0);
     });
 
     it('releases the subtask’s step only once the stop marker is in its container, by the clock and not by a sleep', () => {
@@ -935,7 +935,8 @@ describe('the subtask lane phases', () => {
             // Nothing recorded (the database answers "unread" for an empty value), and a read that fails.
             expect(out('st_psql() { printf unread; }', 'st_revision job 1')).toBe('unread');
             expect(out('st_psql() { printf "not-a-sha"; }', 'st_revision job 1')).toBe('unread');
-            expect(out(`st_psql() { printf ${SHA}; }`, 'st_revision job 1')).toBe(SHA);
+            // One read at least: a limit that has passed before the first look (the clock counts whole seconds) is no "unread".
+            expect(out(`st_psql() { printf ${SHA}; }`, 'st_revision job 0')).toBe(SHA);
             const origin = (answer: string) => `lane_origin() { shift; ${answer}; }\nlane_run() { :; }`;
             expect(out(origin('return 1'), 'st_origin_ref some/repo refs/heads/main')).toBe('unread');
             expect(out(origin('printf ""'), 'st_origin_ref some/repo refs/heads/main')).toBe('unread');
