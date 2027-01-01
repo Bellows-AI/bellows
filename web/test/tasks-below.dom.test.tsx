@@ -444,6 +444,18 @@ describe('the tasks below a task', () => {
         expect(tile.getByText('317,871')).toBeTruthy();
     });
 
+    it('draws no token line while no task of the tree has reported tokens', async () => {
+        board(() => ({
+            ...coordinatorTree,
+            tasks: coordinatorTree.tasks.map((node) => ({ ...node, tokens: null })),
+            tokens: { used: 0, reported: 0 },
+        }));
+        renderPageAt(`/tasks/${TASKS.coordinator}`);
+        const tile = await tileOf();
+        expect(tile.queryByText(/tokens in this task and all tasks below it/)).toBeNull();
+        expect(tile.queryByText(/reported none yet/)).toBeNull();
+    });
+
     it('a new run of the coordinator refreshes the thread', async () => {
         let head = TASKS.coordinator as string;
         const calls = board(() => ({
@@ -778,6 +790,31 @@ describe('the tasks below a task', () => {
         await screen.findByRole('region', { name: 'Task controls' });
         expect(screen.queryByText('Loading the tasks below…')).toBeNull();
         expect(screen.queryByRole('heading', { name: 'Tasks below' })).toBeNull();
+    });
+
+    it('holds the place when the thread says tasks are below though nothing is waited for; an answer without the field behaves as before', async () => {
+        const hold = new Promise<unknown>(() => undefined);
+        const serve = (below: boolean | undefined) =>
+            stubFetch((call) => {
+                const jobs = threadOf(TASKS.api).map(({ hasTasksBelow: _dropped, ...job }) =>
+                    below === undefined ? job : { ...job, hasTasksBelow: below }
+                );
+                if (call.url === '/api/auth/me') return OPEN_BOARD_SESSION;
+                if (/\/thread/.test(call.url)) return { jobs };
+                if (/\/activity/.test(call.url)) return mockedActivityOf(threadOf(TASKS.api));
+                if (/\/tree$/.test(call.url)) return hold;
+            });
+        serve(true);
+        const first = renderPageAt(`/tasks/${TASKS.api}`);
+        expect(await screen.findByText('Loading the tasks below…')).toBeTruthy();
+        first.unmount();
+        for (const below of [false, undefined]) {
+            serve(below);
+            const view = renderPageAt(`/tasks/${TASKS.api}`);
+            await screen.findByRole('region', { name: 'Task controls' });
+            expect(screen.queryByText('Loading the tasks below…')).toBeNull();
+            view.unmount();
+        }
     });
 
     it('a tab with no tasks names no count, and a later failed read keeps its Retry with the rows', async () => {

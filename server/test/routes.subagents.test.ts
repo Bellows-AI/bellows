@@ -24,13 +24,26 @@ const REVIEWER = {
 };
 const READ = { revision: 'c1', subagents: [REVIEWER], unreadable: [], complete: true };
 
-async function boot(repoSubagents?: RepoSubagentReader) {
+const ofOrg = (name: string, over: Partial<OrgSubagentRecord> = {}): OrgSubagentRecord => ({
+    id: name,
+    name,
+    enabled: true,
+    version: 3,
+    content: `---\nname: ${name}\n---\nAs ${name}.\n`,
+    updatedAt: '2026-01-02T00:00:00.000Z',
+    updatedBy: null,
+    ...over,
+});
+
+async function boot(repoSubagents?: RepoSubagentReader, records: () => OrgSubagentRecord[] = () => []) {
     const config = testConfig();
     const client = listingClient(async () => ({
         repos: [{ owner: 'acme', name: 'web', private: true, defaultBranch: 'main', pushedAt: null }],
         installation: { id: '1', account: 'acme', repositorySelection: 'selected' },
     }));
-    const orgs = staticRegistry({ config, repos: createRepoSource({ client }), repoSubagents });
+    // Only `list` is read here.
+    const orgSubagents = { list: async () => records() } as unknown as OrgSubagentStore;
+    const orgs = staticRegistry({ config, repos: createRepoSource({ client }), repoSubagents, orgSubagents });
     const app = track(await buildSkillsApp({ config, orgs }));
     return (query: string) => app.inject({ method: 'GET', url: `/api/subagents${query}` });
 }
@@ -64,7 +77,8 @@ describe('GET /api/subagents', () => {
     it('refuses a subagent request it cannot answer, with a code', async () => {
         const get = await boot(async () => READ);
         for (const [query, status, code] of [
-            ['', 400, 'BAD_REPO'],
+            ['?name=ghost', 404, 'UNKNOWN_SUBAGENT'],
+            ['?repo=acme', 400, 'BAD_REPO'],
             ['?repo=acme/unknown', 400, 'UNKNOWN_REPO'],
             ['?repo=acme/web&branch=bad..name', 400, 'BAD_BASE_BRANCH'],
             ['?repo=acme/web&name=no%20such', 400, 'BAD_SUBAGENT'],
@@ -90,6 +104,36 @@ describe('GET /api/subagents', () => {
             expect(response.json()).toMatchObject({ code: 'UNAVAILABLE' });
         }
         expect((await unread('?repo=acme/web&name=reviewer')).statusCode).toBe(200);
+    });
+
+    it('adds the organization’s subagents, where the repository’s wins a shared name', async () => {
+        const records = () => [ofOrg('off', { enabled: false }), ofOrg('planner'), ofOrg('reviewer')];
+        const get = await boot(async () => READ, records);
+        const both = (await get('?repo=acme/web')).json();
+        expect(both.subagents.map((entry: { name: string; source: string }) => [entry.name, entry.source])).toEqual([
+            ['reviewer', 'repo'],
+            ['planner', 'org'],
+        ]);
+        const alone = (await get('')).json();
+        expect(alone).toMatchObject({ repo: null, branch: null, revision: null, complete: true });
+        expect(alone.subagents.map((entry: { name: string }) => entry.name)).toEqual(['planner', 'reviewer']);
+        const [planner] = (await get('?name=planner')).json().subagents;
+        expect(planner).toMatchObject({ source: 'org', path: null, revision: 'v3', prompt: 'As planner.' });
+    });
+
+    it('does not vouch for one of the organization’s when either read is not whole', async () => {
+        const cut = await boot(
+            async () => ({ ...READ, complete: false }),
+            () => [ofOrg('planner')]
+        );
+        expect((await cut('?repo=acme/web&name=planner')).statusCode).toBe(503);
+        const failed = await boot(
+            async () => READ,
+            () => {
+                throw new Error('down');
+            }
+        );
+        expect((await failed('?repo=acme/web')).statusCode).toBe(503);
     });
 });
 

@@ -1,14 +1,17 @@
 import { request } from './request.js';
-import type { TaskListResponse, TaskNavigation, TaskSummary } from './useTasks.js';
+import { isTaskTreeListResponse, type TaskTreeRow } from './task-trees.js';
+import type { TaskListResponse, TaskNavigation } from './useTasks.js';
 
 /** The task list's keyset paging: one page, the depth rebuild a refresh runs, and Load more. */
 
 /** Raised when a page answers 401: `request` has already told the gate, so the caller only stops quietly. */
 export class TaskAuthExpired extends Error {}
 
-const firstPageUrl = (query: string): string => (query === '' ? '/api/tasks' : `/api/tasks?${query}`);
+/** Every read asks for trees; the shared inbox link (`inboxQueryString`) never carries the view. */
+const TREE_VIEW = 'view=tree';
+const firstPageUrl = (query: string): string => `/api/tasks?${TREE_VIEW}${query === '' ? '' : `&${query}`}`;
 const morePageUrl = (query: string, cursor: string): string =>
-    `/api/tasks?${query === '' ? '' : `${query}&`}cursor=${encodeURIComponent(cursor)}`;
+    `/api/tasks?${TREE_VIEW}${query === '' ? '' : `&${query}`}&cursor=${encodeURIComponent(cursor)}`;
 
 /**
  * One page read, for the org poll's chain and `loadMore`: refusals raise (the catch in `poll` keeps
@@ -17,7 +20,11 @@ const morePageUrl = (query: string, cursor: string): string =>
  */
 async function readTaskPage(url: string, signal: AbortSignal, verb?: string): Promise<TaskListResponse> {
     const result = await request<TaskListResponse>(url, { signal, ...(verb ? { verb } : {}) });
-    if (result.ok) return result.value;
+    // An older replica ignores `view` and answers flat: that is no answer, the last rows stay under the warning.
+    if (result.ok) {
+        if (!isTaskTreeListResponse(result.value)) throw new Error('The task list answered something unexpected');
+        return result.value;
+    }
     if (result.unauthenticated) throw new TaskAuthExpired();
     throw new Error(result.error);
 }
@@ -33,7 +40,7 @@ const fetchMorePage = (query: string, cursor: string, signal: AbortSignal) =>
  * duplicates; a task whose activity stamp moved between page reads could straddle two of them
  * anyway, and one row twice would be a visible lie. Latest activity wins the spot.
  */
-function mergeTaskPage(prev: TaskSummary[] | null, items: TaskSummary[]): TaskSummary[] {
+function mergeTaskPage(prev: TaskTreeRow[] | null, items: TaskTreeRow[]): TaskTreeRow[] {
     if (prev === null) return items;
     const known = new Set(prev.map((task) => task.id));
     return [...prev, ...items.filter((task) => !known.has(task.id))];
@@ -43,7 +50,7 @@ function mergeTaskPage(prev: TaskSummary[] | null, items: TaskSummary[]): TaskSu
  * under the param-count limit. */
 interface LoadMoreSetters {
     setNavigation: (navigation: TaskNavigation) => void;
-    setItems: (updater: (prev: TaskSummary[] | null) => TaskSummary[]) => void;
+    setItems: (updater: (prev: TaskTreeRow[] | null) => TaskTreeRow[]) => void;
     setNextCursor: (cursor: string | null) => void;
     setLoadMoreError: (error: string | null) => void;
     onDepthIncrement: () => void;
@@ -92,10 +99,10 @@ export const MAX_REFRESH_DEPTH = 3;
  * leaves the cursor and the depth where Load more put them.
  */
 export function refreshLanding(
-    prev: TaskSummary[] | null,
+    prev: TaskTreeRow[] | null,
     loadedDepth: number,
-    rebuilt: { items: TaskSummary[]; nextCursor: string | null; pages: number }
-): { items: TaskSummary[]; capped: boolean } {
+    rebuilt: { items: TaskTreeRow[]; nextCursor: string | null; pages: number }
+): { items: TaskTreeRow[]; capped: boolean } {
     const capped = rebuilt.nextCursor !== null && loadedDepth > rebuilt.pages;
     if (!capped) return { items: rebuilt.items, capped: false };
     return { items: mergeTaskPage(rebuilt.items, prev ?? []), capped: true };
@@ -120,12 +127,15 @@ export async function fetchDepthPages(
     depth: number
 ): Promise<{
     navigation: TaskNavigation;
-    items: TaskSummary[];
+    asking: NonNullable<TaskListResponse['asking']>;
+    items: TaskTreeRow[];
     nextCursor: string | null;
     pages: number;
 }> {
     const first = await fetchPage(firstPageUrl(query));
-    const items: TaskSummary[] = [];
+    // The first page always says who asks; without it a tree that asks would silently leave "Needs answer".
+    if (first.asking === null) throw new Error('The task list answered something unexpected');
+    const items: TaskTreeRow[] = [];
     const known = new Set<string>();
     for (const task of first.page.items) {
         if (!known.has(task.id)) {
@@ -146,7 +156,7 @@ export async function fetchDepthPages(
         cursor = next.page.nextCursor;
         pages += 1;
     }
-    return { navigation: first.navigation, items, nextCursor: cursor, pages };
+    return { navigation: first.navigation, asking: first.asking, items, nextCursor: cursor, pages };
 }
 
 /**
@@ -156,16 +166,24 @@ export async function fetchDepthPages(
  * neither the rows nor the loaded depth collapse to the cap every tick.
  */
 export function landRebuild(
-    rebuilt: { navigation: TaskNavigation; items: TaskSummary[]; nextCursor: string | null; pages: number },
+    rebuilt: {
+        navigation: TaskNavigation;
+        asking: NonNullable<TaskListResponse['asking']>;
+        items: TaskTreeRow[];
+        nextCursor: string | null;
+        pages: number;
+    },
     depthRef: { current: number },
     setters: {
         setNavigation: (navigation: TaskNavigation) => void;
-        setItems: (updater: (prev: TaskSummary[] | null) => TaskSummary[]) => void;
+        setAsking: (asking: NonNullable<TaskListResponse['asking']>) => void;
+        setItems: (updater: (prev: TaskTreeRow[] | null) => TaskTreeRow[]) => void;
         setNextCursor: (cursor: string | null) => void;
     }
 ): void {
     const loadedDepth = depthRef.current;
     setters.setNavigation(rebuilt.navigation);
+    setters.setAsking(rebuilt.asking);
     setters.setItems((prev) => refreshLanding(prev, loadedDepth, rebuilt).items);
     if (refreshLanding(null, loadedDepth, rebuilt).capped) return;
     setters.setNextCursor(rebuilt.nextCursor);

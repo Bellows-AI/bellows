@@ -16,11 +16,11 @@ import {
     validateModelField,
     validateRepoField,
 } from './job-field-validation.js';
-import { guardKeyed, idempotencyOf, sendQueued } from './job-idempotency.js';
+import { guardKeyed, idempotencyOf } from './job-idempotency.js';
 import { storeFor } from './job-context.js';
 import { BODY_LIMIT, HTTP_FORBIDDEN, noBoard } from './job-limits.js';
 import { sourceRoutes } from './job-handlers-source.js';
-import { launchAsSubagent, sendLaunched, subagentField } from './job-subagent.js';
+import { answeredRepeat, launchAsSubagent, sendLaunched, subagentField } from './job-subagent.js';
 import { launchableSelection } from './launch-checks.js';
 import { callerClaimOf } from './job-handlers-follow-up.js';
 
@@ -140,16 +140,8 @@ export async function handleCreateSubtask(orgs: OrgRegistry, request: FastifyReq
     if (!resolved) return reply;
     const { repo, selection, own } = resolved;
     // A repeat of a recorded request answers the first subtask before its subagent is read again: the file may be gone.
-    if (fields.subagent !== null && idempotency.value) {
-        const key = idempotency.value;
-        const recorded = await guardKeyed(
-            reply,
-            (e) => request.log.error({ err: e }, 'subtask replay read failed'),
-            () => store.recordedCreateOf(caller.user.id, claim, key)
-        );
-        if (!recorded.ok) return reply;
-        if (recorded.value !== null) return sendQueued(reply, { id: recorded.value, replayed: true });
-    }
+    const keyed = { store, userId: caller.user.id, claim, idempotency: idempotency.value };
+    if (fields.subagent !== null && (await answeredRepeat(request, reply, keyed))) return reply;
     // A coordinator's checkout is the default branch; a task's subagents are read at its own base branch.
     const branch = task.kind === 'task' ? own.baseBranch : null;
     const asked = { name: fields.subagent, command: fields.command, repo, branch };

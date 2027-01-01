@@ -3,7 +3,9 @@ import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { callerOf, orgOf } from '../auth/plugin.js';
 import type { JobReadStore } from '../db/jobs/job-store-reads.js';
 import type { TaskListFilters, TaskState } from '../db/jobs/job-store-reads.js';
+import type { TaskTreeFilters } from '../db/jobs/job-store-task-trees.js';
 import { decodeCursor, type TaskCursorFilters } from '../db/task-summary.js';
+import { UUID } from '../identifiers.js';
 import type { OrgRegistry } from '../orgs.js';
 import { bad } from './helpers.js';
 import { guard } from '../error-handler.js';
@@ -23,6 +25,8 @@ export interface TaskRouteDeps {
 
 const TASK_STATES: readonly TaskState[] = ['attention', 'running', 'review', 'past', 'archived'];
 const SORTS = ['newest', 'oldest'] as const;
+/** `?view=tree` asks for the list as trees; without it the list is flat (the CLI and MCP read it flat). */
+const TREE_VIEW = 'tree';
 
 /** The page size bounds: a nav-sized window, not the run list's. */
 const TASK_LIMIT_DEFAULT = 30;
@@ -107,6 +111,32 @@ function parseLimit(query: Record<string, unknown>): number | QueryError {
     return limit;
 }
 
+/** `view=tree` asks for the list as trees; anything else, or a repeated key, is refused. */
+function parseView(query: Record<string, unknown>): 'tree' | undefined | QueryError {
+    if (query.view === undefined) return undefined;
+    if (query.view !== TREE_VIEW) return { code: ERROR_CODES.BAD_QUERY, message: `view must be ${TREE_VIEW}` };
+    return TREE_VIEW;
+}
+
+/** The task page that is open, for the trees' navigation: a uuid, and only with the tree view. */
+function parseOpen(query: Record<string, unknown>, view: 'tree' | undefined): string | undefined | QueryError {
+    if (query.open === undefined) return undefined;
+    if (view === undefined || !isText(query.open) || !UUID.test(query.open))
+        return { code: ERROR_CODES.BAD_QUERY, message: 'open must be a task id, with view=tree' };
+    return query.open;
+}
+
+/** Flat or tree, and the open task page of the tree view. */
+function parseShape(
+    query: Record<string, unknown>
+): { view: 'tree' | undefined; open: string | undefined } | QueryError {
+    const view = parseView(query);
+    if (isQueryError(view)) return view;
+    const open = parseOpen(query, view);
+    if (isQueryError(open)) return open;
+    return { view, open };
+}
+
 /** A cursor is only ever spent under the exact query that minted it — decode against the
  * normalized filters before the store ever sees it. */
 function parseCursor(query: Record<string, unknown>, expected: TaskCursorFilters): string | undefined | QueryError {
@@ -123,7 +153,8 @@ function parseCursor(query: Record<string, unknown>, expected: TaskCursorFilters
  * pulled out of the route handler so each field's validation stays its own small function.
  */
 function parseTaskFilters(
-    query: Record<string, unknown>
+    query: Record<string, unknown>,
+    view: 'tree' | undefined
 ): { ok: true; filters: TaskListFilters } | { ok: false; error: QueryError } {
     const state = parseState(query);
     if (isQueryError(state)) return { ok: false, error: state };
@@ -146,6 +177,7 @@ function parseTaskFilters(
     const expected: TaskCursorFilters = {
         sort,
         state,
+        ...(view !== undefined && { view }),
         ...(q !== undefined && { q }),
         ...(repo !== undefined && { repo }),
         ...(author !== undefined && { author }),
@@ -184,18 +216,24 @@ export const taskRoutes =
             const query = request.query as Record<string, unknown>;
 
             const task = callerOf(request)?.task;
-            const parsed = parseTaskFilters(query);
+            const shape = parseShape(query);
+            if (isQueryError(shape)) return bad(reply, shape.code, shape.message);
+            const { view, open } = shape;
+            const parsed = parseTaskFilters(query, view);
             if (!parsed.ok) return bad(reply, parsed.error.code, parsed.error.message);
 
+            // A task caller reads its own thread and what it started, nothing else of the org.
+            const filters = { ...parsed.filters, ...(task && { within: task.rootJobId }) };
             const tasks = await guard(
                 reply,
                 (e) => request.log.error({ err: e }, 'task list failed'),
                 () =>
-                    store.listTasks({
-                        ...parsed.filters,
-                        // A task caller reads its own thread and what it started, nothing else of the org.
-                        ...(task && { within: task.rootJobId }),
-                    })
+                    view === undefined
+                        ? store.listTasks(filters)
+                        : store.listTaskTrees({
+                              ...filters,
+                              ...(open !== undefined && { open }),
+                          } satisfies TaskTreeFilters)
             );
             if (!tasks.ok) return reply;
             return reply.code(HTTP_OK).send(tasks.value);

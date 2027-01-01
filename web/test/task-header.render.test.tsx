@@ -787,6 +787,8 @@ describe('the task page header — the subagent', () => {
         const html = renderHeader({ jobs: [job({ subagent })] });
         expect(html.replace(/<[^>]+>/g, '')).toContain('Subagent reviewer');
         expect(html).toContain('title=".opencode/agents/reviewer.md at 0f1e2d3c"');
+        const ofOrganization = { ...subagent, source: 'org', path: null, revision: 'v3' } as const;
+        expect(renderHeader({ jobs: [job({ subagent: ofOrganization })] })).toContain('title="Organization, v3"');
         expect(renderHeader({ jobs: [job({ subagent: null })] })).not.toContain('Subagent');
     });
 });

@@ -568,6 +568,26 @@ describe.skipIf(!enabled)('replays', () => {
         });
     });
 
+    it('copies the subagent whose instructions the copied command holds', async () => {
+        const subagent = {
+            name: 'reviewer',
+            source: 'repo',
+            path: '.opencode/agents/reviewer.md',
+            revision: 'c1',
+            description: null,
+            model: null,
+        };
+        const source = await sourceRoot({ subagent });
+        const subagentOf = async (id: string) => {
+            const [row] = await sql`select subagent from job where org_id = ${REPLAY_ORG} and id = ${id}`;
+            return row!.subagent;
+        };
+        expect(await subagentOf((await created(source.id)).id)).toEqual(subagent);
+        // Another prompt replaces the command, and the instructions with it.
+        const replaced = await created(source.id, BOB.id, { prompt: 'do it differently' });
+        expect(await subagentOf(replaced.id)).toBeNull();
+    });
+
     it('copies the source root frozen gate_fix_rounds instead of recomputing it from the requester profile', async () => {
         const source = await sourceRoot();
         await sql`update job set gate_fix_rounds = 7 where org_id = ${REPLAY_ORG} and id = ${source.id}`;

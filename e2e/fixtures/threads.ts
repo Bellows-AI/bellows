@@ -156,6 +156,8 @@ export interface ThreadJob {
         mode: 'all' | 'any';
         deadlineAt: string;
     }[];
+    /** Whether any task was started below the thread; false on every fixture without one. */
+    hasTasksBelow: boolean;
     /** The run's agent questions, `asked_at` order; empty on every fixture that asked none. */
     questions: ThreadQuestion[];
     /** The files the request carried, in the order named; empty on every fixture that carried none. */
@@ -312,6 +314,7 @@ function run(fields: RunFields): ThreadJob {
         publication: null,
         requestId: fields.id,
         waitingFor: [],
+        hasTasksBelow: false,
         questions: [],
         attachments: [],
         connections: [],

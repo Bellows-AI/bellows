@@ -5,7 +5,8 @@ contracts: [../design-system.md](../design-system.md).
 
 | Concern | Code | Test |
 | --- | --- | --- |
-| Page, tabs and counts, toolbar, chips, rows, states | `web/src/pages/TaskInboxPage.tsx` | `web/test/task-inbox.render.test.tsx` |
+| Page, tabs and counts, toolbar, chips, the headings ("Needs answer", the days), states | `web/src/pages/TaskInboxPage.tsx` | `web/test/task-inbox.render.test.tsx`, `web/test/task-inbox.dom.test.tsx` |
+| A top task with the tasks below it inside its row: the number that folds them, slim lines, "Show N finished", the way to a task with more lines than were sent | `web/src/panels/InboxTree.tsx`, `web/src/api/task-trees.ts` | `web/test/task-inbox.dom.test.tsx`, `web/test/use-tasks.test.ts`, `e2e/task-list-tree.spec.ts` |
 | Filter and sort round trip through the URL | `web/src/pages/TaskInboxPage.tsx`, `web/src/api/useTasks.ts` | `web/test/use-tasks.test.ts`, `e2e/journeys.spec.ts`, `e2e/navigation.spec.ts` |
 | Row timing | `web/src/format.ts`, `web/src/api/useJobs.ts` | `web/test/task-derivations.test.ts` |
 | Row tone, status label, dot | `web/src/task-tree.ts` | `web/test/task-tree.test.ts` |
@@ -14,6 +15,7 @@ contracts: [../design-system.md](../design-system.md).
 
 ## Invariants
 
+- The list is trees: counts, rows and the footer count top tasks, and a task below one is a slim line inside its row. A row and a line each have one link, the title; the number that folds a tree and "Show N finished" are buttons.
 - The tab counts read `navigation.counts`, never the applied filters — a filtered view still
   shows the organization total. Needs attention counts `running + review`, the server's own
   `attention` predicate (every task not yet closed).
@@ -30,7 +32,8 @@ contracts: [../design-system.md](../design-system.md).
 Classes defined here: `inbox-new`, `inbox-tabs`, `inbox-tab`, `inbox-tab-count`, `inbox-toolbar`,
 `inbox-search`, `inbox-toolbar-divider`, `inbox-trigger`, `inbox-trigger-value`, `is-applied`,
 `inbox-author-panel`, `inbox-author-field`, `inbox-chips`, `inbox-chip-remove`, `inbox-clear`,
-`inbox-list`, `inbox-group`, `inbox-group-head`, `inbox-rows`, `inbox-row`,
+`inbox-list`, `inbox-group`, `inbox-group-head`, `inbox-group-note`, `inbox-rows`, `inbox-row`,
+`inbox-head`, `inbox-fold`, `inbox-below`, `inbox-nested`, `inbox-line`, `inbox-more`, `is-hot`, `is-open`, `is-flat`,
 `inbox-mark`, `inbox-title`, `inbox-summary`, `is-live`,
 `inbox-state`, `inbox-repo`, `inbox-repo-name`,
 `inbox-author`, `inbox-cell-text`, `inbox-when`, `inbox-empty`, `inbox-error`,

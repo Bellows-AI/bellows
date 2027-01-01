@@ -562,6 +562,17 @@ describe.skipIf(!enabled)('the tree of a task — database', () => {
         return { store, top, a, b, a1 };
     }
 
+    it('the thread says whether anything is below it, for get and thread alike', async () => {
+        const { store, top, a, b } = await family();
+        for (const id of [top, a]) {
+            expect((await store.thread(id))!.every((run) => run.hasTasksBelow)).toBe(true);
+        }
+        expect((await store.get(top))!.hasTasksBelow).toBe(true);
+        // A task that started nothing has nothing below it.
+        expect((await store.thread(b))!.every((run) => !run.hasTasksBelow)).toBe(true);
+        expect((await store.get(b))!.hasTasksBelow).toBe(false);
+    });
+
     it('lists every task and subtask below at any depth, the parent before the child, from any run of the thread', async () => {
         const { store, top, a, b, a1 } = await family();
         const sub = await store.create('read only', null, {

@@ -1083,6 +1083,11 @@
         gap: 6px;
     }
 
+    /* The open task nested below a top task: directly under it, one step in, the page the member is on. */
+    .sidenav-child {
+        padding-left: calc(var(--space-6) + var(--space-3));
+    }
+
     .sidenav-task:hover {
         background: var(--surface-raised);
         color: var(--ink);

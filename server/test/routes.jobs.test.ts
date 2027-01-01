@@ -52,6 +52,7 @@ import type {
 } from '../src/db/jobs/job-store-reviews.js';
 import type { ReclaimClaim, ReclaimRenewal } from '../src/db/jobs/job-store-reclaims.js';
 import type { OrgDemand } from '../src/db/jobs/job-store-admission.js';
+import type { OrgSubagentRecord, OrgSubagentStore } from '../src/db/org-subagent-store.js';
 import type { WorkflowRecord, WorkflowStore } from '../src/db/workflows/workflow-store.js';
 import type { WorkflowDefinition } from '../src/db/workflows/workflow-schema.js';
 import { buildJobsApp } from './harness-area.js';
@@ -60,6 +61,7 @@ import { memoryAuthStore } from './helpers-auth-store-credentials.js';
 import { bridgedRequestClass } from '../src/bridge-binding.js';
 import type { Caller } from '../src/auth/store.js';
 import { SUBTASK_CALLER_MESSAGE, ownRepositoryMessage } from '../src/routes/jobs/job-handlers-subtask.js';
+import { SUBAGENT_CALLER_MESSAGE } from '../src/routes/jobs/job-subagent.js';
 import { makeClaim } from './helpers-claim.js';
 import { githubAuth, testConfig, TEST_DRIVER_CREDENTIAL, testDriverCredentials } from './helpers-config.js';
 import { memoryEnvVarStore } from './helpers-env-var-store.js';
@@ -726,6 +728,19 @@ function stubStore(
             boom();
             return {
                 navigation: { counts: { running: 0, review: 0, past: 0, archived: 0 }, running: [], review: [] },
+                page: { items: [], nextCursor: null },
+            };
+        },
+        async listTaskTrees() {
+            boom();
+            return {
+                navigation: {
+                    counts: { running: 0, review: 0, past: 0, archived: 0 },
+                    running: [],
+                    review: [],
+                    open: null,
+                },
+                asking: { total: 0, items: [] },
                 page: { items: [], nextCursor: null },
             };
         },
@@ -1770,6 +1785,17 @@ describe('POST /api/jobs/claim', () => {
         expect(made).toEqual(['m1', null, 'm2']);
     });
 
+    /** A subagent of the organization. */
+    const PLANNER: OrgSubagentRecord = {
+        id: 'planner-id',
+        name: 'planner',
+        enabled: true,
+        version: 3,
+        content: '---\nname: planner\n---\nPlan first.\n',
+        updatedAt: '2026-01-02T00:00:00.000Z',
+        updatedBy: null,
+    };
+
     /** The board of a running coordinator whose repository `acme/web` has the subagent `reviewer`. */
     async function subagentBoard(read: { prompt?: string; fails?: boolean; recorded?: string } = {}) {
         const made: { command: string; target: unknown }[] = [];
@@ -1780,10 +1806,24 @@ describe('POST /api/jobs/claim', () => {
             return { id: 'subtask-id' };
         };
         jobs.recordedCreateOf = async () => read.recorded ?? null;
+        jobs.subtaskDefaultsOf = async () => ({
+            repo: 'acme/web',
+            executor: null,
+            executorScope: null,
+            agentModel: null,
+            baseBranch: null,
+        });
+        jobs.create = async (command, _by, target) => {
+            made.push({ command, target });
+            return { id: 'task-id' };
+        };
         const config = testConfig({ auth: githubAuth() });
         const orgs = staticRegistry({
             config,
             jobs,
+            // Only `list` is read here.
+            orgSubagents: { list: async () => [PLANNER] } as unknown as OrgSubagentStore,
+            workflows: stubWorkflows(),
             repos: staticRepoSource([{ owner: 'acme', name: 'web' }]),
             repoSubagents: async (repo, branch) => {
                 reads.push([repo, branch]);
@@ -1800,15 +1840,13 @@ describe('POST /api/jobs/claim', () => {
             scopes: ['factory:read', 'factory:write'],
             task: { jobId: ID, rootJobId: ID, claimSeq: 1, kind: 'coordinator', delegation: true },
         };
-        const ask = (payload: object, headers: Record<string, string> = {}) =>
-            instance.inject({
-                Request: bridgedRequestClass(caller as never),
-                method: 'POST',
-                url: '/api/jobs/subtasks',
-                headers,
-                payload,
-            });
-        return { ask, made, reads };
+        const ask = (
+            payload: object,
+            url = '/api/jobs/subtasks',
+            by: Caller = caller,
+            headers: Record<string, string> = {}
+        ) => instance.inject({ Request: bridgedRequestClass(by as never), method: 'POST', url, headers, payload });
+        return { ask, made, reads, caller };
     }
 
     it('starts a subtask as a subagent of the repository a coordinator names', async () => {
@@ -1832,10 +1870,25 @@ describe('POST /api/jobs/claim', () => {
         expect((made[0]!.target as { subagent: unknown }).subagent).toEqual(subagent);
     });
 
+    it('starts a subtask and a task as a subagent of the organization, with and without a repository', async () => {
+        const { ask, made, reads } = await subagentBoard();
+        const kept = { name: 'planner', source: 'org', path: null, revision: 'v3' };
+        const subtask = await ask({ command: 'plan it', subagent: 'planner' });
+        expect(subtask.statusCode, subtask.body).toBe(201);
+        expect(reads).toEqual([]);
+        const task = await ask({ command: 'plan it', repo: 'acme/web', subagent: 'planner' }, '/api/jobs');
+        expect(task.statusCode, task.body).toBe(201);
+        for (const { command, target } of made) {
+            expect(command.endsWith('\nPlan first.')).toBe(true);
+            expect(target).toMatchObject({ subagent: kept });
+        }
+        expect(made).toHaveLength(2);
+    });
+
     it('starts no subtask for a subagent it cannot confirm or fit', async () => {
         const named = { command: 'check it', repo: 'acme/web', subagent: 'reviewer' };
         for (const [board, payload, status, code] of [
-            [{}, { command: 'check it', subagent: 'reviewer' }, 400, 'BAD_REPO'],
+            [{}, { command: 'check it', subagent: 'reviewer' }, 404, 'UNKNOWN_SUBAGENT'],
             [{}, { ...named, subagent: 'no such' }, 400, 'BAD_SUBAGENT'],
             [{}, { ...named, subagent: 'ghost' }, 404, 'UNKNOWN_SUBAGENT'],
             [{ fails: true }, named, 503, 'UNAVAILABLE'],
@@ -1849,15 +1902,20 @@ describe('POST /api/jobs/claim', () => {
         }
     });
 
-    it('answers the first subtask of a repeated key although the subagent can no longer be read', async () => {
-        const { ask, made, reads } = await subagentBoard({ fails: true, recorded: 'first-subtask' });
-        const repeated = await ask(
-            { command: 'check it', repo: 'acme/web', subagent: 'reviewer' },
-            { 'idempotency-key': 'subagent-key-0001' }
-        );
-        expect(repeated.statusCode, repeated.body).toBe(201);
-        expect(repeated.json()).toEqual({ id: 'first-subtask', status: 'queued' });
-        expect(repeated.headers['idempotency-replayed']).toBe('true');
+    it('answers the first run of a repeated key, subtask or task, although the subagent can no longer be read', async () => {
+        const { ask, made, reads, caller } = await subagentBoard({ fails: true, recorded: 'first-run' });
+        const key = { 'idempotency-key': 'subagent-key-0001' };
+        for (const url of ['/api/jobs/subtasks', '/api/jobs']) {
+            const repeated = await ask(
+                { command: 'check it', repo: 'acme/web', subagent: 'reviewer' },
+                url,
+                caller,
+                key
+            );
+            expect(repeated.statusCode, repeated.body).toBe(201);
+            expect(repeated.json()).toEqual({ id: 'first-run', status: 'queued' });
+            expect(repeated.headers['idempotency-replayed']).toBe('true');
+        }
         expect(reads).toEqual([]);
         expect(made).toEqual([]);
     });
@@ -1867,6 +1925,49 @@ describe('POST /api/jobs/claim', () => {
         const started = await ask({ command: 'x'.repeat(10_000) });
         expect(started.statusCode, started.body).toBe(201);
         expect(made[0]!.command).toHaveLength(10_000);
+    });
+
+    it('creates a task that works as a subagent, read at the branch it starts from', async () => {
+        const { ask, made, reads } = await subagentBoard();
+        const payload = { command: 'fix it', repo: 'acme/web', baseBranch: 'release', subagent: 'reviewer' };
+        const created = await ask(payload, '/api/jobs');
+        expect(created.statusCode, created.body).toBe(201);
+        expect(created.json()).toMatchObject({ id: 'task-id', status: 'queued', subagent: { name: 'reviewer' } });
+        expect(reads).toEqual([['acme/web', 'release']]);
+        expect(made[0]!.command.startsWith('fix it\n')).toBe(true);
+        expect(made[0]!.command.endsWith('\nLook for bugs.')).toBe(true);
+        expect(made[0]!.target).toMatchObject({ subagent: { name: 'reviewer', revision: 'c1' } });
+    });
+
+    it('lets a task with a repository create one as a subagent of its own repository, and reads no other', async () => {
+        const { ask, made, reads, caller } = await subagentBoard();
+        const own: Caller = { ...caller, task: { ...caller.task!, kind: 'task' } };
+        const named = { command: 'fix it', repo: 'acme/web', subagent: 'reviewer' };
+        const refused = await ask({ ...named, repo: 'acme/other' }, '/api/jobs', own);
+        expect(refused.statusCode, refused.body).toBe(403);
+        expect([reads, made]).toEqual([[], []]);
+        const created = await ask(named, '/api/jobs', own);
+        expect(created.statusCode, created.body).toBe(201);
+        expect(reads).toEqual([['acme/web', null]]);
+        expect(made[0]!.target).toMatchObject({ subagent: { name: 'reviewer' } });
+    });
+
+    it('creates no task as a subagent for a person, without a repository, beside a workflow or by an unknown name', async () => {
+        const { ask, made, caller } = await subagentBoard();
+        const named = { command: 'fix it', repo: 'acme/web', subagent: 'reviewer' };
+        const person = await ask(named, '/api/jobs', { ...caller, task: undefined });
+        expect(person.statusCode).toBe(403);
+        expect(person.json()).toMatchObject({ code: 'FORBIDDEN', error: SUBAGENT_CALLER_MESSAGE });
+        for (const [payload, status, code] of [
+            [{ command: 'fix it', subagent: 'reviewer' }, 404, 'UNKNOWN_SUBAGENT'],
+            [{ ...named, workflow: 'fix-issue' }, 400, 'BAD_SUBAGENT'],
+            [{ ...named, subagent: 'ghost' }, 404, 'UNKNOWN_SUBAGENT'],
+        ] as const) {
+            const refused = await ask(payload, '/api/jobs');
+            expect(refused.statusCode, code).toBe(status);
+            expect(refused.json()).toMatchObject({ code });
+        }
+        expect(made).toEqual([]);
     });
 
     it('answers a follow-up of a subtask whose source is gone 409 with its own code', async () => {
@@ -4157,6 +4258,7 @@ describe('GET /api/jobs', () => {
         publication: null,
         questions: [],
         waitingFor: [],
+        hasTasksBelow: false,
         requestId: null,
         attachments: [],
         connections: [],
@@ -4395,6 +4497,7 @@ describe('GET /api/jobs/:id?waitFor=terminal — the settle long-poll (issue #32
         publication: null,
         questions: [],
         waitingFor: [],
+        hasTasksBelow: false,
         requestId: null,
         attachments: [],
         connections: [],
@@ -4634,6 +4737,7 @@ describe('GET /api/jobs/:id/activity — the run-activity read (issue #339)', ()
         publication: null,
         questions: [],
         waitingFor: [],
+        hasTasksBelow: false,
         requestId: null,
         attachments: [],
         connections: [],
