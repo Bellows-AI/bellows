@@ -82,7 +82,4 @@ export const ORG_TABLES = [
     'thread_expiry',
     'tracked_repo',
     'transcript_tool_event',
-    'workflow',
-    'workflow_round',
-    'workflow_wait',
 ] as const;

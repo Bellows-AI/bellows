@@ -45,12 +45,21 @@ describe.skipIf(!process.env.DATABASE_URL)('the final result of a request — da
             where org_id = ${ORG} and id = ${id}`;
         return id;
     };
-    /** A run that continues `of`'s request on its thread: a workflow step, a wake's follow-up, a review. */
+    /** A run that continues `of`'s request on its thread: a wake's follow-up, a review. */
     const continuing = async (of: string, shape: Parameters<typeof craftJob>[1] = {}): Promise<string> => {
         const id = await craft({ ...shape, root: of });
         await db.sql`update job set request_job_id = ${of} where org_id = ${ORG} and id = ${id}`;
         return id;
     };
+    /** A wait of the request for another request, still pending: its last run only registered it. */
+    const openTaskWait = (id: string) =>
+        db.sql`
+            insert into task_wait (org_id, parent_root_job_id, parent_job_id, request_job_id, awaited, mode, deadline_at)
+            values (${ORG}, ${id}, ${id}, ${id}, ${[randomUUID()]}::uuid[], 'all', now() + interval '1 day')`;
+    const cancelTaskWaits = (where: { root?: string } = {}) =>
+        db.sql`
+            update task_wait set state = 'cancelled', cancel_reason = 'closed', settled_at = now()
+            where org_id = ${ORG} and state = 'pending' and (${where.root ?? null}::uuid is null or request_job_id = ${where.root ?? null})`;
     const submit = (id: string, payload: object = PAYLOAD, schema = 'result/v1') =>
         db.sql`
             insert into result_submission (org_id, job_id, claim_seq, schema, payload, size_bytes)
@@ -85,7 +94,7 @@ describe.skipIf(!process.env.DATABASE_URL)('the final result of a request — da
         ).rejects.toThrow(/written once/);
     });
 
-    it('an intermediate workflow step does not finalize', async () => {
+    it('a run that a later run of the request continues does not finalize', async () => {
         const step = await request();
         const successor = await db.sql.begin(async (tx) => {
             const id = await craftJob({ sql: tx, org: ORG, author: USER.id }, { root: step, status: 'queued' });
@@ -100,7 +109,7 @@ describe.skipIf(!process.env.DATABASE_URL)('the final result of a request — da
     });
 
     it.each([
-        ['an open PR wait on the thread', 'wait'],
+        ['a pending wait for other requests', 'wait'],
         ['a pending wake of a task below it', 'wake'],
         ['an unfinished task below it, at any depth', 'child'],
     ])('does not finalize while there is %s', async (_, kind) => {
@@ -111,9 +120,7 @@ describe.skipIf(!process.env.DATABASE_URL)('the final result of a request — da
             return child;
         };
         if (kind === 'wait') {
-            await db.sql`
-                insert into workflow_wait (org_id, root_job_id, reason, repo, pr_number)
-                values (${ORG}, ${id}, 'review', 'acme/widgets', 7)`;
+            await openTaskWait(id);
         } else if (kind === 'wake') {
             const child = await below(id, { status: 'succeeded' });
             await db.sql`
@@ -327,10 +334,7 @@ describe.skipIf(!process.env.DATABASE_URL)('the final result of a request — da
 
     describe('the pass over leftovers', () => {
         const pass = (sql = db.sql) => createRequestResultStore({ sql, orgId: ORG });
-        const openWait = (root: string) =>
-            db.sql`
-                insert into workflow_wait (org_id, root_job_id, reason, repo, pr_number)
-                values (${ORG}, ${root}, 'review', 'acme/widgets', 7)`;
+        const openWait = openTaskWait;
 
         it('a cancelled wait finalizes the request', async () => {
             const id = await request();
@@ -339,9 +343,7 @@ describe.skipIf(!process.env.DATABASE_URL)('the final result of a request — da
             expect(await pass().finalizeLeftovers(10)).toEqual({ written: 0, failed: 0 });
             expect(await resultsOf(id)).toEqual([]);
 
-            await db.sql`
-                update workflow_wait set cancelled_at = now(), terminal_reason = 'closed'
-                where org_id = ${ORG} and root_job_id = ${id}`;
+            await cancelTaskWaits({ root: id });
             expect(await pass().finalizeLeftovers(10)).toEqual({ written: 1, failed: 0 });
             expect(await resultsOf(id)).toMatchObject([{ state: 'none', status: 'succeeded' }]);
         });
@@ -365,7 +367,7 @@ describe.skipIf(!process.env.DATABASE_URL)('the final result of a request — da
             const ids = await Promise.all(Array.from({ length: 6 }, () => request()));
             for (const id of ids) await openWait(id);
             for (const id of ids) await settle(id, 'failed');
-            await db.sql`update workflow_wait set cancelled_at = now() where org_id = ${ORG}`;
+            await cancelTaskWaits();
 
             const [a, b] = await Promise.all([pass().finalizeLeftovers(10), pass().finalizeLeftovers(10)]);
 
@@ -379,7 +381,7 @@ describe.skipIf(!process.env.DATABASE_URL)('the final result of a request — da
             const id = await request();
             await openWait(id);
             await settle(id, 'succeeded');
-            await db.sql`update workflow_wait set cancelled_at = now() where org_id = ${ORG}`;
+            await cancelTaskWaits();
             const failing = new Proxy(db.sql, {
                 apply: () => Promise.reject(new Error('the read failed')),
             }) as typeof db.sql;
@@ -394,7 +396,7 @@ describe.skipIf(!process.env.DATABASE_URL)('the final result of a request — da
             await openWait(id);
             await settle(id, 'succeeded');
             expect(await resultsOf(id)).toEqual([]);
-            await db.sql`update workflow_wait set cancelled_at = now() where org_id = ${ORG} and root_job_id = ${id}`;
+            await cancelTaskWaits({ root: id });
             expect(await pass().finalizeLeftovers(10)).toEqual({ written: 1, failed: 0 });
             expect(await resultsOf(id)).toMatchObject([{ state: 'submitted' }]);
         });
@@ -403,7 +405,7 @@ describe.skipIf(!process.env.DATABASE_URL)('the final result of a request — da
             const ids = await Promise.all(Array.from({ length: 4 }, () => request()));
             for (const id of ids) await openWait(id);
             for (const id of ids) await settle(id, 'succeeded');
-            await db.sql`update workflow_wait set cancelled_at = now() where org_id = ${ORG}`;
+            await cancelTaskWaits();
             // The clock runs out after two tries.
             let ticks = 0;
             const budgeted = createRequestResultStore({
@@ -427,7 +429,7 @@ describe.skipIf(!process.env.DATABASE_URL)('the final result of a request — da
             const good = await request();
             for (const id of [bad, good]) await openWait(id);
             for (const id of [bad, good]) await settle(id, 'succeeded');
-            await db.sql`update workflow_wait set cancelled_at = now() where org_id = ${ORG}`;
+            await cancelTaskWaits();
             await db.sql`update job set created_at = now() - interval '1 hour' where org_id = ${ORG} and id = ${bad}`;
             await db.sql.unsafe(`create or replace function request_result_fail() returns trigger language plpgsql as $$
                 begin raise exception 'forced' using errcode = '40P01'; end; $$`);
@@ -579,66 +581,6 @@ describe.skipIf(!process.env.DATABASE_URL)('the final result of a request — da
             expect(await store().submitResultLeased(randomUUID(), lease, input)).toEqual({ result: 'missing' });
             await db.sql`update job set cancel_requested_at = now() where org_id = ${ORG} and id = ${id}`;
             expect(await store().submitResultLeased(id, lease, input)).toEqual({ result: 'stopping' });
-        });
-    });
-
-    describe('a workflow whose last step runs no agent', () => {
-        /** A thread that walks `fix` (an agent) and `verify` (no agent), as the merge-conflict repair does. */
-        const walk = async () => {
-            const first = await request();
-            await db.sql`
-                update job set workflow_snapshot = '{"nodes":[{"name":"fix","agent":true},{"name":"again","agent":true},{"name":"verify","agent":false}]}'::jsonb,
-                               workflow_node = 'fix', mode = 'workflow'
-                where org_id = ${ORG} and id = ${first}`;
-            const step = async (node: string, status: 'queued' | 'running' = 'queued') => {
-                const id = await continuing(first, { status });
-                await db.sql`update job set workflow_node = ${node}, mode = 'workflow' where org_id = ${ORG} and id = ${id}`;
-                return id;
-            };
-            return { first, step };
-        };
-
-        it('takes the status from the last run and the submission from the newest run that has an agent', async () => {
-            const { first, step } = await walk();
-            const verify = await step('verify');
-            await submit(first);
-            await settle(first, 'succeeded');
-            await settle(verify, 'failed');
-            expect(await resultsOf(first)).toMatchObject([
-                { job_id: verify, status: 'failed', state: 'submitted', payload: PAYLOAD },
-            ]);
-        });
-
-        it('reads the summary from the newest run that has an agent, the status staying the last run’s', async () => {
-            const { first, step } = await walk();
-            const verify = await step('verify');
-            await db.sql`update job set summary = 'repaired the conflict' where org_id = ${ORG} and id = ${first}`;
-            await db.sql`update job set summary = 'verify ran' where org_id = ${ORG} and id = ${verify}`;
-            await settle(first, 'succeeded');
-            await settle(verify, 'failed');
-            expect(await store().requestResult(first)).toMatchObject({
-                result: 'ok',
-                answer: {
-                    state: 'none',
-                    submitted: false,
-                    status: 'failed',
-                    jobId: verify,
-                    summary: 'repaired the conflict',
-                },
-            });
-        });
-
-        it('an agent step followed by another agent step does not answer for it', async () => {
-            const { first, step } = await walk();
-            const again = await step('again');
-            const verify = await step('verify');
-            await submit(first);
-            await settle(first, 'succeeded');
-            await settle(again, 'succeeded');
-            await settle(verify, 'succeeded');
-            expect(await resultsOf(first)).toMatchObject([
-                { status: 'succeeded', state: 'none', reason: null, payload: null },
-            ]);
         });
     });
 

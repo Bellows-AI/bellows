@@ -528,9 +528,8 @@ describe.skipIf(!enabled)('replays', () => {
     const rowOf = async (id: string) => {
         const [row] = await sql<Record<string, unknown>[]>`
             select status, root_job_id = id as own_root, command, repo, executor, executor_scope, agent_model, skills,
-                   base_branch, mode, is_replay, replay_of, replay_overrides, replay_start_revision,
-                   replay_start_exact, created_by, execution_user_id, workflow_id, workflow_name, workflow_node,
-                   workflow_snapshot, workflow_params
+                   base_branch, is_replay, replay_of, replay_overrides, replay_start_revision,
+                   replay_start_exact, created_by, execution_user_id
             from job where org_id = ${REPLAY_ORG} and id = ${id}
         `;
         return row!;
@@ -557,7 +556,6 @@ describe.skipIf(!enabled)('replays', () => {
             agent_model: 'model-a',
             skills: ['repo-only-skill'],
             base_branch: 'release',
-            mode: 'objective',
             is_replay: true,
             replay_of: source.id,
             replay_overrides: {},

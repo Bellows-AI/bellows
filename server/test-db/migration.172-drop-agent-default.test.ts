@@ -25,6 +25,7 @@ const enabled = Boolean(url);
 
 const VERSION = '172_drop_agent_default.sql';
 const DROP_BATCHES = '197_drop_batches.sql';
+const DROP_WORKFLOWS = '217_drop_workflows.sql';
 const REASON = 'its agent default was removed; pick an executor and start again';
 const DIR = new URL('../migrations/', import.meta.url);
 let admin: Sql;
@@ -220,8 +221,9 @@ beforeAll(async () => {
 
     await pool.unsafe(readFileSync(new URL(VERSION, DIR), 'utf8'));
     // The claim tests below run today's stores, which read the columns later migrations added. 197 drops the batch
-    // tables this suite seeds and asserts on, so it is not applied here (migration.197-drop-batches.test.ts).
-    for (const name of versioned((n) => n > VERSION && n !== DROP_BATCHES)) {
+    // tables this suite seeds and asserts on, so it is not applied here (migration.197-drop-batches.test.ts), and
+    // neither is 217, which drops the workflow tables it asserts on (migration.217-drop-workflows.test.ts).
+    for (const name of versioned((n) => n > VERSION && n !== DROP_BATCHES && n !== DROP_WORKFLOWS)) {
         await pool.unsafe(readFileSync(new URL(name, DIR), 'utf8'));
     }
 });

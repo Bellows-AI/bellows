@@ -442,9 +442,9 @@ describe.runIf(enabled)('named reviewer invocation on the job store', () => {
         if (!('review' in live)) throw new Error('no review');
         const orphan = randomUUID();
         await sql`
-            insert into job (org_id, command, id, root_job_id, mode, review_of, review_key, review_profile,
+            insert into job (org_id, command, id, root_job_id, review_of, review_key, review_profile,
                              review_spec, review_revision, review_ref)
-            values (${ORG}, 'review it', ${orphan}, ${orphan}, 'objective', ${caller.id}, 'old', 'security',
+            values (${ORG}, 'review it', ${orphan}, ${orphan}, ${caller.id}, 'old', 'security',
                     ${sql.json(SECURITY as never)}, ${REVIEWED}, ${reviewRefOf(caller.id, 'old')})
         `;
         // 077 ran before the transition guard (084) existed; its queued → failed predates the graph.

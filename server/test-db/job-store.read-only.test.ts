@@ -272,12 +272,9 @@ describe.skipIf(!enabled)('the access of a run', () => {
         expect([await accessOf(read.id), await accessOf(write.id)]).toEqual(['read', 'write']);
     });
 
-    it('refuses an unknown access, and a read-only agent with a workflow', async () => {
+    it('refuses an unknown access', async () => {
         const agent = await newAgent(sql, ORG);
         await expect(sql`update agent set access = 'all' where id = ${agent.id}`).rejects.toThrow('agent_access_ck');
-        await expect(
-            sql`update agent set access = 'read', workflow_id = ${randomUUID()}, param_map = '{}' where id = ${agent.id}`
-        ).rejects.toThrow('agent_access_ck');
     });
 });
 
