@@ -17,7 +17,8 @@ import {
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { PassThrough } from 'node:stream';
 import { TOOL_UID } from '../src/claim.js';
 import { FALLBACK_GIT_IDENTITY } from '../src/git-identity.js';
 import { trackedFilesContaining } from './fixtures/tracked-files.js';
@@ -271,6 +272,38 @@ describe('the executor branch reporter', () => {
             })
         ).toEqual(['Asked a question — waiting for an answer on the task page.']);
         expect(linesFor(null)).toEqual([]);
+    });
+
+    it('prints a Claude progress line again once another line came between', async () => {
+        const { run } = requireCjs(join(ROOT, CLAUDE_PROGRESS)) as {
+            run(input: NodeJS.ReadableStream, output: { write(chunk: string): void }): void;
+        };
+        const bash = { type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Bash', input: {} }] } };
+        const say = (text: string) => ({ type: 'assistant', message: { content: [{ type: 'text', text }] } });
+        const input = new PassThrough();
+        const printed: string[] = [];
+        run(input, { write: (chunk) => void printed.push(chunk) });
+        for (const event of [bash, bash, say('One.'), bash, say('Two.')]) input.write(`${JSON.stringify(event)}\n`);
+        input.end();
+        await vi.waitFor(() => expect(printed.join('')).toBe('Running Bash.\nOne.\nRunning Bash.\nTwo.\n'));
+    });
+
+    it('prints the escape boundary between two text messages, and none around a tool line', async () => {
+        const { run } = requireCjs(join(ROOT, CLAUDE_PROGRESS)) as {
+            run(input: NodeJS.ReadableStream, output: { write(chunk: string): void }): void;
+        };
+        const bash = { type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Bash', input: {} }] } };
+        const say = (text: string) => ({ type: 'assistant', message: { content: [{ type: 'text', text }] } });
+        const render = async (events: object[], expected: string) => {
+            const input = new PassThrough();
+            const printed: string[] = [];
+            run(input, { write: (chunk) => void printed.push(chunk) });
+            for (const event of events) input.write(`${JSON.stringify(event)}\n`);
+            input.end();
+            await vi.waitFor(() => expect(printed.join('')).toBe(expected));
+        };
+        await render([say('One.'), say('Two.')], 'One.\n\x1b[0m\nTwo.\n');
+        await render([say('One.'), bash, say('Two.')], 'One.\nRunning Bash.\nTwo.\n');
     });
 
     // opencode mints its own session ids and tells nobody before the run starts — discovery

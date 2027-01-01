@@ -163,7 +163,7 @@ export interface JobWorkerStore {
              * agent's final text, already truncated by the driver and re-bounded by the route.
              */
             summary?: string | null;
-            /** The whole final message (218), only when `summary` is a cut of it. */
+            /** The whole final message (218), unless the one-line `summary` says all of it (short, no line break). */
             finalMessage?: string;
             /**
              * The structured terminal reason, validated at the route against the

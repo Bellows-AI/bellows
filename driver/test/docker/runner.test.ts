@@ -6,7 +6,7 @@ import { loadDriverConfig } from '../../src/config.js';
 import { containerName, parseDockerServicePs, parseDockerStats } from '../../src/docker/docker.js';
 import { withTaskVolume } from '../fixtures/task-volume-daemon.js';
 import { StartupRefused } from '../../src/startup-cause.js';
-import { currentActivity, stripAnsi } from '../../src/runner.js';
+import { stripAnsi } from '../../src/runner.js';
 import { ARTIFACT_LIMIT, Inconclusive, SERVICE_LOG_TAIL_LINES } from '../../src/runner.js';
 import { createDockerRunner } from '../../src/docker/docker-runner.js';
 import { supervisorName } from '../../src/docker/docker-mailbox.js';
@@ -1006,18 +1006,8 @@ describe('the docker runner', () => {
         });
     });
 
-    describe('currentActivity', () => {
-        // The activity line is the stream's last non-empty line with its escapes stripped — the
-        // tool call most of the time. A heuristic on purpose: the stream is the CLI's to format.
-        it('strips ANSI escapes and takes the last non-empty line', () => {
-            expect(currentActivity('$ npm test\n\x1b[32m→ Read src/x.ts\x1b[0m\n')).toBe('→ Read src/x.ts');
-            expect(currentActivity('one\n\n  \ntwo')).toBe('two');
-        });
-
-        it('caps the line and takes null for a tail that says nothing', () => {
-            expect(currentActivity('x'.repeat(500))!.length).toBe(200);
-            expect(currentActivity(null)).toBeNull();
-            expect(currentActivity('\n\n')).toBeNull();
+    describe('stripAnsi', () => {
+        it('strips an OSC title', () => {
             expect(stripAnsi('\x1b]0;title\x07after')).toBe('after');
         });
     });

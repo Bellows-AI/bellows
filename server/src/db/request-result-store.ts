@@ -76,7 +76,7 @@ export async function submitResultInTx(tx: TransactionSql, input: SubmitInput): 
 
 /** What a read of a request's result found. */
 export type RequestResultRead =
-    /** `finalMessage`: the whole message that `answer.summary` is a cut of; null when it is none. */
+    /** `finalMessage`: the whole message behind `answer.summary`; null when the summary says all of it. */
     | { result: 'ok'; answer: RequestResultAnswer; finalMessage: string | null }
     | { result: 'missing' }
     /** The id is a run that continues the request `requestId`: only a request's first run names it. */

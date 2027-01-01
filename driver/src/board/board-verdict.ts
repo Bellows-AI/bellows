@@ -26,7 +26,7 @@ export interface CompleteResult {
     /** How long `environment.setup` ran before the agent; absent when none ran. */
     setupMs?: number;
     summary?: string | null;
-    /** The whole final message, only when `summary` is a cut of it. */
+    /** The whole final message, unless the one-line `summary` says all of it (short, no line break). */
     finalMessage?: string;
     /**
      * The structured terminal reason: why a failed run failed — the timeout

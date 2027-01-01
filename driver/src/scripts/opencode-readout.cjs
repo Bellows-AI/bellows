@@ -47,12 +47,24 @@ const CUT_NOTE = '\n[cut: the message is longer]';
 /** @param {string} text @param {number} max */
 const cutTo = (text, max) => [...text].slice(0, max).join('');
 
-// The whole final message, line breaks kept, for the task that asked; null when the summary already says all of it.
+// The summary's cut: by code point after a whole word, trailing punctuation stripped, ending in an ellipsis,
+// within `max` code points in total. Never mid-word, never half a surrogate pair.
+/** @param {string} text @param {number} max */
+const clip = (text, max) => {
+    const points = [...text];
+    if (points.length <= max) return text;
+    const head = points.slice(0, max - 1).join('');
+    const space = head.search(/\s\S*$/);
+    return `${(space > 0 ? head.slice(0, space) : head).replace(/[\s,;:.!?]+$/, '')}…`;
+};
+
+// The whole final message, line breaks kept, for the task that asked; null when the one-line summary already says
+// all of it: the text fits the summary untrimmed and holds no line break to lose.
 /** @param {string} text */
 const finalMessageOf = (text) => {
     const whole = text.trim();
     const line = whole.replace(/\s+/g, ' ');
-    if (cutTo(line, SUMMARY_MAX_CHARS) === line) return null;
+    if ([...line].length <= SUMMARY_MAX_CHARS && !/[\r\n]/.test(whole)) return null;
     return cutTo(whole, FINAL_MESSAGE_MAX_CHARS) === whole
         ? whole
         : cutTo(whole, FINAL_MESSAGE_MAX_CHARS - CUT_NOTE.length) + CUT_NOTE;
@@ -352,7 +364,7 @@ try {
             for (let i = assistantIds.length - 1; i >= 0; i -= 1) {
                 const text = texts.get(assistantIds[i]);
                 if (!text) continue;
-                summary = cutTo(text.replace(/\s+/g, ' ').trim(), SUMMARY_MAX_CHARS);
+                summary = clip(text.replace(/\s+/g, ' ').trim(), SUMMARY_MAX_CHARS);
                 finalMessage = finalMessageOf(text);
                 blocked = blockedOf(text);
                 break;

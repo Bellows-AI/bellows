@@ -2778,7 +2778,7 @@ describe('the poll loop', () => {
         const board = stubBoard([job(1)]);
         const runner = stubRunner(
             async (_job, _session, onOutput) => {
-                onOutput?.('$ docker compose up db\n→ waiting for postgres');
+                onOutput?.('\x1b[0m$ docker compose up db\n\x1b[0m→ waiting for postgres');
                 while (!board.board.progressed.some((p) => p.runtime?.services)) await sleep();
                 return ok({ output: 'final' });
             },

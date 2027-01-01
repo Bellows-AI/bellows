@@ -143,7 +143,17 @@ describe('the claude-code turn count: summary and error paths', () => {
         expect(fx.run(fx.dir()).answer.blocked).toBe(blocked);
     });
 
-    it('gives the whole final message, line breaks kept, only when the summary had to cut it', () => {
+    it('cuts a long summary after a whole word, trailing punctuation stripped, and keeps the whole message', () => {
+        const text = `${'word '.repeat(100)}end`;
+        writeSessionJsonl(fx.dir(), SESSION_ID, [
+            JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text }] } }),
+        ]);
+        const { answer } = fx.run(fx.dir());
+        expect(answer.summary).toBe(`${'word '.repeat(78)}word…`);
+        expect(answer.finalMessage).toBe(text);
+    });
+
+    it('gives the whole final message, line breaks kept, unless the one-line summary says all of it', () => {
         const said = (text: string) => {
             writeSessionJsonl(fx.dir(), SESSION_ID, [
                 JSON.stringify({ type: 'assistant', message: { content: text } }),
@@ -152,8 +162,14 @@ describe('the claude-code turn count: summary and error paths', () => {
         };
         const long = `Findings\n\n- ${'a'.repeat(500)}\n- the last one`;
         expect(said(long)).toMatchObject({ finalMessage: long });
-        expect(said(long).summary).toHaveLength(400);
-        expect(said('short\nanswer')).toMatchObject({ summary: 'short answer', finalMessage: null });
+        const summary = said(long).summary as string;
+        expect(summary).toMatch(/…$/);
+        expect([...summary].length).toBeLessThanOrEqual(400);
+        expect(said('short answer')).toMatchObject({ summary: 'short answer', finalMessage: null });
+        expect(said('First paragraph.\n\nSecond  line.')).toMatchObject({
+            summary: 'First paragraph. Second line.',
+            finalMessage: 'First paragraph.\n\nSecond  line.',
+        });
         const cut = said('b'.repeat(9000)).finalMessage as string;
         expect(cut).toHaveLength(8000);
         expect(cut).toMatch(/b\n\[cut: the message is longer\]$/);
@@ -180,7 +196,7 @@ describe('the claude-code turn count: summary and error paths', () => {
         ]);
         const { answer } = fx.run(fx.dir());
         expect(answer.finalMessage).toBe(`${findings}\nDone.`);
-        expect(answer.summary).toMatch(/^Findings: a+$/);
+        expect(answer.summary).toBe('Findings…');
     });
 
     it('answers a null summary when no assistant entry carries text', () => {

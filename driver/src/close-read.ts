@@ -78,7 +78,7 @@ export interface OpencodeRunOutcome {
     agentTurns: number | null;
     /** The run's last assistant text, or null when the read answered none — unmeasured, never empty. */
     summary: string | null;
-    /** `RunOutcome.finalMessage`; absent when the summary says all of it. */
+    /** `RunOutcome.finalMessage`; absent when the one-line summary says all of it (short, no line break). */
     finalMessage?: string;
     /** `RunOutcome.blockedLine`: the final text's last line's blocked reason, or null. */
     blocked: string | null;
@@ -323,7 +323,7 @@ export function mergeOpencodeOutcome(outcome: RunOutcome, scraped: OpencodeRunOu
 export interface ClaudeCloseRead {
     turns: number | null;
     summary: string | null;
-    /** `RunOutcome.finalMessage`; absent when the summary says all of it. */
+    /** `RunOutcome.finalMessage`; absent when the one-line summary says all of it (short, no line break). */
     finalMessage?: string;
     blocked: string | null;
     providerAuthRefusal?: ProviderAuthRefusal;
