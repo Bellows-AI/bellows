@@ -360,7 +360,19 @@ try {
         if (Number.isFinite(EXPORT_LIMIT_BYTES) && EXPORT_LIMIT_BYTES > 0) printExport(db);
         const usage = [...perModel].sort(([a], [b]) => (a < b ? -1 : 1)).map(([model, held]) => ({ model, ...held }));
         console.log(
-            JSON.stringify({ id: s.id, finish, tokens, cost, turns, summary, answer, blocked, error, authRefusal, usage })
+            JSON.stringify({
+                id: s.id,
+                finish,
+                tokens,
+                cost,
+                turns,
+                summary,
+                answer,
+                blocked,
+                error,
+                authRefusal,
+                usage,
+            })
         );
     } else {
         console.log(JSON.stringify({ error: `no session ran in ${dir}` }));

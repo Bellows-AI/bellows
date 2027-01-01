@@ -2,8 +2,7 @@ import type { AnsweredQuestion, BoardJob, HeartbeatVerdict, RuntimeReport, Servi
 import { deadServiceNote } from './loop-ledger.js';
 import { currentActivity } from '../activity.js';
 import { DEAD_SERVICE_STATES, serviceHint } from '../runner.js';
-import type { DeadService } from '../runner.js';
-import type { RuntimeSample } from '../runner.js';
+import type { DeadService, RuntimeSample } from '../runner.js';
 import { type LeaseClock, leasedBeat } from './loop-lease.js';
 import { lostOf, ORG_SUSPENDED_REASON, recordEnding, SOURCE_MOVED_REASON } from './loop-phase.js';
 import type { AttemptPhase, AttemptTransition, Ending } from './loop-phase.js';

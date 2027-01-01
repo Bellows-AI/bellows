@@ -244,6 +244,9 @@ const archiveOf = (row: JobRow): Pick<Job, 'archivedAt' | 'archivedBy'> => ({
 const providerHoldOfRow = (row: JobRow) =>
     row.hold_reason ? providerHoldOf(row.hold_name ?? '', row.hold_reason) : null;
 
+// The detail reads select the column; a list row carries no `answer` key at all, never a null.
+const answerOf = (row: JobRow) => (row.answer === undefined ? {} : { answer: row.answer });
+
 export function toJob(orgId: string, row: JobRow): Job {
     return {
         id: row.id,
@@ -265,7 +268,7 @@ export function toJob(orgId: string, row: JobRow): Job {
         exitCode: row.exit_code,
         output: row.output ?? null,
         summary: row.summary ?? null,
-        ...(row.answer === undefined ? {} : { answer: row.answer }),
+        ...answerOf(row),
         ...failureOf(row),
         ...sourceChangedOf(row),
         gates: row.gates ?? null,

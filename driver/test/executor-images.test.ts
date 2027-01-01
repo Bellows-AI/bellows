@@ -281,11 +281,11 @@ describe('the executor branch reporter', () => {
         const bash = { type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Bash', input: {} }] } };
         const say = (text: string) => ({ type: 'assistant', message: { content: [{ type: 'text', text }] } });
         const input = new PassThrough();
-        let printed = '';
-        run(input, { write: (chunk) => void (printed += chunk) });
+        const printed: string[] = [];
+        run(input, { write: (chunk) => void printed.push(chunk) });
         for (const event of [bash, bash, say('One.'), bash, say('Two.')]) input.write(`${JSON.stringify(event)}\n`);
         input.end();
-        await vi.waitFor(() => expect(printed).toBe('Running Bash.\nOne.\nRunning Bash.\nTwo.\n'));
+        await vi.waitFor(() => expect(printed.join('')).toBe('Running Bash.\nOne.\nRunning Bash.\nTwo.\n'));
     });
 
     // opencode mints its own session ids and tells nobody before the run starts — discovery

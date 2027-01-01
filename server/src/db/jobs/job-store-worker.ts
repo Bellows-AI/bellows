@@ -400,8 +400,7 @@ async function stagedApart(tx: TransactionSql, key: SettleKey): Promise<boolean>
 
 /** The verdict's column values, each by the overwrite rule its comment names. */
 function verdictPatchOf(tx: TransactionSql, result: CompleteResult) {
-    const { contextTokens, contextCostUsd, modelUsage, agentTurns, setupMs = null, summary, answer } = result;
-    const { failureKind, failureCause } = result;
+    const { contextTokens, contextCostUsd, modelUsage, agentTurns, setupMs = null, summary } = result;
     // The context stats ride the verdict and merge into the runtime vitals — the row keeps
     // its last CPU sample AND gains the context the run reached. The stats are stored
     // under the keys the task view reads (`contextTokens`, `costUsd`; the wire field is
@@ -424,20 +423,18 @@ function verdictPatchOf(tx: TransactionSql, result: CompleteResult) {
     // The close-time summary, same overwrite rule: the verdict replaces whatever the
     // attempt left, it never merges with one.
     const summaryPatch = typeof summary === 'string' ? summary : null;
-    const answerPatch = typeof answer === 'string' ? answer : null;
     // The structured terminal reason (044), same overwrite rule: the verdict is
     // the attempt's whole write, so an absent kind overwrites to null — a success and a
     // pre-column row read the same, "not a failure".
-    const failureKindPatch = failureKind ?? null;
+    const failureKindPatch = result.failureKind ?? null;
     // The cause under that kind (065), same overwrite rule.
-    const failureCausePatch = failureCause ?? null;
+    const failureCausePatch = result.failureCause ?? null;
     const evidencePatch = result.evidence ? tx.json(result.evidence as never) : null;
     const runtimeUpdate = context === null ? tx`runtime` : tx`coalesce(runtime, '{}'::jsonb) || ${context}`;
     return {
         setupMs,
         agentTurnsPatch,
         summaryPatch,
-        answerPatch,
         failureKindPatch,
         failureCausePatch,
         evidencePatch,
@@ -468,7 +465,6 @@ export async function completeInTx(
         setupMs,
         agentTurnsPatch,
         summaryPatch,
-        answerPatch,
         failureKindPatch,
         failureCausePatch,
         evidencePatch,
@@ -513,7 +509,7 @@ export async function completeInTx(
             -- Same overwrite rule (069): no setup on this verdict stores null.
             setup_ms = ${setupMs},
             summary = ${summaryPatch},
-            answer = ${answerPatch},
+            answer = ${typeof result.answer === 'string' ? result.answer : null},
             failure_kind = ${failureKindPatch},
             failure_cause = ${failureCausePatch},
             -- The attempt's evidence record, same overwrite rule: a retry never inherits the

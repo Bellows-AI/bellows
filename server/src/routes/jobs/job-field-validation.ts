@@ -18,6 +18,7 @@ import type {
     JobStatus,
     ModelUsage,
 } from '../../db/jobs/job-store-job-types.js';
+import { answerValue, badSummaryField, summaryValue } from './job-closing-text.js';
 import { validateModelUsage } from './job-model-usage.js';
 import {
     type ParamValues,
@@ -37,12 +38,10 @@ import {
     LIST_LIMIT_DEFAULT,
     MAX_AGENT_MODEL_LENGTH,
     LIST_LIMIT_MAX,
-    FINAL_ANSWER_LIMIT,
     OUTPUT_LIMIT,
     PR_URL,
     PR_URL_LIMIT,
     STATUSES,
-    SUMMARY_LIMIT,
     WAIT_TIMEOUT_DEFAULT_S,
     WAIT_TIMEOUT_MAX_S,
     WORKER_NAME_LIMIT,
@@ -367,10 +366,6 @@ function badSetupMs(setupMs: unknown): boolean {
     return setupMs !== undefined && setupMs !== null && (!Number.isSafeInteger(setupMs) || (setupMs as number) < 0);
 }
 
-function badSummaryField(summary: unknown): boolean {
-    return summary !== undefined && summary !== null && typeof summary !== 'string';
-}
-
 /** The last scalar checks of a complete body — the close-time summary, the failure kind, the tree change. */
 function closingFieldRefusal(fields: Record<string, unknown>): { code: string; message: string } | null {
     if (badSummaryField(fields.summary)) {
@@ -454,17 +449,6 @@ function measuredFieldRefusal(fields: Record<string, unknown>): { code: string; 
     }
     return null;
 }
-
-// Empty is none, the same contract the store and the docs state: null is unmeasured,
-// never an empty string. Bounded by codepoint, so the cap never splits a surrogate pair.
-const summaryValue = (summary: unknown): string | null =>
-    typeof summary === 'string' && summary.trim() ? [...summary.trim()].slice(0, SUMMARY_LIMIT).join('') : null;
-
-// PostgreSQL text refuses NUL, so it is dropped rather than failing the verdict's transaction.
-const answerValue = (answer: unknown): string | null => {
-    const text = typeof answer === 'string' ? answer.replaceAll('\u0000', '').trim() : '';
-    return text === '' ? null : [...text].slice(0, FINAL_ANSWER_LIMIT).join('');
-};
 
 /** The validated record, rebuilt field by field so no extra key rides into the row. */
 function evidenceValue(evidence: unknown): RecordedEvidence | null {

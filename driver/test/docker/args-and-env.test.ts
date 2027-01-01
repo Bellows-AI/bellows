@@ -617,7 +617,9 @@ describe('the close-time claude-code turn count', () => {
     it('parses the full answer and drops one that is not text', () => {
         const read = parseClaudeCloseRead(JSON.stringify({ turns: 1, summary: 'One. Two.', answer: 'One.\n\nTwo.' }));
         expect(read.answer).toBe('One.\n\nTwo.');
-        expect(parseClaudeCloseRead(JSON.stringify({ turns: 1, summary: 'One. Two.', answer: 42 })).answer).toBeUndefined();
+        expect(
+            parseClaudeCloseRead(JSON.stringify({ turns: 1, summary: 'One. Two.', answer: 42 })).answer
+        ).toBeUndefined();
     });
 
     it('parses the count and summary the script answered, and answers nulls for anything else', () => {
