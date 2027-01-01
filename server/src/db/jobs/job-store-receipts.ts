@@ -34,6 +34,15 @@ export interface SettleKey {
     fingerprint: string;
 }
 
+/** The key a `complete` settles under: the attempt's lease and the verdict's identity. */
+export const completeKeyOf = (orgId: string, jobId: string, leaseToken: string, result: object): SettleKey => ({
+    orgId,
+    jobId,
+    leaseToken,
+    operation: 'complete',
+    fingerprint: verdictFingerprintOf(result),
+});
+
 export async function recordReceipt(tx: TransactionSql, key: SettleKey, result: object): Promise<void> {
     await tx`
         insert into job_settle_receipt (org_id, job_id, lease_token, operation, fingerprint, result)
