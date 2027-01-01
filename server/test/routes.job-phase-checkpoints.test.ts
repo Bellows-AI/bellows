@@ -85,7 +85,7 @@ describe('POST /api/jobs/:id/phase-checkpoint', () => {
         const { store, written } = stubStore();
         const res = await post(await harnessWith(store), `/api/jobs/${ID}/phase-checkpoint`, {
             ...good,
-            phase: 'post',
+            phase: 'publish',
             tree: null,
             result: null,
         });

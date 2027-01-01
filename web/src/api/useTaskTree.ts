@@ -26,8 +26,6 @@ export interface TreeNode {
     cancelRequestedAt: string | null;
     doneAt: string | null;
     archivedAt: string | null;
-    waitReason: string | null;
-    waitTerminalReason: string | null;
     needsAnswer: boolean;
     open: boolean;
     waits: TreeWait[];
@@ -94,8 +92,6 @@ const isNode = (value: unknown): value is TreeNode =>
     isNullableString(value.cancelRequestedAt) &&
     isNullableString(value.doneAt) &&
     isNullableString(value.archivedAt) &&
-    isNullableString(value.waitReason) &&
-    isNullableString(value.waitTerminalReason) &&
     typeof value.needsAnswer === 'boolean' &&
     typeof value.open === 'boolean' &&
     isList(value.waits, isWait) &&

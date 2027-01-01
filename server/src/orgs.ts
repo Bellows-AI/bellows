@@ -41,7 +41,6 @@ import type { RepoSubagentReader } from './subagents.js';
 import { trackedRepos } from './db/tracked-repos.js';
 import type { CommerceStore } from './db/commerce-store.js';
 import type { OrgSubagentStore } from './db/org-subagent-store.js';
-import type { WorkflowStore } from './db/workflows/workflow-store.js';
 import type { AgentStore } from './db/agents/agent-store.js';
 import type { AgentTriggerStore } from './db/agents/agent-trigger-store.js';
 import type { PrLifecycleStore } from './db/pr-lifecycle-store.js';
@@ -74,8 +73,6 @@ export interface OrgRuntime {
     service: StatsService;
     /** Present in the live server; absent in route tests that pass no stores. */
     jobs?: JobStore | undefined;
-    /** The workflow definitions (027) this org's tasks may walk; present with the other stores. */
-    workflows?: WorkflowStore | undefined;
     /** The subagents the organization offers every running task (215). */
     orgSubagents?: OrgSubagentStore | undefined;
     /** The saved agents (180) an outside event starts a task from; present with the other stores. */
@@ -84,7 +81,7 @@ export interface OrgRuntime {
     agentTriggers?: AgentTriggerStore | undefined;
     /** The comment trigger's GitHub calls over the org's installation; absent offline or uninstalled. */
     agentTriggerGitHub?: CommentTriggerGitHub | undefined;
-    /** The PR lifecycle (036): the thread's publication identity and its PR waits. */
+    /** The PR lifecycle (036): the thread's publication identity. */
     prs?: PrLifecycleStore | undefined;
     envVars?: EnvVarStore | undefined;
     /** A task must bring its own model credential (`modelKeyRequired`: cloud, no platform model); absent is false. */
@@ -159,7 +156,7 @@ export interface OrgRegistry {
     list(): Promise<{ id: string; name: string; installationId: string | null }[]>;
     /** Warms every existing org's stats cache, once migrations have landed. */
     warmAll(): Promise<void>;
-    /** One PR-follower pass over every org's single-task PRs (docs/workflows.md). */
+    /** One PR-follower pass over every org's single-task PRs (docs/pr-follower.md). */
     followPrs(): Promise<void>;
 }
 

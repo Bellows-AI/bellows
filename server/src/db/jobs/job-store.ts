@@ -9,7 +9,7 @@
  *   results and read models sit in its file.
  * - `job-store-rows.ts` — row shapes, mappers and the shared SQL fragments.
  * - `job-store-claim.ts` — the worker's claim and the reclaim claim/ack.
- * - `job-store-worker.ts` — heartbeat, reports, `complete` and the workflow walk.
+ * - `job-store-worker.ts` — heartbeat, reports, and `complete`.
  * - `job-store-conclusions.ts` — the staged final envelope and the board's commit of it (076).
  * - `job-store-phase-checkpoints.ts` — the post-run phase outcomes an adopter resumes from (080).
  * - `job-store-start-revision.ts` — the start commit of a thread root, written once under the lease (190).

@@ -141,7 +141,6 @@ export const BoardRunSchema = z.object({
     repo: text,
     executor: text,
     baseBranch: text,
-    mode: text,
     followUpTo: text,
     createdAt: z.string(),
     startedAt: text,
@@ -156,7 +155,6 @@ export const BoardRunSchema = z.object({
     sourceChanged: z.string().optional(),
     summary: text,
     output: text,
-    waitReason: text,
     providerHold: z
         .object({
             reason: z.enum(['deactivated', 'not_allowed', 'key_rejected', 'budget_exhausted']),
@@ -222,7 +220,6 @@ export function runView(run: BoardRun, detail: boolean) {
         repo: run.repo,
         executor: run.executor,
         baseBranch: run.baseBranch,
-        mode: run.mode,
         author: run.author?.login ?? null,
         createdAt: run.createdAt,
         startedAt: run.startedAt,
@@ -230,7 +227,6 @@ export function runView(run: BoardRun, detail: boolean) {
         exitCode: run.exitCode,
         failureKind: run.failureKind,
         failureCause: run.failureCause,
-        waitReason: run.waitReason,
         providerHold: run.providerHold,
         summary: summary.text,
         ...(detail
@@ -264,7 +260,6 @@ export const RunViewSchema = z.object({
     repo: z.string().nullable(),
     executor: z.string().nullable(),
     baseBranch: z.string().nullable(),
-    mode: z.string().nullable(),
     author: z.string().nullable(),
     createdAt: z.string(),
     startedAt: z.string().nullable(),
@@ -272,7 +267,6 @@ export const RunViewSchema = z.object({
     exitCode: z.number().nullable(),
     failureKind: z.string().nullable(),
     failureCause: z.string().nullable(),
-    waitReason: z.string().nullable(),
     providerHold: z
         .object({
             reason: z.enum(['deactivated', 'not_allowed', 'key_rejected', 'budget_exhausted']),

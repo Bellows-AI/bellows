@@ -572,7 +572,7 @@ const isShallow = () => git('rev-parse', '--is-shallow-repository') === 'true';
 /**
  * A shallow tree whose HEAD and base meet nowhere in the fetched history (the base moved past the
  * clone depth, or a resumed branch forked further back) is deepened DEEPEN_FIRST, then twice as much,
- * DEEPEN_ROUNDS times, then unshallowed: the rebase, the merge-conflict probe, the PR summary and the
+ * DEEPEN_ROUNDS times, then unshallowed: the rebase, the PR summary and the
  * git probe all need their merge base. The agent holds no token and cannot deepen it later.
  */
 /** @param {string} base */

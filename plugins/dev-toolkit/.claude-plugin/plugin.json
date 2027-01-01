@@ -1,6 +1,6 @@
 {
     "name": "dt",
-    "description": "Dev toolkit: development workflows for Claude Code: fix an issue test-first with planner, implementer and reviewer agents, plan an issue into an executable spec and carry it out, check a requirements contract before code exists, land a pull request through CI and review, and answer its review comments. Repository-agnostic; a repository can name its own commands.",
+    "description": "Dev toolkit: development practices for Claude Code: fix an issue test-first with planner, implementer and reviewer agents, plan an issue into an executable spec and carry it out, check a requirements contract before code exists, land a pull request through CI and review, and answer its review comments. Repository-agnostic; a repository can name its own commands.",
     "version": "0.0.0",
     "author": {
         "name": "Bellows"

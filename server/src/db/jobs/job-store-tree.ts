@@ -8,7 +8,6 @@ import type { Fragment, Sql, TransactionSql } from 'postgres';
 import type { JobStoreContext } from './job-store-context.js';
 import type { JobStatus } from './job-store-job-types.js';
 import { openQuestionsBelow, questionOpen, type JobQuestion } from './job-store-questions.js';
-import { waitLateralFragment } from './job-store-rows.js';
 import { awaitedAnsweredFragment, readStatusFragment, threadWaitsFragment } from './job-store-thread-state.js';
 
 export const TREE_TASKS_MAX = 200;
@@ -37,8 +36,6 @@ export interface TaskTreeNode {
     cancelRequestedAt: string | null;
     doneAt: string | null;
     archivedAt: string | null;
-    waitReason: string | null;
-    waitTerminalReason: string | null;
     needsAnswer: boolean;
     open: boolean;
     waits: TaskTreeWait[];
@@ -79,8 +76,6 @@ interface TreeRow {
     cancel_requested_at: Date | null;
     done_at: Date | null;
     archived_at: Date | null;
-    wait_reason: string | null;
-    wait_terminal_reason: string | null;
     needs_answer: boolean;
     open: boolean;
     tokens: string | null;
@@ -95,14 +90,13 @@ interface TreeRow {
 
 /**
  * The rule for an open task, written once for the task page and the task list (docs/task-tree.md): its newest run is
- * unfinished, a wait of either kind is pending or a question is open, or its newest run failed and it is neither done nor
+ * unfinished, a wait for tasks is pending or a question is open, or its newest run failed and it is neither done nor
  * archived. Everything else is finished. `a` aliases a row with `status`, `waits_for_tasks`, `needs_answer`,
- * `wait_reason`, `wait_terminal_reason`, `done_at` and `archived_at`.
+ * `done_at` and `archived_at`.
  */
 export function taskOpenFragment(q: Sql | TransactionSql, a: string): Fragment {
     const c = (column: string) => q.unsafe(`${a}.${column}`);
     return q`(${c('status')} in ('queued', 'running') or ${c('waits_for_tasks')} or ${c('needs_answer')}
-        or (${c('wait_reason')} is not null and ${c('wait_terminal_reason')} is null)
         or (${c('status')} in ('failed', 'dead') and ${c('done_at')} is null and ${c('archived_at')} is null))`;
 }
 
@@ -176,8 +170,6 @@ async function readTree(
             cancelRequestedAt: row.cancel_requested_at?.toISOString() ?? null,
             doneAt: row.done_at?.toISOString() ?? null,
             archivedAt: row.archived_at?.toISOString() ?? null,
-            waitReason: row.wait_reason,
-            waitTerminalReason: row.wait_terminal_reason,
             needsAnswer: row.needs_answer,
             open: row.open,
             waits: waits.get(row.id) ?? [],
@@ -220,7 +212,7 @@ async function walkOf(tx: Sql | TransactionSql, orgId: string, rootId: string): 
                    r.source_root_job_id is not null as is_subtask, r.repo, r.executor,
                    (select a.name from agent a where a.org_id = r.org_id and a.id = r.agent_id) as agent_name,
                    job.id as head_id, ${readStatusFragment(tx)} as status, job.cancel_requested_at,
-                   th.done_at, th.archived_at, wl.wait_reason, wl.wait_terminal_reason,
+                   th.done_at, th.archived_at,
                    exists (
                        select 1 from job_question q join job qj on qj.org_id = q.org_id and qj.id = q.job_id
                        where q.org_id = ${orgId} and qj.root_job_id = w.id and ${questionOpen(tx, 'q', 'qj')}
@@ -237,7 +229,6 @@ async function walkOf(tx: Sql | TransactionSql, orgId: string, rootId: string): 
                 select max(m.done_at) as done_at, max(m.archived_at) as archived_at
                 from job m where m.org_id = ${orgId} and m.root_job_id = w.id
             ) th
-            ${waitLateralFragment(tx as Sql, orgId)}
             left join task_token_usage tu on tu.org_id = ${orgId} and tu.root_job_id = w.id
         ),
         flagged as (
@@ -251,14 +242,13 @@ async function walkOf(tx: Sql | TransactionSql, orgId: string, rootId: string): 
             group by a.id
         )
         select f.id, f.parent, f.depth, f.title, f.title_origin, f.command, f.is_subtask, f.repo, f.executor, f.agent_name,
-               f.head_id, f.status, f.cancel_requested_at, f.done_at, f.archived_at, f.wait_reason,
-               f.wait_terminal_reason, f.needs_answer, f.open, f.tokens::text as tokens,
+               f.head_id, f.status, f.cancel_requested_at, f.done_at, f.archived_at,
+               f.needs_answer, f.open, f.tokens::text as tokens,
                count(*) over ()::text as walked, (max(f.depth) over ())::int as max_depth,
                (count(*) filter (where f.depth > 0 and f.open) over ())::text as open_n,
                (count(*) filter (where f.depth > 0 and f.needs_answer) over ())::text as questions_n,
                (count(*) filter (where f.depth > 0 and f.open and f.status in ('failed', 'dead')
-                                       and not f.needs_answer and not f.waits_for_tasks
-                                       and not (f.wait_reason is not null and f.wait_terminal_reason is null)) over ())::text as failed_n,
+                                       and not f.needs_answer and not f.waits_for_tasks) over ())::text as failed_n,
                (sum(f.tokens) over ())::text as tokens_sum, (count(f.tokens) over ())::text as tokens_reported
         from flagged f join below b on b.id = f.id
         order by b.asks_below desc, b.open_below desc, f.depth, f.created_at, f.id

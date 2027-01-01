@@ -42,7 +42,6 @@ export function testNotificationEvent({
         jobId: NIL_UUID,
         threadId: NIL_UUID,
         repo: null,
-        workflow: null,
         title: 'Test notification from Factory: this channel is subscribed.',
         reason: null,
         prUrl: null,

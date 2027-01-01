@@ -27,7 +27,6 @@ const AgentRow = z.object({
     executor: z.string(),
     model: z.string().nullable(),
     skills: z.array(z.string()),
-    workflow: z.object({ id: z.string(), name: z.string().nullable() }).nullable(),
     params: z.array(
         z.object({
             name: z.string(),

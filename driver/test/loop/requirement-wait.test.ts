@@ -4,7 +4,6 @@ import { serveArtifact, serveResult } from '../../src/artifact-control.js';
 import type { ArtifactVerdict, ResultVerdict } from '../../src/board/board-artifact.js';
 import { serveConnection } from '../../src/connection-control.js';
 import type { ControlEntry } from '../../src/question-control.js';
-import type { HelperPlan } from '../../src/supervisor/helpers.js';
 import type { PublishResult } from '../../src/publish/publish.js';
 import { createLoop } from '../../src/loop/loop.js';
 import {
@@ -42,7 +41,6 @@ const landed: PublishResult = {
     baseBranch: 'main',
     prNumber: 1,
 };
-const postPlan: HelperPlan = { helperId: 'noop', phase: 'post', input: null, githubWriting: false };
 
 async function driveRun(
     body: (ctx: {
@@ -112,8 +110,8 @@ describe('a runtime connection requirement', () => {
         expect(runner.killed).toEqual([]);
     });
 
-    it('raises the control Stop and runs no gate, post-helper, publish or completion', async () => {
-        const gated = { ...job(1), repo: 'Bellows-AI/factory', helperPlans: [postPlan] };
+    it('raises the control Stop and runs no gate, publish or completion', async () => {
+        const gated = { ...job(1), repo: 'Bellows-AI/factory' };
         const { board, runner } = await driveRun(
             async ({ control, stack }) => {
                 await ask(control);

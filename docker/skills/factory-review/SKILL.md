@@ -46,8 +46,7 @@ factory-control review-result security-1
 ## Answers that are not a review
 
 - `403` — this run may not invoke a reviewer (a reviewer's own run, for one).
-- `409` with a reason — refused: the name is not declared in the repository, this task walks a
-  workflow graph that reviews at its own step, or a request is already running. Read the reason.
+- `409` with a reason — refused: the name is not declared in the repository, or a request is already running. Read the reason.
 - `401` — your run is over; stop asking.
 
 If `/run/factory-control/control.sock` does not exist this environment cannot invoke a reviewer.

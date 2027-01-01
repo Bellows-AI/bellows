@@ -163,7 +163,6 @@ describe('test-jobs --changed path-to-phase map', () => {
         for (const file of [
             'server/src/routes/jobs/jobs.ts',
             'server/src/db/jobs/job-store-claim.ts',
-            'server/src/db/workflows/workflow-engine.ts',
             'server/src/orgs.ts',
             'server/src/stats-service.ts',
             'server/src/notifications/delivery-loop.ts',

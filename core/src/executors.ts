@@ -31,7 +31,7 @@ export function checkoutSkillDirsOf(type: ExecutorType | null): readonly string[
  * The executor profile scopes (issue 391): a profile belongs either to one member (`user`) or to
  * the organization (`org`), managed by its administrators and selectable by every member. The
  * stored values on `executor_profile.user_id`'s nullness and `job.executor_scope`, and the wire
- * value a task selection stamps — the workflows API spells its scopes the same way.
+ * value a task selection stamps.
  */
 export const EXECUTOR_SCOPES = ['user', 'org'] as const;
 

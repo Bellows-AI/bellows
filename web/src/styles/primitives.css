@@ -417,7 +417,7 @@
         display: inline-flex;
         font: inherit;
         gap: var(--space-2);
-        /* A long organization, workflow, repository or executor name wraps inside the trigger,
+        /* A long organization, repository or executor name wraps inside the trigger,
            never the page. */
         max-width: 100%;
         min-height: 40px;
@@ -706,8 +706,8 @@
 
     /* A row's actions, with a hierarchy (issue 411): the common action as a visible button, the
         rest behind one overflow trigger whose panel is the shared `popover`. Shared rather than
-        lane-owned because the pattern is the table's, not any one page's — the repos, workflows
-        and members tables adopt it by rendering `RowActions`, not by re-deciding. */
+        lane-owned because the pattern is the table's, not any one page's — the repos and members
+        tables adopt it by rendering `RowActions`, not by re-deciding. */
     .row-actions {
         align-items: center;
         display: flex;

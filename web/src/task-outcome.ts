@@ -255,14 +255,6 @@ export function newestTerminalExit(jobs: Job[]): number | null {
     return null;
 }
 
-/**
- * An open PR-review wait (206) on a task the user has not closed — never inferred from output
- * text or a workflow node name. A done task is not waiting, whatever the wait row still says.
- */
-export function isWaitingForReview(job: Job): boolean {
-    return job.doneAt === null && job.waitReason !== null && job.waitTerminalReason === null;
-}
-
 /** Who is looking: the session's account id, and whether `/api/auth/me` has answered yet. */
 export interface FollowUpViewer {
     loading: boolean;

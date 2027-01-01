@@ -139,8 +139,6 @@ function evidenceLines(job: BoardJobRecord): string[] {
         );
     }
     if (job.providerHold) lines.push(field('waiting:', job.providerHold.message));
-    if (job.waitReason) lines.push(field('waiting:', `${job.waitReason} since ${job.waitingSince ?? DASH}`));
-    if (job.waitTerminalReason) lines.push(field('wait ended:', job.waitTerminalReason));
     for (const wait of job.waitingFor ?? []) {
         lines.push(
             field(
@@ -169,7 +167,6 @@ export function renderJobDetail(job: BoardJobRecord): string {
         field('executor:', job.executor),
         field('scope:', job.executorScope ?? null),
         field('base:', job.baseBranch ?? 'default'),
-        field('mode:', job.mode),
         field('author:', job.author?.login ?? null),
         field('created:', job.createdAt),
         field('started:', job.startedAt),

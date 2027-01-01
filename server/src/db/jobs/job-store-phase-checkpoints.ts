@@ -8,7 +8,7 @@ import { lockRunningAttempt, leaseRefusal } from './job-store-rows.js';
 import type { JobStoreContext } from './job-store-context.js';
 
 /** The phases that leave a checkpoint, in the order they run: the pre-agent setup, then the post-run phases. */
-export type PhaseCheckpointPhase = 'setup' | 'gates' | 'post' | 'publish';
+export type PhaseCheckpointPhase = 'setup' | 'gates' | 'publish';
 
 /** One stored phase checkpoint: the claim that wrote it, the tree its phase ran against, its outcome. */
 export interface PhaseCheckpointRow {
@@ -38,7 +38,7 @@ export interface PhaseCheckpointStore {
     ): Promise<{ result: 'lost' | 'missing' } | { result: 'ok'; checkpoints: PhaseCheckpointRow[] }>;
 }
 
-const ORDER = ['setup', 'gates', 'post', 'publish'] as const;
+const ORDER = ['setup', 'gates', 'publish'] as const;
 
 export async function writePhaseCheckpoint(
     ctx: JobStoreContext,

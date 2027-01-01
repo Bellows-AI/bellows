@@ -94,8 +94,6 @@ export const appRoutes: RouteObject[] = createRoutesFromElements(
                 <Route path="agents/new" element={<SettingsAgentPage />} />
                 <Route path="agents/:id" element={<SettingsAgentPage />} />
                 <Route path="agents/:id/:tab" element={<SettingsAgentTabPage />} />
-                {/* Workflows are dormant: no route, no nav entry, no composer selector. The API,
-                    the engine and SettingsWorkflowsPage stay for when they come back. */}
             </Route>
             <Route path="tasks" element={<TasksLayout />}>
                 {/* The inbox is the index (issue 158); the composer is its own address below it —

@@ -39,7 +39,6 @@ export interface JobMergeStore {
 export type CloseMergedPrResult = { outcome: 'applied' | 'duplicate'; closedRoots: number };
 
 /** The wait terminal reason a merge stamps — distinct from a plain close's `pr closed`. */
-const MERGE_TERMINAL_REASON = 'pr merged';
 
 /**
  * The PR-scoped advisory lock both merge writers serialize on (issue #390's concurrent race): a merge delivery and the
@@ -58,7 +57,7 @@ const MERGE_CLOSE_ATTEMPTS = 3;
 
 /**
  * The association is `job_pr` — the publication identity a publishing verdict recorded — and nothing else: never
- * branch names, PR text or runner output. Every matching root closes, workflow or not, wait or not. The exists keeps a
+ * branch names, PR text or runner output. Every matching root closes, wait or not. The exists keeps a
  * removed thread's orphaned `job_pr` row (nothing deletes them) from being counted — or marked — as closed. The order
  * is deterministic so two closures of one PR cannot take the same root locks in opposite orders.
  */
@@ -102,7 +101,7 @@ async function closeMergedPrOnce(
     prNumber: number,
     { deliveryId, mergedAt }: { deliveryId: string; mergedAt?: Date }
 ): Promise<CloseMergedPrResult> {
-    const { sql, orgId, prs } = ctx;
+    const { sql, orgId } = ctx;
     return sql.begin(async (tx) => {
         const locked = new Set(await lockRootRowsInTx(tx, orgId, await mergedRootsOf(tx, orgId, repo, prNumber)));
         await waitAdvisoryXactLock(tx, prLockKey(orgId, repo, prNumber));
@@ -122,11 +121,6 @@ async function closeMergedPrOnce(
               and number = ${prNumber} and closed_at is null
         `;
 
-        // The merge-specific cancel: every open wait addressed to this PR ends here, so parked rounds become
-        // permanently unwakeable and a continuation woken before this commit is settled at claim by the existing
-        // cancellation fence.
-        if (prs) await prs.cancelForRepoPr(repo, prNumber, MERGE_TERMINAL_REASON, tx);
-
         const roots = await mergedRootsOf(tx, orgId, repo, prNumber);
         if (roots.some((root) => !locked.has(root))) throw new RetryMergeClose();
         let closedRoots = 0;
@@ -143,9 +137,7 @@ async function closeMergedPrOnce(
  * publication names, the closure it ordered applies HERE, in the verdict's own transaction. The
  * caller has already taken its root row and then the PR-scoped advisory lock (the serialization
  * point with the delivery), and the root row and per-root advisory lock inside `applyMergeCloseToRoot`
- * are re-entrant within one transaction, so this is safe beside the transition that follows it; the marker it stamps is
- * what makes that transition rest instead of inserting a successor or parking a wait on the
- * merged PR.
+ * are re-entrant within one transaction, so this is safe beside what follows it.
  */
 export async function applyMergeClosureIfMerged(
     tx: TransactionSql,

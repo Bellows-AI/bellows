@@ -144,7 +144,6 @@ describe('the organization notifications on the organization page', () => {
         expect(webhook.type).toBe('password');
         expect(webhook.value).toBe('');
         expect((within(dialog).getByLabelText(/Repositories/) as HTMLTextAreaElement).value).toBe('acme/api');
-        expect(within(dialog).queryByLabelText(/Workflows/)).toBeNull();
         await user.click(within(dialog).getByRole('checkbox', { name: 'Task blocked' }));
         await user.click(within(dialog).getByRole('button', { name: 'Save' }));
 

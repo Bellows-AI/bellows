@@ -150,7 +150,6 @@ describe('gateCauseOf (issue #653)', () => {
                     outcome: { exitCode: 0, output: '', timedOut: false, started: true },
                     failure: { name: 'tests', exitCode, output },
                     deadServices: [],
-                    helperFailure: null,
                     published: null,
                 })
             );

@@ -32,7 +32,6 @@ const waitBody = {
     rootJobId: 'job-1',
     headJobId: 'job-1',
     headStatus: 'succeeded',
-    waitReason: null,
     job: { id: 'job-1', status: 'succeeded' },
 };
 

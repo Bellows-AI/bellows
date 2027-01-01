@@ -1,7 +1,6 @@
 import {
     AGENT_PARAM_DEFAULT_LENGTH,
     type AgentParam,
-    renderAgentParamMap,
     renderAgentPrompt,
     agentPlaceholdersOf,
 } from '@factory-ai/core/contract';
@@ -38,8 +37,6 @@ export interface Preview {
     untrusted: string[];
     /** Placeholders that name no declared parameter, as written; they stay in the text. */
     undeclared: string[];
-    /** The workflow parameters with their resolved values; null without a workflow. */
-    workflow: { name: string; value: string }[] | null;
 }
 
 /** The placeholders of `text` that name no declared parameter, read before any substitution. */
@@ -51,13 +48,7 @@ const undeclaredIn = (text: string, names: ReadonlySet<string>): string[] =>
 /** A sample cannot satisfy an arbitrary pattern, so the preview renders without it. */
 const withoutPattern = ({ pattern: _pattern, ...rest }: AgentParam): AgentParam => rest;
 
-export function previewOf(input: {
-    promptTemplate: string;
-    params: readonly AgentParam[];
-    /** The chosen workflow's declared parameter names, null without a workflow. */
-    workflowParamNames: readonly string[] | null;
-    paramMap: Readonly<Record<string, string>>;
-}): Preview {
+export function previewOf(input: { promptTemplate: string; params: readonly AgentParam[] }): Preview {
     const named = input.params.filter((param) => param.name !== '');
     const names = new Set(named.map((param) => param.name));
     const samples = named.map((param) => ({
@@ -70,21 +61,12 @@ export function previewOf(input: {
         { promptTemplate: input.promptTemplate, params: named.map(withoutPattern) },
         sampleInput
     );
-    const undeclared = new Set(undeclaredIn(input.promptTemplate, names));
-    let workflow: Preview['workflow'] = null;
-    if (input.workflowParamNames !== null) {
-        const mapped = rendered.ok ? renderAgentParamMap(input.paramMap, named, rendered.values) : {};
-        workflow = input.workflowParamNames.map((name) => ({ name, value: mapped[name] ?? '' }));
-        for (const value of Object.values(input.paramMap)) {
-            for (const whole of undeclaredIn(value, names)) undeclared.add(whole);
-        }
-    }
+    const undeclared = undeclaredIn(input.promptTemplate, names);
     return {
         prompt: rendered.ok ? rendered.prompt : '',
         error: rendered.ok ? null : rendered.message,
         samples,
         untrusted: samples.filter((sample) => sample.untrusted).map((sample) => sample.name),
-        undeclared: [...undeclared],
-        workflow,
+        undeclared,
     };
 }

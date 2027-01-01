@@ -260,8 +260,7 @@ export const KILL_WINDDOWN_MS = SUPERVISOR_WINDDOWN_MS;
 
 /**
  * The supervised steps: the commands the driver has the supervisor run for an attempt — the
- * startup sync, the terminal reclaim, the tree probe, the review snapshot, the publish steps and
- * the allowlisted helpers — the declared gates and setup, the declared services' generation reads
+ * startup sync, the terminal reclaim, the tree probe, the review snapshot, the publish steps, the declared gates and setup, the declared services' generation reads
  * and bumps (`restart`, kubernetes), and the two orders that govern the group itself. Each is a
  * request the supervisor pulls from the driver's control endpoint (`GET /step`, long-poll) and
  * answers (`POST /step/:id`); the agent container holds neither route. A step is a
@@ -275,7 +274,6 @@ export const STEP_KINDS = [
     'probe',
     'snapshot',
     'publish',
-    'helper',
     'gate',
     'review',
     'restart',
@@ -305,7 +303,7 @@ export interface StepRequest {
     parallel?: true;
     /** A `gate` step only: an agent's exec, whose gate ask the supervisor refuses (`none refused`). */
     tokenless?: true;
-    /** A `publish` or `helper` step that runs `gh`: the supervisor adds the gateway pair to its environment (`FACTORY_GH_GATEWAY_URL`, `FACTORY_GH_GATEWAY_TOKEN`). */
+    /** A `publish` step that runs `gh`: the supervisor adds the gateway pair to its environment (`FACTORY_GH_GATEWAY_URL`, `FACTORY_GH_GATEWAY_TOKEN`). */
     github?: true;
     /** A step the driver may cancel while it runs (the source scan): the supervisor ends its process group on a cancel. Any other step is never ended this way. */
     cancellable?: true;

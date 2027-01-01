@@ -269,7 +269,7 @@ const replayRow = async (org: string, status: NonNullable<CraftShape['status']> 
     return id;
 };
 
-/** A later row of a replay thread, as a follow-up or a workflow node is. */
+/** A later row of a replay thread, as a follow-up is. */
 const replayMember = async (org: string, root: string, status: NonNullable<CraftShape['status']>): Promise<string> => {
     const id = await craftJob({ sql, org, author: '' }, { author: null, status, root, parent: root });
     await sql`update job set is_replay = true where id = ${id}`;

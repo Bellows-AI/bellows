@@ -17,7 +17,6 @@ const eventOf = (kind: NotificationKind) =>
             jobId: '22222222-2222-4222-8222-222222222222',
             rootJobId: '33333333-3333-4333-8333-333333333333',
             repo: 'acme/widgets',
-            workflow: null,
             command: `Live check: ${kind}\n@everyone must not ping`,
             reason: kind === 'task.blocked' ? 'a reason' : null,
             prUrl: null,

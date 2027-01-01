@@ -11,7 +11,6 @@ const task = (overrides: Record<string, unknown> = {}) => ({
     repo: 'acme/api',
     executor: 'main',
     author: { login: 'octocat' },
-    waitReason: null,
     needsAnswer: false,
     createdAt: '2026-09-29T13:00:00.000Z',
     activityAt: '2026-09-29T14:00:00.000Z',

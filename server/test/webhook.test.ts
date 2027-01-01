@@ -5,7 +5,6 @@ import { buildAuthApp } from './harness-settings.js';
 import type { JobMergeStore } from '../src/db/jobs/job-store-merge.js';
 import { memoryAuthStore } from './helpers-auth-store-credentials.js';
 import { githubAuth, testConfig } from './helpers-config.js';
-import { memoryPrLifecycleStore, type MemoryPrLifecycleStore } from './helpers-pr-lifecycle-store.js';
 import { staticRegistry, jobStoreSlice } from './helpers-registry.js';
 import { stubTelemetryClient } from './helpers-telemetry.js';
 
@@ -22,12 +21,7 @@ afterEach(async () => {
 });
 
 /** A github-mode config, since the webhook deployment is a github one; the secret decides the route. */
-async function build(
-    webhookSecret: string | null = SECRET,
-    prs: MemoryPrLifecycleStore = memoryPrLifecycleStore(),
-    orgsFor?: readonly string[],
-    jobs?: OrgRuntime['jobs']
-) {
+async function build(webhookSecret: string | null = SECRET, orgsFor?: readonly string[], jobs?: OrgRuntime['jobs']) {
     const store = memoryAuthStore();
     const config = testConfig({ auth: githubAuth(), webhookSecret });
     const instance = await buildAuthApp({
@@ -35,14 +29,13 @@ async function build(
         orgs: staticRegistry({
             config,
             telemetry: stubTelemetryClient(),
-            prs,
             ...(orgsFor ? { orgsFor } : {}),
             ...(jobs ? { jobs } : {}),
         }),
         auth: store,
     });
     app = instance;
-    return { app: instance, store, prs };
+    return { app: instance, store };
 }
 
 const signature = (body: string, secret = SECRET) =>
@@ -225,7 +218,6 @@ describe('POST /api/github/webhook', () => {
 
 const PR_FAMILY_REPO = 'acme/widgets';
 const PR_FAMILY_PR = 42;
-const PR_FAMILY_SIBLING_PR = 43;
 /** The shape GitHub sends for PR-family events; `overrides` swap fields for the case at hand. */
 const prFamilyEvent = (action: string, overrides: Record<string, unknown> = {}) =>
     JSON.stringify({
@@ -251,163 +243,34 @@ const prFamilyHeadersFor = (body: string, event: string, deliveryId: string) => 
     'x-hub-signature-256': signature(body),
 });
 
-describe('POST /api/github/webhook: PR families (036) — folding and dedupe', () => {
-    const REPO = PR_FAMILY_REPO;
-    const PR = PR_FAMILY_PR;
+describe('POST /api/github/webhook: PR activity', () => {
     const pr = prFamilyEvent;
     const headersFor = prFamilyHeadersFor;
 
-    it('folds a pull_request synchronize into the orgs waits on that PR', async () => {
-        const { prs } = await build();
-        prs.seedWait(REPO, PR);
+    it.each([
+        ['pull_request', 'synchronize'],
+        ['pull_request', 'reopened'],
+        ['pull_request_review', 'submitted'],
+        ['pull_request_review_comment', 'created'],
+    ])('acks %s %s with no effect on any task', async (event, action) => {
+        const jobs = mergeCloseStub();
+        await build(SECRET, undefined, jobs.store);
 
-        const body = pr('synchronize');
-        const response = await deliver(body, headersFor(body, 'pull_request', 'd1'));
+        const body = pr(action);
+        const response = await deliver(body, headersFor(body, event, 'a1'));
 
         expect(response.statusCode).toBe(HTTP_OK);
         expect(response.json()).toEqual({ ok: true });
-        expect(prs.deliveries()).toEqual([
-            {
-                deliveryId: 'd1',
-                event: 'pull_request',
-                action: 'synchronize',
-                repo: REPO,
-                prNumber: PR,
-                outcome: 'folded',
-            },
-        ]);
-        expect(prs.waits().find((w) => w.repo === REPO && w.prNumber === PR)?.pending).toBe(1);
+        expect(jobs.closed).toEqual([]);
     });
 
-    it('records the same delivery GUID once — a redelivery folds nothing', async () => {
-        const { prs } = await build();
-        prs.seedWait(REPO, PR);
+    it('acks an issue comment on a pull request', async () => {
+        await build();
 
-        const body = pr('reopened');
-        const headers = headersFor(body, 'pull_request', 'same-guid');
-        await deliver(body, headers);
-        await deliver(body, headers);
-
-        // The ledger keeps ONE row per GUID, exactly as the delivery table does — the second
-        // post folded nothing and changed nothing.
-        expect(prs.deliveries()).toHaveLength(1);
-        expect(prs.waits().find((w) => w.repo === REPO && w.prNumber === PR)?.pending).toBe(1);
-    });
-
-    it('cancels the waits addressed to a closed PR; a sibling PR is untouched', async () => {
-        const SIBLING_PR = PR_FAMILY_SIBLING_PR;
-        const { prs } = await build();
-        prs.seedWait(REPO, PR);
-        prs.seedWait(REPO, SIBLING_PR);
-
-        await deliver(pr('closed'), headersFor(pr('closed'), 'pull_request', 'c1'));
-        // The closed PR's wait is gone: a later delivery folds nothing and records unmatched.
-        await deliver(pr('synchronize'), headersFor(pr('synchronize'), 'pull_request', 'd3'));
-        // The sibling still wakes.
-        const sibling = pr('synchronize', { pull_request: { number: SIBLING_PR } });
-        await deliver(sibling, headersFor(sibling, 'pull_request', 'd4'));
-
-        expect(prs.cancellations()).toEqual([{ repo: REPO, prNumber: PR, terminalReason: 'pr closed' }]);
-        expect(prs.deliveries().map((d) => [d.prNumber, d.outcome])).toEqual([
-            [PR, 'unmatched'],
-            [SIBLING_PR, 'folded'],
-        ]);
-    });
-});
-
-describe('POST /api/github/webhook: PR families (036) — event coverage', () => {
-    const REPO = PR_FAMILY_REPO;
-    const PR = PR_FAMILY_PR;
-    const pr = prFamilyEvent;
-    const issueComment = prFamilyIssueComment;
-    const headersFor = prFamilyHeadersFor;
-    const EXPECTED_PENDING = 3;
-
-    it('folds review, review-comment and PR issue-comment events; bare issue chatter does not', async () => {
-        const { prs } = await build();
-        prs.seedWait(REPO, PR);
-
-        const review = pr('submitted');
-        await deliver(review, headersFor(review, 'pull_request_review', 'r1'));
-        const comment = pr('created');
-        await deliver(comment, headersFor(comment, 'pull_request_review_comment', 'c2'));
-        const onPr = issueComment('created', true);
-        await deliver(onPr, headersFor(onPr, 'issue_comment', 'i1'));
-        const bare = issueComment('created', false);
-        await deliver(bare, headersFor(bare, 'issue_comment', 'i2'));
-
-        // The bare issue comment is issue chatter, not PR activity — recorded nowhere.
-        expect(prs.deliveries().map((d) => `${d.event}:${d.action}:${d.outcome}`)).toEqual([
-            'pull_request_review:submitted:folded',
-            'pull_request_review_comment:created:folded',
-            'issue_comment:created:folded',
-        ]);
-        expect(prs.waits().find((w) => w.repo === REPO && w.prNumber === PR)?.pending).toBe(EXPECTED_PENDING);
-    });
-
-    it('ignores unsupported actions and a delivery with no delivery GUID', async () => {
-        const { prs } = await build();
-        prs.seedWait(REPO, PR);
-
-        const labeled = pr('labeled');
-        await deliver(labeled, headersFor(labeled, 'pull_request', 'l1'));
-        const edited = pr('edited');
-        await deliver(edited, headersFor(edited, 'pull_request_review', 'x1'));
-
-        const unsigned = pr('synchronize');
-        const noGuid = await deliver(unsigned, {
-            'x-github-event': 'pull_request',
-            'x-hub-signature-256': signature(unsigned),
-        });
-
-        expect(noGuid.statusCode).toBe(HTTP_OK);
-        expect(prs.deliveries()).toEqual([]);
-        expect(prs.waits().find((w) => w.repo === REPO && w.prNumber === PR)?.pending).toBe(0);
-    });
-});
-
-describe('POST /api/github/webhook: PR families (036) — no-op guards', () => {
-    const REPO = PR_FAMILY_REPO;
-    const PR = PR_FAMILY_PR;
-    const pr = prFamilyEvent;
-    const headersFor = prFamilyHeadersFor;
-    const OVER_DELIVERY_ID_LENGTH = 65;
-
-    it('acks a delivery with no clean installation, repo or PR number without a store call', async () => {
-        const { prs } = await build();
-        prs.seedWait(REPO, PR);
-
-        // No repository.full_name — no wait of ours is addressed.
-        const noRepo = JSON.stringify({
-            action: 'synchronize',
-            installation: { id: Number(ORG) },
-            pull_request: { number: PR },
-        });
-        await deliver(noRepo, headersFor(noRepo, 'pull_request', 'n1'));
-        // A delivery GUID longer than the column it would land in is refused, not truncated.
-        const longId = 'x'.repeat(OVER_DELIVERY_ID_LENGTH);
-        const body = pr('synchronize');
-        await deliver(body, headersFor(body, 'pull_request', longId));
-
-        expect(prs.deliveries()).toEqual([]);
-    });
-
-    it('never wakes another org: a delivery for a different installation is a no-op', async () => {
-        // The registry answers only for the test's org — an event the App signed for a different
-        // installation resolves to no runtime at all, so nothing is recorded.
-        const { prs } = await build(SECRET, memoryPrLifecycleStore(), [ORG]);
-        prs.seedWait(REPO, PR);
-
-        const body = JSON.stringify({
-            action: 'synchronize',
-            installation: { id: 999999 },
-            repository: { full_name: REPO },
-            pull_request: { number: PR },
-        });
-        const response = await deliver(body, headersFor(body, 'pull_request', 'x1'));
+        const body = prFamilyIssueComment('created', true);
+        const response = await deliver(body, prFamilyHeadersFor(body, 'issue_comment', 'i1'));
 
         expect(response.statusCode).toBe(HTTP_OK);
-        expect(prs.deliveries()).toEqual([]);
     });
 });
 
@@ -431,7 +294,7 @@ describe('POST /api/github/webhook: a merged PR closes its tasks (390)', () => {
 
     it('hands a merged close to the job store, addressed by repo/pr/delivery', async () => {
         const jobs = mergeCloseStub();
-        await build(SECRET, memoryPrLifecycleStore(), undefined, jobs.store);
+        await build(SECRET, undefined, jobs.store);
 
         const body = pr('closed', { pull_request: { number: PR, merged: true } });
         const response = await deliver(body, headersFor(body, 'pull_request', 'm1'));
@@ -441,38 +304,25 @@ describe('POST /api/github/webhook: a merged PR closes its tasks (390)', () => {
         expect(jobs.closed).toEqual([{ repo: REPO, prNumber: PR, deliveryId: 'm1' }]);
     });
 
-    it('an ordinary close (no merged flag) cancels waits and never reaches the job store', async () => {
+    it.each([
+        ['no merged flag', undefined],
+        ['a string flag', 'true'],
+        ['a number flag', 1],
+        ['merged false', false],
+    ])('a close with %s is not a merge and never reaches the job store', async (_label, merged) => {
         const jobs = mergeCloseStub();
-        const { prs } = await build(SECRET, memoryPrLifecycleStore(), undefined, jobs.store);
-        prs.seedWait(REPO, PR);
+        await build(SECRET, undefined, jobs.store);
 
-        const body = pr('closed', { pull_request: { number: PR } });
-        await deliver(body, headersFor(body, 'pull_request', 'c1'));
+        const body = pr('closed', { pull_request: { number: PR, ...(merged === undefined ? {} : { merged }) } });
+        const response = await deliver(body, headersFor(body, 'pull_request', 'c1'));
 
+        expect(response.statusCode).toBe(HTTP_OK);
         expect(jobs.closed).toEqual([]);
-        expect(prs.cancellations()).toEqual([{ repo: REPO, prNumber: PR, terminalReason: 'pr closed' }]);
-    });
-
-    it('a non-boolean merged flag is an ordinary close', async () => {
-        const jobs = mergeCloseStub();
-        const { prs } = await build(SECRET, memoryPrLifecycleStore(), undefined, jobs.store);
-        prs.seedWait(REPO, PR);
-
-        const stringFlag = pr('closed', { pull_request: { number: PR, merged: 'true' } });
-        await deliver(stringFlag, headersFor(stringFlag, 'pull_request', 'c2'));
-        const numberFlag = pr('closed', { pull_request: { number: PR, merged: 1 } });
-        await deliver(numberFlag, headersFor(numberFlag, 'pull_request', 'c3'));
-
-        expect(jobs.closed).toEqual([]);
-        expect(prs.cancellations()).toEqual([
-            { repo: REPO, prNumber: PR, terminalReason: 'pr closed' },
-            { repo: REPO, prNumber: PR, terminalReason: 'pr closed' },
-        ]);
     });
 
     it('a merged close with no delivery GUID names nothing', async () => {
         const jobs = mergeCloseStub();
-        await build(SECRET, memoryPrLifecycleStore(), undefined, jobs.store);
+        await build(SECRET, undefined, jobs.store);
 
         const body = pr('closed', { pull_request: { number: PR, merged: true } });
         const noGuid = await deliver(body, {
@@ -486,7 +336,7 @@ describe('POST /api/github/webhook: a merged PR closes its tasks (390)', () => {
 
     it('never closes another org: a merged close for a different installation is a no-op', async () => {
         const jobs = mergeCloseStub();
-        await build(SECRET, memoryPrLifecycleStore(), [ORG], jobs.store);
+        await build(SECRET, [ORG], jobs.store);
 
         const body = JSON.stringify({
             action: 'closed',
@@ -502,7 +352,7 @@ describe('POST /api/github/webhook: a merged PR closes its tasks (390)', () => {
 
     it('a merged close behind a bad signature is refused', async () => {
         const jobs = mergeCloseStub();
-        await build(SECRET, memoryPrLifecycleStore(), undefined, jobs.store);
+        await build(SECRET, undefined, jobs.store);
 
         const body = pr('closed', { pull_request: { number: PR, merged: true } });
         const response = await deliver(body, {
@@ -516,10 +366,7 @@ describe('POST /api/github/webhook: a merged PR closes its tasks (390)', () => {
     });
 
     it('a runtime with no job store acks a merged close as a no-op', async () => {
-        // A deployment older than the closure store just acks — the same posture an org with no
-        // PR store takes for folds.
-        const { prs } = await build();
-        prs.seedWait(REPO, PR);
+        await build();
 
         const body = pr('closed', { pull_request: { number: PR, merged: true } });
         const response = await deliver(body, headersFor(body, 'pull_request', 'm3'));

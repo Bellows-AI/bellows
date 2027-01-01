@@ -118,10 +118,9 @@ export interface JobReadStore {
 
     /**
      * The settle long-poll: holds until the named job's THREAD settles — the chain
-     * head (the newest member, created then id, the sidenav's rule) reaches a terminal status, or
-     * an open PR wait (036) stands on the thread — the same predicate `listTasksOf` buckets by,
-     * so a waiting client and the sidenav can never disagree about "still moving". Answers
-     * `terminal` or `parked` the moment a read says so, `timeout` once `timeoutMs` has elapsed,
+     * head (the newest member, created then id, the sidenav's rule) reaches a terminal status — the
+     * same predicate `listTasksOf` buckets by, so a waiting client and the sidenav can never disagree about "still moving". Answers
+     * `terminal` the moment a read says so, `timeout` once `timeoutMs` has elapsed,
      * each with the thread's root and head identity, and null — without holding — when the org
      * holds no such job. An aborted `signal` (the board closing) ends the hold at once with the state
      * as last read — the same answer shape the timeout gives, so a client re-issues it.
@@ -181,16 +180,7 @@ export interface JobReadStore {
 }
 
 export async function threadOf(ctx: JobStoreContext, id: string): Promise<Job[] | null> {
-    const {
-        sql,
-        orgId,
-        authorJoin,
-        authorColumns,
-        waitLateral,
-        providerHoldJoin,
-        publicationJoin,
-        publicationColumns,
-    } = ctx;
+    const { sql, orgId, authorJoin, authorColumns, providerHoldJoin, publicationJoin, publicationColumns } = ctx;
     // The named row's root_job_id is the whole resolution (022): every member of the
     // conversation carries the same value, so the chain is one indexed read, oldest
     // first. If two adjustments ever landed on one parent, both come back in creation
@@ -199,21 +189,18 @@ export async function threadOf(ctx: JobStoreContext, id: string): Promise<Job[] 
     const rows = await sql<JobRow[]>`
         select job.id, command, ${readStatusFragment(sql)} as status, ${requestIdFragment(sql, 'job')} as request_id, attempts, max_attempts, claimed_by, created_by,
                session_id, exit_code, output, gates, runtime, repo, executor, executor_scope, agent_model, run_model,
-               parent_job_id, root_job_id, workflow_node, workflow_name, job.mode, done_at, job.archived_at, cancel_requested_at, job.created_at, started_at, finished_at,
+               parent_job_id, root_job_id, done_at, job.archived_at, cancel_requested_at, job.created_at, started_at, finished_at,
                -- The task's overall wall clock, summed over the thread the WHERE already
                -- scoped: every member carries the total, so the view reads it off any of
                -- them. A sum over all-null banks is null — nothing measurable, never zero.
                sum(wall_clock_ms) over () as task_wall_clock_ms,
                wall_clock_ms, agent_turns, setup_ms, interruptions, summary, failure_kind, failure_cause, source_changed,
-               wl.wait_reason, wl.waiting_since, wl.wait_terminal_reason, ph.hold_reason, ph.hold_name,
+               ph.hold_reason, ph.hold_name,
                ${threadBaseBranchFragment(sql)} as base_branch,
                ${threadTitleColumnsFragment(sql)}
                ${publicationColumns}
                ${authorColumns}
         from job ${authorJoin}
-        -- The thread's wait (036), carried on every member alike — the open wait first, else
-        -- the most recently active terminal one, the same rule listTasksOf() applies.
-        ${waitLateral}
         ${providerHoldJoin}
         -- The thread's publication (036), the same thread-wide rule: one row at most.
         ${publicationJoin}
@@ -318,30 +305,20 @@ async function integrationsOf(ctx: JobStoreContext, rootJobId: string): Promise<
 }
 
 export async function getJob(ctx: JobStoreContext, id: string): Promise<Job | null> {
-    const {
-        sql,
-        orgId,
-        authorJoin,
-        authorColumns,
-        waitLateral,
-        providerHoldJoin,
-        publicationJoin,
-        publicationColumns,
-    } = ctx;
+    const { sql, orgId, authorJoin, authorColumns, providerHoldJoin, publicationJoin, publicationColumns } = ctx;
     const rows = await sql<JobRow[]>`
         select job.id, command, ${readStatusFragment(sql)} as status, ${requestIdFragment(sql, 'job')} as request_id, attempts, max_attempts, claimed_by, created_by,
                session_id, exit_code, output, gates, runtime, repo, executor, executor_scope, agent_model, run_model,
-               parent_job_id, root_job_id, workflow_node, workflow_name, job.mode, done_at, job.archived_at, cancel_requested_at, job.created_at, started_at, finished_at,
+               parent_job_id, root_job_id, done_at, job.archived_at, cancel_requested_at, job.created_at, started_at, finished_at,
                summary, wall_clock_ms, agent_turns, setup_ms, interruptions, failure_kind, failure_cause, source_changed,
-               -- The thread's wait (036) and publication, served by the detail reads on
-               -- the same thread-wide rule thread() follows — the per-run lists answer null.
-               wl.wait_reason, wl.waiting_since, wl.wait_terminal_reason, ph.hold_reason, ph.hold_name,
+               -- The thread's publication, served by the detail reads on the same thread-wide rule
+               -- thread() follows — the per-run lists answer null.
+               ph.hold_reason, ph.hold_name,
                ${threadBaseBranchFragment(sql)} as base_branch, job.skill_hidden,
                ${threadTitleColumnsFragment(sql)}
                ${publicationColumns}
                ${authorColumns}
         from job ${authorJoin}
-        ${waitLateral}
         ${providerHoldJoin}
         ${publicationJoin}
         where org_id = ${orgId} and job.id = ${id}
@@ -363,9 +340,7 @@ export async function getJob(ctx: JobStoreContext, id: string): Promise<Job | nu
 /**
  * The settle long-poll's one check: where does the named job's thread stand? The
  * predicate is `listTasksOf`'s terminal rule verbatim — the chain head (newest member, created
- * then id) in `succeeded|failed|dead|stopped` is `terminal`, OR an open `workflow_wait` (036) on
- * the thread — a wait row with no terminal reason yet, the open one preferred exactly as the task
- * read prefers it — is `parked`. A running head with a pending question its attempt can still be
+ * then id) in `succeeded|failed|dead|stopped` is `terminal`. A running head with a pending question its attempt can still be
  * answered on (`questionSelect`'s `answerable`, written once more here) is `question`, carrying
  * the oldest such question's id. One indexed read; no row when the org holds no such job.
  */
@@ -377,15 +352,11 @@ export async function settleStateOf(ctx: JobStoreContext, id: string): Promise<S
             head_id: string;
             head_status: JobStatus;
             terminal: boolean;
-            wait_reason: string | null;
-            parked: boolean;
             question_id: string | null;
         }[]
     >`
         select r.root_job_id, head.id as head_id, head.status as head_status,
                (${terminalFragment(sql, 'head.status')} and not ${requestWaitsFragment(sql, orgId, 'head')}) as terminal,
-               wl.wait_reason,
-               (wl.wait_reason is not null and wl.wait_terminal_reason is null) as parked,
                ql.question_id
         from (select root_job_id from job where org_id = ${orgId} and id = ${id}) r
         join lateral (
@@ -395,13 +366,6 @@ export async function settleStateOf(ctx: JobStoreContext, id: string): Promise<S
             order by h.created_at desc, h.id desc
             limit 1
         ) head on true
-        left join lateral (
-            select w.reason as wait_reason, w.terminal_reason as wait_terminal_reason
-            from workflow_wait w
-            where w.org_id = ${orgId} and w.root_job_id = r.root_job_id
-            order by (w.completed_at is null and w.cancelled_at is null) desc, w.active_at desc
-            limit 1
-        ) wl on true
         left join lateral (
             select q.question_id
             from job_question q
@@ -416,11 +380,10 @@ export async function settleStateOf(ctx: JobStoreContext, id: string): Promise<S
     if (!row) return null;
     return {
         // `timeout` here means "still moving": only the hold's deadline turns it into an answer.
-        result: row.terminal ? 'terminal' : row.question_id ? 'question' : row.parked ? 'parked' : 'timeout',
+        result: row.terminal ? 'terminal' : row.question_id ? 'question' : 'timeout',
         rootJobId: row.root_job_id,
         headJobId: row.head_id,
         headStatus: row.head_status,
-        waitReason: row.parked ? row.wait_reason : null,
         questionId: row.question_id,
     };
 }
@@ -432,7 +395,7 @@ export const SETTLE_POLL_MS = 250;
  * The hold itself: check first (an already-settled thread answers without sleeping), then re-read
  * every `SETTLE_POLL_MS` until the deadline. No connection is held between polls — one query per
  * round, bounded by the timeout the route already capped. The answer carries its own `result`
- * (`terminal`, `parked`, `question` or `timeout`), so no caller infers why the hold ended from how long it
+ * (`terminal`, `question` or `timeout`), so no caller infers why the hold ended from how long it
  * lasted. A job that vanishes mid-hold (a `removeThread` winning the race) answers null, never a
  * stale result.
  */
@@ -652,8 +615,6 @@ export async function listJobs(ctx: JobStoreContext, filter: ListFilter): Promis
                    job.repo as repo, job.executor as executor, job.executor_scope as executor_scope,
                    job.agent_model as agent_model, head.run_model as run_model,
                    job.parent_job_id as parent_job_id, job.root_job_id as root_job_id,
-                   job.workflow_node as workflow_node, job.workflow_name as workflow_name,
-                   job.mode as mode,
                    picked.done_at as done_at, job.archived_at as archived_at, head.cancel_requested_at as cancel_requested_at,
                    job.created_at as created_at, head.started_at as started_at,
                    picked.finished_at as finished_at,
@@ -692,7 +653,7 @@ export async function listJobs(ctx: JobStoreContext, filter: ListFilter): Promis
     const rows = await sql<JobRow[]>`
         select job.id, command, status, attempts, max_attempts, claimed_by, created_by,
                session_id, exit_code, runtime, repo, executor, executor_scope, agent_model, run_model,
-               parent_job_id, root_job_id, workflow_name, job.mode, done_at, job.archived_at, cancel_requested_at, job.created_at, started_at, finished_at,
+               parent_job_id, root_job_id, done_at, job.archived_at, cancel_requested_at, job.created_at, started_at, finished_at,
                -- The close-time summary and the run's own banked clock ride beside the
                -- vitals, both bounded where output is not; the structured failure
                -- kind (044) is what a list badge or a query reads.
@@ -857,15 +818,6 @@ export interface TaskSummary {
     activity: string | null;
     /** The head run's close-time summary — what the newest run did, in the agent's last words. */
     summary: string | null;
-    /**
-     * The thread's PR wait, when it has one (036): the block's reason ("review", ...), when the
-     * wait started, and — when the wait is terminal — why it ended. The open wait is preferred
-     * over a terminal one, so a thread waiting for review reads waiting; a finished wait reads
-     * what exhausted it. All null for a thread that never entered a wait.
-     */
-    waitReason: string | null;
-    waitingSince: string | null;
-    waitTerminalReason: string | null;
     /** True when any run of the thread has an `answerable` question (050): a member is wanted. */
     needsAnswer: boolean;
     /** True while the thread has a pending wait for other tasks (210): it waits, whatever its last run's status says. */

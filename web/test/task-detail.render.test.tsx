@@ -58,27 +58,6 @@ describe('TaskDetail', () => {
         expect(html).not.toContain('2026-09-01 12:00');
     });
 
-    it('labels turns with their workflow node in the quiet footer, and stays quiet without one', () => {
-        // A workflow thread's rows read as the graph they walked: the node sits in the footer of
-        // every turn that carries one, and a turn without one renders as before.
-        const html = renderDetail({
-            jobs: [
-                job({ workflowNode: 'implement' }),
-                job({
-                    id: '22222222-2222-4222-8222-222222222222',
-                    status: 'running',
-                    workflowNode: null,
-                    sessionId: null,
-                }),
-            ],
-        });
-        expect(html).toContain('node implement');
-        const second = html.slice(html.indexOf('second'), html.indexOf('</article>', html.indexOf('second')));
-        expect(second).not.toContain('node ');
-        const plain = renderDetail({ jobs: [job()] });
-        expect(plain).not.toContain('class="pill">implement</span>');
-    });
-
     it('claims nothing about a task that has not loaded', () => {
         expect(renderDetail({ jobs: null })).toMatch(/Loading the task/);
     });
@@ -140,7 +119,7 @@ describe('TaskDetail — the follow-up composer states', () => {
             has: ['<span class="muted">done</span>'],
         },
         // Only done closes a task: a run that never reported a session — an opencode
-        // task, an agent-less workflow step — still takes a follow-up, which the board starts fresh.
+        // task — still takes a follow-up, which the board starts fresh.
         {
             label: 'a run with no session to continue still offers the composer',
             args: { jobs: [job({ sessionId: null })] },

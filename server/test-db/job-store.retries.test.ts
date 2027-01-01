@@ -187,19 +187,6 @@ describe.skipIf(!enabled)('retries', () => {
 
         expect(claim).toMatchObject({ id: retry.id, resumeSessionId: null, followUp: false });
     });
-
-    // The head's frozen workflow_name (033) is one of the copied labels: a retried workflow
-    // thread's turn carries the name the member chose at create. Stamped straight onto the row
-    // here — the copy is the behavior under test, not the workflow machinery that normally
-    // writes it.
-    it("carries the thread head's workflow name onto the retry row", async () => {
-        const id = await finishSessionless('retry the flow');
-        await sql`update job set workflow_name = 'my-flow' where id = ${id}`;
-
-        const retry = await mustRetry(id, null);
-
-        expect(await store.get(retry.id)).toMatchObject({ workflowName: 'my-flow' });
-    });
 });
 
 /*

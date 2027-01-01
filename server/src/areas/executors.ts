@@ -22,8 +22,7 @@ export async function registerWorkspaceArea(
 }
 
 /**
- * Organization-scoped executor profiles (issue 391): the admins' CRUD beside the personal routes, the same
- * org-resolution the workflow routes make.
+ * Organization-scoped executor profiles (issue 391): the admins' CRUD beside the personal routes.
  */
 export async function registerOrgExecutorsArea(
     app: FastifyInstance,

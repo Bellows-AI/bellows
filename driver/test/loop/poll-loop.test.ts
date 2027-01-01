@@ -358,9 +358,8 @@ describe('the poll loop', () => {
         );
     });
 
-    // The publish flag is the board's decision: on a workflow task only the graph's publish node
-    // may push, so a mid-loop review's clean run must NOT — no publish containers/Job, and no
-    // credential ask either (docs/workflows.md). Both executors read this one claim field.
+    // The publish flag is the board's decision: a sealed replay must not push — no publish
+    // containers/Job, and no credential ask either. Both executors read this one claim field.
     it('skips the publish when the claim says publish: false', async () => {
         const claimed = { ...job(1), publish: false };
         const board = stubBoard([claimed]);
@@ -386,7 +385,7 @@ describe('the poll loop', () => {
     });
 
     // A claim without the flag is a board that predates it: publish exactly as before, so an old
-    // board and a new driver — or a workflow-less task on the new board — behave byte-identically.
+    // board and a new driver — behave byte-identically.
     it('publishes when the claim carries no publish flag at all', async () => {
         const claimed = { ...job(1) };
         delete (claimed as Partial<BoardJob>).publish;
@@ -395,32 +394,6 @@ describe('the poll loop', () => {
 
         await drive({ ...board, runner });
 
-        expect(runner.published).toHaveLength(1);
-        expect(board.board.completed[0]?.status).toBe('succeeded');
-    });
-
-    // Issue #503: an agent-less node (`agent: false`, the merge-conflict block's verify) is the
-    // driver's own gates + publish — never a runner session, a reported session or a scraped one.
-    it('runs no agent for a claim with agent: false, yet still publishes and succeeds', async () => {
-        const board = stubBoard([{ ...job(1), agent: false }]);
-        let runs = 0;
-        const runner = stubRunner(async () => {
-            runs += 1;
-            return ok();
-        });
-        const released: string[] = [];
-        runner.releaseFence = async (fencedJob) => {
-            released.push(fencedJob.id);
-        };
-
-        await drive({ ...board, runner });
-
-        expect(runs).toBe(0);
-        // The setup phase starts the declared services for every attempt, agent or not, once —
-        // and the agent-less path hands the checkout claim back exactly once.
-        expect(runner.startedServices).toEqual([job(1).id]);
-        expect(released).toEqual([job(1).id]);
-        expect(board.board.sessions).toEqual([]);
         expect(runner.published).toHaveLength(1);
         expect(board.board.completed[0]?.status).toBe('succeeded');
     });

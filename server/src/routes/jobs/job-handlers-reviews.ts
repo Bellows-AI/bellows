@@ -76,19 +76,11 @@ export async function handleReviewRequest(orgs: OrgRegistry, request: FastifyReq
 /** The answer of each way a request is refused. */
 function refusedReview(
     reply: FastifyReply,
-    refusal: 'lost' | 'missing' | 'unsupported' | 'unknown_profile' | 'invalid_ref',
+    refusal: 'lost' | 'missing' | 'unknown_profile' | 'invalid_ref',
     profile: string
 ) {
     if (refusal === 'missing') return notFoundJob(reply);
     if (refusal === 'lost') return leaseLost(reply);
-    if (refusal === 'unsupported') {
-        return bad(
-            reply,
-            ERROR_CODES.REVIEW_UNSUPPORTED,
-            'A workflow task reviews through its own graph; a named reviewer is for tasks without one',
-            HTTP_CONFLICT
-        );
-    }
     if (refusal === 'unknown_profile') {
         return bad(
             reply,

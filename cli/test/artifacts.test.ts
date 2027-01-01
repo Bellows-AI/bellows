@@ -235,12 +235,9 @@ describe('bellows job investigate evidence', () => {
         rootJobId: 'job-1',
         command: 'fix',
         status: 'failed',
-        waitReason: 'review',
-        waitingSince: '2026-01-01T00:00:00.000Z',
         author: null,
         repo: 'o/n',
         executor: null,
-        mode: 'objective',
         createdAt: '2026-01-01T00:00:00.000Z',
         startedAt: null,
         finishedAt: null,
@@ -269,14 +266,13 @@ describe('bellows job investigate evidence', () => {
         ],
     };
 
-    it('renders the PR link, the failing gate, the wait and the open question; JSON keeps the fields', async () => {
+    it('renders the PR link, the failing gate and the open question; JSON keeps the fields', async () => {
         const respond = (url: string) => (url.endsWith('/thread') ? json({ jobs: [job] }) : json(job));
         const { out } = await cli(['job', 'investigate', 'job-1'], respond);
 
         expect(out).toContain('https://github.com/o/n/pull/7');
         expect(out).toContain('lint failed (exit 2)');
         expect(out).toContain('src/a.ts: unused import');
-        expect(out).toContain('review since 2026-01-01');
         expect(out).toContain('Which db? [pending]');
         expect(out).toContain('tail only');
 
@@ -287,8 +283,6 @@ describe('bellows job investigate evidence', () => {
     it('prints a wait for several requests with how far it is', async () => {
         const waiting = {
             ...job,
-            waitReason: null,
-            waitingSince: null,
             waitingFor: [
                 {
                     waitId: 'w-1',
@@ -307,12 +301,10 @@ describe('bellows job investigate evidence', () => {
         expect(out).toMatch(/waiting:\s+1 of 3 requests answered \(all\) until 2026-01-02T00:00:00.000Z/);
     });
 
-    it('prints a provider hold as its own line, never as a workflow wait', async () => {
+    it('prints a provider hold as its own line, never as a wait', async () => {
         const held = {
             ...job,
             status: 'queued',
-            waitReason: null,
-            waitingSince: null,
             providerHold: { reason: 'deactivated', message: 'Waiting: provider Team key is deactivated' },
         };
         const { out } = await cli(['job', 'investigate', 'job-1'], (url) =>

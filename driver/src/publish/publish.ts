@@ -467,7 +467,7 @@ export function parseGitState(stdout: string): GitState {
 }
 
 /**
- * One publish step, as the platform-agnostic workflow hands it to a platform transport. The
+ * One publish step, as the platform-agnostic procedure hands it to a platform transport. The
  * decisions the two executors must never let drift — branch reuse, the fallback identity,
  * `--force-with-lease`, PR reuse — live in `publishCheckout` below; this is only WHAT to run,
  * and the transport decides where a container running it comes from (`docker run --rm` with a
@@ -504,7 +504,7 @@ export interface PublishStep {
 /**
  * Runs one publish step and answers its stdout. Rejects on a nonzero exit with the tool's own
  * output — the same extraction the docker runner performs on execFile's stderr — because the
- * workflow wraps it with the step's name, and a failure must name its step and carry the one
+ * procedure wraps it with the step's name, and a failure must name its step and carry the one
  * line a human can act on ("remote: Permission to ..." lives in git's stderr).
  */
 export type RunPublishStep = (step: PublishStep) => Promise<{ stdout: string }>;
@@ -725,7 +725,7 @@ async function branchAndCommit(
 }
 
 /**
- * The publish workflow both executors run: probe the checkout, branch, commit, push, open (or
+ * The publish procedure both executors run: probe the checkout, branch, commit, push, open (or
  * reuse) the PR — every decision that must not drift between platforms, over an injected
  * transport. The docker runner's transport is one `docker run` per step; the kubernetes
  * runner's is one aux Job per step. Same steps, same order, same failure messages, so a

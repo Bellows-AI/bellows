@@ -47,7 +47,6 @@ describe('sendTestNotification', () => {
             jobId: NIL,
             threadId: NIL,
             repo: null,
-            workflow: null,
             reason: null,
             prUrl: null,
             questionId: null,

@@ -25,11 +25,7 @@ export const NOT_LISTED = 'a task that is not listed';
 export const REMOVED_TASK = 'a removed task';
 
 const isFailedNode = (node: TreeNode): boolean =>
-    node.open &&
-    (node.status === 'failed' || node.status === 'dead') &&
-    !node.needsAnswer &&
-    node.waits.length === 0 &&
-    !(node.waitReason !== null && node.waitTerminalReason === null);
+    node.open && (node.status === 'failed' || node.status === 'dead') && !node.needsAnswer && node.waits.length === 0;
 
 const MEMBERS: Record<TabKey, (node: TreeNode) => boolean> = {
     open: (node) => node.open,
@@ -42,8 +38,6 @@ const statusOf = (node: TreeNode): TaskState => ({
     status: node.status,
     cancelRequestedAt: node.cancelRequestedAt,
     doneAt: node.doneAt,
-    waitReason: node.waitReason,
-    waitTerminalReason: node.waitTerminalReason,
     needsAnswer: node.needsAnswer,
     waitsForTasks: node.waits.length > 0,
 });

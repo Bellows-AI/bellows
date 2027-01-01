@@ -3,8 +3,8 @@ import { nextReadDelayMs, OBSERVE_INTERVAL_MS, type ReadErrorKind } from '@facto
 import type { Sql, TransactionSql } from 'postgres';
 
 /**
- * The PR follower's cadence rows (082; docs/workflows.md): which PRs are due for a read. Nothing
- * here says what a PR looked like — the follower applies what it reads to the wait, ledger and
+ * The PR follower's cadence rows (082; docs/pr-follower.md): which PRs are due for a read. Nothing
+ * here says what a PR looked like — the follower applies what it reads to the ledger and
  * thread rows — so a row can be lost and rebuilt. A reader leases a row while it reads GitHub with
  * no lock held, and commits only while the lease stands.
  */
@@ -18,7 +18,7 @@ const OBSERVATION_LEASE_MS = 120_000;
  */
 const FOLLOW_EVERY_N_OBSERVATIONS = 15;
 export const PR_FOLLOW_INTERVAL_MS = FOLLOW_EVERY_N_OBSERVATIONS * OBSERVE_INTERVAL_MS;
-/** A PR seen closed unmerged is read less often, but never dropped while a thread or wait follows it. */
+/** A PR seen closed unmerged is read less often, but never dropped while a thread follows it. */
 const CLOSED_SLOWDOWN = 4;
 export const PR_FOLLOW_CLOSED_INTERVAL_MS = CLOSED_SLOWDOWN * PR_FOLLOW_INTERVAL_MS;
 
@@ -41,14 +41,11 @@ export type PrFollowResult =
 const nowOf = (deps: PrFollowDeps): Date => (deps.now ? deps.now() : new Date());
 
 /**
- * The PRs worth reading: the PR of every open wait, and the PR a live thread published
- * that no merge has been recorded for. A done thread has
- * nothing left to close, and a removed thread's orphaned publication row is not counted.
+ * The PRs worth reading: the PR a live thread published that no merge has been recorded for, and
+ * the PR of an open agent conversation. A done thread has nothing left to close, and a removed
+ * thread's orphaned publication row is not counted.
  */
 const candidates = (tx: TransactionSql, orgId: string) => tx`
-    select w.repo, w.pr_number from workflow_wait w
-    where w.org_id = ${orgId} and w.completed_at is null and w.cancelled_at is null
-    union
     select p.repo, p.pr_number from job_pr p
     where p.org_id = ${orgId}
       and exists (select 1 from job j where j.org_id = p.org_id and j.id = p.root_job_id and not j.is_replay)

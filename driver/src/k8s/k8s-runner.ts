@@ -276,8 +276,7 @@ async function agentImage(deps: K8sDeps, job: BoardJob): Promise<string | null> 
 // confirmation; a kill whose end cannot be confirmed leaves the Job suspended, keeps the claim.
 async function killRunner(deps: K8sDeps, job: BoardJob): Promise<void> {
     ledgerOf(deps).note(job, 'hard');
-    // The group is gone with its pod: a step still running in its supervisor (a pre-helper writing
-    // to GitHub, a publish) dies with it, and its waiters see the channel close. Its end is pending
+    // The group is gone with its pod: a step still running in its supervisor (a publish) dies with it, and its waiters see the channel close. Its end is pending
     // from here, before anything is awaited.
     const known = forgetGroup(deps, job);
     releaseSteps(stepHostOf(deps), job);
@@ -627,7 +626,6 @@ export function createKubernetesRunner(
             hasGroup: (job) => groupsOf(deps).has(job.leaseToken),
             // The claim the group took is the group's end's to give back (`finishGroup`), never this call's.
             createGroup: (job) => ensureGroup(deps, job, null),
-            errorDetail: (e) => (e as Error).message,
         }),
         runGate: (job, gate, signal) => runGateInGroup(deps, job, gate, signal),
         resizeGate: (job, phase) => resizeGateSidecar(deps, job, phase),

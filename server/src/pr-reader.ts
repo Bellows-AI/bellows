@@ -4,7 +4,7 @@ import { GitHubReadError } from './github/pr-read.js';
 import { startIntervalLoop } from './interval-loop.js';
 
 /**
- * What the PR follower reads GitHub through (docs/workflows.md): one provider read as a result, the
+ * What the PR follower reads GitHub through (docs/pr-follower.md): one provider read as a result, the
  * installation's shared rate-limit pause, and the follower's tick. Webhooks only drive the fast
  * path; the follower is the backstop, so a missed delivery or a second replica converges on the
  * same rows.

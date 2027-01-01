@@ -112,14 +112,14 @@ const probe = defineTool({
     name: 'probe',
     description: 'test',
     scope: 'factory:write',
-    routes: [['POST', '/api/workflows']],
+    routes: [['POST', '/api/agents']],
     annotations: DESTRUCTIVE,
     confirm: true,
     input: z.object({ id: z.string() }),
     output: z.object({ n: z.number() }),
     run: async (_args, ctx) => {
         await ctx.progress(1, 2, 'half');
-        return ctx.call({ method: 'POST', url: '/api/workflows' }, z.object({ n: z.number() }), (d) => `n=${d.n}`);
+        return ctx.call({ method: 'POST', url: '/api/agents' }, z.object({ n: z.number() }), (d) => `n=${d.n}`);
     },
 });
 
@@ -146,7 +146,7 @@ describe('the tool wrapper', () => {
             name: 'reaches_read',
             routes: [
                 ['GET', '/api/jobs/:id/thread'],
-                ['POST', '/api/workflows'],
+                ['POST', '/api/agents'],
             ],
             run: (_args, ctx) =>
                 ctx.fetch({ method: 'GET', url: '/api/jobs/abc/thread' }).then(() => probe.run(_args, ctx)),
@@ -177,7 +177,7 @@ describe('the tool wrapper', () => {
         const result = await handlers.get('stray')!({ id: 'a', confirm: true }, ctxOf());
         expect(result.structuredContent).toMatchObject({ outcome: 'inconclusive' });
         expect(log.error).toHaveBeenCalledWith(
-            { tool: 'stray', method: 'GET', path: '/api/jobs', declared: ['POST /api/workflows'] },
+            { tool: 'stray', method: 'GET', path: '/api/jobs', declared: ['POST /api/agents'] },
             expect.stringContaining('undeclared route')
         );
     });

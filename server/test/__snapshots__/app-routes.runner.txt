@@ -253,24 +253,6 @@
 │           └── /test (POST)
 │               • (onRequest) ["anonymous()"]
 │               • (onSend) ["anonymous()"]
-├── /api/workflows (GET, POST)
-│   • (onRequest) ["anonymous()"]
-│   • (onSend) ["anonymous()"]
-│   /api/workflows (HEAD)
-│   • (onRequest) ["anonymous()"]
-│   • (onSend) ["anonymous()","headRouteOnSendHandler()"]
-│   └── /:id (GET, PUT, DELETE)
-│       • (onRequest) ["anonymous()"]
-│       • (onSend) ["anonymous()"]
-│       /:id (HEAD)
-│       • (onRequest) ["anonymous()"]
-│       • (onSend) ["anonymous()","headRouteOnSendHandler()"]
-├── /api/workflow-blocks (GET)
-│   • (onRequest) ["anonymous()"]
-│   • (onSend) ["anonymous()"]
-│   /api/workflow-blocks (HEAD)
-│   • (onRequest) ["anonymous()"]
-│   • (onSend) ["anonymous()","headRouteOnSendHandler()"]
 ├── /api/waits (POST)
 │   • (onRequest) ["anonymous()"]
 │   • (onSend) ["anonymous()"]
@@ -446,12 +428,6 @@
 │       │   • (onRequest) ["anonymous()"]
 │       │   • (onSend) ["anonymous()"]
 │       ├── /unarchive (POST)
-│       │   • (onRequest) ["anonymous()"]
-│       │   • (onSend) ["anonymous()"]
-│       ├── /wait/cancel (POST)
-│       │   • (onRequest) ["anonymous()"]
-│       │   • (onSend) ["anonymous()"]
-│       ├── /wait/poke (POST)
 │       │   • (onRequest) ["anonymous()"]
 │       │   • (onSend) ["anonymous()"]
 │       ├── /phase-checkpoint (POST)

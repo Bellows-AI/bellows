@@ -8,7 +8,6 @@ import { adoptStep, recordAdopted, runnerClassStep } from './loop-adopt.js';
 import { sourceVolumeStep } from './loop-source.js';
 import { scanSourceAfter, scanSourceBefore } from './loop-source-scan.js';
 import { watchSource } from './loop-source-watch.js';
-import { preHelperStep } from './loop-helpers.js';
 import { probeTreeNow, type GateFailure, type GateSession } from './loop-gates.js';
 import { beginGates, mintGateCredentials, probeDeadServices } from './loop-gates.js';
 import { type GatesPhase, runGatePass } from './loop-gate-pass.js';
@@ -17,7 +16,7 @@ import { openRunControl } from './loop-run-control.js';
 import { armLeaseClock } from './loop-lease.js';
 import { drainTranscriptExport, uploadRunTail } from './loop-export.js';
 import { openChain, replayGates, runClaimSeqOf } from './loop-phase-checkpoints.js';
-import { runPostHelpersAndPublish } from './loop-post-run.js';
+import { runPublish } from './loop-post-run.js';
 import { settleStartCommit, startFaultHalt } from './loop-start-commit.js';
 import { lostOf, logRefusal, recordEnding, transition, transitionLine } from './loop-phase.js';
 import {
@@ -51,7 +50,6 @@ import { agentFaults, gatesEligible, skipWhyOf } from './loop-ledger.js';
 import { report, reportFinish } from './loop-verdict.js';
 import { OPENCODE } from '../executors.js';
 import { masterPromptRefusalReason } from '../master-prompt.js';
-import { AGENTLESS_OUTCOME, isAgentless } from './loop-agentless.js';
 import { stepLost } from '../step-control.js';
 import { servicesLost, startServicesStep } from './loop-services.js';
 import { servicePlanRefusal } from '../services/services.js';
@@ -223,8 +221,6 @@ const setupSteps: readonly SetupStep[] = [
     runnerClassStep,
     syncCheckoutStep,
     checkPlanStep,
-    // An adopted or taken-over run's pre-helpers ran before it did, and its services are already up.
-    (ctx) => (ctx.adopted || ctx.takeover ? Promise.resolve(null) : preHelperStep(ctx)),
     (ctx) => (ctx.takeover ? Promise.resolve(null) : startServicesStep(ctx)),
 ];
 
@@ -251,7 +247,7 @@ async function conclude(ctx: AttemptCtx, conclusion: SetupConclusion | null): Pr
 
 /**
  * The setup phase of one attempt: the reclaim barrier, the checkout sync, the plan check and
- * its refusals, the job's declared PRE block-helper steps, and the gate environment. Answers the
+ * its refusals, and the gate environment. Answers the
  * gate session to run with (null when the job declares none), or `STOOD_DOWN` when the attempt is
  * finished here — settled, released and reported by this function alone, so the caller must not
  * fall through to the run.
@@ -259,7 +255,7 @@ async function conclude(ctx: AttemptCtx, conclusion: SetupConclusion | null): Pr
 async function runPhases(ctx: AttemptCtx): Promise<GateSession | null | typeof STOOD_DOWN> {
     // Every attempt gets a control endpoint, minted before anything is created so the
     // env the task group is specced with already names it — and so the supervisor has its channel
-    // for the sync, the first step it serves: agent-less and adopted attempts included.
+    // for the sync, the first step it serves: adopted attempts included.
     await openRunControl(ctx.rt, ctx.job, ctx.state);
     await mintGateCredentials(ctx.rt, ctx.job);
     for (const step of setupSteps) {
@@ -296,7 +292,7 @@ export type RunPhaseResult = {
     /**
      * When `runner.run` resolved — the moment the run ended, and the timestamp the timeout
      * note's active/idle verdict is measured at. The verdict builds later: the declared gates,
-     * the post-helpers and the session scrape can each run minutes after a kill, and aging the
+     * the session scrape can each run minutes after a kill, and aging the
      * last output from VERDICT time would report a run that was streaming when it died as idle.
      */
     endedAt: number;
@@ -315,14 +311,13 @@ interface RunInputs {
     pump: ReturnType<typeof watchOutput>;
 }
 
-/** What an agent run leaves behind: its scraped session and its artifacts. An agent-less node leaves neither. */
+/** What an agent run leaves behind: its scraped session and its artifacts. */
 async function reportRunTail(
     ctx: AttemptCtx,
     executorType: BoardJob['executorType'],
     outcome: RunOutcome
 ): Promise<void> {
     const { rt, job } = ctx;
-    if (isAgentless(job)) return;
     // A spool-cap stop is stamped on the outcome the session report reads.
     drainTranscriptExport(ctx, outcome);
     // A run an earlier claim launched (adopted or taken over) is no launch by this claim: the board
@@ -339,8 +334,6 @@ async function reportRunTail(
 
 /**
  * The spawn: answers the run's outcome, or null when a stand-down landed first (already settled).
- * An agent-less node launches nothing — it answers a clean run for the gates and the
- * publish to follow, after handing back the claim the sync took, since no runner comes to release it.
  */
 async function launchRun(
     ctx: AttemptCtx,
@@ -348,15 +341,9 @@ async function launchRun(
     onOutput: (tail: string) => void
 ): Promise<RunOutcome | null> {
     const { rt, job, state } = ctx;
-    const agentless = isAgentless(job);
     // A Stop, lost lease or Remove that landed during setup, before the spawn: nothing runs, and
     // the stand-down fence releases a claim the runner never took.
     if (await endIfDown(ctx, 'setup')) return null;
-    if (agentless) {
-        // The services the gates test against were started by the setup phase.
-        await handBackFence(ctx);
-        return AGENTLESS_OUTCOME;
-    }
     // The adopted run already happened: its outcome is this attempt's, and nothing launches.
     if (ctx.adopted) {
         await handBackFence(ctx);
@@ -399,13 +386,13 @@ async function runAttempt(ctx: AttemptCtx, inputs: RunInputs): Promise<RunPhaseD
     const { session, gateSession, executorType, pump } = inputs;
     const outcome = await launchRun(ctx, session, pump.push);
     if (outcome === null) return { done: true };
-    // The run's end, stamped HERE — not at verdict time: the gates, helpers and session scrape
+    // The run's end, stamped HERE — not at verdict time: the gates and session scrape
     // below can run minutes after a kill, and the timeout note's active/idle verdict must
     // describe the run as it ended, not as it was reported.
     const endedAt = Date.now();
 
     // A draining attempt settles as stopped even after a clean exit: the agent stopped because it
-    // was asked to, so no gates, helpers, publish or `complete` follow. A stop after
+    // was asked to, so no gates, publish or `complete` follow. A stop after
     // the run still reports the session and uploads the artifacts BEFORE the park.
     // The board holds the task for a connection its helper asked for: the attempt stood down for it.
     if (state.requirement !== null && !state.draining) recordEnding(state, 'requirement');
@@ -631,8 +618,7 @@ async function failOnClaimRefusal(rt: LoopRuntime, job: BoardJob): Promise<boole
  * plan, then the master prompt. The board always renders a master prompt for every agent claim
  * (server/src/db/master-prompt.ts); a missing, oversized or malformed one is a contract violation,
  * never a reason to run the agent with no Factory execution context. Checked before any setup —
- * including a helper-only node's pre-helper, which might otherwise conclude the job without ever
- * spawning an agent. The plan and the prompt are only read when nothing before them refused.
+ * The plan and the prompt are only read when nothing before them refused.
  */
 function claimRefusalOf(rt: LoopRuntime, job: BoardJob): readonly [string, 'config' | 'runner_error', string] | null {
     const executorRefusal =
@@ -696,9 +682,9 @@ export async function runJob(rt: LoopRuntime, job: BoardJob, claimSentAt: number
 
         const outcome = await runAttempt(ctx, { session: ctx.session, gateSession, executorType, pump: outputPump });
         if (outcome.done) return;
-        const closing = await runPostHelpersAndPublish(ctx, outcome);
+        const closing = await runPublish(ctx, outcome);
         if (closing === null) return;
-        const { helperFailure, published, policyRefusal } = closing;
+        const { published, policyRefusal } = closing;
         // Staged, completed, then torn down. The liveness read and the gate verdicts
         // are read BEFORE the teardown releases the gate session — unregistering clears the
         // recorded runs.
@@ -708,7 +694,6 @@ export async function runJob(rt: LoopRuntime, job: BoardJob, claimSentAt: number
             failure: outcome.failure,
             deadServices: outcome.deadServices,
             recoveredServices: outcome.recoveredServices,
-            helperFailure,
             published,
             endedAt: outcome.endedAt,
             deadlineExtensionMs: state.deadlineExtensionMs,

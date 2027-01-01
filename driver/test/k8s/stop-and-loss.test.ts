@@ -1,12 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { BoardJob } from '../../src/board/board.js';
 import { loadDriverConfig } from '../../src/config.js';
 import { Inconclusive } from '../../src/runner.js';
-import type { HelperPlan } from '../../src/supervisor/helpers.js';
 import type { K8sDeps, K8sRequest } from '../../src/k8s/k8s-transport.js';
 import { ledgerOf, RunnerKilled } from '../../src/k8s/k8s-kill.js';
 import { pollRunnerJobUntilTerminal, runnerLossOf } from '../../src/k8s/k8s-poll.js';
-import { jobsPath, runnerJobName } from '../../src/k8s/k8s-podspec.js';
+import { runnerJobName } from '../../src/k8s/k8s-podspec.js';
 import { jobPath } from '../../src/k8s/k8s-auxspec.js';
 import { job, SESSION, namespace, podName, fakeRequest, runner } from '../fixtures/k8s-suite.js';
 
@@ -176,48 +174,6 @@ describe('a Stop on kubernetes (issue #427)', () => {
         await expect(r.run(job, { id: SESSION, resume: false })).resolves.toMatchObject({ started: true });
 
         expect(methods).not.toContain('DELETE');
-    });
-
-    // U2: on Stop the loop's raceStep abandons a pre-helper and the heartbeat calls kill(job),
-    // which deletes the runner Job and the services only. The helper's aux Job is deleted in
-    // runHelper's finally, i.e. only once helperVerdict returns — the Job runs to completion.
-    it('a Stop (kill) during a pre-helper deletes its aux Job promptly', async () => {
-        const base = fakeRequest();
-        const helperJob: BoardJob = { ...job, repo: 'Bellows-AI/bellows' };
-        let helperName: string | null = null;
-        let helperDeleted = false;
-        let finished = false;
-        const request: K8sRequest = (method, path, body) => {
-            if (method === 'POST' && path === jobsPath(namespace) && helperName === null) {
-                helperName = (body as { metadata: { name: string } }).metadata.name;
-                return Promise.resolve({ status: 201, body: '{}' });
-            }
-            if (helperName !== null && path.startsWith(jobPath(namespace, helperName))) {
-                if (method === 'DELETE') {
-                    helperDeleted = true;
-                    return Promise.resolve({ status: 200, body: '{}' });
-                }
-                // The helper is still running: pending on every poll, answered as a macrotask.
-                const answer = finished
-                    ? { status: 404, body: '{"kind":"Status"}' }
-                    : { status: 200, body: JSON.stringify({ status: { active: 1 } }) };
-                return new Promise((resolve) => setTimeout(() => resolve(answer), 1));
-            }
-            return base.request(method, path, body);
-        };
-        const r = runner(request);
-        const helperPlan: HelperPlan = { helperId: 'noop', phase: 'pre', input: null, githubWriting: true };
-        const running = r.runHelper(helperJob, helperPlan);
-        try {
-            while (helperName === null) await new Promise((resolve) => setTimeout(resolve, 1));
-            await r.kill(helperJob); // the heartbeat's Stop
-            await new Promise((resolve) => setTimeout(resolve, 50));
-
-            expect(helperDeleted).toBe(true);
-        } finally {
-            finished = true;
-            await running;
-        }
     });
 });
 

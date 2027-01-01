@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter, Outlet, Route, Routes } from 'react-router-dom';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { UseEnv } from '../src/api/useEnv.js';
 import type { UseRepos } from '../src/api/useRepos.js';
 import type { UseWorkspace } from '../src/api/useWorkspace.js';
@@ -11,7 +11,6 @@ import { ENV_ADMIN_NOTE } from '../src/panels/EnvVarsSection.js';
 import { SettingsProvidersPage } from '../src/pages/SettingsProvidersPage.js';
 import { organizationRoutes } from '../src/pages/SettingsOrganizationPage.js';
 import { SettingsRepositoriesPage } from '../src/pages/SettingsRepositoriesPage.js';
-import { SettingsWorkflowsPage } from '../src/pages/SettingsWorkflowsPage.js';
 import { SettingsWorkspacePage } from '../src/pages/SettingsWorkspacePage.js';
 import { expectNoPlaceholder, memberSession } from './fixtures.js';
 
@@ -101,7 +100,6 @@ const render = (
                         <Route path="workspace" element={<SettingsWorkspacePage />} />
                         <Route path="repos" element={<SettingsRepositoriesPage />} />
                         <Route path="providers" element={<SettingsProvidersPage />} />
-                        <Route path="workflows" element={<SettingsWorkflowsPage />} />
                     </Route>
                 </Route>
             </Routes>
@@ -329,32 +327,6 @@ describe('Settings workspace page', () => {
     });
 });
 
-describe('Settings workflows page', () => {
-    // The page owns its own poll (`useWorkflowsManagement`) rather than riding the layout's
-    // shared workspace/env polls — the same precedent `TaskComposerPage` sets for `useWorkflows`,
-    // since no other settings page needs this data. Effects never fire under a static render, so
-    // this pins the one posture SSR can reach: the page's one h1, no default-workflow panel, and
-    // that it fetches nothing before mount.
-    it('renders the workflows page with no default-workflow panel', () => {
-        const html = render('/settings/workflows');
-        expect(html.match(/<h1/g)?.length).toBe(1);
-        expect(html).toContain('<h1>Workflows</h1>');
-        expect(html).not.toContain('page-header-eyebrow');
-        expect(html).toContain('page-header-description');
-        expect(html).not.toContain('Default workflow');
-        expect(html).not.toContain('Iterate on PR review comments');
-        expectNoPlaceholder(html);
-    });
-
-    it('fetches nothing on mount — a static render runs no effects', () => {
-        const fetch = vi.fn();
-        vi.stubGlobal('fetch', fetch);
-        render('/settings/workflows');
-        expect(fetch).not.toHaveBeenCalled();
-        vi.unstubAllGlobals();
-    });
-});
-
 describe('Settings repositories page', () => {
     const tracked = (name: string, over: object = {}) => ({
         owner: 'acme',
@@ -503,7 +475,6 @@ describe('settings page headers', () => {
         ['/settings/workspace', 'Workspace'],
         ['/settings/repos', 'Repositories'],
         ['/settings/providers', 'Providers and executors'],
-        ['/settings/workflows', 'Workflows'],
     ])('%s carries one h1 naming the section, and no eyebrow', (path, title) => {
         const html = render(path);
         expect(html.match(/<h1/g)?.length).toBe(1);

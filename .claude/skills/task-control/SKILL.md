@@ -1,6 +1,6 @@
 ---
 name: task-control
-description: Drive a Factory task through its whole lifecycle from a local session — discover repos, executors and workflows, start a task, wait for it to settle, follow up, stop it, mark it done, archive it. Use when the user says "start a task", "run this on the board", "queue it on Factory", "wait for the task", "follow up on task X", "stop task X", "mark it done", or "archive the task". The read-only investigate-task skill stays the analysis half; this one is the half that writes.
+description: Drive a Factory task through its whole lifecycle from a local session — discover repos and executors, start a task, wait for it to settle, follow up, stop it, mark it done, archive it. Use when the user says "start a task", "run this on the board", "queue it on Factory", "wait for the task", "follow up on task X", "stop task X", "mark it done", or "archive the task". The read-only investigate-task skill stays the analysis half; this one is the half that writes.
 ---
 
 # Drive a task from a local session
@@ -15,8 +15,8 @@ There is no `factory` on PATH either. Plain `curl` is the fallback anywhere else
 
 The CLI's exit codes: `0` ok (a wait: the run succeeded), `1` the board refused, `2` usage or
 configuration, `3` the wait ran out of budget — `3` is not a failure, it means the task is still
-going — `4` the run failed or died, `5` the run was stopped on the board, `6` the thread is parked
-on a workflow wait or the agent asked a question nobody has answered, `7` the board was unreachable, `130` interrupted locally.
+going — `4` the run failed or died, `5` the run was stopped on the board, `6` the agent asked a
+question nobody has answered, `7` the board was unreachable, `130` interrupted locally.
 
 ## 1. Configure
 
@@ -29,7 +29,7 @@ export FACTORY_TOKEN=fat_...                    # a personal access token from t
 `Authorization: Bearer <token>`; it acts as its user, so the task the board records has a real
 author. Against an open board (`AUTH_MODE=none`) leave it unset — the header is then omitted
 rather than sent empty. An `oat_` organization token authenticates only the stats, repo and job
-READS — the executor and workflow discovery below, and every write, answer `403`. Never offer or
+READS — the executor discovery below, and every write, answer `403`. Never offer or
 accept the driver's worker credential for this: it is the fleet's secret, not a person's.
 
 The `investigate-task` skill reads its own board from `FACTORY_BOARD`; this one uses the CLI's
@@ -41,13 +41,12 @@ somewhere nobody asked for.
 ## 2. Discover before you create
 
 An executor name the workspace does not define fails the task **at claim**, not at create — the
-create answers `201` and the task dies minutes later with nothing useful in it. So read the three
+create answers `201` and the task dies minutes later with nothing useful in it. So read the two
 lists first and pick from them:
 
 ```bash
 curl -s -H "authorization: Bearer $FACTORY_TOKEN" "$FACTORY_URL/api/repos"                 # GET /api/repos
 curl -s -H "authorization: Bearer $FACTORY_TOKEN" "$FACTORY_URL/api/workspace/executors"   # GET /api/workspace/executors
-curl -s -H "authorization: Bearer $FACTORY_TOKEN" "$FACTORY_URL/api/workflows?repo=owner/name"  # GET /api/workflows
 ```
 
 - `GET /api/repos` → `{ repos: [{ owner, name, ... }] }` — the installation's repos. `repo` on a
@@ -55,8 +54,6 @@ curl -s -H "authorization: Bearer $FACTORY_TOKEN" "$FACTORY_URL/api/workflows?re
 - `GET /api/workspace/executors` → `{ executors: [{ name, type, isDefault, ... }] }`. Pass a
   `name` from this list, or omit `executor` entirely and let the default stand. `503` means its
   store is unreachable — omit `executor`; `401` means no credential arrived at all.
-- `GET /api/workflows?repo=owner/name` → `{ workflows }`. A create names a workflow by its
-  **name**, not by an id, and parameters ride beside it as `workflowParams`.
 
 Confirm the repo and the command with the user before the create. A task spends real money.
 
@@ -66,9 +63,9 @@ Confirm the repo and the command with the user before the create. A task spends 
 npm run dev -w cli -- job create --repo owner/name --executor my-claude -- fix the flaky login test
 ```
 
-`POST /api/jobs` with `{ command, repo?, executor?, workflow?, workflowParams? }` → `201 { id,
+`POST /api/jobs` with `{ command, repo?, executor? }` → `201 { id,
 status: "queued" }`. Refusals worth reading rather than retrying: `400 BAD_COMMAND`, `BAD_REPO`,
-`BAD_EXECUTOR`, `BAD_WORKFLOW_PARAMS`, `UNKNOWN_REPO`, `404 UNKNOWN_WORKFLOW`.
+`BAD_EXECUTOR`, `UNKNOWN_REPO`.
 
 Keep the returned `id`. Every verb below takes it.
 
@@ -109,12 +106,12 @@ only thing that tells a timeout from a settle. Terminal statuses: `succeeded`, `
 `stopped`. A non-terminal row means re-issue the same request — that re-issue is the wait; never
 sleep between reads.
 
-With two exceptions: **the board also settles the hold on an open PR or review wait, and on a
+With one exception: **the board also settles the hold on a
 pending answerable agent question on the running head** (the answer carries `result: question` and
-the `questionId`), and either answer comes back immediately with a `queued` or `running` row. Re-issuing on it is a
+the `questionId`), and that answer comes back immediately with a `queued` or `running` row. Re-issuing on it is a
 request storm, not a wait. If the answer arrives far sooner than the hold asked for and the row is not
-terminal, the thread is parked on a workflow wait or the agent asked a question — stop waiting and
-say so (the CLI's `job wait` does this itself, and exits `6`; for a question it names
+terminal, the agent asked a question — stop waiting and
+say so (the CLI's `job wait` does this itself, and exits `6`; it names
 `job questions <id>`, which is how you read and answer it). Nothing the wait can do moves a parked thread.
 
 Two more details that bite:

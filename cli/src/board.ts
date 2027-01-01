@@ -55,8 +55,6 @@ export interface BoardJobRecord {
     rootJobId: string;
     command: string;
     status: string;
-    /** The open workflow wait's reason on a parked thread, else null. */
-    waitReason: string | null;
     author: { login: string } | null;
     repo: string | null;
     executor: string | null;
@@ -64,8 +62,6 @@ export interface BoardJobRecord {
     executorScope?: string | null;
     /** The task's base branch; null is the repo's default branch. */
     baseBranch?: string | null;
-    /** The task's stored execution mode (issue 543): `objective`, or `workflow`. */
-    mode: string;
     createdAt: string;
     startedAt: string | null;
     finishedAt: string | null;
@@ -77,12 +73,8 @@ export interface BoardJobRecord {
     summary: string | null;
     gates: readonly { name: string; status: string; exitCode?: number | null; output?: string | null }[] | null;
     output: string | null;
-    /** Since when the thread has been parked on its open workflow wait, else null. */
-    waitingSince?: string | null;
-    /** Why a queued, never-started task is held by its executor's provider (its own field, not a workflow wait), else null. */
+    /** Why a queued, never-started task is held by its executor's provider else null. */
     providerHold?: { reason: string; message: string } | null;
-    /** Why the thread's last wait ended, else null. */
-    waitTerminalReason?: string | null;
     /** The thread's recorded PR, else null — shared by every member of the thread. */
     publication?: {
         repo: string;
@@ -263,10 +255,10 @@ export function isTerminal(status: string): boolean {
 
 /**
  * Why a settle long-poll returned — the board's own answer, copied from the server's
- * `SettleResult`: the chain head is terminal, an open workflow wait has the thread parked, the
+ * `SettleResult`: the chain head is terminal, the
  * running head has an unanswered agent question, or the hold elapsed with the thread still moving. Nothing here is inferred from how long a poll took.
  */
-export const WAIT_RESULTS = ['terminal', 'parked', 'question', 'timeout'] as const;
+export const WAIT_RESULTS = ['terminal', 'question', 'timeout'] as const;
 export type WaitResult = (typeof WAIT_RESULTS)[number];
 
 /**
@@ -279,7 +271,6 @@ export interface JobWait {
     rootJobId: string;
     headJobId: string;
     headStatus: string;
-    waitReason: string | null;
     /** The pending question's id when the result is `question`, else null. */
     questionId?: string | null;
     job: BoardJobRecord;
@@ -302,7 +293,6 @@ export interface BoardTaskSummary {
     repo: string | null;
     executor: string | null;
     author: { login: string } | null;
-    waitReason: string | null;
     needsAnswer: boolean;
     createdAt: string;
     activityAt: string;
@@ -353,8 +343,8 @@ export interface BoardClient extends OperatorRoutes, AgentRoutes, ReplayRoutes {
     }): Promise<BoardTaskPage>;
     getJob(id: string): Promise<BoardJobRecord>;
     /**
-     * One settle long-poll: the board holds the read until the thread's chain head is terminal, an
-     * open workflow wait parks it, or `timeoutSeconds` elapses, and says which in `result`. Only a
+     * One settle long-poll: the board holds the read until the thread's chain head is terminal, a
+     * pending agent question parks it, or `timeoutSeconds` elapses, and says which in `result`. Only a
      * `timeout` is worth re-issuing.
      */
     waitForJob(id: string, timeoutSeconds: number): Promise<JobWait>;

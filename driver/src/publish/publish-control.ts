@@ -20,7 +20,7 @@ const HTTP_BAD_GATEWAY = 502;
 
 /**
  * What the loop answers the route with: the publish itself, or why this attempt may not:
- * `forbidden` (the board reserves publication for another step, `job.publish === false`),
+ * `forbidden` (the board forbids this claim to publish, `job.publish === false`: a sealed replay),
  * `unsupported` (the attempt has no publisher) or `gone` (the lease is lost, a Stop landed or the run ended).
  */
 export type PublishVerdict = PublishResult | 'forbidden' | 'unsupported' | 'gone' | { refused: string };

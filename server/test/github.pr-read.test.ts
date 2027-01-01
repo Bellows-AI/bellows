@@ -180,22 +180,6 @@ describe('readPullRequest', () => {
         expect(facts).toMatchObject({ requiredContexts: null, targetSha: null });
     });
 
-    it('carries the PR activity stamp the pull payload already holds, null when GitHub sent none', async () => {
-        const routes = {
-            [`${base}/branches/main`]: { body: protectedMain },
-            [`${base}/rules/branches/main`]: { body: [] },
-            [`${base}/commits/head1/check-runs`]: { body: { check_runs: [] } },
-            [`${base}/commits/head1/status`]: { body: { statuses: [] } },
-        };
-        const stamped = await client({
-            ...routes,
-            [`${base}/pulls/7`]: { body: pull({ updated_at: '2026-10-22T08:00:00Z' }) },
-        }).readPullRequest('acme/web', 7);
-        const bare = await client({ ...routes, [`${base}/pulls/7`]: { body: pull() } }).readPullRequest('acme/web', 7);
-        expect(stamped.updatedAt).toBe('2026-10-22T08:00:00Z');
-        expect(bare.updatedAt).toBeNull();
-    });
-
     it.each([
         ['no state', { state: undefined }],
         ['an unknown state', { state: 'draft' }],

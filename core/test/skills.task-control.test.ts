@@ -26,7 +26,6 @@ describe('the task-control skill', () => {
         for (const route of [
             'GET /api/repos',
             'GET /api/workspace/executors',
-            'GET /api/workflows',
             'POST /api/jobs',
             'GET /api/jobs/<id>',
             'GET /api/jobs/<id>/thread',
@@ -40,9 +39,7 @@ describe('the task-control skill', () => {
     });
 
     it('invents no routes and no fields the board would ignore', () => {
-        // `workflow` is a NAME on the create body; a `workflowId` create succeeds as a
-        // workflow-less task, which is the silent failure worth a test.
-        expect(skill).not.toContain('workflowId');
+        expect(skill).not.toContain('workflow');
         expect(skill).not.toContain('/api/jobs/<id>/wait');
         expect(skill).not.toContain('/api/jobs/<id>/status');
         expect(skill).not.toMatch(/thread\?waitFor/);
@@ -57,10 +54,10 @@ describe('the task-control skill', () => {
     });
 
     it('names the early settle, the one case where re-issuing is a request storm', () => {
-        // The board settles the hold on an open workflow wait too, and answers that at once with
+        // The board settles the hold on a pending agent question too, and answers that at once with
         // a non-terminal row. A reader who only knows "re-issue until terminal" hammers the board
         // for the whole budget.
-        expect(skill).toContain('workflow wait');
+        expect(skill).toContain('agent question');
         expect(skill).toContain('request storm');
     });
 

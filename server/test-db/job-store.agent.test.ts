@@ -4,8 +4,6 @@ import type { Sql } from 'postgres';
 import type { AgentView, AgentWrite } from '@factory-ai/core/contract';
 import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
 import { createAgentStore, snapshotOf, type AgentSnapshot } from '../src/db/agents/agent-store.js';
-import { createWorkflowStore } from '../src/db/workflows/workflow-store.js';
-import type { WorkflowDefinition } from '../src/db/workflows/workflow-schema.js';
 import { useTestDb } from './harness.js';
 import { testOrg } from './fixtures-accounts.js';
 import { expireLease, mustCreate } from './fixtures-jobs.js';
@@ -27,33 +25,17 @@ const enabled = Boolean(process.env.DATABASE_URL);
 let sql: Sql;
 let store: JobSlices;
 let agents: ReturnType<typeof createAgentStore>;
-let workflows: ReturnType<typeof createWorkflowStore>;
 
 const ORG = testOrg();
 const WORKER = 'worker-1';
 
 const db = useTestDb({ orgs: [ORG], max: 8 });
 
-/** The smallest definition that passes the validator: one publish-reachable loop of two nodes. */
-const definition: WorkflowDefinition = {
-    entry: 'first',
-    params: [],
-    nodes: [
-        { name: 'first', kind: 'agent', session: 'resume', prompt: 'do {{second.output}}' },
-        { name: 'second', kind: 'agent', session: 'fresh', prompt: 'check', publish: true },
-    ],
-    edges: [
-        { from: 'first', to: 'second', when: 'succeeded' },
-        { from: 'second', to: 'first', when: { marker: 'DONE' }, max: 2 },
-    ],
-};
-
 beforeAll(() => {
     if (!enabled) return;
     sql = db.sql;
     store = jobStoreOf({ sql, orgId: ORG });
     agents = createAgentStore({ sql, orgId: ORG });
-    workflows = createWorkflowStore({ sql, orgId: ORG });
 });
 
 const write = (): AgentWrite => ({
@@ -62,8 +44,6 @@ const write = (): AgentWrite => ({
     description: '',
     promptTemplate: 'Look at the issue',
     params: [],
-    workflowId: null,
-    paramMap: null,
     repos: ['acme/web'],
     repo: 'acme/web',
     baseBranch: null,
@@ -78,7 +58,7 @@ async function newAgent(): Promise<{ id: string; snapshot: AgentSnapshot }> {
     expect(created).toHaveProperty('id');
     const view = await agents.get((created as { id: string }).id);
     expect(view).not.toBeNull();
-    return { id: view!.id, snapshot: snapshotOf(view!, null) };
+    return { id: view!.id, snapshot: snapshotOf(view!) };
 }
 
 type AgentColumns = { agent_id: string | null; agent_snapshot: unknown };
@@ -139,34 +119,6 @@ describe.skipIf(!enabled)('a task carries its agent', () => {
         });
     });
 
-    it('copies the agent onto a workflow successor', async () => {
-        const agent = await newAgent();
-        const name = `walk-${randomUUID().slice(0, 8)}`;
-        const created = await workflows.create({ name, scope: { kind: 'org' }, definition, createdBy: null });
-        expect(created).toHaveProperty('id');
-        const root = await mustCreate(
-            store.create('work', null, {
-                repo: null,
-                executor: null,
-                workflow: {
-                    id: (created as { id: string }).id,
-                    name,
-                    node: definition.entry,
-                    snapshot: definition,
-                    params: {},
-                },
-                agent,
-            })
-        );
-        const held = await runNext('succeeded', 'first done');
-        expect(held.id).toBe(root.id);
-
-        const rows = await sql<AgentColumns[]>`
-            select agent_id, agent_snapshot from job where root_job_id = ${root.id} and workflow_node = 'second'
-        `;
-        expect(rows).toEqual([{ agent_id: agent.id, agent_snapshot: agent.snapshot }]);
-    });
-
     it('refuses an agent id without a snapshot', async () => {
         const agent = await newAgent();
         const plain = await mustCreate(store.create('plain', null, { repo: null, executor: null }));
@@ -195,16 +147,13 @@ describe.skipIf(!enabled)('a task carries its agent', () => {
 
 describe('the agent snapshot', () => {
     const AGENT_ID = randomUUID();
-    const WORKFLOW_ID = randomUUID();
-    const view = (workflow: AgentView['workflow'], paramMap: AgentView['paramMap']): AgentView => ({
+    const view = (): AgentView => ({
         id: AGENT_ID,
         slug: 'triage',
         name: 'Triage',
         description: 'Sorts issues',
         promptTemplate: 'Look at {{issue}}',
         params: [{ name: 'issue', type: 'string', required: true, untrusted: false }],
-        workflow,
-        paramMap,
         repos: ['acme/web'],
         repo: 'acme/web',
         baseBranch: 'main',
@@ -218,18 +167,15 @@ describe('the agent snapshot', () => {
         createdAt: '2026-01-01T00:00:00.000Z',
         updatedAt: '2026-01-01T00:00:00.000Z',
     });
-    const record = { id: WORKFLOW_ID, name: 'walk', definition };
-
-    it('freezes the agent and its workflow into a versioned snapshot', () => {
-        const withWorkflow = view({ id: WORKFLOW_ID, name: 'walk' }, { issue: 'issue' });
-        expect(snapshotOf(withWorkflow, record)).toEqual({
+    it('freezes the agent into a versioned snapshot', () => {
+        const agent = view();
+        expect(snapshotOf(agent)).toEqual({
             version: 1,
             agentId: AGENT_ID,
             slug: 'triage',
             name: 'Triage',
             promptTemplate: 'Look at {{issue}}',
-            params: withWorkflow.params,
-            workflow: { id: WORKFLOW_ID, name: 'walk', definition, paramMap: { issue: 'issue' } },
+            params: agent.params,
             repos: ['acme/web'],
             repo: 'acme/web',
             baseBranch: 'main',
@@ -239,12 +185,5 @@ describe('the agent snapshot', () => {
             model: null,
             botUserId: null,
         });
-        expect(snapshotOf(view(null, null), null).workflow).toBeNull();
-    });
-
-    it('refuses a snapshot whose workflow does not match the agent', () => {
-        const message = 'agent snapshot: workflow does not match the agent';
-        expect(() => snapshotOf(view({ id: WORKFLOW_ID, name: 'walk' }, { issue: 'issue' }), null)).toThrow(message);
-        expect(() => snapshotOf(view(null, null), record)).toThrow(message);
     });
 });

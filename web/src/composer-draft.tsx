@@ -11,9 +11,6 @@ import {
 } from 'react';
 import type { AttachmentMeta, ExecutorScope } from '@factory-ai/core/contract';
 import type { Session } from './api/useSession.js';
-import type { freshWorkflowDraft } from './task-composer.js';
-
-type WorkflowDraft = ReturnType<typeof freshWorkflowDraft>;
 
 /**
  * The composer's in-progress task, held above the routed page so a trip to Settings and back
@@ -28,14 +25,10 @@ export interface ComposerDraftState {
     executorScope: ExecutorScope;
     repo: string;
     repoTouched: boolean;
-    workflowRepo: string;
     /** The branch the task works from; '' is the repository's default. Reset when `repo` changes. */
     baseBranch: string;
     /** The model chosen for the task; '' is Default — the executor's own, and nothing is sent. */
     model: string;
-    workflow: string;
-    storedParams: WorkflowDraft['storedParams'];
-    paramTouched: WorkflowDraft['paramTouched'];
 }
 
 /** What the composer hands over; the store stamps the owner itself. */

@@ -67,8 +67,7 @@ export interface LiveAttempt {
 
 /**
  * Everything a setup step or the run phase needs about the one attempt it belongs to. Shared
- * between `loop-run.ts` and `loop-helpers.ts` (the block-helper steps) rather than
- * defined in either — both need it, and neither should import runtime state from the other.
+ * between the loop's phase modules rather than defined in any one, so none imports runtime state from another.
  */
 export interface AttemptCtx {
     rt: LoopRuntime;
@@ -111,7 +110,7 @@ export interface AttemptCtx {
     abandonedServices?: Promise<void>;
     /**
      * The finished runner of an earlier claim this attempt adopted: its outcome is the
-     * run, so no sync, pre-helper or launch follows — the tree is the one that run left.
+     * run, so no sync or launch follows — the tree is the one that run left.
      */
     adopted?: AdoptedRun;
     /** The live run of an earlier claim this attempt took over: no sync, setup or launch order follows. */
@@ -135,14 +134,11 @@ export type VerdictBody = Parameters<Board['complete']>[1];
  * - `interrupt` — a refusal this driver makes while alive (a services start the daemon or cluster
  *   refused): handed back as an interruption carrying `reason` (`interruptDecision`),
  *   left to the lease only when that does not land. No verdict.
- * - `concluded` — the job really is done (a pre-run helper's `control: 'conclude'`),
- *   reported `succeeded` with no agent, no gates, no post-helper and no publish.
  */
 export type SetupHalt =
     | { halt: 'fault'; log: string; verdict: VerdictBody }
     | { halt: 'leave'; log: string }
-    | { halt: 'interrupt'; reason: string; refused?: true; blocked?: true; deferred?: true; nodeLoss?: true }
-    | { halt: 'concluded'; log: string; verdict: VerdictBody };
+    | { halt: 'interrupt'; reason: string; refused?: true; blocked?: true; deferred?: true; nodeLoss?: true };
 
 /**
  * What ends the setup phase: a stand-down the caller must stand down on, or a conclusion to land.

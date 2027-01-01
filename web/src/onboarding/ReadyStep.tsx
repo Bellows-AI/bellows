@@ -158,7 +158,6 @@ function FirstTaskComposer({
             onRetryWorkspace={workspace.refresh}
             executors={executors}
             defaultExecutor={defaultExecutor}
-            workflows={null}
             actionError={first.error}
             sending={first.sending}
             onSend={first.send}

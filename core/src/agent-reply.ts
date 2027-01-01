@@ -61,12 +61,10 @@ export interface InvocationThreadFacts {
     } | null;
     /** A pending question a member can still answer is open on a running run of the thread. */
     questionOpen: boolean;
-    /** A parked workflow round under an open wait continues a failed head. */
-    continues: boolean;
 }
 
 /** The canonical invocation status of a thread; the invocation reads and the reply comment both use it. */
-export function invocationStatusOf({ head, questionOpen, continues }: InvocationThreadFacts): InvocationStatus {
+export function invocationStatusOf({ head, questionOpen }: InvocationThreadFacts): InvocationStatus {
     if (head === null) return 'queued';
     if (head.status === 'stopped') return 'canceled';
     if (questionOpen) return 'question';
@@ -79,7 +77,6 @@ export function invocationStatusOf({ head, questionOpen, continues }: Invocation
             return 'succeeded';
         case 'failed':
         case 'dead':
-            if (continues) return 'running';
             return head.failureKind === 'blocked' ? 'blocked' : 'failed';
     }
 }

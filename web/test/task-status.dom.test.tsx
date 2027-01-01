@@ -34,8 +34,6 @@ describe('TaskStatus', () => {
         status: 'succeeded',
         cancelRequestedAt: null,
         doneAt: null,
-        waitReason: null,
-        waitTerminalReason: null,
         needsAnswer: false,
     };
     const STATUS_OF: Record<TaskTone, TaskState> = {
@@ -44,7 +42,7 @@ describe('TaskStatus', () => {
         queued: { ...base, status: 'queued' },
         running: { ...base, status: 'running' },
         stopping: { ...base, status: 'running', cancelRequestedAt: '2026-09-01T12:00:00.000Z' },
-        waiting: { ...base, status: 'queued', waitReason: 'review' },
+        waiting: { ...base, status: 'succeeded', waitsForTasks: true },
         review: base,
         failed: { ...base, status: 'failed' },
         stopped: { ...base, status: 'stopped' },

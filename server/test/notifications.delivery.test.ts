@@ -19,7 +19,6 @@ const eventRow = (n: number): NotificationEventRow => ({
     jobId: `00000000-0000-4000-8000-0000000001${n}`,
     rootJobId: `00000000-0000-4000-8000-0000000001${n}`,
     repo: null,
-    workflow: null,
     command: `task ${n}`,
     reason: null,
     prUrl: null,

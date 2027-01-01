@@ -46,17 +46,6 @@ const until = async (done: () => boolean) => {
 const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
 describe('adoptStep', () => {
-    it('adopts nothing for an agent-less node, and never asks the runner', async () => {
-        let asked = 0;
-        const s = setup({ ...job(1), agent: false }, async () => {
-            asked += 1;
-            return adopted;
-        });
-
-        expect(await adoptStep(s.ctx)).toBeNull();
-        expect(asked).toBe(0);
-    });
-
     it('answers null, leaving the attempt unmarked, when there is no earlier run', async () => {
         const s = setup(job(1), async () => null);
 

@@ -25,7 +25,6 @@ const isParam = (value: unknown): boolean =>
 /** Every field the form and the list read; a row missing or mistyping one is malformed and never shown. */
 export const isAgentView = (row: unknown): row is AgentView => {
     if (!isRecord(row)) return false;
-    const { workflow, paramMap } = row;
     return (
         typeof row.id === 'string' &&
         typeof row.slug === 'string' &&
@@ -34,9 +33,6 @@ export const isAgentView = (row: unknown): row is AgentView => {
         typeof row.promptTemplate === 'string' &&
         Array.isArray(row.params) &&
         row.params.every(isParam) &&
-        (workflow === null || (isRecord(workflow) && typeof workflow.id === 'string')) &&
-        (paramMap === null ||
-            (isRecord(paramMap) && Object.values(paramMap).every((value) => typeof value === 'string'))) &&
         isStringArray(row.repos) &&
         typeof row.repo === 'string' &&
         isNullableString(row.baseBranch) &&

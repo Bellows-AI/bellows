@@ -6,7 +6,6 @@
  */
 
 import type { FailureCause, FailureKind } from '../board/board.js';
-import type { HelperFailureReason, HelperFailureReport } from '../supervisor/helpers.js';
 import { gateCauseOf } from '../gates/gate-cause.js';
 import type { GateFailure } from './loop-gates.js';
 import type { PublishResult } from '../publish/publish.js';
@@ -23,15 +22,14 @@ export interface Fault {
     gatesStillRun: boolean;
     /** Why the gates were skipped over this fault; set exactly when `gatesStillRun` is false. */
     skipWhy: string | null;
-    /** What lies under a `gate`, `publish` or `helper` fault; absent on every other kind. */
+    /** What lies under a `gate` or `publish` fault; absent on every other kind. */
     cause?: FailureCause;
 }
 
 export type Ledger = readonly Fault[];
 
 /**
- * Which kind a verdict names when several faults stand, most decisive first. A non-zero exit
- * outranks a helper failure: post-helpers run after an unclean run too, so the exit is the cause.
+ * Which kind a verdict names when several faults stand, most decisive first.
  */
 export const RANK: readonly FailureKind[] = [
     'timeout',
@@ -40,26 +38,9 @@ export const RANK: readonly FailureKind[] = [
     'services',
     'gate',
     'runner_error',
-    'helper',
     'policy',
     'publish',
 ];
-
-/** A failed helper's cause by its named reason: a refused token needs a person, a dead run is transport. */
-const HELPER_CAUSES: Readonly<Record<HelperFailureReason, FailureCause>> = {
-    auth_failed: 'denied',
-    timeout: 'transport',
-    runner_error: 'transport',
-    unknown_helper: 'config',
-    wrong_version: 'config',
-    invalid_control: 'config',
-    invalid_composite_plan: 'config',
-    malformed_output: 'unknown',
-    oversized_output: 'unknown',
-};
-
-/** The cause a failed helper names, pre-run or post-run alike. */
-export const helperCauseOf = (reason: HelperFailureReason): FailureCause => HELPER_CAUSES[reason];
 
 /** The line the master prompt (server/src/db/master-prompt.ts) tells a blocked agent to end on. */
 export const BLOCKED_MARKER = 'FACTORY_BLOCKED:';
@@ -245,7 +226,6 @@ export interface LedgerParts {
     outcome: RunOutcome;
     failure: GateFailure | null;
     deadServices: readonly DeadService[];
-    helperFailure: HelperFailureReport | null;
     /** The publish result, once a publish has been attempted; null before or without one. */
     published: PublishResult | null;
     /** Why the evidence policy refused the publish before anything was pushed; null when it did not. */
@@ -254,7 +234,7 @@ export interface LedgerParts {
 
 /** The whole ledger, in the order its notes read in the verdict output. */
 export function ledgerOf(parts: LedgerParts): Ledger {
-    const { outcome, failure, deadServices, helperFailure, published, policyRefusal } = parts;
+    const { outcome, failure, deadServices, published, policyRefusal } = parts;
     const faults = agentFaults(outcome);
     const done = { gatesStillRun: true, skipWhy: null };
     if (published && !published.ok) {
@@ -288,18 +268,10 @@ export function ledgerOf(parts: LedgerParts): Ledger {
             cause: gateCauseOf(failure),
         });
     }
-    if (helperFailure) {
-        faults.push({
-            kind: 'helper',
-            note: `helper "${helperFailure.helperId}" failed (${helperFailure.result.reason}): ${helperFailure.result.message}`,
-            ...done,
-            cause: helperCauseOf(helperFailure.result.reason),
-        });
-    }
     return faults;
 }
 
-/** Succeeded only when nothing at all went wrong: the run, the gates, the helpers, the publish. */
+/** Succeeded only when nothing at all went wrong: the run, the gates, the publish. */
 export const statusOf = (ledger: Ledger): 'succeeded' | 'failed' => (ledger.length === 0 ? 'succeeded' : 'failed');
 
 /** The structured failure kind the most decisive fault names; a success carries none. */
@@ -321,17 +293,6 @@ export function skipWhyOf(ledger: Ledger): string | null {
     const blocking = ledger.filter((fault) => !fault.gatesStillRun);
     const top = [...blocking].sort((a, b) => RANK.indexOf(a.kind) - RANK.indexOf(b.kind))[0];
     return top?.skipWhy ?? null;
-}
-
-/**
- * Why the post-run helpers must not run, or null when they should: a run that did not finish
- * cleanly has no verdict for a helper to contribute, and a github-writing one would speak for
- * work that did not land. Unlike the gates, a timeout counts; a failed gate over a clean run
- * does not, since that failure is what such a helper reports on.
- */
-export function postHelperSkipWhy(outcome: RunOutcome): string | null {
-    if (outcome.timedOut) return 'the agent timed out';
-    return skipWhyOf(agentFaults(outcome));
 }
 
 /** Whether a finished run is publish-due: nothing at all went wrong before the publish. */

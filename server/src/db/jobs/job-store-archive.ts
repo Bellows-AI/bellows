@@ -22,11 +22,11 @@ import type { JobStoreContext } from './job-store-context.js';
  */
 export async function archiveLockedThreadInTx(
     tx: TransactionSql,
-    ctx: Pick<JobStoreContext, 'orgId' | 'wallTick' | 'prs'>,
+    ctx: Pick<JobStoreContext, 'orgId' | 'wallTick'>,
     rootJobId: string,
     { archivedBy, from }: { archivedBy: string | null; from: string | null }
 ): Promise<void> {
-    const { orgId, wallTick, prs } = ctx;
+    const { orgId, wallTick } = ctx;
     await tx`
         select id from job
         where org_id = ${orgId} and status in ('queued', 'running')
@@ -66,7 +66,6 @@ export async function archiveLockedThreadInTx(
             await recordStopFence(tx, { orgId, rootJobId, stoppedBy: archivedBy });
         }
     }
-    if (prs) await prs.cancelWaitsForRoot(rootJobId, 'task archived', tx);
     // An archived thread waits for nothing: the waits of its coordinator end with it (210), in this transaction.
     await cancelWaitsInTx(tx, { orgId, rootId: rootJobId, reason: 'closed' });
 }
@@ -115,7 +114,7 @@ export type ArchiveFollowed = ArchiveAsked | 'gone';
  * A read that could not be confirmed throws and changes nothing.
  */
 export function followArchiveAbove(
-    ctx: Pick<JobStoreContext, 'sql' | 'orgId' | 'wallTick' | 'prs'>,
+    ctx: Pick<JobStoreContext, 'sql' | 'orgId' | 'wallTick'>,
     rootJobId: string
 ): Promise<ArchiveFollowed> {
     const { sql, orgId } = ctx;

@@ -51,7 +51,6 @@ export function staticRegistry(
         service?: StatsService;
         jobs?: OrgRuntime['jobs'];
         artifacts?: OrgRuntime['artifacts'];
-        workflows?: OrgRuntime['workflows'];
         orgSubagents?: OrgRuntime['orgSubagents'];
         agentReplies?: OrgRuntime['agentReplies'];
         agents?: OrgRuntime['agents'];
@@ -90,7 +89,6 @@ export function staticRegistry(
         service: parts.service ?? notExercised<StatsService>('service'),
         jobs: parts.jobs,
         artifacts: parts.artifacts,
-        workflows: parts.workflows,
         orgSubagents: parts.orgSubagents,
         agentReplies: parts.agentReplies,
         agents: parts.agents,

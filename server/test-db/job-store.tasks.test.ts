@@ -36,7 +36,6 @@ const OTHER_AUTHOR = OTHER_AUTHOR_USER.id;
 
 const db = useTestDb({
     max: 8,
-    // workflow_wait FKs to organization — the wait tests below need it planted.
     orgs: [ORG, OTHER_ORG],
     users: [AUTHOR_USER, OTHER_AUTHOR_USER],
 });
@@ -55,29 +54,6 @@ const minutesAgo = (iso: string): number => (Date.now() - Date.parse(iso)) / MS_
 
 /** Writes a job row in whatever state the case needs, authored by AUTHOR unless the shape says otherwise. */
 const craft = (shape: CraftShape = {}) => craftJob({ sql, org: ORG, author: AUTHOR }, shape);
-
-/** Writes a `workflow_wait` row for a root, straight SQL — the 036 wait store's own shape. */
-const enterWait = async (
-    root: string,
-    shape: {
-        reason?: string;
-        activeMinutesAgo?: number;
-        terminalReason?: string | null;
-        completed?: boolean;
-        cancelled?: boolean;
-    } = {}
-): Promise<void> => {
-    await sql`
-        insert into workflow_wait (org_id, root_job_id, reason, repo, pr_number, active_at, completed_at, cancelled_at, terminal_reason)
-        values (
-            ${ORG}, ${root}, ${shape.reason ?? 'review'}, 'acme/widgets', 1,
-            now() - (${shape.activeMinutesAgo ?? 5} * interval '1 minute'),
-            ${shape.completed ? sql`now()` : null},
-            ${shape.cancelled ? sql`now()` : null},
-            ${shape.terminalReason ?? null}
-        )
-    `;
-};
 
 describe.skipIf(!enabled)('listTasks', () => {
     it('folds a thread with follow-ups into one summary: root identity, head present tense', async () => {
@@ -131,22 +107,6 @@ describe.skipIf(!enabled)('listTasks', () => {
         expect(page.items).toHaveLength(RUNNING_STATUSES.length);
     });
 
-    it('buckets a non-terminal head with an open wait as review, not running', async () => {
-        const root = await craft({ status: 'queued', command: 'waiting task', createdMinutesAgo: 30 });
-        await enterWait(root, { activeMinutesAgo: 10 });
-
-        const { navigation } = await store.listTasks({ state: 'attention', sort: 'newest', limit: 30 });
-        expect(navigation.counts).toEqual({ running: 0, review: 1, past: 0, archived: 0 });
-        const review = await store.listTasks({ state: 'review', sort: 'newest', limit: 30 });
-        expect(review.page.items).toHaveLength(1);
-        expect(review.page.items[0]).toMatchObject({
-            id: root,
-            waitReason: 'review',
-            waitTerminalReason: null,
-        });
-        expect(review.page.items[0]!.waitingSince).not.toBeNull();
-    });
-
     it('a waiting task is listed as running', async () => {
         const root = await craft({ status: 'succeeded', command: 'waits for others', finishedMinutesAgo: 10 });
         const waitFor = () =>
@@ -169,29 +129,6 @@ describe.skipIf(!enabled)('listTasks', () => {
         expect(await counts()).toEqual({ running: 0, review: 1, past: 0, archived: 0 });
         const ended = await store.listTasks({ state: 'review', sort: 'newest', limit: 30 });
         expect(ended.page.items[0]).toMatchObject({ id: root, waitsForTasks: false });
-    });
-
-    it('buckets an open wait as past once the task is done, never running', async () => {
-        const root = await craft({ status: 'queued', createdMinutesAgo: 30, doneMinutesAgo: 5 });
-        await enterWait(root, { activeMinutesAgo: 10 });
-
-        const { navigation } = await store.listTasks({ state: 'attention', sort: 'newest', limit: 30 });
-        expect(navigation.counts).toEqual({ running: 0, review: 0, past: 1, archived: 0 });
-    });
-
-    it('falls back to the ordinary bucket once the wait has gone terminal', async () => {
-        const root = await craft({ status: 'queued', command: 'exhausted wait task', createdMinutesAgo: 30 });
-        await enterWait(root, { activeMinutesAgo: 20, completed: true, terminalReason: 'exhausted' });
-
-        const { navigation } = await store.listTasks({ state: 'attention', sort: 'newest', limit: 30 });
-        // queued is not itself terminal, and the wait no longer overrides it — back to running.
-        expect(navigation.counts).toEqual({ running: 1, review: 0, past: 0, archived: 0 });
-        const running = await store.listTasks({ state: 'running', sort: 'newest', limit: 30 });
-        expect(running.page.items[0]).toMatchObject({
-            id: root,
-            waitReason: 'review',
-            waitTerminalReason: 'exhausted',
-        });
     });
 
     it('buckets terminal heads by the head done stamp — review without it, past with it', async () => {
@@ -582,11 +519,6 @@ describe.skipIf(!enabled)('listTasks: organization-wide summary', () => {
             'title',
             'titleOrigin',
             'titleRevision',
-            // The PR-wait fields (036) ride the summary contract; this thread never waited, so all
-            // three read null.
-            'waitReason',
-            'waitTerminalReason',
-            'waitingSince',
             // A pending wait for other tasks (210): the thread waits, whatever its last run's status says.
             'waitsForTasks',
         ]);
@@ -648,8 +580,6 @@ describe.skipIf(!enabled)('listTaskTrees', () => {
         }
         const archived = await craft({ status: 'succeeded', finishedMinutesAgo: 1, createdMinutesAgo: 5 });
         await sql`update job set archived_at = now() where org_id = ${ORG} and id = ${archived}`;
-        const waiting = await craft({ status: 'succeeded', finishedMinutesAgo: 1, createdMinutesAgo: 4 });
-        await enterWait(waiting);
         const waitsTasks = await craft({ status: 'succeeded', finishedMinutesAgo: 1, createdMinutesAgo: 3 });
         await sql`
             insert into task_wait (org_id, parent_root_job_id, parent_job_id, request_job_id, awaited, mode, deadline_at)

@@ -346,11 +346,11 @@ describe('TaskInboxPage rows', () => {
         expect(rows[5]).toContain('<span class="visually-hidden">Done</span>');
         const waiting = renderInbox({
             navigation: navigation({ review: 1 }),
-            items: [taskSummary({ status: 'queued', waitReason: 'review' })],
+            items: [taskSummary({ waitsForTasks: true })],
             nextCursor: null,
             initial: false,
         });
-        expect(waiting).toContain('>Waiting for review</span>');
+        expect(waiting).toContain('>Waiting for tasks</span>');
     });
 
     it('hides a plain success label from sight, once, and drops the Needs review suffix', () => {
@@ -366,17 +366,6 @@ describe('TaskInboxPage rows', () => {
         expect(failed).toContain('<span class="is-failed">Failed</span>');
         expect(html).not.toContain('Needs review</span>');
         expect(html).not.toContain('· Needs review');
-    });
-
-    it('names a review that timed out instead of the quiet success', () => {
-        const html = renderInbox({
-            navigation: navigation({ review: 1 }),
-            items: [taskSummary({ waitReason: 'review', waitTerminalReason: 'timed out' })],
-            nextCursor: null,
-            initial: false,
-        });
-        expect(html).toContain('>Review timed out</span>');
-        expect(html).not.toContain('visually-hidden');
     });
 
     it('holds exactly one link per row, and it is the title', () => {

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { ERROR_CODES, OBJECTIVE_MODE, USER_SCOPE, WORKFLOW_MODE } from '@factory-ai/core/contract';
+import { ERROR_CODES, USER_SCOPE } from '@factory-ai/core/contract';
 import { describe, expect, it, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { LOCAL_ORG_ID } from '../src/identifiers.js';
@@ -31,10 +31,8 @@ import type {
     JobQuestion,
 } from '../src/db/jobs/job-store-questions.js';
 import type {
-    CancelWaitResult,
     EditCommandResult,
     FollowUpRefusal,
-    PokeWaitResult,
     ArchiveResult,
     RemoveResult,
     UnarchiveResult,
@@ -53,8 +51,6 @@ import type {
 import type { ReclaimClaim, ReclaimRenewal } from '../src/db/jobs/job-store-reclaims.js';
 import type { OrgDemand } from '../src/db/jobs/job-store-admission.js';
 import type { OrgSubagentRecord, OrgSubagentStore } from '../src/db/org-subagent-store.js';
-import type { WorkflowRecord, WorkflowStore } from '../src/db/workflows/workflow-store.js';
-import type { WorkflowDefinition } from '../src/db/workflows/workflow-schema.js';
 import { buildJobsApp } from './harness-area.js';
 import type { UserExecutorStore } from '../src/db/user-executor-store.js';
 import { memoryAuthStore } from './helpers-auth-store-credentials.js';
@@ -83,7 +79,6 @@ const outcomeOf = (result: SettleResult, overrides: Partial<SettleOutcome> = {})
     rootJobId: ID,
     headJobId: ID,
     headStatus: result === 'terminal' ? 'succeeded' : 'running',
-    waitReason: null,
     questionId: null,
     ...overrides,
 });
@@ -103,14 +98,6 @@ interface StoreStub extends JobStore {
     }[];
     /** The skills each create was handed, parallel to `created`. */
     skillSelections: (readonly string[] | undefined)[];
-    /** The workflow triple the create was handed, when one resolved — empty in objective mode. */
-    workflowTargets: {
-        id: string;
-        name: string;
-        node: string;
-        snapshot: unknown;
-        params?: unknown;
-    }[];
     listed: { status?: JobStatus | 'terminal' | undefined; repo?: string | undefined; limit: number }[];
     /** Every command a create was handed, in call order. */
     commands: string[];
@@ -156,10 +143,8 @@ interface StoreStub extends JobStore {
     archived: { id: string; archivedBy: string | null }[];
     unarchived: string[];
     removed: { id: string; removedBy: string | null }[];
-    cancelledWaits: { id: string; cancelledBy: string | null }[];
-    pokes: { id: string; pokedBy: string | null }[];
     /** The `admin` argument each verb received, in call order (kept apart so the per-verb captures stay exact). */
-    adminFlags: { verb: 'follow-up' | 'retry' | 'wait-cancel' | 'wait-poke'; admin: boolean | undefined }[];
+    adminFlags: { verb: 'follow-up' | 'retry'; admin: boolean | undefined }[];
     reopened: string[];
     reclaimClaims: { worker: string; leaseSeconds: number }[];
     reclaimAcks: { id: string; token: string }[];
@@ -252,8 +237,6 @@ function stubStore(
         unarchive?: UnarchiveResult;
         archivePreview?: { below: number; running: number } | 'missing';
         remove?: RemoveResult;
-        cancelWait?: CancelWaitResult;
-        pokeWait?: PokeWaitResult;
         reopen?: ReopenResult;
         reclaimClaim?: ReclaimClaim | null;
         /** The org's demand on the cluster, which orders the job claim scan. */
@@ -289,7 +272,6 @@ function stubStore(
     const stub: StoreStub = {
         created: [],
         skillSelections: [],
-        workflowTargets: [],
         listed: [],
         commands: [],
         completed: [],
@@ -309,8 +291,6 @@ function stubStore(
         archived: [],
         unarchived: [],
         removed: [],
-        cancelledWaits: [],
-        pokes: [],
         adminFlags: [],
         reopened: [],
         reclaimClaims: [],
@@ -347,7 +327,6 @@ function stubStore(
                 ...(target?.agentModel !== undefined ? { agentModel: target.agentModel } : {}),
             });
             stub.skillSelections.push(target?.skills);
-            if (target?.workflow) stub.workflowTargets.push(target.workflow);
             stub.commands.push(command);
             stub.idempotencies.push(target?.idempotency);
             reuse();
@@ -492,18 +471,6 @@ function stubStore(
             boom();
             stub.removed.push({ id, removedBy: removedBy ?? null });
             return options.remove ?? { result: 'ok', rootJobId: ID, repo: null, workspacePath: null };
-        },
-        async cancelWait(id, cancelledBy, admin) {
-            boom();
-            stub.adminFlags.push({ verb: 'wait-cancel', admin });
-            stub.cancelledWaits.push({ id, cancelledBy: cancelledBy ?? null });
-            return options.cancelWait ?? { result: 'ok' };
-        },
-        async pokeWait(id, pokedBy, admin) {
-            boom();
-            stub.adminFlags.push({ verb: 'wait-poke', admin });
-            stub.pokes.push({ id, pokedBy: pokedBy ?? null });
-            return options.pokeWait ?? { result: 'ok', woken: true };
         },
         async reopen(id) {
             boom();
@@ -781,14 +748,13 @@ const TRACKED = { owner: 'acme', name: 'web' };
 
 async function harnessWith(
     jobs?: StoreStub,
-    workflows?: WorkflowStore,
     telemetry = stubTelemetryClient(),
     repos: RepoSource = staticRepoSource([TRACKED, { owner: 'owner', name: 'name' }])
 ) {
     const config = testConfig();
     const instance = await buildJobsApp({
         config,
-        orgs: staticRegistry({ config, jobs, workflows, telemetry, repos }),
+        orgs: staticRegistry({ config, jobs, telemetry, repos }),
     });
     track(instance);
     return instance;
@@ -969,7 +935,7 @@ describe('POST /api/jobs', () => {
     it('answers 503, never UNKNOWN_REPO, while the repo list read has failed and the list is empty', async () => {
         const store = stubStore();
         const repos = staticRepoSource([], { error: 'database down' });
-        const instance = await harnessWith(store, undefined, stubTelemetryClient(), repos);
+        const instance = await harnessWith(store, stubTelemetryClient(), repos);
 
         const response = await post(instance, '/api/jobs', { command: 'echo hi', repo: 'acme/web' });
 
@@ -981,7 +947,7 @@ describe('POST /api/jobs', () => {
     it('answers 503, not UNKNOWN_REPO, for a repo missing from a stale list while lastError is set', async () => {
         const store = stubStore();
         const repos = staticRepoSource([TRACKED], { error: 'refresh failed' });
-        const instance = await harnessWith(store, undefined, stubTelemetryClient(), repos);
+        const instance = await harnessWith(store, stubTelemetryClient(), repos);
 
         const response = await post(instance, '/api/jobs', { command: 'echo hi', repo: 'acme/other' });
 
@@ -1010,7 +976,7 @@ describe('POST /api/jobs', () => {
                 base.invalidate();
             },
         };
-        const instance = await harnessWith(store, undefined, stubTelemetryClient(), repos);
+        const instance = await harnessWith(store, stubTelemetryClient(), repos);
 
         const response = await post(instance, '/api/jobs', { command: 'echo hi', repo: 'acme/late' });
 
@@ -1106,127 +1072,19 @@ describe('POST /api/jobs', () => {
     });
 });
 
-/**
- * The in-memory workflow-store double: what the resolution tests need is which methods the route
- * called with which arguments, and one resolvable record. The store's real rules live in
- * server/test-db/workflow-store.test.ts.
- */
-function stubWorkflows(options: { found?: WorkflowRecord | null; definition?: WorkflowDefinition } = {}) {
-    const definition: WorkflowDefinition = options.definition ?? {
-        entry: 'implement',
-        params: [],
-        nodes: [{ name: 'implement', kind: 'agent', session: 'resume', prompt: 'work', publish: true }],
-        edges: [],
-    };
-    const record: WorkflowRecord = {
-        id: 'wf-1',
-        name: 'fix-issue',
-        scope: 'org',
-        userId: null,
-        repo: null,
-        params: definition.params,
-        createdAt: '2026-09-15T00:00:00.000Z',
-        updatedAt: '2026-09-15T00:00:00.000Z',
-        definition,
-    };
-    const calls = { findByName: [] as string[] };
-    return {
-        calls,
-        record: options.found === undefined ? record : options.found,
-        async create() {
-            return { id: 'wf-x' };
-        },
-        async listVisible() {
-            return [];
-        },
-        async get() {
-            return null;
-        },
-        async remove() {
-            return true;
-        },
-        async findByName(name: string) {
-            calls.findByName.push(name);
-            return options.found === undefined ? record : options.found;
-        },
-    } as unknown as WorkflowStore & { calls: typeof calls; record: WorkflowRecord | null };
-}
-
-describe('POST /api/jobs workflow resolution', () => {
-    it('refuses a workflow on a repository-free create with 400 BAD_WORKFLOW, queueing nothing', async () => {
+describe('POST /api/jobs command', () => {
+    it('creates the task with the raw command and ignores a legacy workflow field', async () => {
         const jobs = stubStore();
-        const workflows = stubWorkflows();
-        const instance = await harnessWith(jobs, workflows);
-
-        const response = await post(instance, '/api/jobs', { command: 'fix it', workflow: 'fix-issue' });
-
-        expect(response.statusCode).toBe(400);
-        expect(response.json().code).toBe('BAD_WORKFLOW');
-        expect(response.json().error).toBe('a workflow needs a repository: name repo, or omit workflow');
-        expect(workflows.calls.findByName).toEqual([]);
-        expect(jobs.created).toEqual([]);
-    });
-
-    it('freezes the resolved definition onto the create when the body names a workflow', async () => {
-        const jobs = stubStore();
-        const workflows = stubWorkflows();
-        const instance = await harnessWith(jobs, workflows);
+        const instance = await harnessWith(jobs);
 
         const response = await post(instance, '/api/jobs', {
-            repo: 'acme/web',
-            command: 'fix it',
-            workflow: 'fix-issue',
-        });
-
-        expect(response.statusCode).toBe(201);
-        expect(workflows.calls.findByName).toEqual(['fix-issue']);
-        expect(jobs.workflowTargets).toEqual([
-            { id: 'wf-1', name: 'fix-issue', node: 'implement', snapshot: workflows.record!.definition, params: {} },
-        ]);
-        // The root command IS the interpolated entry prompt — a workflow task launches its entry
-        // node, not the raw chat line.
-        expect(jobs.commands).toEqual(['work']);
-    });
-
-    it('refuses an unknown workflow name with a named error and queues nothing', async () => {
-        const jobs = stubStore();
-        const workflows = stubWorkflows({ found: null });
-        const instance = await harnessWith(jobs, workflows);
-
-        const response = await post(instance, '/api/jobs', { repo: 'acme/web', command: 'fix it', workflow: 'ghost' });
-
-        expect(response.statusCode).toBe(404);
-        expect(response.json().code).toBe('UNKNOWN_WORKFLOW');
-        expect(jobs.created).toEqual([]);
-    });
-
-    // Objective mode: a body without a workflow field resolves nothing — the named
-    // workflow store is not read, no workflow target reaches the store, and the command is raw.
-    it('creates an objective-mode task with the raw command, reading no workflows, when the body names none', async () => {
-        const jobs = stubStore();
-        const workflows = stubWorkflows();
-        const instance = await harnessWith(jobs, workflows);
-
-        const response = await post(instance, '/api/jobs', { command: 'echo hi', repo: 'acme/web' });
-
-        expect(response.statusCode).toBe(201);
-        expect(workflows.calls.findByName).toEqual([]);
-        expect(jobs.workflowTargets).toEqual([]);
-        expect(jobs.commands).toEqual(['echo hi']);
-    });
-
-    it('ignores a legacy defaultWorkflow body field: still objective mode, no workflow target', async () => {
-        const jobs = stubStore();
-        const instance = await harnessWith(jobs, stubWorkflows());
-
-        const response = await post(instance, '/api/jobs', {
-            repo: 'acme/web',
             command: 'echo hi',
-            defaultWorkflow: { reviewReconciliation: true, mergeConflictAutofix: true },
+            repo: 'acme/web',
+            workflow: 'fix-issue',
+            workflowParams: { issue: '#1' },
         });
 
         expect(response.statusCode).toBe(201);
-        expect(jobs.workflowTargets).toEqual([]);
         expect(jobs.commands).toEqual(['echo hi']);
     });
 });
@@ -1234,7 +1092,7 @@ describe('POST /api/jobs workflow resolution', () => {
 describe('POST /api/jobs skill selection', () => {
     it('forwards the selected skills to the store', async () => {
         const jobs = stubStore();
-        const instance = await harnessWith(jobs, stubWorkflows());
+        const instance = await harnessWith(jobs);
 
         const response = await post(instance, '/api/jobs', {
             repo: 'acme/web',
@@ -1248,7 +1106,7 @@ describe('POST /api/jobs skill selection', () => {
 
     it('forwards no skills when the body names none', async () => {
         const jobs = stubStore();
-        const instance = await harnessWith(jobs, stubWorkflows());
+        const instance = await harnessWith(jobs);
 
         await post(instance, '/api/jobs', { repo: 'acme/web', command: 'echo hi' });
         await post(instance, '/api/jobs', { repo: 'acme/web', command: 'echo hi', skills: null });
@@ -1271,7 +1129,6 @@ describe('POST /api/jobs skill selection', () => {
             orgs: staticRegistry({
                 config,
                 jobs,
-                workflows: stubWorkflows(),
                 telemetry: stubTelemetryClient(),
                 repos: staticRepoSource([TRACKED]),
                 repoSkills,
@@ -1308,7 +1165,7 @@ describe('POST /api/jobs skill selection', () => {
 
     it('accepts when the board cannot read repository skills at all', async () => {
         const jobs = stubStore();
-        const instance = await harnessWith(jobs, stubWorkflows());
+        const instance = await harnessWith(jobs);
         expect((await createWith(instance)).statusCode).toBe(201);
     });
 
@@ -1381,140 +1238,12 @@ describe('POST /api/jobs skill selection', () => {
         ['too many names', Array.from({ length: 17 }, (_, i) => `skill-${i}`)],
     ])('refuses %s as BAD_SKILLS and queues nothing', async (_label, skills) => {
         const jobs = stubStore();
-        const instance = await harnessWith(jobs, stubWorkflows());
+        const instance = await harnessWith(jobs);
 
         const response = await post(instance, '/api/jobs', { repo: 'acme/web', command: 'echo hi', skills });
 
         expect(response.statusCode).toBe(400);
         expect(response.json().code).toBe('BAD_SKILLS');
-        expect(jobs.created).toEqual([]);
-    });
-});
-
-describe('POST /api/jobs workflow parameters', () => {
-    const parammedDefinition: WorkflowDefinition = {
-        entry: 'fetch',
-        params: [{ name: 'issue', pattern: '#\\d+' }],
-        nodes: [
-            {
-                name: 'fetch',
-                kind: 'agent',
-                session: 'resume',
-                prompt: 'fetch {{param.issue}}\n\nasked: {{command}}',
-            },
-            { name: 'work', kind: 'agent', session: 'resume', prompt: 'work', publish: true },
-        ],
-        edges: [{ from: 'fetch', to: 'work', when: 'succeeded' }],
-    };
-
-    const boot = async () => {
-        const jobs = stubStore();
-        const workflows = stubWorkflows({ definition: parammedDefinition });
-        const instance = await harnessWith(jobs, workflows);
-        return { jobs, instance };
-    };
-
-    it('refuses a missing required param with BAD_WORKFLOW_PARAMS and queues nothing', async () => {
-        const { jobs, instance } = await boot();
-        // Exactly the issue's repro: "fix the bug" with fix-issue selected used to launch.
-        const response = await post(instance, '/api/jobs', {
-            repo: 'acme/web',
-            command: 'fix the login bug',
-            workflow: 'fix-issue',
-        });
-        expect(response.statusCode).toBe(400);
-        expect(response.json().code).toBe('BAD_WORKFLOW_PARAMS');
-        expect(jobs.created).toEqual([]);
-    });
-
-    it('refuses a malformed param value with BAD_WORKFLOW_PARAMS', async () => {
-        const { jobs, instance } = await boot();
-        const response = await post(instance, '/api/jobs', {
-            repo: 'acme/web',
-            command: 'fix the login bug',
-            workflow: 'fix-issue',
-            workflowParams: { issue: '42' },
-        });
-        expect(response.statusCode).toBe(400);
-        expect(response.json().code).toBe('BAD_WORKFLOW_PARAMS');
-        expect(jobs.created).toEqual([]);
-    });
-
-    it('refuses workflowParams sent with no workflow resolved at all', async () => {
-        const jobs = stubStore();
-        const workflows = stubWorkflows({ found: null });
-        const instance = await harnessWith(jobs, workflows);
-        const response = await post(instance, '/api/jobs', {
-            repo: 'acme/web',
-            command: 'echo hi',
-            workflowParams: { issue: '#42' },
-        });
-        expect(response.statusCode).toBe(400);
-        expect(response.json().code).toBe('BAD_WORKFLOW_PARAMS');
-        expect(jobs.created).toEqual([]);
-    });
-
-    it('builds the root command from the entry prompt, carrying the param and the member command', async () => {
-        const { jobs, instance } = await boot();
-        const response = await post(instance, '/api/jobs', {
-            repo: 'acme/web',
-            command: 'fix the login bug',
-            workflow: 'fix-issue',
-            workflowParams: { issue: '#127' },
-        });
-        expect(response.statusCode).toBe(201);
-        expect(jobs.commands).toEqual(['fetch #127\n\nasked: fix the login bug']);
-        expect(jobs.workflowTargets).toEqual([
-            { id: 'wf-1', name: 'fix-issue', node: 'fetch', snapshot: parammedDefinition, params: { issue: '#127' } },
-        ]);
-    });
-
-    it('stamps the RESOLVED record name — a client-supplied workflowName has no authority', async () => {
-        const jobs = stubStore();
-        const workflows = stubWorkflows({ definition: parammedDefinition });
-        const instance = await harnessWith(jobs, workflows);
-
-        const forged = await post(instance, '/api/jobs', {
-            repo: 'acme/web',
-            command: 'fix the login bug',
-            workflow: 'fix-issue',
-            workflowParams: { issue: '#127' },
-            workflowName: 'forged',
-        });
-        expect(forged.statusCode).toBe(201);
-        // The name came off the record the store resolved, never off the body.
-        expect(jobs.workflowTargets[0]!.name).toBe('fix-issue');
-
-        // A body naming no workflow ignores a client-supplied workflowName entirely: objective
-        // mode, no workflow target at all.
-        const ghost = await post(instance, '/api/jobs', {
-            repo: 'acme/web',
-            command: 'echo hi',
-            workflowName: 'ghost',
-        });
-        expect(ghost.statusCode).toBe(201);
-        expect(jobs.workflowTargets).toHaveLength(1);
-    });
-
-    it('refuses an interpolated root command over the cap with BAD_COMMAND', async () => {
-        const jobs = stubStore();
-        const workflows = stubWorkflows({
-            definition: {
-                entry: 'a',
-                params: [],
-                nodes: [{ name: 'a', kind: 'agent', session: 'resume', prompt: '{{command}}!', publish: true }],
-                edges: [],
-            },
-        });
-        const instance = await harnessWith(jobs, workflows);
-        // The raw command is under the cap; the filled entry prompt is not.
-        const response = await post(instance, '/api/jobs', {
-            repo: 'acme/web',
-            command: 'x'.repeat(16_384),
-            workflow: 'fix-issue',
-        });
-        expect(response.statusCode).toBe(400);
-        expect(response.json().code).toBe('BAD_COMMAND');
         expect(jobs.created).toEqual([]);
     });
 });
@@ -1823,7 +1552,6 @@ describe('POST /api/jobs/claim', () => {
             jobs,
             // Only `list` is read here.
             orgSubagents: { list: async () => [PLANNER] } as unknown as OrgSubagentStore,
-            workflows: stubWorkflows(),
             repos: staticRepoSource([{ owner: 'acme', name: 'web' }]),
             repoSubagents: async (repo, branch) => {
                 reads.push([repo, branch]);
@@ -1952,7 +1680,7 @@ describe('POST /api/jobs/claim', () => {
         expect(made[0]!.target).toMatchObject({ subagent: { name: 'reviewer' } });
     });
 
-    it('creates no task as a subagent for a person, without a repository, beside a workflow or by an unknown name', async () => {
+    it('creates no task as a subagent for a person, without a repository or by an unknown name', async () => {
         const { ask, made, caller } = await subagentBoard();
         const named = { command: 'fix it', repo: 'acme/web', subagent: 'reviewer' };
         const person = await ask(named, '/api/jobs', { ...caller, task: undefined });
@@ -1960,7 +1688,6 @@ describe('POST /api/jobs/claim', () => {
         expect(person.json()).toMatchObject({ code: 'FORBIDDEN', error: SUBAGENT_CALLER_MESSAGE });
         for (const [payload, status, code] of [
             [{ command: 'fix it', subagent: 'reviewer' }, 404, 'UNKNOWN_SUBAGENT'],
-            [{ ...named, workflow: 'fix-issue' }, 400, 'BAD_SUBAGENT'],
             [{ ...named, subagent: 'ghost' }, 404, 'UNKNOWN_SUBAGENT'],
         ] as const) {
             const refused = await ask(payload, '/api/jobs');
@@ -2386,7 +2113,7 @@ describe('POST /api/jobs/leases — the orphan reaper’s batched lookup (issue 
 
     // None mode resolves the caller to the LOCAL org — one board, whatever foreign org rows a
     // shared database also holds. The every-org count check above must not apply there, or the
-    // default dev workflow would 503 the reaper forever.
+    // dev board would 503 the reaper forever.
     it('answers the local org board under AUTH_MODE=none even when foreign org rows exist', async () => {
         const config = testConfig();
         const instance = await buildJobsApp({
@@ -3415,53 +3142,6 @@ describe('POST /api/jobs/:id/archive and /unarchive', () => {
     });
 });
 
-describe('POST /api/jobs/:id/wait/cancel', () => {
-    it('cancels the thread\u2019s open wait, recording the caller', async () => {
-        const store = stubStore();
-        const instance = await harnessWith(store);
-
-        const response = await post(instance, `/api/jobs/${ID}/wait/cancel`, {});
-
-        expect(response.statusCode).toBe(200);
-        expect(response.json()).toEqual({ id: ID, cancelled: true });
-        expect(store.cancelledWaits).toEqual([{ id: ID, cancelledBy: null }]);
-    });
-
-    it('answers 409 NO_OPEN_WAIT when the thread has no open wait', async () => {
-        const instance = await harnessWith(stubStore({ cancelWait: 'no_wait' }));
-        const response = await post(instance, `/api/jobs/${ID}/wait/cancel`, {});
-        expect(response.statusCode).toBe(409);
-        expect(response.json().code).toBe('NO_OPEN_WAIT');
-    });
-});
-
-describe('POST /api/jobs/:id/wait/poke', () => {
-    it('reports a woken round', async () => {
-        const store = stubStore({ pokeWait: { result: 'ok', woken: true } });
-        const instance = await harnessWith(store);
-
-        const response = await post(instance, `/api/jobs/${ID}/wait/poke`, {});
-
-        expect(response.statusCode).toBe(200);
-        expect(response.json()).toEqual({ id: ID, woken: true });
-        expect(store.pokes).toEqual([{ id: ID, pokedBy: null }]);
-    });
-
-    it('reports woken: false when nothing was parked to wake', async () => {
-        const instance = await harnessWith(stubStore({ pokeWait: { result: 'ok', woken: false } }));
-        const response = await post(instance, `/api/jobs/${ID}/wait/poke`, {});
-        expect(response.statusCode).toBe(200);
-        expect(response.json()).toEqual({ id: ID, woken: false });
-    });
-
-    it('answers 409 NO_OPEN_WAIT when the thread has no open wait', async () => {
-        const instance = await harnessWith(stubStore({ pokeWait: 'no_wait' }));
-        const response = await post(instance, `/api/jobs/${ID}/wait/poke`, {});
-        expect(response.statusCode).toBe(409);
-        expect(response.json().code).toBe('NO_OPEN_WAIT');
-    });
-});
-
 describe('lifecycle actor attribution', () => {
     // Stop, done and archive are a person's verdict (docs/auth.md), and the actor comes off the
     // session — never a body — on the create route's exact rule. Without an auth store the actor
@@ -3564,30 +3244,10 @@ describe('lifecycle actor attribution', () => {
         expect(store.archived).toEqual([{ id: ID, archivedBy: caller.user.id }]);
     });
 
-    it('wait-cancel records the signed-in caller', async () => {
-        const { instance, store, caller, cookie } = await signedInHarness();
-
-        const response = await postAs(instance, `/api/jobs/${ID}/wait/cancel`, cookie);
-
-        expect(response.statusCode).toBe(200);
-        expect(store.cancelledWaits).toEqual([{ id: ID, cancelledBy: caller.user.id }]);
-    });
-
-    it('wait-poke records the signed-in caller', async () => {
-        const { instance, store, caller, cookie } = await signedInHarness();
-
-        const response = await postAs(instance, `/api/jobs/${ID}/wait/poke`, cookie);
-
-        expect(response.statusCode).toBe(200);
-        expect(store.pokes).toEqual([{ id: ID, pokedBy: caller.user.id }]);
-    });
-
     // The role is the route's question; the store gets the verdict as a trailing flag.
     const adminVerbs = [
         ['follow-up', `/api/jobs/${ID}/follow-up`, { command: 'again, tighter' }],
         ['retry', `/api/jobs/${ID}/retry`, {}],
-        ['wait-cancel', `/api/jobs/${ID}/wait/cancel`, {}],
-        ['wait-poke', `/api/jobs/${ID}/wait/poke`, {}],
     ] as const;
 
     it.each(adminVerbs)('%s forwards admin=true for an admin caller', async (verb, url, payload) => {
@@ -3626,8 +3286,6 @@ describe('lifecycle actor attribution', () => {
     it.each([
         ['follow-up', `/api/jobs/${ID}/follow-up`, { command: 'again' }, { followUp: 'forbidden' as const }],
         ['retry', `/api/jobs/${ID}/retry`, {}, { retry: 'forbidden' as const }],
-        ['wait cancel', `/api/jobs/${ID}/wait/cancel`, {}, { cancelWait: 'forbidden' as const }],
-        ['wait poke', `/api/jobs/${ID}/wait/poke`, {}, { pokeWait: 'forbidden' as const }],
     ])('%s refusal names the admin path', async (_verb, url, payload, options) => {
         const auth = memoryAuthStore();
         const config = testConfig({ auth: githubAuth() });
@@ -3871,7 +3529,7 @@ describe('POST /api/jobs/:id/follow-up', () => {
     // Create checks the tracked list; a follow-up inherits the root's repo and is not re-checked.
     it('queues a follow-up on a thread whose repo has left the tracked list (201)', async () => {
         const store = stubStore();
-        const instance = await harnessWith(store, undefined, stubTelemetryClient(), staticRepoSource([]));
+        const instance = await harnessWith(store, stubTelemetryClient(), staticRepoSource([]));
 
         const response = await post(instance, `/api/jobs/${ID}/follow-up`, { command: 'again' });
 
@@ -3906,7 +3564,7 @@ describe('POST /api/jobs/:id/retry', () => {
 
     it('queues a retry on a thread whose repo has left the tracked list (201)', async () => {
         const store = stubStore();
-        const instance = await harnessWith(store, undefined, stubTelemetryClient(), staticRepoSource([]));
+        const instance = await harnessWith(store, stubTelemetryClient(), staticRepoSource([]));
 
         const response = await post(instance, `/api/jobs/${ID}/retry`, {});
 
@@ -3960,15 +3618,6 @@ describe('PATCH /api/jobs/:id', () => {
         expect(response.statusCode).toBe(409);
         expect(response.json().code).toBe('NOT_QUEUED');
         expect(response.json().status).toBe('running');
-    });
-
-    // A workflow row's command is the interpolated entry prompt — the raw chat line was never
-    // stored, so there is nothing to edit from. Refused, not re-interpolated.
-    it('answers 409 for a workflow row whose command a prompt built', async () => {
-        const instance = await harnessWith(stubStore({ edit: 'workflow' }));
-        const response = await patch(instance, `/api/jobs/${ID}`, { command: 'again' });
-        expect(response.statusCode).toBe(409);
-        expect(response.json().code).toBe('WORKFLOW_COMMAND_FROZEN');
     });
 });
 
@@ -4231,8 +3880,6 @@ describe('GET /api/jobs', () => {
         executor: 'main',
         followUpTo: null,
         rootJobId: ID,
-        workflowName: 'fix-issue',
-        mode: WORKFLOW_MODE,
         doneAt: null,
         cancelRequestedAt: null,
         workspacePath: null,
@@ -4248,12 +3895,8 @@ describe('GET /api/jobs', () => {
         executorScope: USER_SCOPE,
         agentModel: null,
         resolvedModel: null,
-        workflowNode: null,
         setupMs: null,
         interruptions: [],
-        waitReason: null,
-        waitingSince: null,
-        waitTerminalReason: null,
         providerHold: null,
         publication: null,
         questions: [],
@@ -4310,33 +3953,6 @@ describe('GET /api/jobs', () => {
         const response = await instance.inject({ method: 'GET', url: `/api/jobs/${ID}` });
         expect(response.statusCode).toBe(200);
         expect(response.json()).toEqual(job);
-    });
-
-    it("serves the row's stored mode on the detail read and the thread read", async () => {
-        const objective: Job = { ...job, workflowName: null, mode: OBJECTIVE_MODE };
-        const instance = await harnessWith(stubStore({ job: objective, thread: [objective] }));
-        const one = await instance.inject({ method: 'GET', url: `/api/jobs/${ID}` });
-        expect(one.json().mode).toBe(OBJECTIVE_MODE);
-        const thread = await instance.inject({ method: 'GET', url: `/api/jobs/${ID}/thread` });
-        expect(thread.json().jobs[0].mode).toBe(OBJECTIVE_MODE);
-        const named = await harnessWith(stubStore({ job }));
-        const detail = await named.inject({ method: 'GET', url: `/api/jobs/${ID}` });
-        expect(detail.json().mode).toBe(WORKFLOW_MODE);
-    });
-
-    it('exposes the frozen workflow name on the detail, thread and list payloads — and null without one', async () => {
-        const instance = await harnessWith(stubStore({ job, thread: [job] }));
-
-        const one = await instance.inject({ method: 'GET', url: `/api/jobs/${ID}` });
-        expect(one.json().workflowName).toBe('fix-issue');
-        const thread = await instance.inject({ method: 'GET', url: `/api/jobs/${ID}/thread` });
-        expect(thread.json().jobs[0].workflowName).toBe('fix-issue');
-        const list = await instance.inject({ method: 'GET', url: '/api/jobs' });
-        expect(list.json().jobs[0].workflowName).toBe('fix-issue');
-
-        const workflowLess = { ...job, workflowName: null };
-        const plain = await harnessWith(stubStore({ job: workflowLess }));
-        expect((await plain.inject({ method: 'GET', url: `/api/jobs/${ID}` })).json().workflowName).toBeNull();
     });
 
     // The whole follow-up chain, and ANY member's id resolves to it — the UI keeps one task per
@@ -4472,12 +4088,6 @@ describe('GET /api/jobs/:id?waitFor=terminal — the settle long-poll (issue #32
         executor: null,
         followUpTo: null,
         rootJobId: ID,
-        workflowName: null,
-        mode: OBJECTIVE_MODE,
-        workflowNode: null,
-        waitReason: null,
-        waitingSince: null,
-        waitTerminalReason: null,
         providerHold: null,
         doneAt: null,
         cancelRequestedAt: null,
@@ -4580,7 +4190,6 @@ describe('GET /api/jobs/:id?waitFor=terminal — the settle long-poll (issue #32
     it.each<[string, SettleOutcome]>([
         ['terminal', outcomeOf('terminal')],
         ['timeout', outcomeOf('timeout')],
-        ['parked on a workflow wait', outcomeOf('parked', { waitReason: 'pr_review' })],
         [
             'a non-head id whose head is terminal',
             outcomeOf('terminal', { headJobId: '22222222-2222-4222-8222-222222222222', headStatus: 'failed' }),
@@ -4710,9 +4319,6 @@ describe('GET /api/jobs/:id/activity — the run-activity read (issue #339)', ()
         executor: 'main',
         followUpTo: null,
         rootJobId: ID,
-        workflowNode: null,
-        workflowName: null,
-        mode: OBJECTIVE_MODE,
         gates: null,
         runtime: null,
         doneAt: null,
@@ -4730,9 +4336,6 @@ describe('GET /api/jobs/:id/activity — the run-activity read (issue #339)', ()
         resolvedModel: null,
         setupMs: null,
         interruptions: [],
-        waitReason: null,
-        waitingSince: null,
-        waitTerminalReason: null,
         providerHold: null,
         publication: null,
         questions: [],
@@ -4758,7 +4361,7 @@ describe('GET /api/jobs/:id/activity — the run-activity read (issue #339)', ()
         ...over,
     });
     const activityOf = async (jobId: string, rootJobId: string, telemetry = stubTelemetryClient()) => {
-        const instance = await harnessWith(stubStore({ job: jobOf(jobId, rootJobId) }), undefined, telemetry);
+        const instance = await harnessWith(stubStore({ job: jobOf(jobId, rootJobId) }), telemetry);
         return instance.inject({ method: 'GET', url: `/api/jobs/${jobId}/activity` });
     };
     const recordsOf = (jobId: string): ActivityRecords => ({
@@ -4856,7 +4459,6 @@ describe('GET /api/jobs/:id/activity — the run-activity read (issue #339)', ()
         const followUp = jobOf(ids.followUp, ids.task);
         const instance = await harnessWith(
             stubStore({ job: root, thread: [root, followUp] }),
-            undefined,
             stubTelemetryClient({ taskFacts: () => facts })
         );
 
@@ -4871,7 +4473,6 @@ describe('GET /api/jobs/:id/activity — the run-activity read (issue #339)', ()
         const { ids, facts } = activityWorld();
         const instance = await harnessWith(
             stubStore({ job: jobOf(ids.task, ids.task, { sessionId: null }) }),
-            undefined,
             stubTelemetryClient({ taskFacts: () => facts })
         );
         const body = (await instance.inject({ method: 'GET', url: `/api/jobs/${ids.task}/activity` })).json();
@@ -4885,7 +4486,7 @@ describe('GET /api/jobs/:id/activity — the run-activity read (issue #339)', ()
                 throw new TelemetryError('Telemetry is disabled (TELEMETRY_SOURCE=off)', 'UNREACHABLE');
             },
         });
-        const instance = await harnessWith(stubStore({ job: jobOf(ID, ID), records: recordsOf(ID) }), undefined, off);
+        const instance = await harnessWith(stubStore({ job: jobOf(ID, ID), records: recordsOf(ID) }), off);
         const response = await instance.inject({ method: 'GET', url: `/api/jobs/${ID}/activity` });
 
         expect(response.statusCode).toBe(200);
@@ -4905,7 +4506,7 @@ describe('GET /api/jobs/:id/activity — the run-activity read (issue #339)', ()
             records,
             taskJobs: [ids.task, ids.followUp, ids.review],
         });
-        const instance = await harnessWith(store, undefined, stubTelemetryClient({ taskFacts: () => facts }));
+        const instance = await harnessWith(store, stubTelemetryClient({ taskFacts: () => facts }));
         const body = (await instance.inject({ method: 'GET', url: `/api/jobs/${ids.task}/activity` })).json();
 
         // The records belong to the follow-up: the root run has none, the task has them.
@@ -4935,7 +4536,7 @@ describe('GET /api/jobs/:id/activity — the run-activity read (issue #339)', ()
                 records: recordsOf(ids.review),
                 taskJobs: members,
             });
-            const instance = await harnessWith(store, undefined, telemetry);
+            const instance = await harnessWith(store, telemetry);
             const body = (await instance.inject({ method: 'GET', url: `/api/jobs/${ids[via]}/activity` })).json();
             return { body, store, members, facts };
         };
@@ -5179,7 +4780,6 @@ describe('POST /api/jobs/:id/review (issue #549)', () => {
     it.each([
         ['missing', 404, 'NOT_FOUND'],
         ['lost', 409, 'LEASE_LOST'],
-        ['unsupported', 409, 'REVIEW_UNSUPPORTED'],
         ['unknown_profile', 409, 'UNKNOWN_REVIEWER'],
         ['invalid_ref', 400, 'INVALID_REVIEW'],
     ] as const)('maps the store verdict %s to %i %s', async (result, status, code) => {
@@ -5533,7 +5133,7 @@ describe('Idempotency-Key on create, follow-up and retry (#589)', () => {
 /**
  * The error-path mapping the routes share: a store verdict, a down store or a malformed path or
  * token maps to one status and code. The route-specific refusals (NOT_STOPPABLE, TASK_RUNNING,
- * NO_OPEN_WAIT, …) stay with their routes above. A null code is a row whose status alone is pinned.
+ * …) stay with their routes above. A null code is a row whose status alone is pinned.
  */
 describe('error-path mapping', () => {
     type Method = 'GET' | 'POST' | 'PATCH';
@@ -5639,15 +5239,6 @@ describe('error-path mapping', () => {
         ['an archive of a missing task', POST(`${JOB}/archive`, {}), { archive: 'missing' }, [404, null]],
         ['an unarchive of a missing task', POST(`${JOB}/unarchive`, {}), { unarchive: 'missing' }, [404, null]],
         ['a reopen of a missing task', POST(`${JOB}/reopen`, {}), { reopen: 'missing' }, [404, null]],
-        ['a wait cancel on a missing task', POST(`${JOB}/wait/cancel`, {}), { cancelWait: 'missing' }, [404, null]],
-        [
-            'a wait cancel by a non-author',
-            POST(`${JOB}/wait/cancel`, {}),
-            { cancelWait: 'forbidden' },
-            [403, 'FORBIDDEN'],
-        ],
-        ['a wait poke on a missing task', POST(`${JOB}/wait/poke`, {}), { pokeWait: 'missing' }, [404, null]],
-        ['a wait poke by a non-author', POST(`${JOB}/wait/poke`, {}), { pokeWait: 'forbidden' }, [403, 'FORBIDDEN']],
         [
             'a follow-up on a missing parent',
             POST(`${JOB}/follow-up`, { command: 'again' }),
@@ -5688,8 +5279,6 @@ describe('error-path mapping', () => {
         ['an archive', POST(`${JOB}/archive`, {}), 'UNAVAILABLE'],
         ['an unarchive', POST(`${JOB}/unarchive`, {}), 'UNAVAILABLE'],
         ['a reopen', POST(`${JOB}/reopen`, {}), 'UNAVAILABLE'],
-        ['a wait cancel', POST(`${JOB}/wait/cancel`, {}), 'UNAVAILABLE'],
-        ['a wait poke', POST(`${JOB}/wait/poke`, {}), 'UNAVAILABLE'],
         ['a reclaim claim', POST('/api/reclaims/claim', { worker: 'w1' }), null],
         ['a reclaim ack', POST(ACK, { token: TOKEN }), null],
         ['a reclaim renew', POST(RENEW, { token: TOKEN }), null],
@@ -5713,8 +5302,6 @@ describe('error-path mapping', () => {
         ['id on archive', POST('/api/jobs/nope/archive', {}), null, null],
         ['id on unarchive', POST('/api/jobs/nope/unarchive', {}), null, null],
         ['id on reopen', POST('/api/jobs/nope/reopen', {}), null, null],
-        ['id on wait cancel', POST('/api/jobs/nope/wait/cancel', {}), null, null],
-        ['id on wait poke', POST('/api/jobs/nope/wait/poke', {}), null, null],
         ['id on reclaim ack', POST('/api/reclaims/nope/ack', { worker: 'w1' }), null, null],
         ['id on follow-up', POST('/api/jobs/nope/follow-up', { command: 'again' }), 'BAD_ID', null],
         ['id on retry', POST('/api/jobs/nope/retry', {}), 'BAD_ID', null],

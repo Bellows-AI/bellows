@@ -46,7 +46,7 @@ export interface GitHubAppClient {
      */
     listRepositories(): Promise<InstallationListing>;
     /**
-     * One PR's state, head, target, required contexts and checks (docs/workflows.md). Rejects with a
+     * One PR's state, head, target, required contexts and checks (docs/pr-follower.md). Rejects with a
      * `GitHubReadError` whose `kind` says why nothing was read; never resolves for a PR the
      * installation cannot see or that belongs to another repository.
      */

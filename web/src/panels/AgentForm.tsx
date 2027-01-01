@@ -14,7 +14,6 @@ import {
 import { createAgent, replaceAgent } from '../api/agents.js';
 import { useRepoSkills } from '../api/useRepoSkills.js';
 import type { trackedRepos } from '../api/useRepos.js';
-import { useWorkflows, type WorkflowChoice } from '../api/useWorkflows.js';
 import { BranchCombobox } from '../components/BranchCombobox.js';
 import { Icon } from '../components/Icon.js';
 import { ModelCombobox, useModelChoices, useStaleModelReset } from '../components/ModelCombobox.js';
@@ -95,85 +94,9 @@ function Checklist({
     );
 }
 
-function WorkflowSection({
-    draft,
-    workflows,
-    read,
-    chosen,
-    workflowParams,
-    problem,
-    update,
-}: {
-    draft: AgentDraft;
-    workflows: readonly WorkflowChoice[];
-    read: { workflows: WorkflowChoice[] | null; error: string | null };
-    chosen: WorkflowChoice | null;
-    workflowParams: readonly string[] | null;
-    problem: string | undefined;
-    update: (patch: Partial<AgentDraft>) => void;
-}) {
-    const pickWorkflow = (id: string) => {
-        const workflow = workflows.find((row) => row.id === id);
-        update(
-            workflow === undefined
-                ? { workflowId: '', paramMap: {} }
-                : {
-                      workflowId: workflow.id,
-                      paramMap: Object.fromEntries(workflow.params.map((param) => [param.name, ''])),
-                  }
-        );
-    };
-    const missing = read.workflows !== null && draft.workflowId !== '' && chosen === null;
-    return (
-        <section className="panel">
-            <h2>Workflow</h2>
-            <div className="picker-field">
-                <span className="model-label">Workflow</span>
-                <SearchSelect
-                    field="Workflow"
-                    icon="git-branch"
-                    variant="form"
-                    valueLabel={chosen?.name ?? (draft.workflowId === '' ? 'No workflow' : draft.workflowId)}
-                    value={draft.workflowId}
-                    options={[
-                        { value: '', label: 'No workflow' },
-                        ...workflows.map((workflow) => ({ value: workflow.id, label: workflow.name })),
-                    ]}
-                    onChange={pickWorkflow}
-                />
-            </div>
-            {read.error === null ? null : <StateNote state="error">{read.error}</StateNote>}
-            {missing ? (
-                <StateNote state="error">This workflow is not in the organization's list any more.</StateNote>
-            ) : null}
-            {problem === undefined ? null : <StateNote state="error">{problem}</StateNote>}
-            {(workflowParams ?? []).map((name) => (
-                <Field
-                    key={name}
-                    label={`Workflow parameter ${name}`}
-                    help="A value, or {{param.name}} to use an agent parameter."
-                    error={undefined}
-                >
-                    {(id) => (
-                        <input
-                            id={id}
-                            className="field"
-                            type="text"
-                            value={draft.paramMap[name] ?? ''}
-                            onChange={(event) =>
-                                update({ paramMap: { ...draft.paramMap, [name]: event.target.value } })
-                            }
-                        />
-                    )}
-                </Field>
-            ))}
-        </section>
-    );
-}
-
 type Update = (patch: Partial<AgentDraft>) => void;
 
-/** Whether the agent's runs may write outside their own checkout. A read-only agent keeps no workflow: its steps publish. */
+/** Whether the agent's runs may write outside their own checkout. */
 function AccessSection({ draft, update }: { draft: AgentDraft; update: Update }) {
     const readOnly = draft.access === 'read';
     return (
@@ -183,19 +106,13 @@ function AccessSection({ draft, update }: { draft: AgentDraft; update: Update })
                 <input
                     type="checkbox"
                     checked={readOnly}
-                    onChange={(event) =>
-                        update(
-                            event.target.checked
-                                ? { access: 'read', workflowId: '', paramMap: {} }
-                                : { access: 'write' }
-                        )
-                    }
+                    onChange={(event) => update(event.target.checked ? { access: 'read' } : { access: 'write' })}
                 />
                 Read-only
             </label>
             <p className="muted">
                 {readOnly
-                    ? 'Tasks read the repository and GitHub and write nothing outside their own checkout: no push or pull request, connection, gate, workflow or environment variable. They use the executor’s provider and model. The MCP servers, headers, permissions and other settings of the executor do not apply.'
+                    ? 'Tasks read the repository and GitHub and write nothing outside their own checkout: no push or pull request, connection, gate or environment variable. They use the executor’s provider and model. The MCP servers, headers, permissions and other settings of the executor do not apply.'
                     : 'Tasks may push a branch, open a pull request and use the connections you delegate.'}
             </p>
         </section>
@@ -494,11 +411,6 @@ export function AgentForm({
         setDraft((current) => ({ ...current, ...patch }));
         setProblems({});
     };
-    const workflows = useWorkflows(null);
-    const orgWorkflows = (workflows.workflows ?? []).filter((workflow) => workflow.scope === 'org');
-    const chosen = orgWorkflows.find((workflow) => workflow.id === draft.workflowId) ?? null;
-    const workflowParams = chosen === null ? null : chosen.params.map((param) => param.name);
-    const showWorkflow = draft.access !== 'read' && (draft.workflowId !== '' || orgWorkflows.length > 0);
     const dirty = !done && isDirty(draft, initial);
     const discard = useMemo(
         () => () => {
@@ -520,7 +432,7 @@ export function AgentForm({
     }, [done, navigate]);
 
     const save = async () => {
-        const found = clientProblems(draft, workflowParams);
+        const found = clientProblems(draft);
         setProblems(found);
         setFormError(null);
         if (Object.keys(found).length > 0) return;
@@ -556,17 +468,6 @@ export function AgentForm({
                     update={update}
                 />
                 <AccessSection draft={draft} update={update} />
-                {showWorkflow ? (
-                    <WorkflowSection
-                        draft={draft}
-                        workflows={orgWorkflows}
-                        read={workflows}
-                        chosen={chosen}
-                        workflowParams={workflowParams}
-                        problem={problems.workflow}
-                        update={update}
-                    />
-                ) : null}
                 <section className="panel">
                     <h2>Status</h2>
                     <label className="settings-toggle">
@@ -578,7 +479,7 @@ export function AgentForm({
                         Enabled
                     </label>
                 </section>
-                <AgentPreview draft={draft} workflowParams={workflowParams} />
+                <AgentPreview draft={draft} />
                 {readOnly ? null : (
                     <div className="picker-actions action-row">
                         <button type="submit" className="primary" disabled={busy}>

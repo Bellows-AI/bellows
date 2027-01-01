@@ -1,6 +1,6 @@
 # dt
 
-A Claude Code plugin with development workflows: take an issue to a reviewed pull request test-first,
+A Claude Code plugin with development practices: take an issue to a reviewed pull request test-first,
 plan a change into a spec that a cheap model can execute, settle risky behaviour in a checked
 contract before code exists, land a pull request, and score finished work. It ships a planner, an
 implementer and a reviewer agent, and helpers that keep long test suites and cleanup off your session.

@@ -56,11 +56,11 @@ describe('requestReview', () => {
             reason: 'No reviewer named "x" is declared',
         });
 
-        const workflow = boardAnswering(409, {
-            error: 'A workflow task reviews through its own graph',
+        const unsupported = boardAnswering(409, {
+            error: 'This task cannot request a review',
             code: 'REVIEW_UNSUPPORTED',
         });
-        await expect(workflow.board.requestReview(job, REQUEST)).resolves.toMatchObject({ result: 'refused' });
+        await expect(unsupported.board.requestReview(job, REQUEST)).resolves.toMatchObject({ result: 'refused' });
     });
 
     it('reads a missing job as removed, and a 400 as the board’s refusal rather than a throw', async () => {

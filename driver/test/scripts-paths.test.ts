@@ -11,9 +11,8 @@ const SCRIPTS = join(SRC, 'scripts');
 
 /**
  * Container scripts are read relative to the module that loads them (`import.meta.url`), so a module
- * that moves a directory deeper loses its scripts only inside the container. The two loaders are the
- * `src/` root `container-scripts.ts` and `supervisor/helpers.ts`, whose `../scripts/` reaches the same
- * directory in `dist`; every other area module calls `containerScript` and never reads by path.
+ * that moves a directory deeper loses its scripts only inside the container. The one loader is the
+ * `src/` root `container-scripts.ts`; every area module calls `containerScript` and never reads by path.
  */
 describe('container script paths resolve', () => {
     it('reads every file under driver/src/scripts through containerScript', () => {
@@ -30,15 +29,14 @@ describe('container script paths resolve', () => {
         for (const [file, name] of named) expect(existsSync(join(SCRIPTS, name)), `${file}: ${name}`).toBe(true);
     });
 
-    it('keeps the load-time readers to two modules, each reaching scripts/ from where it sits', () => {
+    it('keeps the load-time reader to one module, reaching scripts/ from where it sits', () => {
         const readers = driverSources().filter(([, text]) =>
             /new URL\([^)]*scripts\/[^)]*import\.meta\.url/.test(text)
         );
-        expect(readers.map(([file]) => file).sort()).toEqual(['container-scripts.ts', 'helpers.ts']);
-        const where: Record<string, string> = { 'container-scripts.ts': '', 'helpers.ts': 'supervisor/' };
-        for (const [file, text] of readers) {
+        expect(readers.map(([file]) => file)).toEqual(['container-scripts.ts']);
+        for (const [, text] of readers) {
             const up = /new URL\(\s*[`'"]((?:\.\.?\/)+)scripts\//.exec(text)?.[1] ?? '';
-            expect(existsSync(join(SRC, where[file] ?? '', up, 'scripts')), file).toBe(true);
+            expect(existsSync(join(SRC, up, 'scripts'))).toBe(true);
         }
     });
 

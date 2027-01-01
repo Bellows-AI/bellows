@@ -50,17 +50,11 @@ export function taskSetFragment(
                    -- differs from the boundary below the millisecond.
                    date_trunc('milliseconds',
                               greatest(h.created_at, h.started_at, h.finished_at, h.done_at)) as activity_at,
-                   -- An open wait (a wait row with no terminal reason yet) is terminal for
-                   -- bucketing the same way a settled status is: a thread parked on a human's
-                   -- review is never "running", whatever status the row itself carries while
-                   -- parked on it (206). A wait that has gone terminal carries no extra weight
-                   -- here — the status/done rule alone decides, same as a thread that never waited.
-                   ((${terminalFragment(sql, 'h.status')} or (wl.wait_reason is not null and wl.wait_terminal_reason is null))
+                   (${terminalFragment(sql, 'h.status')}
                        and not ${threadWaitsFragment(sql, orgId, 'h.root_job_id')}) as terminal,
                    ${threadWaitsFragment(sql, orgId, 'h.root_job_id')} as waits_for_tasks,
                    cu.id as creator_id, cu.github_login as creator_login,
                    cu.display_name as creator_name, cu.avatar_url as creator_avatar_url,
-                   wl.wait_reason, wl.waiting_since, wl.wait_terminal_reason,
                    -- A member is wanted (050): any run of the thread holds a question the answer
                    -- route would accept (the answerable condition), evaluated per thread.
                    exists (
@@ -73,17 +67,6 @@ export function taskSetFragment(
             from head h
             join job r on r.org_id = ${orgId} and r.id = h.root_job_id
             left join app_user cu on cu.id = r.created_by
-            -- The thread's wait, when it has one (036): the OPEN wait first, else the most
-            -- recently active terminal one — one row, so a waiting thread reads waiting and
-            -- a finished wait reads what exhausted it.
-            left join lateral (
-                select w.reason as wait_reason, w.active_at as waiting_since,
-                       w.terminal_reason as wait_terminal_reason
-                from workflow_wait w
-                where w.org_id = ${orgId} and w.root_job_id = h.root_job_id
-                order by (w.completed_at is null and w.cancelled_at is null) desc, w.active_at desc
-                limit 1
-            ) wl on true
         )
     `;
 }

@@ -1,6 +1,5 @@
 import type { BoardJob } from '../board/board.js';
 import { raceStep } from './loop-attempt.js';
-import { isAgentless } from './loop-agentless.js';
 import { blockedHalt, faultHalt, releaseAbandonedAdoption } from './loop-fence.js';
 import { type AdoptedRecord, type AttemptCtx, type SetupConclusion, STOOD_DOWN } from './loop-types.js';
 import { AdoptionBlocked, LeftoverTerminating, type AdoptedRun, type LiveRun, type Read } from '../runner.js';
@@ -27,7 +26,6 @@ async function adopt(
     { retaken = false }: { retaken?: boolean } = {}
 ): Promise<SetupConclusion | AdoptedRecord | null> {
     const { rt, job, state } = ctx;
-    if (isAgentless(job)) return null;
     const adopting = rt.runner.adopt(job, state.signal);
     let adoptedOut: { value: AdoptedRun | LiveRun | null } | null;
     try {

@@ -7,7 +7,7 @@ import { reviewRefOf, reviewMethods } from '../src/db/jobs/job-store-reviews.js'
 import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
 import type { ReviewerSpec } from '../src/db/jobs/job-store-reviews.js';
 import { GATEWAY_TOKEN_PATTERN, hashGatewayToken } from '../src/db/gateway-token.js';
-import { REVIEW_BLOCKERS_MARKER, REVIEW_VERDICT_MARKER } from '../src/db/workflows/workflow-templates.js';
+import { REVIEW_BLOCKERS_MARKER, REVIEW_VERDICT_MARKER } from '../src/db/review-markers.js';
 import { CallerClaimError } from '../src/db/jobs/caller-claim.js';
 import { linkBelow, stopFence, uncommittedStop } from './fixtures-stop.js';
 import { useTestDb } from './harness.js';
@@ -287,7 +287,6 @@ describe.runIf(enabled)('named reviewer invocation on the job store', () => {
         expect(review.env).toEqual({ JIRA_TOKEN: 'jira' });
         expect(review.gates).toBeUndefined();
         expect(review.policy).toBeUndefined();
-        expect(review.helperPlans).toBeUndefined();
         expect(review.reviewerProfiles).toBeUndefined();
         expect(review.masterPrompt).toContain('independent reviewer');
         expect(review.masterPrompt).toContain(SECURITY.instructions);
@@ -443,9 +442,9 @@ describe.runIf(enabled)('named reviewer invocation on the job store', () => {
         if (!('review' in live)) throw new Error('no review');
         const orphan = randomUUID();
         await sql`
-            insert into job (org_id, command, id, root_job_id, mode, review_of, review_key, review_profile,
+            insert into job (org_id, command, id, root_job_id, review_of, review_key, review_profile,
                              review_spec, review_revision, review_ref)
-            values (${ORG}, 'review it', ${orphan}, ${orphan}, 'objective', ${caller.id}, 'old', 'security',
+            values (${ORG}, 'review it', ${orphan}, ${orphan}, ${caller.id}, 'old', 'security',
                     ${sql.json(SECURITY as never)}, ${REVIEWED}, ${reviewRefOf(caller.id, 'old')})
         `;
         // 077 ran before the transition guard (084) existed; its queued → failed predates the graph.

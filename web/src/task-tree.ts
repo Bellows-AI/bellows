@@ -18,31 +18,11 @@ export interface TaskStatus {
     status: JobStatus | null;
     cancelRequestedAt: string | null;
     doneAt: string | null;
-    /**
-     * The thread's durable PR-review wait (206), straight off the structured `waitReason` /
-     * `waitTerminalReason` contract — never inferred from output text or a workflow node name.
-     * An open wait (`waitReason` set, `waitTerminalReason` still null) reads as waiting; once
-     * `waitTerminalReason` is set the wait is over and carries no special weight here.
-     */
-    waitReason: string | null;
-    waitTerminalReason: string | null;
     /** Whether any run of the thread holds a question a member can still answer. */
     needsAnswer?: boolean;
     /** Whether the thread has a pending wait for other tasks (210); absent, as from an older board, is false. */
     waitsForTasks?: boolean;
 }
-
-/** An OPEN PR-review wait: the reason set, no terminal reason yet. */
-const reviewWaitOpen = (status: TaskStatus): boolean =>
-    status.waitReason !== null && status.waitTerminalReason === null;
-
-/** A terminal verdict's label, with the wait's bounded reason appended once it has one. */
-const withWaitReason = (status: TaskStatus, label: string): string =>
-    status.waitTerminalReason !== null ? `${label} · ${status.waitTerminalReason}` : label;
-
-/** A success whose review wait ended names that outcome — "Review timed out" — instead of the bare verdict. */
-const reviewLabel = (status: TaskStatus): string =>
-    status.waitTerminalReason !== null ? `Review ${status.waitTerminalReason}` : 'Succeeded';
 
 /** A task's state as one word — the precedence the label and the dot share. */
 export type TaskTone =
@@ -60,21 +40,17 @@ export type TaskTone =
 /**
  * The ONE status precedence, first match wins: no run → `none`; a question the agent is blocked
  * on → `answer`, ahead of the run it holds; a live run → `running` /
- * `stopping`; a task the user closed → `done`; an OPEN PR-review wait (206) → `waiting`; `queued`; a pending wait
+ * `stopping`; a task the user closed → `done`; `queued`; a pending wait
  * for other tasks (210) → `waiting`, so a coordinator whose last run ended is no verdict yet; then the terminal verdicts the user has not closed yet (`review` for a success, `failed` for
  * failed/dead, `stopped`).
  *
- * `running` stays the loudest state — the contract never expects a run and a wait at once, and a
- * stray wait must not paint an executing task as idle. Closure outranks an open wait: once the
- * user has marked the task done, a wait the board has not settled yet must not keep it reading as
- * blocked on a human. A wait that has gone terminal carries no special weight here.
+ * `running` stays the loudest state, and closure outranks a wait.
  */
 export function taskTone(status: TaskStatus): TaskTone {
     if (status.status === null) return 'none';
     if (status.needsAnswer === true) return 'answer';
     if (status.status === 'running') return status.cancelRequestedAt !== null ? 'stopping' : 'running';
     if (status.doneAt !== null) return 'done';
-    if (reviewWaitOpen(status)) return 'waiting';
     if (status.status !== 'queued' && status.waitsForTasks === true) return 'waiting';
     switch (status.status) {
         case 'queued':
@@ -90,12 +66,10 @@ export function taskTone(status: TaskStatus): TaskTone {
 }
 
 /**
- * The visible status label: workflow state and execution result as TEXT, never color alone —
+ * The visible status label: task state and execution result as TEXT, never color alone —
  * the dot is supplementary. A lookup on `taskTone`, so the label and the dot never disagree:
- * Running / Stopping / Done / Waiting for review / Queued / Waiting for tasks, then the terminal verdicts in one short
- * word. `dead` (the board's verdict for a worker that vanished) reads as the failure it is. A
- * terminal wait's reason is kept: it rides beside a failure or stop and replaces a success's word
- * ("Review timed out").
+ * Running / Stopping / Done / Queued / Waiting for tasks, then the terminal verdicts in one short
+ * word. `dead` (the board's verdict for a worker that vanished) reads as the failure it is.
  */
 export function taskStatusLabel(status: TaskStatus): string {
     switch (taskTone(status)) {
@@ -110,26 +84,25 @@ export function taskStatusLabel(status: TaskStatus): string {
         case 'done':
             return 'Done';
         case 'waiting':
-            return reviewWaitOpen(status) ? 'Waiting for review' : 'Waiting for tasks';
+            return 'Waiting for tasks';
         case 'queued':
             return 'Queued';
         case 'review':
-            return reviewLabel(status);
+            return 'Succeeded';
         case 'failed':
-            return withWaitReason(status, 'Failed');
+            return 'Failed';
         case 'stopped':
-            return withWaitReason(status, 'Stopped');
+            return 'Stopped';
     }
 }
 
 /**
  * Whether the status is a plain success whose label may leave the eye: a task marked done, or a
- * success with no terminal wait reason. Anything else — a failure, a question, a wait that ended
- * badly, a state we cannot name — keeps its label visible.
+ * success. Anything else — a failure, a question, a state we cannot name — keeps its label visible.
  */
 export function isPlainSuccess(status: TaskStatus): boolean {
     const tone = taskTone(status);
-    return tone === 'done' || (tone === 'review' && status.waitTerminalReason === null);
+    return tone === 'done' || tone === 'review';
 }
 
 /**

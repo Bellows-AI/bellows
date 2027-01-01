@@ -7,7 +7,7 @@ import type { OrgRegistry } from '../../orgs.js';
 import { type archiveCascadeFor, type BoardScanner, stopCascadeFor, storeFor, telemetryFor } from './job-context.js';
 import { TelemetryError } from '../../db/telemetry-errors.js';
 import { buildRunActivity, gateActivityOf, prActivityOf } from '../../telemetry/run-activity.js';
-import { retryRefusal, waitControlRefusal } from './job-refusals.js';
+import { retryRefusal } from './job-refusals.js';
 import { guardKeyed, idempotencyOf, sendQueued } from './job-idempotency.js';
 import { validateCommandField, validateListQuery, validateWaitQuery } from './job-field-validation.js';
 import { bad, body } from '../helpers.js';
@@ -112,8 +112,7 @@ export async function handleRetry(orgs: OrgRegistry, request: FastifyRequest, re
 
 // The edit of a queued task's command: same id, same thread, where a stop plus a
 // re-create would have burned both. The store decides every refusal atomically with the write —
-// queued rows only, author only, workflow rows refused (their command is interpolated prompt
-// text and the raw chat line was never stored) — so a row claimed as the request arrives
+// queued rows only, author only — so a row claimed as the request arrives
 // answers 409 NOT_QUEUED instead of editing a run's input underneath its worker.
 export async function handleEditJob(orgs: OrgRegistry, request: FastifyRequest, reply: FastifyReply) {
     const route = await resolveJobRoute<keyof JobActionStore>(orgs, request, reply);
@@ -135,12 +134,6 @@ export async function handleEditJob(orgs: OrgRegistry, request: FastifyRequest, 
     );
     if (!result.ok) return reply;
     if (result.value === 'missing') return notFoundJob(reply);
-    if (result.value === 'workflow') {
-        return reply.code(HTTP_CONFLICT).send({
-            error: "The task's command is built by its workflow's prompt",
-            code: ERROR_CODES.WORKFLOW_COMMAND_FROZEN,
-        });
-    }
     if (result.value === 'forbidden') {
         return reply.code(HTTP_FORBIDDEN).send({
             error: 'Only the account that queued the task can edit its command',
@@ -241,49 +234,6 @@ export async function handleStop(orgs: OrgRegistry, request: FastifyRequest, rep
             .send({ id, status: 'running', cancelRequestedAt: result.value.cancelRequestedAt });
     }
     return reply.code(HTTP_OK).send({ id, status: 'stopped' });
-}
-
-// The user's wait-cancel: ends the durable PR wait a thread is parked on, so a
-// missed webhook or a changed mind does not strand the thread forever. A person's action on a
-// wait no worker holds a lease on — no lease token, actor off the session like stop/done/remove.
-// Author-scoped in the store: the woken continuation would run in the author's worktree.
-export async function handleWaitCancel(orgs: OrgRegistry, request: FastifyRequest, reply: FastifyReply) {
-    const route = await resolveJobRoute<keyof JobActionStore>(orgs, request, reply);
-    if (!route) return reply;
-    const { store, id } = route;
-
-    const result = await guard(
-        reply,
-        (e) => request.log.error({ err: e }, 'job wait-cancel failed'),
-        () => store.cancelWait(id, callerOf(request)?.user.id ?? null, adminOf(request))
-    );
-    if (!result.ok) return reply;
-    // The string members are exactly the shared refusals; the object members differ per verb.
-    if (typeof result.value === 'string') return waitControlRefusal(reply, result.value);
-    return reply.code(HTTP_OK).send({ id, cancelled: true });
-}
-
-// The user's wait-poke: re-evaluate the parked PR now — the wake transaction the
-// sweep runs, minus the pending gate, because webhooks are the board's only GitHub input and the
-// motivating case is one that never arrived. `woken: false` is an honest answer (nothing parked,
-// already woken, an active member), never an error.
-export async function handleWaitPoke(orgs: OrgRegistry, request: FastifyRequest, reply: FastifyReply) {
-    const route = await resolveJobRoute<keyof JobActionStore>(orgs, request, reply);
-    if (!route) return reply;
-    const { store, id } = route;
-
-    const result = await guard(
-        reply,
-        (e) => request.log.error({ err: e }, 'job wait-poke failed'),
-        () => store.pokeWait(id, callerOf(request)?.user.id ?? null, adminOf(request))
-    );
-    if (!result.ok) return reply;
-    if (typeof result.value === 'string') return waitControlRefusal(reply, result.value);
-    return reply.code(HTTP_OK).send({
-        id,
-        woken: result.value.woken,
-        ...(result.value.waitingForTasks ? { waitingForTasks: true } : {}),
-    });
 }
 
 // The user's reopening of a done task: done's inverse. Person-gated like done/remove
@@ -444,10 +394,10 @@ export async function handleGetJob(orgs: OrgRegistry, request: FastifyRequest, r
 
     // The settle long-poll: `?waitFor=terminal&timeout=<s>` holds the request —
     // store-side, one indexed re-read every 250ms — until the thread's chain head reaches a
-    // terminal status, an open PR wait stands on it or its running head has a pending answerable
+    // terminal status or its running head has a pending answerable
     // question, or the (capped) timeout elapses, then answers
-    // `{ result, rootJobId, headJobId, headStatus, waitReason, questionId, job }` — the explicit wait
-    // result (`terminal` | `parked` | `question` | `timeout`), so the client never infers it from timing. A
+    // `{ result, rootJobId, headJobId, headStatus, questionId, job }` — the explicit wait
+    // result (`terminal` | `question` | `timeout`), so the client never infers it from timing. A
     // timeout is re-issued by the client. An unknown id is a 404 without any hold.
     const wait = validateWaitQuery(request.query as { waitFor?: unknown; timeout?: unknown });
     if (!wait.ok) return bad(reply, wait.code, wait.message);

@@ -9,7 +9,7 @@
  * removal all reach the reviews (`job-store-thread-actions.ts`, `job-store-run-control.ts`, `job-store-worker.ts`).
  */
 
-import { type AgentAccess, OBJECTIVE_MODE, USER_SCOPE, type JobMode } from '@factory-ai/core/contract';
+import { type AgentAccess, USER_SCOPE } from '@factory-ai/core/contract';
 import type { TransactionSql } from 'postgres';
 import { derivedFromStopped, retryOnBusy } from './caller-claim.js';
 import { readReviewEvidence } from './job-store-evidence.js';
@@ -23,8 +23,7 @@ import { requestIdFragment } from './job-store-sql-fragments.js';
 import { decideSkillVisibilityInTx, type HiddenSkill } from './job-store-skill-pin.js';
 import type { JobStoreContext } from './job-store-context.js';
 import { reviewerPrompts } from '../review-prompt.js';
-import { tailMatches } from '../workflows/workflow-schema.js';
-import { REVIEW_BLOCKERS_MARKER, REVIEW_VERDICT_MARKER } from '../workflows/workflow-templates.js';
+import { REVIEW_BLOCKERS_MARKER, REVIEW_VERDICT_MARKER, tailMatches } from '../review-markers.js';
 import { createTally, type OutcomeTally } from './job-store-outcome-tally.js';
 import type { FailureKind, JobStatus } from './job-store-job-types.js';
 import type { ReviewEvidence } from '../evidence-policy.js';
@@ -36,8 +35,7 @@ export interface JobReviewStore {
      * Starts a named reviewer's separate run over the revision the caller names,
      * under the caller's live lease. Idempotent on `(caller, key)`: a retried or reclaimed caller
      * gets the stored review back (`existing`), never a second run. The profile must be one the
-     * repository declared when the caller was claimed (`unknown_profile`); a workflow thread's
-     * caller is `unsupported` — its graph owns its own review node.
+     * repository declared when the caller was claimed (`unknown_profile`).
      */
     requestReview(id: string, leaseToken: string, request: ReviewRequest): Promise<RequestReviewResult>;
 
@@ -66,7 +64,6 @@ interface CallerRow {
     executor: string | null;
     executor_scope: string | null;
     agent_model: string | null;
-    mode: string;
     is_replay: boolean;
     reviewers: ReviewerSpec[] | null;
 }
@@ -124,7 +121,7 @@ async function lockedCaller(
 ): Promise<CallerRow | undefined> {
     const [caller] = await tx<CallerRow[]>`
         select id, claim_seq, claimed_by, lease_expires_at, root_job_id, repo, executor, executor_scope,
-               agent_model, mode, is_replay,
+               agent_model, is_replay,
                (select r.execution_user_id from job r where r.org_id = job.org_id and r.id = job.root_job_id) as owner_id,
                reviewers
         from job
@@ -167,10 +164,7 @@ async function requestReviewInTx(
     // A caller a stop above covers, or that was asked to stop, gets no review: it would derive from that run. A stop
     // not yet committed is a busy root above, retried a few times and then the retryable 503.
     if (await derivedFromStopped(tx, orgId, caller.id)) return { result: 'lost' };
-    // A workflow thread's graph owns its review node; a profile review belongs to the
-    // objective path, whose evidence has no graph to read it from.
-    if (caller.mode !== OBJECTIVE_MODE) return { result: 'unsupported' };
-    const evidence = () => readReviewEvidence(tx, { orgId, rootJobId: caller.root_job_id }, null);
+    const evidence = () => readReviewEvidence(tx, { orgId, rootJobId: caller.root_job_id });
     const stored = await reviewByKey(tx, orgId, id, request.key);
     if (stored) return storedAnswer(ctx, tx, caller, { stored, evidence: await evidence(), tally });
     const spec = caller.reviewers?.find((profile) => profile.name === request.profile);
@@ -236,13 +230,13 @@ async function insertReview(
     // asked_by_job_id stays null: a declared review is no subtask (204) and ends by its own rule (`stopReviewsOf`).
     await tx`
         insert into job (
-            org_id, command, created_by, repo, executor, executor_scope, id, root_job_id, mode,
+            org_id, command, created_by, repo, executor, executor_scope, id, root_job_id,
             review_of, review_key, review_profile, review_spec, review_revision, review_ref,
             status, claimed_by, lease_token, lease_expires_at, attempts, claim_seq, started_at,
             review_caller_seq, skill_pin, skill_hidden, execution_user_id, agent_model, is_replay, request_job_id
         )
         select ${orgId}, ${command}, ${caller.owner_id}, ${caller.repo}, ${caller.executor},
-               ${caller.executor_scope ?? USER_SCOPE}, x, x, ${OBJECTIVE_MODE},
+               ${caller.executor_scope ?? USER_SCOPE}, x, x,
                ${caller.id}, ${request.key}, ${spec.name}, ${tx.json(spec as never)}, ${request.revision}, ${request.ref},
                'running', ${caller.claimed_by}, gen_random_uuid(), ${caller.lease_expires_at}, 1, 1, now(),
                ${caller.claim_seq}, '[]'::jsonb, ${tx.json(hidden as never)}, ${caller.owner_id},
@@ -325,9 +319,6 @@ interface ReviewClaimRow {
     executor: string | null;
     executor_scope: string | null;
     agent_model: string | null;
-    workflow_node: string | null;
-    workflow_name: string | null;
-    mode: JobMode;
     review_spec: ReviewerSpec;
     review_ref: string;
     access: AgentAccess;
@@ -338,7 +329,7 @@ interface ReviewClaimRow {
 /**
  * A running review's claim: the row is its own thread, leased under the profile's
  * frozen spec. What it does NOT carry is the point — no minted GitHub token and no member env
- * beyond the profile's `connections`, no gates, no publish, no helpers, no policy to enforce on
+ * beyond the profile's `connections`, no gates, no publish, no policy to enforce on
  * itself — and what it does carry that others do not is the profile's own system prompt and
  * `reviewRun`, the snapshot ref its worktree starts from and the wall-clock budget the profile
  * grants. The board decides all of it; the caller names none of it.
@@ -349,8 +340,8 @@ async function reviewClaim(ctx: JobStoreContext, tx: TransactionSql, reviewId: s
     const [row] = await tx<ReviewClaimRow[]>`
         select id, command, attempts, max_attempts, claim_seq, lease_token, ingest_token, lease_expires_at,
                execution_user_id as run_as,
-               session_id, repo, parent_job_id, executor, executor_scope, agent_model, workflow_node,
-               workflow_name, mode, review_spec, review_ref, skill_hidden, access,
+               session_id, repo, parent_job_id, executor, executor_scope, agent_model,
+               review_spec, review_ref, skill_hidden, access,
                (session_id is not null
                 and coalesce((interruptions -> -1 ->> 'claimSeq')::bigint = claim_seq - 1, false))
                    as resumes_interrupted
@@ -408,7 +399,6 @@ async function reviewClaim(ctx: JobStoreContext, tx: TransactionSql, reviewId: s
             claimPolicy: null,
             claimReviewers: [],
             publish: false,
-            helperPlans: undefined,
             masterPrompt: reviewerPrompts(spec, '').masterPrompt,
             turnContext: null,
             // A reviewer selects no skills and no managed connection: nothing to refuse.
@@ -436,7 +426,7 @@ export async function readReviewFor(
         if (!caller) return { result: (await exists(tx, orgId, id)) ? 'lost' : 'missing' };
         const row = await reviewByKey(tx, orgId, id, key);
         if (!row) return { result: 'unknown' };
-        const evidence = await readReviewEvidence(tx, { orgId, rootJobId: caller.root_job_id }, null);
+        const evidence = await readReviewEvidence(tx, { orgId, rootJobId: caller.root_job_id });
         // A running review is the caller claim's to supervise: a re-claimed caller that reads it
         // (a different key's request answers `running`) takes the lease over here.
         if (row.status === 'running')
@@ -485,7 +475,7 @@ export interface ReviewView {
  */
 export type RequestReviewResult =
     | { result: 'created' | 'existing' | 'running'; review: ReviewView; claim?: Claim }
-    | { result: 'lost' | 'missing' | 'unsupported' | 'unknown_profile' | 'invalid_ref' };
+    | { result: 'lost' | 'missing' | 'unknown_profile' | 'invalid_ref' };
 
 /** A review still running carries its `claim`, re-leased to the reading caller claim as a request would. */
 export type ReadReviewResult =

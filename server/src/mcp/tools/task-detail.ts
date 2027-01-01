@@ -117,13 +117,11 @@ export const getTask = defineTool({
         repo: z.string().nullable(),
         executor: z.string().nullable(),
         baseBranch: z.string().nullable(),
-        mode: z.string().nullable(),
         author: z.string().nullable(),
         createdAt: z.string(),
         startedAt: z.string().nullable(),
         finishedAt: z.string().nullable(),
-        waitReason: z.string().nullable(),
-        /** Why a queued, never-started task is held by its executor's provider; its own field, not a workflow wait. */
+        /** Why a queued, never-started task is held by its executor's provider. */
         providerHold: z
             .object({
                 reason: z.enum(['deactivated', 'not_allowed', 'key_rejected', 'budget_exhausted']),
@@ -184,12 +182,10 @@ export const getTask = defineTool({
             repo: head.repo,
             executor: head.executor,
             baseBranch: head.baseBranch,
-            mode: head.mode,
             author: head.author?.login ?? null,
             createdAt: jobs[0]?.createdAt ?? head.createdAt,
             startedAt: head.startedAt,
             finishedAt: head.finishedAt,
-            waitReason: head.waitReason,
             providerHold: head.providerHold,
             pullRequest: pullRequestOf(head),
             openQuestions: (head.questions ?? []).filter((q) => q.status === 'pending' && q.answerable).length,

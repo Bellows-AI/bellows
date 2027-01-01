@@ -8,20 +8,6 @@ import type { LastGateReport } from './job-store-job-types.js';
 import type { ServiceSpec } from '../../workspace/bellows-services.js';
 import type { EvidencePolicy, ReviewEvidence } from '../evidence-policy.js';
 
-/**
- * One declared block-helper step, resolved onto a claim (issue #207's transport, #122's first
- * producer): the driver's `HelperPlan` shape by wire convention — this package does not import
- * driver's types, and never needs to; the field names alone are the contract. `input` is resolved
- * here, generically for every helperId alike — today just the thread's recorded PR publication,
- * when it has one.
- */
-export interface ClaimHelperPlan {
-    helperId: string;
-    phase: 'pre' | 'post';
-    githubWriting: boolean;
-    input: unknown;
-}
-
 /** What a worker gets back from a successful claim. The lease token is its proof for later. */
 export interface Claim {
     id: string;
@@ -123,16 +109,15 @@ export interface Claim {
     userId: string | null;
     /**
      * The board-owned Factory execution context, rendered by `master-prompt.ts` from
-     * trusted claim metadata alone — never from `job.command`, a node's own prompt text, or any
+     * trusted claim metadata alone — never from `job.command` or any
      * other author-supplied content. Delivered through the executor's native system-instruction
      * channel, never concatenated into the command. Null only when the trusted metadata could not
-     * produce a valid, bounded prompt (a workflow node claim whose snapshot is missing or does not
-     * contain it) — the driver refuses the launch explicitly rather than running with no contract.
-     * Thread-invariant: this claim's node and capabilities ride `turnContext` instead.
+     * produce a valid, bounded prompt — the driver refuses the launch explicitly rather than running with no contract.
+     * Thread-invariant: this claim's capabilities ride `turnContext` instead.
      */
     masterPrompt: string | null;
     /**
-     * This claim's node and Factory-managed capabilities, rendered by `master-prompt.ts` like
+     * This claim's Factory-managed capabilities, rendered by `master-prompt.ts` like
      * `masterPrompt` and null exactly when it is. The driver delivers it per turn (a hook's env for
      * claude, a prompt prefix for opencode), never into `command` itself, which also names the commit.
      */
@@ -214,8 +199,7 @@ export interface Claim {
      */
     followUp: boolean;
     /**
-     * Whether `resumeSessionId` was minted by an attempt of THIS row — a root's, a fresh workflow
-     * node's, a sessionless follow-up's — rather than inherited from an earlier row of the thread.
+     * Whether `resumeSessionId` was minted by an attempt of THIS row — a root's, a sessionless follow-up's — rather than inherited from an earlier row of the thread.
      * Only such a session can be lost unwritten, with a driver gone before the CLI's
      * first write, so only its resume may start that id anew (`BELLOWS_RESUME_MAY_BE_UNWRITTEN`).
      * False when there is no session.
@@ -288,22 +272,9 @@ export interface Claim {
      */
     reviewRun?: { profile: string; ref: string; timeoutMinutes: number };
     /**
-     * Whether the driver may publish after this run's succeeded gated run. ABSENT on a
-     * workflow-less claim — the driver reads its absence as "publish", the exact behavior before
-     * workflows existed, which is what keeps the no-workflow claim byte-identical. On a workflow
-     * row the board decides from the graph: true only for a publish node's run, so a mid-loop
-     * review success never pushes (docs/workflows.md).
+     * Whether the driver may publish after this run's succeeded gated run. ABSENT on an ordinary
+     * claim — the driver reads its absence as "publish". `false` on a sealed claim: a replay, or a
+     * read-only run, which never publishes.
      */
     publish?: boolean;
-    /**
-     * False when the claimed workflow node launches no agent turn: the driver runs the node's
-     * helpers, gates and publish and never starts a runner session. ABSENT means an agent node.
-     */
-    agent?: false;
-    /**
-     * Declared pre/post block-helper steps for this node's claim, resolved from
-     * the snapshot node's own `helperPlans` — absent on every claim outside a block's expansion,
-     * which is the ordinary case for every workflow-less and plain `agent`-node task today.
-     */
-    helperPlans?: ClaimHelperPlan[];
 }

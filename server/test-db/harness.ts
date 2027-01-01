@@ -32,7 +32,7 @@ export interface TestUser {
 }
 
 export interface TestDbOptions {
-    /** Organizations re-planted before every test — env_var, workflow and friends are FK'd to organization. */
+    /** Organizations re-planted before every test — env_var and friends are FK'd to organization. */
     orgs?: string[];
     /** Accounts re-planted before every test. */
     users?: TestUser[];

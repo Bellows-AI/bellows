@@ -59,7 +59,7 @@ const mustFollowUp = (root: string, command: string): Promise<{ id: string }> =>
         return ref;
     });
 
-describe.skipIf(!enabled)('publication and wait on the job reads (#324)', () => {
+describe.skipIf(!enabled)('publication on the job reads (#324)', () => {
     it('serves the thread’s recorded publication on get() and thread(), every member alike', async () => {
         const root = await finishWithSession('open the pull request');
         const followUp = await mustFollowUp(root, 'adjust the pr');
@@ -97,8 +97,8 @@ describe.skipIf(!enabled)('publication and wait on the job reads (#324)', () => 
         }
     });
 
-    it('leaves publication and the wait triple off the per-run lists', async () => {
-        const root = await finishWithSession('publish and wait');
+    it('leaves publication off the per-run lists', async () => {
+        const root = await finishWithSession('publish');
         await prs.recordPublication({
             root,
             repo: 'acme/widgets',
@@ -107,42 +107,11 @@ describe.skipIf(!enabled)('publication and wait on the job reads (#324)', () => 
             headBranch: `factory/${root}`,
             baseBranch: 'main',
         });
-        await prs.enterWait({ root, reason: 'review', repo: 'acme/widgets', prNumber: 7 });
 
-        // The lists are the one surface that answers null for both — the documented rule the
-        // wait fields already followed before this field existed (docs/jobs.md).
+        // The lists are the one surface that answers null for it (docs/jobs.md).
         for (const row of await store.list({ limit: 10 })) {
             expect(row.publication).toBeNull();
-            expect(row.waitReason).toBeNull();
-            expect(row.waitingSince).toBeNull();
-            expect(row.waitTerminalReason).toBeNull();
         }
-    });
-
-    it('carries the thread’s wait on get() like thread() does', async () => {
-        const root = await finishWithSession('wait on review');
-
-        // Before any wait: all three null — unmeasured, never zero.
-        expect(await store.get(root)).toMatchObject({
-            waitReason: null,
-            waitingSince: null,
-            waitTerminalReason: null,
-        });
-
-        await prs.enterWait({ root, reason: 'review', repo: 'acme/widgets', prNumber: 7 });
-        const waiting = await store.get(root);
-        expect(waiting).toMatchObject({ waitReason: 'review', waitTerminalReason: null });
-        expect(waiting?.waitingSince).not.toBeNull();
-        // Parity: the thread read answers the same triple it always has.
-        expect(await store.thread(root)).toEqual([
-            expect.objectContaining({ waitReason: 'review', waitTerminalReason: null }),
-        ]);
-
-        await prs.finishWait(root, 'review', 'exhausted');
-        expect(await store.get(root)).toMatchObject({
-            waitReason: 'review',
-            waitTerminalReason: 'exhausted',
-        });
     });
 
     it('does not leak another org’s publication for the same root id', async () => {

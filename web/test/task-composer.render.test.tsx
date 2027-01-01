@@ -4,10 +4,8 @@ import { describe, expect, it } from 'vitest';
 import type { UseRepos } from '../src/api/useRepos.js';
 import type { UseWorkspace } from '../src/api/useWorkspace.js';
 import { type ComposerDraftInput, ComposerDraftProvider } from '../src/composer-draft.js';
-import { WorkflowParameterFields } from '../src/panels/WorkflowParameterFields.js';
 import { TaskComposerPage } from '../src/pages/TaskComposerPage.js';
 import { TaskDetailPage } from '../src/pages/TaskDetailPage.js';
-import type { WorkflowParamChoice } from '../src/task-composer.js';
 import { renderComposer } from './tasks-fixtures.js';
 import { expectNoPlaceholder, idleTasks } from './fixtures.js';
 
@@ -143,8 +141,7 @@ describe('TaskComposer', () => {
     // A task always runs through a configured profile. The first is selected initially; with no
     // profiles the composer names the missing requirement and cannot start.
     it('preselects the first configured executor and blocks when there is none', () => {
-        const trigger = (html: string) =>
-            html.slice(html.indexOf('Executor'), html.indexOf('aria-label="Reusable workflow'));
+        const trigger = (html: string) => html.slice(html.indexOf('Executor'), html.indexOf('aria-label="Model'));
 
         const one = renderComposer({ repos: [], executors: [{ name: 'main', type: 'claude', scope: 'user' }] });
         expect(trigger(one)).toContain('>main</span></button>');
@@ -163,8 +160,7 @@ describe('TaskComposer', () => {
     });
 
     it('preselects the poll-resolved default over the first row (issue 215, the preference by 391)', () => {
-        const trigger = (html: string) =>
-            html.slice(html.indexOf('Executor'), html.indexOf('aria-label="Reusable workflow'));
+        const trigger = (html: string) => html.slice(html.indexOf('Executor'), html.indexOf('aria-label="Model'));
 
         const html = renderComposer({
             repos: [],
@@ -186,17 +182,14 @@ describe('TaskComposer', () => {
         expect(html).toContain('href="/settings/repos?return=/tasks/new"');
         // aria-label, not aria-labelledby: the ListboxButton's label context overrides a
         // labelledby that points outside it, so each select carries its name directly (issue 190).
-        // The workflow select renders only once a workflows list exists, so this render carries one.
         // The chip shows only its value, so the name carries the field AND the visible value
         // (label in name): a speech-input member can say what they see.
-        const withWorkflows = renderComposer({
+        const chips = renderComposer({
             repos: [],
             executors: [{ name: 'main', type: 'claude', scope: 'user' }],
-            workflows: [{ id: 'w1', name: 'fix-issue', scope: 'org' }],
         });
-        expect(withWorkflows).toContain('aria-label="Repository: Select a repository"');
-        expect(withWorkflows).toContain('aria-label="Executor: main"');
-        expect(withWorkflows).toContain('aria-label="Reusable workflow: No workflow"');
+        expect(chips).toContain('aria-label="Repository: Select a repository"');
+        expect(chips).toContain('aria-label="Executor: main"');
     });
 });
 
@@ -250,153 +243,17 @@ describe('TaskComposer — the prompt and the launch', () => {
         expectNoPlaceholder(html);
     });
 
-    it('hides the workflow chip when no workflow list is given', () => {
-        // No list, no process to pick: the selector and anything about workflow details are absent.
-        const html = renderComposer({ workflows: null });
-        expect(html).not.toContain('Reusable workflow');
-        expect(html.match(/class="composer-context-item"/g) ?? []).toHaveLength(4);
-        // Repository, base branch, executor and model remain.
-        expect(html).not.toContain('Workflow details');
-    });
-
-    // An unnamed task resolves NO workflow — the member's words are the whole command, so nothing
-    // param-shaped may sit in the markup before the member picks a process by name. Unchosen means
-    // NO process: the trigger reads the empty option's label. The offered names are client-side;
-    // e2e/composer.spec.ts drives the real dropdown.
-    it.each<[string, Parameters<typeof renderComposer>[0], string[], string[]]>([
-        [
-            'runs the raw prompt when no workflow is chosen: no params, no gate',
-            {
-                repos: [],
-                workflows: [
-                    { id: 'w1', name: 'fix-issue', scope: 'org', params: [{ name: 'issue', pattern: '#\\d+' }] },
-                ],
-            },
-            ['<textarea'],
-            ['composer-param'],
-        ],
-        [
-            // The default view stays terse — no repeated-explanation sentence beside a compact
-            // control that already shows its own selected value.
-            'offers the workflow dropdown beside repo and executor, unchosen by default',
-            {
-                workflows: [
-                    { id: 'w1', name: 'fix-issue', scope: 'org' },
-                    { id: 'w2', name: 'mine', scope: 'user' },
-                ],
-            },
-            ['Reusable workflow', '<span class="composer-context-value">No workflow</span></button>'],
-            [],
-        ],
-    ])('%s', (_label, input, has, lacks) => {
-        const html = renderComposer(input);
-        for (const text of has) expect(html).toContain(text);
-        for (const text of lacks) expect(html).not.toContain(text);
-    });
-
-    it('gathers repository, executor and workflow as one row of chips, with no section around them', () => {
+    it('gathers repository, base branch, executor and model as one row of chips, with no section around them', () => {
         const html = renderComposer({
             repos: [{ owner: 'acme', name: 'web' }],
             executors: [{ name: 'main', type: 'claude', scope: 'user' }],
-            workflows: [{ id: 'w1', name: 'fix-issue', scope: 'org' }],
         });
         expect(html).toContain('class="composer-context"');
-        expect(html.match(/class="composer-context-item"/g) ?? []).toHaveLength(5);
-        // Repository, base branch, executor, model and workflow.
+        expect(html.match(/class="composer-context-item"/g) ?? []).toHaveLength(4);
         // The full value stays reachable off the truncated trigger through the title attribute,
         // beside the listbox itself.
         expect(html).toContain('title="acme/web"');
         expect(html).toContain('title="main"');
-    });
-});
-
-describe('the workflow parameter fields', () => {
-    // The chosen workflow's declared parameters: one labelled input each, plain-language states,
-    // and the raw rule locked inside Format details. Touched state is a prop — the composer owns
-    // it, the fields render it — so every state a keystroke or a blur can produce is renderable
-    // here without a DOM.
-    const issue: WorkflowParamChoice = {
-        name: 'issue',
-        pattern: '#\\d+',
-        description: 'The issue to fix, as #123 or a full issues URL.',
-        example: '#123',
-    };
-    const plain: WorkflowParamChoice = { name: 'notes' };
-    const renderFields = (
-        params: WorkflowParamChoice[],
-        values: Record<string, string> = {},
-        touched: Record<string, boolean> = {}
-    ) =>
-        renderToStaticMarkup(
-            <WorkflowParameterFields
-                params={params}
-                values={values}
-                touched={touched}
-                onInput={() => {}}
-                onBlur={() => {}}
-            />
-        );
-
-    it('labels each field with the humanized name and pairs it by id', () => {
-        const html = renderFields([plain]);
-        expect(html).toContain('>Notes</label>');
-        expect(html).toContain('for="composer-param-notes"');
-        expect(html).toContain('id="composer-param-notes"');
-    });
-
-    it('renders the author description and example where a member meets them', () => {
-        // The guidance Slice C 1/4 serves: the description beside the field, the example as the
-        // placeholder the empty input shows — never a prefill.
-        const html = renderFields([issue]);
-        expect(html).toContain('id="composer-param-issue-helper"');
-        expect(html).toContain('The issue to fix, as #123 or a full issues URL.');
-        expect(html).toContain('placeholder="Example: #123"');
-        expect(html).not.toContain('>Example: #123<');
-    });
-
-    it('says Required on an untouched empty field without painting it failed', () => {
-        const html = renderFields([plain]);
-        expect(html).toContain('placeholder="Required"');
-        expect(html).not.toContain('aria-invalid');
-        expect(html).not.toContain('-error');
-    });
-
-    it('tells a touched empty field it is required, by name, as an error', () => {
-        const html = renderFields([plain], {}, { notes: true });
-        expect(html).toContain('aria-invalid="true"');
-        expect(html).toContain('aria-describedby="composer-param-notes-error"');
-        expect(html).toContain('id="composer-param-notes-error"');
-        expect(html).toContain('Notes is required.');
-    });
-
-    it('shows the raw pattern only inside Format details, never in a title or an error', () => {
-        const html = renderFields([issue], { issue: 'not an issue' }, { issue: true });
-        expect(html).toContain('<summary>Format details</summary>');
-        expect(html).toContain('<code>#\\d+</code>');
-        expect(html).not.toContain('title=');
-        // Once per render, and only inside the disclosure: the count is the pin.
-        expect(html.split('#\\d+').length - 1).toBe(1);
-    });
-
-    it('gives two invalid fields two distinct error descriptions', () => {
-        const html = renderFields([plain, issue], {}, { notes: true, issue: true });
-        // The plain field has no helper, so its description is the error alone; the guided one
-        // lists its helper first and its error second — both unique per field.
-        expect(html).toContain('aria-describedby="composer-param-notes-error"');
-        expect(html).toContain('composer-param-issue-helper composer-param-issue-error');
-        expect(html).toContain('Notes is required.');
-        expect(html).toContain('Issue is required.');
-    });
-
-    it('carries no error state once every value validates', () => {
-        const html = renderFields([issue], { issue: '#12' }, { issue: true });
-        expect(html).not.toContain('aria-invalid');
-        expect(html).not.toContain('-error"');
-    });
-
-    it('never emits a placeholder value', () => {
-        const html = renderFields([issue], { issue: '#12' }, { issue: true });
-        expectNoPlaceholder(html);
     });
 });
 
@@ -405,13 +262,11 @@ describe('the redesigned composer (#280)', () => {
     const startButton = (html: string) => html.match(START)?.[0] ?? '';
 
     it('makes the prompt the one surface: no numbered steps, no secondary cards (#571)', () => {
-        const html = renderComposer({ workflows: [{ id: 'w1', name: 'fix-issue', scope: 'org' }] });
+        const html = renderComposer({});
         // The page's h1 carries the question; the composer adds no heading of its own.
         expect(html).not.toContain('<h2');
         expect(html).not.toContain('What should we work on?');
-        for (const title of ['Workflow details', 'Readiness']) {
-            expect(html).not.toContain(title);
-        }
+        expect(html).not.toContain('Readiness');
         expect(html.match(/class="panel /g) ?? []).toHaveLength(0);
         expect(html.match(/class="chat-input"/g) ?? []).toHaveLength(1);
         expect(html).toContain(
@@ -420,10 +275,7 @@ describe('the redesigned composer (#280)', () => {
     });
 
     it('puts Start inside the field and the context chips in the row below it', () => {
-        const html = renderComposer({
-            restored: restoredDraft({ draft: 'fix it' }),
-            workflows: [{ id: 'w1', name: 'fix-issue', scope: 'org' }],
-        });
+        const html = renderComposer({ restored: restoredDraft({ draft: 'fix it' }) });
         const order = [
             'class="composer task-compose drop-zone"',
             'class="chat-input"',
@@ -432,23 +284,11 @@ describe('the redesigned composer (#280)', () => {
             'class="chat-input-bar"',
             'aria-label="Repository: acme/web"',
             'aria-label="Executor: main"',
-            'aria-label="Reusable workflow: No workflow"',
         ].map((marker) => html.indexOf(marker));
         expect(order.every((at) => at >= 0)).toBe(true);
         expect(order).toEqual([...order].sort((a, b) => a - b));
         // The chips show their value, not a visible field label beside it.
         expect(html).not.toContain('class="composer-label"');
-    });
-
-    it('expands a chosen workflow’s parameters below the prompt, not in a card of their own', () => {
-        const html = renderComposer({
-            restored: restoredDraft({ draft: 'fix it', workflow: 'fix-issue' }),
-            workflows: [{ id: 'w1', name: 'fix-issue', scope: 'org', params: [{ name: 'issue', pattern: '#\\d+' }] }],
-        });
-        expect(html.match(/class="composer-context-item"/g) ?? []).toHaveLength(5);
-        expect(html.indexOf('id="composer-param-issue"')).toBeGreaterThan(html.indexOf('class="chat-input-bar"'));
-        expect(html.match(/class="panel /g) ?? []).toHaveLength(0);
-        expect(html.match(/class="chat-input"/g) ?? []).toHaveLength(1);
     });
 
     describe('the repository must be tracked and chosen', () => {
@@ -504,7 +344,7 @@ describe('the redesigned composer (#280)', () => {
                         { owner: 'acme', name: 'web' },
                         { owner: 'acme', name: 'api' },
                     ],
-                    restored: draft({ repo: 'acme/api', workflowRepo: 'acme/api' }),
+                    restored: draft({ repo: 'acme/api' }),
                 },
                 disabled: false,
                 lacks: ['No repositories tracked', 'not synced', 'No repository selected'],
@@ -602,33 +442,7 @@ describe('the redesigned composer (#280)', () => {
         expect(startButton(html)).toContain('disabled=""');
     });
 
-    it('raises incomplete workflow details as a red banner', () => {
-        const html = renderComposer({
-            restored: restoredDraft({ draft: 'fix it', workflow: 'fix-issue' }),
-            workflows: [{ id: 'w1', name: 'fix-issue', scope: 'org', params: [{ name: 'issue', pattern: '#\\d+' }] }],
-        });
-        expect(html).toContain('class="banner-bad" id="composer-readiness"');
-        expect(html).toContain('Complete the required workflow details to continue.');
-    });
-
-    it('holds Start while a restored workflow waits for its list — its parameters are not known yet', () => {
-        // Before the list answers, the chosen name declares nothing, so the empty-params gate
-        // would pass vacuously and launch `fix-issue` without the `#12` the member typed.
-        const html = renderComposer({
-            workflows: null,
-            restored: restoredDraft({
-                draft: 'fix it',
-                workflow: 'fix-issue',
-                storedParams: { workflowId: 'w1', values: { issue: '#12' } },
-            }),
-        });
-        expect(startButton(html)).toContain('disabled=""');
-        expect(html).toContain('class="banner-info" id="composer-readiness"');
-        expect(html).toContain('Loading the fix-issue workflow…');
-        expect(html).not.toContain('banner-bad');
-    });
-
-    it('restores a held draft exactly: request, workflow, params and step overrides', () => {
+    it('restores a held draft exactly: request, executor, repository and base branch', () => {
         const html = renderComposer({
             repos: [
                 { owner: 'acme', name: 'web' },
@@ -638,23 +452,17 @@ describe('the redesigned composer (#280)', () => {
                 { name: 'main', type: 'claude-code', scope: 'user' },
                 { name: 'heavy', type: 'claude-code', scope: 'user' },
             ],
-            workflows: [{ id: 'w1', name: 'fix-issue', scope: 'org', params: [{ name: 'issue', pattern: '#\\d+' }] }],
             restored: restoredDraft({
                 draft: 'fix the login crash',
                 executor: 'heavy',
                 repo: 'acme/api',
                 repoTouched: true,
-                workflowRepo: 'acme/api',
                 baseBranch: '',
-                workflow: 'fix-issue',
-                storedParams: { workflowId: 'w1', values: { issue: '#12' } },
             }),
         });
         expect(html).toContain('>fix the login crash</textarea>');
         expect(html).toContain('title="heavy"');
         expect(html).toContain('title="acme/api"');
-        expect(html).toContain('>fix-issue</span></button>');
-        expect(html).toContain('value="#12"');
         expect(startButton(html)).not.toContain('disabled=""');
     });
 });
@@ -667,12 +475,8 @@ function restoredDraft(overrides: Partial<ComposerDraftInput>): ComposerDraftInp
         executorScope: 'user',
         repo: 'acme/web',
         repoTouched: false,
-        workflowRepo: 'acme/web',
         baseBranch: '',
         model: '',
-        workflow: '',
-        storedParams: { workflowId: null, values: {} },
-        paramTouched: {},
         ...overrides,
     };
 }

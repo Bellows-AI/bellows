@@ -3,7 +3,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import type { Sql } from 'postgres';
 import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
 import type { GateReport } from '../src/db/jobs/job-store-job-types.js';
-import { INTERP_TAIL_LIMIT, TRUNCATION_MARKER } from '../src/db/workflows/workflow-schema.js';
+import { INTERP_TAIL_LIMIT, TRUNCATION_MARKER } from '../src/db/gate-report.js';
 import { useTestDb } from './harness.js';
 import { testOrg } from './fixtures-accounts.js';
 import { mustCreate } from './fixtures-jobs.js';

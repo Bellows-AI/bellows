@@ -59,8 +59,6 @@ export interface TaskTreeLine {
     cancelRequestedAt: string | null;
     doneAt: string | null;
     archivedAt: string | null;
-    waitReason: string | null;
-    waitTerminalReason: string | null;
     waitsForTasks: boolean;
     needsAnswer: boolean;
     activityAt: string;
@@ -98,8 +96,6 @@ interface LineRow {
     cancel_requested_at: Date | null;
     done_at: Date | null;
     archived_at: Date | null;
-    wait_reason: string | null;
-    wait_terminal_reason: string | null;
     waits_for_tasks: boolean;
     needs_answer: boolean;
     activity_at: Date;
@@ -283,7 +279,7 @@ async function linesOf(
         ${taskSetFragment(sql, orgId, undefined, sql`select id from walk`)},
         node as (
             select w.id, w.parent, w.top, w.depth, w.path, t.title, t.title_origin, left(t.command, ${COMMAND_READ_MAX}) as command, t.repo, t.status,
-                   t.cancel_requested_at, t.done_at, t.archived_at, t.wait_reason, t.wait_terminal_reason,
+                   t.cancel_requested_at, t.done_at, t.archived_at,
                    t.waits_for_tasks, t.needs_answer, t.activity_at, t.created_at,
                    ${taskOpenFragment(sql, 't')} as open, ${matchFragment(sql, filters)} as matches
             from walk w join task t on t.id = w.id
@@ -301,7 +297,7 @@ async function linesOf(
         ),
         lines as (
             select s.id, s.parent, s.top, s.depth, s.title, s.title_origin, s.command, s.repo, s.status,
-                   s.cancel_requested_at, s.done_at, s.archived_at, s.wait_reason, s.wait_terminal_reason,
+                   s.cancel_requested_at, s.done_at, s.archived_at,
                    s.waits_for_tasks, s.needs_answer, s.activity_at, s.created_at, f.asks_below,
                    not (f.open_below or f.match_below) as finished,
                    row_number() over (partition by s.top, s.depth > 0
@@ -341,8 +337,6 @@ function lineOf(row: LineRow): TaskTreeLine {
         cancelRequestedAt: stampOf(row.cancel_requested_at),
         doneAt: stampOf(row.done_at),
         archivedAt: stampOf(row.archived_at),
-        waitReason: row.wait_reason,
-        waitTerminalReason: row.wait_terminal_reason,
         waitsForTasks: row.waits_for_tasks,
         needsAnswer: row.needs_answer,
         activityAt: stampOf(row.activity_at)!,

@@ -31,8 +31,6 @@ const agent = (overrides: Partial<AgentView> = {}): AgentView => ({
     description: '',
     promptTemplate: 'Look at {{param.issue}}',
     params: [{ name: 'issue', type: 'string', required: true, maxLength: 1024, untrusted: false }],
-    workflow: null,
-    paramMap: null,
     repos: ['acme/web'],
     repo: 'acme/web',
     baseBranch: null,
@@ -48,20 +46,10 @@ const agent = (overrides: Partial<AgentView> = {}): AgentView => ({
     ...overrides,
 });
 
-interface WorkflowRow {
-    id: string;
-    name: string;
-    scope: 'org' | 'user' | 'repo';
-    params: { name: string }[];
-}
-
 interface AgentStore {
     agents: AgentView[];
     listStatus?: number;
     refuse?: { status: number; body: unknown } | undefined;
-    /** What `GET /api/workflows` lists; `workflowsDown` answers 503 instead. */
-    workflows?: WorkflowRow[];
-    workflowsDown?: boolean;
     /** The repository skills read answers 503. */
     skillsDown?: boolean;
     /** What the skills read answers when it succeeds; the default is one built-in and nothing left out. */
@@ -85,11 +73,6 @@ const agentsRoutes =
             }
             return { agents: store.agents };
         }
-        if (method === 'GET' && url.startsWith('/api/workflows')) {
-            return store.workflowsDown
-                ? { status: 503, body: { error: 'Workflows are unavailable' } }
-                : { workflows: store.workflows ?? [] };
-        }
         if (method === 'GET' && SKILLS_PATH.test(url)) {
             return store.skillsDown
                 ? { status: 503, body: { error: 'Skills are unavailable' } }
@@ -102,7 +85,7 @@ const agentsRoutes =
         if (method === 'POST' && url === '/api/agents') {
             if (store.refuse) return store.refuse;
             const write = body as Record<string, unknown>;
-            const created = agent({ ...(write as Partial<AgentView>), workflow: null });
+            const created = agent(write as Partial<AgentView>);
             store.agents.push(created);
             return { status: 201, body: created };
         }
@@ -115,10 +98,7 @@ const agentsRoutes =
             if (found === undefined) return { status: 404, body: { error: 'Unknown agent' } };
         }
         if (method === 'PUT' && found) {
-            const write = body as { workflowId: string | null } & Partial<AgentView>;
-            Object.assign(found, write, {
-                workflow: write.workflowId === null ? null : { id: write.workflowId, name: null },
-            });
+            Object.assign(found, body as Partial<AgentView>);
             return found;
         }
         if (method === 'PATCH' && found) {
@@ -328,8 +308,6 @@ describe('the agent form', () => {
             description: '',
             promptTemplate: 'Look at {{param.issue}}',
             params: [{ name: 'issue', type: 'string', required: true, untrusted: false }],
-            workflowId: null,
-            paramMap: null,
             repos: ['acme/web'],
             repo: 'acme/web',
             baseBranch: null,
@@ -461,62 +439,24 @@ describe('the agent form', () => {
         await waitFor(() => expect(advanced.open).toBe(true));
     });
 
-    it('offers only organization workflows and sends the parameter map', async () => {
+    it('makes an agent read-only, says what that means', async () => {
         const user = userEvent.setup();
         const stored = agent();
-        const workflows: WorkflowRow[] = [
-            { id: 'wf-org', name: 'Triage flow', scope: 'org', params: [{ name: 'issue' }] },
-            { id: 'wf-repo', name: 'Repo flow', scope: 'repo', params: [] },
-        ];
-        const calls = mountForm(ADMIN_ROLE, `/settings/agents/${stored.id}`, { agents: [stored], workflows });
-        await user.click(await screen.findByRole('button', { name: /^Workflow: / }));
-        expect(screen.queryByRole('option', { name: 'Repo flow' })).toBeNull();
-        await user.click(await screen.findByRole('option', { name: 'Triage flow' }));
-        await paste(user, screen.getByLabelText('Workflow parameter issue'), '{{param.issue}}');
-        expect(screen.getByRole('heading', { name: 'Workflow parameters' }).nextElementSibling?.textContent).toContain(
-            'issue = example-issue'
-        );
-        await user.click(screen.getByRole('button', { name: 'Save agent' }));
-        await screen.findByRole('heading', { name: 'Agents' });
-        const put = calls.find((call) => call.method === 'PUT');
-        expect(put?.body).toMatchObject({ workflowId: 'wf-org', paramMap: { issue: '{{param.issue}}' } });
-
-        cleanup();
-        mountForm(ADMIN_ROLE, '/settings/agents/new', { agents: [], workflows: [] });
-        await screen.findByLabelText('Name');
-        expect(screen.queryByRole('heading', { name: 'Workflow' })).toBeNull();
-
-        cleanup();
-        const saved = agent({ workflow: { id: 'wf-gone', name: null }, paramMap: {} });
-        mountForm(ADMIN_ROLE, `/settings/agents/${saved.id}`, { agents: [saved], workflowsDown: true });
-        expect(await screen.findByRole('heading', { name: 'Workflow' })).toBeTruthy();
-        expect(await screen.findByText('Workflows are unavailable')).toBeTruthy();
-    });
-
-    it('makes an agent read-only, says what that means and drops its workflow', async () => {
-        const user = userEvent.setup();
-        const stored = agent({ workflow: { id: 'wf-org', name: 'Triage flow' }, paramMap: { issue: 'x' } });
-        const workflows: WorkflowRow[] = [
-            { id: 'wf-org', name: 'Triage flow', scope: 'org', params: [{ name: 'issue' }] },
-        ];
-        const calls = mountForm(ADMIN_ROLE, `/settings/agents/${stored.id}`, { agents: [stored], workflows });
+        const calls = mountForm(ADMIN_ROLE, `/settings/agents/${stored.id}`, { agents: [stored] });
         const readOnly = await screen.findByRole('checkbox', { name: 'Read-only' });
         expect((readOnly as HTMLInputElement).checked).toBe(false);
-        expect(await screen.findByRole('heading', { name: 'Workflow' })).toBeTruthy();
         await user.click(readOnly);
-        expect(screen.queryByRole('heading', { name: 'Workflow' })).toBeNull();
         expect(screen.getByText(/MCP servers, headers, permissions and other settings of the executor/)).toBeTruthy();
         await user.click(screen.getByRole('button', { name: 'Save agent' }));
         await screen.findByRole('heading', { name: 'Agents' });
         const put = calls.find((call) => call.method === 'PUT');
-        expect(put?.body).toMatchObject({ access: 'read', workflowId: null, paramMap: null });
+        expect(put?.body).toMatchObject({ access: 'read' });
 
         cleanup();
         const saved = agent({ access: 'read' });
-        mountForm(ADMIN_ROLE, `/settings/agents/${saved.id}`, { agents: [saved], workflows });
+        mountForm(ADMIN_ROLE, `/settings/agents/${saved.id}`, { agents: [saved] });
         const checked = await screen.findByRole('checkbox', { name: 'Read-only' });
         expect((checked as HTMLInputElement).checked).toBe(true);
-        expect(screen.queryByRole('heading', { name: 'Workflow' })).toBeNull();
     });
 
     it('adds repositories through the search picker and removes one by its chip', async () => {

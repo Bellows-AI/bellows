@@ -3,8 +3,6 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import type { Sql } from 'postgres';
 import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
 import { createPrLifecycleStore } from '../src/db/pr-lifecycle-store.js';
-import { sweepRuntimeWakes } from '../src/db/workflows/workflow-blocks/runtime.js';
-import type { WorkflowDefinition } from '../src/db/workflows/workflow-schema.js';
 import { useTestDb } from './harness.js';
 import { randomGithubId, testOrg } from './fixtures-accounts.js';
 import { mustCreate, spendInterruptionBudget } from './fixtures-jobs.js';
@@ -59,38 +57,6 @@ const ALICE = { id: randomUUID(), githubUserId: randomGithubId(), login: 'alice-
 
 const db = useTestDb({ orgs: [ORG, OTHER_ORG], users: [ALICE] });
 
-/** first (publish: true, resume) -> second -> third (resume): successors the merge must not let run. */
-const chainWorkflow: WorkflowDefinition = {
-    entry: 'first',
-    params: [],
-    nodes: [
-        { name: 'first', kind: 'agent', session: 'resume', publish: true, prompt: 'first' },
-        { name: 'second', kind: 'agent', session: 'resume', prompt: 'second' },
-        { name: 'third', kind: 'agent', session: 'resume', prompt: 'third' },
-    ],
-    edges: [
-        { from: 'first', to: 'second', when: 'succeeded' },
-        { from: 'second', to: 'third', when: 'succeeded' },
-    ],
-};
-
-/** entry (publish: true) -> review (a `pr-delivery-wait` boundary): the parked review-wait shape. */
-const waitingWorkflow: WorkflowDefinition = {
-    entry: 'verify',
-    params: [],
-    nodes: [
-        { name: 'verify', kind: 'agent', session: 'fresh', publish: true, prompt: 'verify' },
-        {
-            name: 'review',
-            kind: 'agent',
-            session: 'fresh',
-            prompt: 'react to review',
-            runtime: { runtime: 'pr-delivery-wait', block: 'fake/test-block', params: {} },
-        },
-    ],
-    edges: [{ from: 'verify', to: 'review', when: 'succeeded' }],
-};
-
 beforeAll(async () => {
     if (!enabled) return;
     sql = db.sql;
@@ -98,7 +64,7 @@ beforeAll(async () => {
     store = jobStoreOf({ sql, orgId: ORG, prs });
 });
 
-/** A workflow-less thread taken to a terminal verdict, published to the suite's PR. */
+/** A thread taken to a terminal verdict, published to the suite's PR. */
 const finishPublished = async (command: string, status: 'succeeded' | 'failed' = 'succeeded'): Promise<string> => {
     const { id } = await mustCreate(store.create(command, null, { repo: REPO, executor: null }));
     const claim = await store.claim(WORKER, LEASE_SECONDS);
@@ -150,42 +116,18 @@ const jobRowOf = async (id: string): Promise<{ status: string; done_at: Date | n
     return row;
 };
 
-/** A workflow thread whose entry claimed (running) or completed — the publication rides the completion. */
-const startWorkflowThread = async (
-    name: string,
-    snapshot: WorkflowDefinition,
-    publishPr: number | null
-): Promise<string> => {
-    const { id } = await mustCreate(
-        store.create('walk the graph', null, {
-            repo: REPO,
-            executor: null,
-            workflow: { id: randomUUID(), name, node: snapshot.entry, snapshot, params: {} },
-        })
-    );
-    const claim = await claimOf(id);
-    if (publishPr === null) return id;
-    await store.session(id, claim.leaseToken, SESSION);
-    await store.complete(id, claim.leaseToken, {
-        status: 'succeeded',
-        exitCode: 0,
-        output: 'published',
-        publication: {
-            repo: REPO,
-            prNumber: publishPr,
-            prUrl: `https://github.com/${REPO}/pull/${publishPr}`,
-            headBranch: `factory/${id}`,
-            baseBranch: 'main',
-        },
-    });
-    return id;
+/** A published thread with a queued follow-up member: the merge must not let the member run. */
+const startThreadWithMember = async (command: string): Promise<{ root: string; memberId: string }> => {
+    const root = await finishPublished(command);
+    const ref = await store.createFollowUp(root, 'the next turn', null);
+    if (typeof ref === 'string') throw new Error(`createFollowUp refused: ${ref}`);
+    return { root, memberId: ref.id };
 };
 
 describe.skipIf(!enabled)('a merged PR closes its published threads (issue #390)', () => {
     it('closes every root published to the PR: done, no actor, audit preserved, reclaim queued', async () => {
         const okRoot = await finishPublished('the ok task');
         const failedRoot = await finishPublished('the failed task', 'failed');
-        await prs.enterWait({ root: failedRoot, reason: 'review', repo: REPO, prNumber: PULL });
 
         const result = await store.closeMergedPr(REPO, PULL, 'guid-multi');
         expect(result).toEqual({ outcome: 'applied', closedRoots: 2 });
@@ -206,17 +148,6 @@ describe.skipIf(!enabled)('a merged PR closes its published threads (issue #390)
         }
         const failedRow = await jobRowOf(failedRoot);
         expect(failedRow.status).toBe('failed');
-        const wait = await prs.waitOf(failedRoot);
-        expect(wait?.terminalReason).toBe('pr merged');
-        expect(wait?.cancelledAt).not.toBeNull();
-    });
-
-    it('an ordinary close cancels the wait but never stamps done', async () => {
-        const root = await finishPublished('a merely closed task');
-        await prs.cancelForRepoPr(REPO, PULL, 'pr closed');
-
-        expect((await jobRowOf(root)).done_at).toBeNull();
-        expect((await reclaimRowsOf(root)).length).toBe(0);
     });
 
     it('closes only what the delivery addresses: other repo, other PR, other org untouched', async () => {
@@ -254,28 +185,8 @@ describe.skipIf(!enabled)('a merged PR closes its published threads (issue #390)
         expect(await otherOrgPrs.publicationOf(root)).not.toBeNull();
     });
 
-    it('a parked review-wait thread closes: done, wait cancelled `pr merged`, nothing claimable', async () => {
-        const root = await startWorkflowThread('park-merge', waitingWorkflow, PULL);
-        // Parked: no successor row exists, the wait is open.
-        expect(await store.claim(WORKER, LEASE_SECONDS)).toBeNull();
-        expect((await prs.waitOf(root))?.terminalReason).toBeNull();
-
-        const result = await store.closeMergedPr(REPO, PULL, 'guid-parked');
-        expect(result).toEqual({ outcome: 'applied', closedRoots: 1 });
-
-        expect((await jobRowOf(root)).done_at).not.toBeNull();
-        const wait = await prs.waitOf(root);
-        expect(wait?.terminalReason).toBe('pr merged');
-        expect(await store.claim(WORKER, LEASE_SECONDS)).toBeNull();
-        expect((await reclaimRowsOf(root)).length).toBe(1);
-    });
-
     it('a queued successor settles stopped: terminal, finished, never claimed', async () => {
-        const root = await startWorkflowThread('queued-merge', chainWorkflow, PULL);
-        const successor = await sql<{ id: string }[]>`
-            select id from job where org_id = ${ORG} and root_job_id = ${root} and workflow_node = 'second'
-        `;
-        const successorId = successor[0]!.id;
+        const { root, memberId: successorId } = await startThreadWithMember('a thread with a queued member');
         expect((await jobRowOf(successorId)).status).toBe('queued');
 
         await store.closeMergedPr(REPO, PULL, 'guid-queued');
@@ -291,12 +202,7 @@ describe.skipIf(!enabled)('a merged PR closes its published threads (issue #390)
         // The entry completed and published; its SUCCESSOR is running when the merge lands:
         // the terminal entry takes the done stamp, the running successor is untouched, and
         // no reclaim is queued while a runner owns the worktree.
-        const root = await startWorkflowThread('running-merge', chainWorkflow, PULL);
-        const successorId = (
-            await sql<{ id: string }[]>`
-                select id from job where org_id = ${ORG} and root_job_id = ${root} and workflow_node = 'second'
-            `
-        )[0]!.id;
+        const { root, memberId: successorId } = await startThreadWithMember('a thread with a member');
         const claim = await claimOf(successorId);
         await store.session(successorId, claim.leaseToken, SESSION);
         await store.closeMergedPr(REPO, PULL, 'guid-running');
@@ -305,7 +211,7 @@ describe.skipIf(!enabled)('a merged PR closes its published threads (issue #390)
         expect((await reclaimRowsOf(root)).length).toBe(0);
 
         // The run completes and reports its publication: the closure already applied at merge
-        // time, the transition sees the marker and rests — no successor, no parked round.
+        // time, the marker rests the verdict — nothing is inserted behind it.
         const done = await store.complete(successorId, claim.leaseToken, {
             status: 'succeeded',
             exitCode: 0,
@@ -324,10 +230,6 @@ describe.skipIf(!enabled)('a merged PR closes its published threads (issue #390)
             select count(*)::int as n from job where org_id = ${ORG} and root_job_id = ${root}
         `;
         expect(members[0]!.n).toBe(2);
-        const rounds = await sql<{ n: number }[]>`
-            select count(*)::int as n from workflow_round where org_id = ${ORG} and root_job_id = ${root}
-        `;
-        expect(rounds[0]!.n).toBe(0);
         // threadDone-true verdict: the reclaim is queued claimed by the completing worker, and the
         // marker waits for its ack.
         expect((await reclaimRowsOf(root)).length).toBe(1);
@@ -339,12 +241,7 @@ describe.skipIf(!enabled)('a merged PR closes its published threads (issue #390)
     });
 
     it('a member running at merge time that publishes nothing still closes at its verdict', async () => {
-        const root = await startWorkflowThread('running-quiet-merge', chainWorkflow, PULL);
-        const successorId = (
-            await sql<{ id: string }[]>`
-                select id from job where org_id = ${ORG} and root_job_id = ${root} and workflow_node = 'second'
-            `
-        )[0]!.id;
+        const { root, memberId: successorId } = await startThreadWithMember('a thread with a member');
         const lease = (await claimOf(successorId)).leaseToken;
         await store.closeMergedPr(REPO, PULL, 'guid-quiet');
         expect((await jobRowOf(successorId)).status).toBe('running');
@@ -368,12 +265,7 @@ describe.skipIf(!enabled)('a merged PR closes its published threads (issue #390)
     });
 
     it('a stop settling the last moving member reclaims the merge-marked thread', async () => {
-        const root = await startWorkflowThread('stop-merge', chainWorkflow, PULL);
-        const successorId = (
-            await sql<{ id: string }[]>`
-                select id from job where org_id = ${ORG} and root_job_id = ${root} and workflow_node = 'second'
-            `
-        )[0]!.id;
+        const { root, memberId: successorId } = await startThreadWithMember('a thread with a member');
         const claim = await claimOf(successorId);
         await store.session(successorId, claim.leaseToken, SESSION);
         await store.closeMergedPr(REPO, PULL, 'guid-stop');
@@ -390,12 +282,7 @@ describe.skipIf(!enabled)('a merged PR closes its published threads (issue #390)
     });
 
     it('a suspend settling the last moving member reclaims the merge-marked thread', async () => {
-        const root = await startWorkflowThread('suspend-merge', chainWorkflow, PULL);
-        const successorId = (
-            await sql<{ id: string }[]>`
-                select id from job where org_id = ${ORG} and root_job_id = ${root} and workflow_node = 'second'
-            `
-        )[0]!.id;
+        const { root, memberId: successorId } = await startThreadWithMember('a thread with a member');
         const claim = await claimOf(successorId);
         await store.closeMergedPr(REPO, PULL, 'guid-suspend');
         expect((await reclaimRowsOf(root)).length).toBe(0);
@@ -411,12 +298,7 @@ describe.skipIf(!enabled)('a merged PR closes its published threads (issue #390)
         // (the lease is live), the worker dies before it can park, the lease expires, and the
         // next claim lands the row `stopped`. A merge-marked thread closes through that settle —
         // the tree cannot wait for a verdict that is never coming.
-        const root = await startWorkflowThread('stamped-stop-merge', chainWorkflow, PULL);
-        const successorId = (
-            await sql<{ id: string }[]>`
-                select id from job where org_id = ${ORG} and root_job_id = ${root} and workflow_node = 'second'
-            `
-        )[0]!.id;
+        const { root, memberId: successorId } = await startThreadWithMember('a thread with a member');
         const claim = await claimOf(successorId);
         await store.session(successorId, claim.leaseToken, SESSION);
         await store.closeMergedPr(REPO, PULL, 'guid-stamped-stop');
@@ -436,12 +318,7 @@ describe.skipIf(!enabled)('a merged PR closes its published threads (issue #390)
     });
 
     it('the dead retirement of the last moving member reclaims the merge-marked thread', async () => {
-        const root = await startWorkflowThread('dead-merge', chainWorkflow, PULL);
-        const successorId = (
-            await sql<{ id: string }[]>`
-                select id from job where org_id = ${ORG} and root_job_id = ${root} and workflow_node = 'second'
-            `
-        )[0]!.id;
+        const { root, memberId: successorId } = await startThreadWithMember('a thread with a member');
         await claimOf(successorId);
         await store.closeMergedPr(REPO, PULL, 'guid-dead');
         expect((await reclaimRowsOf(root)).length).toBe(0);
@@ -456,37 +333,6 @@ describe.skipIf(!enabled)('a merged PR closes its published threads (issue #390)
         expect((await jobRowOf(successorId)).status).toBe('dead');
         expect((await jobRowOf(root)).done_at).not.toBeNull();
         expect((await reclaimRowsOf(root)).length).toBe(1);
-    });
-
-    it('the claim-time fence settles a woken continuation of a plainly closed PR, and over-closes nothing', async () => {
-        // The fifth settle arm: a parked round woken by review traffic, its wait cancelled
-        // afterwards by a PLAIN close — the claim lands the continuation at the fence, which
-        // settles it stopped. No merge marker exists, so the shared settle must no-op: a plain
-        // close never closes a thread.
-        const root = await startWorkflowThread('fence-plain-close', waitingWorkflow, PULL);
-        await prs.recordDelivery({
-            deliveryId: 'd-fence',
-            event: 'pull_request_review',
-            action: 'submitted',
-            repo: REPO,
-            prNumber: PULL,
-        });
-        await sweepRuntimeWakes({ sql, orgId: ORG, prs });
-        const continuation = (
-            await sql<{ id: string; status: string }[]>`
-                select id, status from job
-                where org_id = ${ORG} and root_job_id = ${root} and workflow_node = 'review'
-            `
-        )[0]!;
-        expect(continuation.status).toBe('queued');
-
-        await prs.cancelForRepoPr(REPO, PULL, 'pr closed');
-        expect(await store.claim('worker-fence', LEASE_SECONDS)).toBeNull();
-
-        const settled = await jobRowOf(continuation.id);
-        expect(settled.status).toBe('stopped');
-        expect((await jobRowOf(root)).done_at).toBeNull();
-        expect((await reclaimRowsOf(root)).length).toBe(0);
     });
 
     it('a redelivery — same or different GUID — answers duplicate and repeats nothing', async () => {
@@ -520,11 +366,9 @@ describe.skipIf(!enabled)('a merged PR closes its published threads (issue #390)
         const before = await store.closeMergedPr(REPO, PULL, 'guid-early');
         expect(before).toEqual({ outcome: 'applied', closedRoots: 0 });
 
-        const root = await startWorkflowThread('early-merge', waitingWorkflow, PULL);
+        const root = await finishPublished('the early-merged task');
         // The publishing completion applied the closure inline: no park, no successor, thread done.
         expect(await store.claim(WORKER, LEASE_SECONDS)).toBeNull();
-        const wait = await prs.waitOf(root);
-        expect(wait).toBeNull();
         expect((await jobRowOf(root)).done_at).not.toBeNull();
         // The closure's inline settle queued a reclaim row moments before the threadDone stamp;
         // the verdict took it over, claimed by its worker — one tree, one work order — and the
@@ -560,37 +404,6 @@ describe.skipIf(!enabled)('a merged PR closes its published threads (issue #390)
             closedRoots: 0,
         });
         expect((await jobRowOf(root)).done_at).toBeNull();
-    });
-
-    it('a reopened workflow thread walks again: its completion inserts the successor the merge withheld', async () => {
-        const root = await startWorkflowThread('walk-again', chainWorkflow, PULL);
-        const secondId = (
-            await sql<{ id: string }[]>`
-                select id from job where org_id = ${ORG} and root_job_id = ${root} and workflow_node = 'second'
-            `
-        )[0]!.id;
-
-        // The merge stops the queued `second`; the thread is closed and reopen clears both the
-        // stamps and the marker.
-        await store.closeMergedPr(REPO, PULL, 'guid-walk');
-        expect((await jobRowOf(secondId)).status).toBe('stopped');
-        await store.reopen(root);
-
-        // A retried attempt is off-graph: its completion re-fires the HALTED node's edges —
-        // `second`'s — and the transition runs again now that the marker is gone, inserting
-        // the `third` row the closure's shape would have withheld forever.
-        const retried = await mustRetry(root);
-        const claim = await claimOf(retried.id);
-        await store.complete(retried.id, claim.leaseToken, {
-            status: 'succeeded',
-            exitCode: 0,
-            output: 'again',
-        });
-        const thirds = await sql<{ n: number }[]>`
-            select count(*)::int as n from job
-            where org_id = ${ORG} and root_job_id = ${root} and workflow_node = 'third'
-        `;
-        expect(thirds[0]!.n).toBe(1);
     });
 
     it('reopen refuses once the worktree is gone (reclaim acked)', async () => {

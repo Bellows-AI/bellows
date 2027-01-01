@@ -59,7 +59,7 @@ export const PROVIDER_CANT_RUN_MESSAGE: Readonly<Record<ProviderCantRunReason, s
 
 /**
  * Why a queued task that has never started is held by its executor's provider (docs/jobs.md): carried on the task
- * beside, never inside, the workflow wait fields. `message` is the sentence a header, a status line or the CLI shows.
+ * beside, never inside, the wait fields. `message` is the sentence a header, a status line or the CLI shows.
  */
 export interface ProviderHold {
     readonly reason: ProviderCantRunReason;

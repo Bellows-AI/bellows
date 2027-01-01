@@ -150,8 +150,8 @@ describe('the draft carries the model', () => {
     it('starts at Default, sends a chosen model trimmed, and nothing for Default', () => {
         const fresh = initialComposerState(null, lists);
         expect(fresh.model).toBe('');
-        expect(queuedTask({ ...fresh, draft: 'go' }, [], {})).not.toHaveProperty('model');
-        expect(queuedTask({ ...fresh, draft: 'go', model: ' gpt-x ' }, [], {}).model).toBe('gpt-x');
+        expect(queuedTask({ ...fresh, draft: 'go' })).not.toHaveProperty('model');
+        expect(queuedTask({ ...fresh, draft: 'go', model: ' gpt-x ' }).model).toBe('gpt-x');
     });
 
     it("keeps the model in Ready's stored draft, and an older stored draft reads Default", () => {

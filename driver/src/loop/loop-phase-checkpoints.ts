@@ -1,5 +1,5 @@
 /**
- * The post-run phases' checkpoints: gates, post-run helpers and publish each leave
+ * The post-run phases' checkpoints: gates and publish each leave
  * their outcome on the board once they return, and an attempt that adopted a finished runner or took
  * a live one over resumes after the last phase that finished. A phase is served from its checkpoint
  * only while the chain before it is intact and the checkpoint validates field by field; every other
@@ -9,7 +9,6 @@
 
 import type { BoardJob } from '../board/board.js';
 import type { CheckpointPhase, PhaseCheckpoint } from '../board/board-phase-checkpoints.js';
-import type { HelperFailureReport } from '../supervisor/helpers.js';
 import type { GateFailure, GateReport } from './loop-gates.js';
 import type { AttemptCtx } from './loop-types.js';
 import type { PublishResult } from '../publish/publish.js';
@@ -98,16 +97,6 @@ function setupOf(raw: unknown): { failure: SetupFailure | null } | null {
     return { failure: { exitCode: failure.exitCode as number | null, output: failure.output } };
 }
 
-function postOf(raw: unknown): { failure: HelperFailureReport | null } | null {
-    if (!isRecord(raw) || !('failure' in raw)) return null;
-    const failure = raw.failure;
-    if (failure === null) return { failure: null };
-    if (!isRecord(failure) || !isString(failure.helperId) || !isRecord(failure.result)) return null;
-    const { result } = failure;
-    if (result.ok !== false || !isString(result.reason) || !isString(result.message)) return null;
-    return { failure: failure as unknown as HelperFailureReport };
-}
-
 /** The publication a checkpoint holds, only when it was pushed for the revision this attempt now ships. */
 function publishOf(row: unknown, revision: string | null): PublishResult | null {
     if (!isRecord(row) || row.revision !== revision || !isRecord(row.published)) return null;
@@ -134,7 +123,6 @@ export interface PhaseChain {
      */
     carriedSetup(): SetupFailure | 'unknown' | null;
     resumeGates(applicable: boolean, treeAfter: string | null): GatesCheckpoint | null;
-    resumePost(applicable: boolean): { failure: HelperFailureReport | null } | null;
     resumePublish(revision: string | null): PublishResult | null;
     /**
      * Records a phase that ran, awaited and bounded; a failed write is logged and the run goes on —
@@ -194,17 +182,6 @@ export async function openChain(ctx: AttemptCtx): Promise<PhaseChain> {
             resumed('gates');
             return gates;
         },
-        resumePost(applicable) {
-            if (!applicable) return null;
-            const row = rows.get('post');
-            const post = row && !broken ? postOf(row.result) : null;
-            if (!post) {
-                broken = true;
-                return null;
-            }
-            resumed('post');
-            return post;
-        },
         resumePublish(revision) {
             const row = rows.get('publish');
             const published = row && !broken ? publishOf(row.result, revision) : null;
@@ -248,7 +225,7 @@ export async function phasesOf(ctx: AttemptCtx): Promise<PhaseChain> {
 
 /**
  * Puts back what the gates phase did on the board when it ran live, for a phase served from its
- * checkpoint: the claim reset the board's gates list, and the workflow engine reads it. Best-effort
+ * checkpoint: the claim reset the board's gates list, and the board's view reads it. Best-effort
  * like the live report — a board hiccup costs the view, never the verdict.
  */
 export async function replayGates(ctx: AttemptCtx, gates: GatesCheckpoint): Promise<void> {

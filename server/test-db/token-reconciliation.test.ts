@@ -72,7 +72,7 @@ async function buildWorld(): Promise<Built> {
     const repoA2 = w.marker('acme-a/lib');
     const repoB = w.marker('acme-b/app');
 
-    // T1: a run and a follow-up share one session; a named review and a workflow node have their own.
+    // T1: a run and a follow-up share one session; a named review has its own.
     const j1 = await w.job({ org: A, author: a1.id, repo: repoA });
     const j2 = await w.job({ org: A, root: j1, parent: j1, author: a1.id, repo: repoA });
     const rv = await w.job({ org: A, root: j1, author: a1.id, repo: repoA, reviewOf: j1 });
@@ -460,7 +460,7 @@ describe.skipIf(!enabled)('token reconciliation', () => {
         const store = jobStoreOf({ sql, orgId: built.A });
         const { root, followUp, reviewJob } = built.ids as Record<'root' | 'followUp' | 'reviewJob', string>;
         const task = new Set(await store.taskJobIds(root));
-        // The thread (a workflow node among it) and the named review, a thread root of its own.
+        // The thread and the named review, a thread root of its own.
         for (const id of [root, followUp, reviewJob]) expect(task.has(id)).toBe(true);
         for (const other of [built.ids.cross!, built.ids.taskB!, built.ids.otherOrg!])
             expect(task.has(other)).toBe(false);

@@ -11,7 +11,6 @@ const event: NotificationEvent = notificationEventOf(
         jobId: '22222222-2222-4222-8222-222222222222',
         rootJobId: '33333333-3333-4333-8333-333333333333',
         repo: 'acme/widgets',
-        workflow: 'walk',
         command: 'fix it',
         reason: 'policy',
         prUrl: null,

@@ -4,10 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createConnectionStore } from '../src/db/connection-store.js';
 import { bindConnectionRow } from '../src/db/jobs/job-store-connections.js';
 import { prLockKey, settleIfMergeClosed, mergeMethods } from '../src/db/jobs/job-store-merge.js';
-import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
 import { createPrLifecycleStore } from '../src/db/pr-lifecycle-store.js';
-import { sweepRuntimeWakes, wakeOneRound } from '../src/db/workflows/workflow-blocks/runtime.js';
-import type { WorkflowDefinition } from '../src/db/workflows/workflow-schema.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
 import { oauthConnection } from './fixtures-connections.js';
 import { expireLease, spendInterruptionBudget } from './fixtures-jobs.js';
@@ -113,50 +110,6 @@ const terminalRoot = async (published = false): Promise<string> => {
     return root;
 };
 
-const waitingWorkflow: WorkflowDefinition = {
-    entry: 'verify',
-    params: [],
-    nodes: [
-        { name: 'verify', kind: 'agent', session: 'fresh', publish: true, prompt: 'verify' },
-        {
-            name: 'review',
-            kind: 'agent',
-            session: 'fresh',
-            prompt: 'react to review',
-            runtime: { runtime: 'pr-delivery-wait', block: 'fake/test-block', params: {} },
-        },
-    ],
-    edges: [{ from: 'verify', to: 'review', when: 'succeeded' }],
-};
-
-/** A workflow thread that published to the suite's PR and parked on a delivery wait (the block-wait fixture). */
-const waitingThread = async (): Promise<string> => {
-    const created = await plain.create('start the thread', ALICE.id, {
-        repo: REPO,
-        executor: null,
-        workflow: {
-            id: randomUUID(),
-            name: 'blo',
-            node: waitingWorkflow.entry,
-            snapshot: waitingWorkflow,
-            params: {},
-        },
-    });
-    if (typeof created === 'string') throw new Error(created);
-    const claim = await plain.claim(WORKER, LEASE_SECONDS);
-    if (!claim) throw new Error('nothing was claimable');
-    await plain.complete(created.id, claim.leaseToken, {
-        ...succeeded,
-        publication: {
-            repo: REPO,
-            prNumber: PULL,
-            prUrl: `https://github.com/${REPO}/pull/${PULL}`,
-            headBranch: `factory/${created.id}`,
-            baseBranch: 'main',
-        },
-    });
-    return created.id;
-};
 const revisionOf = async (id: string): Promise<number> =>
     (await sql<{ rev: number }[]>`select binding_revision as rev from job where id = ${id}`)[0]!.rev;
 
@@ -294,57 +247,6 @@ describe.skipIf(!enabled)('bind vs thread writers — database', () => {
         expect(value(hooked)).toEqual({ outcome: 'duplicate', closedRoots: 0 });
     });
 
-    /** Guard for the claim's root-row try: the fence's root lock must not wait behind a bind while the claim holds the advisory lock. */
-    it('B9: the claim fence on a merge-marked thread and a bind on its root do not deadlock', async () => {
-        const root = await waitingThread();
-        const prs = createPrLifecycleStore({ sql, orgId: ORG });
-        await prs.recordDelivery({
-            deliveryId: `d-${randomUUID()}`,
-            event: 'pull_request_review',
-            action: 'submitted',
-            repo: REPO,
-            prNumber: PULL,
-        });
-        await sweepRuntimeWakes({ sql, orgId: ORG, prs });
-        await prs.cancelForRepoPr(REPO, PULL, 'pr closed');
-        await sql`insert into job_merge_close (org_id, root_job_id) values (${ORG}, ${root})`;
-
-        const fresh = await connect();
-        const share = await holder(sql, (tx) => tx`select id from job where id = ${root} for share`);
-        const bind = bindConnectionRow(binderPool, {
-            orgId: ORG,
-            id: root,
-            connectionId: fresh,
-            bindingRevision: await revisionOf(root),
-            userId: ALICE.id,
-        });
-        await waitForLockWait(sql, BINDER, Date.now() + DEADLINE_MS);
-        // The bind is queued on the root row first; the claim then runs to its fence (a cancelled continuation reads no plan).
-        const claimer = jobStoreOf({
-            sql: claimPool,
-            orgId: ORG,
-            prs: createPrLifecycleStore({ sql: claimPool, orgId: ORG }),
-        });
-        const claim = claimer.claim(WORKER, LEASE_SECONDS) as Promise<Claim | null>;
-        // Fixed: the claim refuses without waiting. Old: the fence queues on the root row behind the bind.
-        await Promise.race([
-            claim.then(
-                () => undefined,
-                () => undefined
-            ),
-            waitForLockWait(sql, CLAIMER, Date.now() + DEADLINE_MS).catch(() => undefined),
-        ]);
-        share.release();
-        await share.done;
-        const [claimed, bound] = await settledWithin([claim, bind]);
-        expect(value(claimed)).toBeNull();
-        expect(value(bound)).toEqual({ ok: true, revision: 1 });
-        expect(await plain.claim(WORKER, LEASE_SECONDS)).toBeNull();
-        const settled = await sql<{ status: string }[]>`
-            select status from job where org_id = ${ORG} and root_job_id = ${root} and id <> ${root}`;
-        expect(settled.map((r) => r.status)).toEqual(['stopped']);
-    });
-
     /** Guard for the dead sweep settling after its commit: the sweep must not hold B while waiting on root A. */
     it('B11: the dead sweep of a marked thread and a disconnect over two roots do not deadlock', async () => {
         const first = await queued();
@@ -393,36 +295,5 @@ describe.skipIf(!enabled)('bind vs thread writers — database', () => {
             select id, status, done_at from job where id in (${rootB}, ${member.id})`;
         expect(statuses.map((r) => r.status)).toEqual(['dead', 'dead']);
         expect((await rootRow(rootA)).done_at).not.toBeNull();
-    });
-
-    it('B12: waking a parked round and a merge close of its PR do not deadlock', async () => {
-        const root = await waitingThread();
-        const writerPrs = createPrLifecycleStore({ sql: writerPool, orgId: ORG });
-        await writerPrs.recordDelivery({
-            deliveryId: `d-${randomUUID()}`,
-            event: 'pull_request_review',
-            action: 'submitted',
-            repo: REPO,
-            prNumber: PULL,
-        });
-        const hooks = jobStoreOf({
-            sql: hookPool,
-            orgId: ORG,
-            prs: createPrLifecycleStore({ sql: hookPool, orgId: ORG }),
-        });
-        // Hold the wait row: the merge close queues on it (holding the root row, PR lock and ledger), then the wake.
-        const wait = await holder(
-            sql,
-            (tx) => tx`select 1 from workflow_wait where org_id = ${ORG} and root_job_id = ${root} for update`
-        );
-        const merged = hooks.closeMergedPr(REPO, PULL, `guid-${randomUUID()}`);
-        await waitForLockWait(sql, HOOK, Date.now() + DEADLINE_MS);
-        const woken = wakeOneRound({ sql: writerPool, orgId: ORG, prs: writerPrs }, root, 'review', true);
-        await waitForLockWait(sql, WRITER, Date.now() + DEADLINE_MS);
-        wait.release();
-        await wait.done;
-        const [closed, wake] = await settledWithin([merged, woken]);
-        expect(value(closed)).toEqual({ outcome: 'applied', closedRoots: 1 });
-        expect(wake.status).toBe('fulfilled');
     });
 });

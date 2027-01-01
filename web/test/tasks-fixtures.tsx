@@ -1,4 +1,3 @@
-import { OBJECTIVE_MODE } from '@factory-ai/core/contract';
 import { emptyBlock, type RunUsage, type TaskUsage, type Tokens, type UsageBlock } from '@factory-ai/core/usage';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
@@ -14,7 +13,7 @@ import { type ComposerDraftInput, type ComposerDraftStore, EMPTY_FILES } from '.
 import { TaskComposer } from '../src/panels/TaskComposer.js';
 import { TaskDetail } from '../src/panels/TaskDetail.js';
 import { TaskControls, TaskHeader } from '../src/panels/TaskHeader.js';
-import type { RepoOption, WorkflowParamChoice } from '../src/task-composer.js';
+import type { RepoOption } from '../src/task-composer.js';
 import type { FollowUpViewer } from '../src/task-outcome.js';
 
 /**
@@ -62,9 +61,6 @@ export function job(overrides: Partial<Job> = {}): Job {
         executorScope: 'user',
         agentModel: null,
         resolvedModel: null,
-        workflowName: null,
-        workflowNode: null,
-        mode: OBJECTIVE_MODE,
         followUpTo: null,
         rootJobId: '11111111-1111-4111-8111-111111111111',
         doneAt: null,
@@ -83,9 +79,6 @@ export function job(overrides: Partial<Job> = {}): Job {
         // A finished claude-code run has a session by default here: the follow-up composer is
         // offered for exactly these, and the sessionless case has its own test below.
         sessionId: '33333333-3333-4333-8333-333333333333',
-        waitReason: null,
-        waitingSince: null,
-        waitTerminalReason: null,
         providerHold: null,
         questions: [],
         connections: [],
@@ -134,15 +127,6 @@ export interface ComposerArgs {
     executors?: { name: string; type: string; scope: 'user' | 'org' }[];
     /** The poll's resolved default; defaults to the first option when any are given. */
     defaultExecutor?: { name: string; scope: 'user' | 'org' } | null;
-    /** The workflow choices for the repo context; null hides the select (no workflows served). */
-    workflows?:
-        | readonly {
-              id: string;
-              name: string;
-              scope: 'org' | 'user' | 'repo';
-              params?: WorkflowParamChoice[];
-          }[]
-        | null;
     actionError?: string | null;
     sending?: boolean;
     /** The draft the store holds for this member — what a return from Settings restores. */
@@ -158,7 +142,6 @@ export const renderComposer = ({
     onRetryWorkspace = () => {},
     executors = [{ name: 'main', type: 'claude-code', scope: 'user' }],
     defaultExecutor,
-    workflows = null,
     actionError = null,
     sending = false,
     restored = null,
@@ -175,7 +158,6 @@ export const renderComposer = ({
                 onRetryWorkspace={onRetryWorkspace}
                 executors={executors}
                 defaultExecutor={defaultExecutor ?? executors[0] ?? null}
-                workflows={workflows}
                 actionError={actionError}
                 sending={sending}
                 onSend={async () => null}

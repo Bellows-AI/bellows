@@ -6,7 +6,7 @@
  */
 
 import type { ReviewerSpec } from './jobs/job-store-reviews.js';
-import { REVIEW_BLOCKERS_MARKER, REVIEW_VERDICT_MARKER } from './workflows/workflow-templates.js';
+import { REVIEW_BLOCKERS_MARKER, REVIEW_VERDICT_MARKER } from './review-markers.js';
 
 /** How much of the task's command a review quotes — enough to say what the work was for. */
 export const TASK_COMMAND_LIMIT = 2_000;

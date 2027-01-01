@@ -202,15 +202,13 @@ function ActingForNote({ job }: { job: Job }) {
 }
 
 /**
- * The run's own notes the right column does not already carry: why it failed, which workflow node
- * it ran, who queued it for whom, who stopped or closed it. Status, timestamps, executor, duration,
+ * The run's own notes the right column does not already carry: why it failed, who queued it for whom, who stopped or closed it. Status, timestamps, executor, duration,
  * exit and tokens are the Controls and Task activity tiles' — never repeated per run. Nothing at
  * all when there is no note.
  */
 function RunNotes({ job }: { job: Job }) {
     const quiet =
         job.failureKind == null &&
-        job.workflowNode === null &&
         job.actingFor === null &&
         job.stoppedBy === null &&
         job.doneAt === null &&
@@ -223,7 +221,6 @@ function RunNotes({ job }: { job: Job }) {
             {job.failureKind != null ? (
                 <span className="pill pill-bad">{FAILURE_KIND_LABEL[job.failureKind]}</span>
             ) : null}
-            {job.workflowNode !== null ? <span className="muted">node {job.workflowNode}</span> : null}
             <ActingForNote job={job} />
             {job.stoppedBy !== null ? (
                 <span className="muted">

@@ -24,8 +24,6 @@ const view: AgentView = {
     description: 'Triage issues',
     promptTemplate: 'Look at {{param.issue}}',
     params,
-    workflow: { id: 'wf-org', name: 'Triage flow' },
-    paramMap: { issue: '{{param.issue}}' },
     repos: ['acme/web', 'acme/api'],
     repo: 'acme/web',
     baseBranch: 'main',
@@ -60,8 +58,6 @@ describe('draft conversion', () => {
             description: 'Triage issues',
             promptTemplate: 'Look at {{param.issue}}',
             params,
-            workflowId: 'wf-org',
-            paramMap: { issue: '{{param.issue}}' },
             repos: ['acme/web', 'acme/api'],
             repo: 'acme/web',
             baseBranch: 'main',
@@ -85,8 +81,6 @@ describe('draft conversion', () => {
         expect(write.description).toBe('');
         expect(write.baseBranch).toBeNull();
         expect(write.model).toBeNull();
-        expect(write.workflowId).toBeNull();
-        expect(write.paramMap).toBeNull();
         expect(write.params[0]).toEqual({ name: 'count', type: 'integer', required: true, untrusted: false });
         expect(write.params[1]).toEqual({ name: 'text', type: 'string', required: true, untrusted: false });
         expect(write.params[2]?.values).toEqual(['a', 'b']);
@@ -127,43 +121,15 @@ describe('client problems', () => {
             [{ executor: '' }, 'executor', /executor/],
         ];
         for (const [over, field, text] of cases) {
-            const problems = clientProblems({ ...complete(), ...over }, null) as Record<string, string>;
+            const problems = clientProblems({ ...complete(), ...over }) as Record<string, string>;
             expect(Object.keys(problems), field).toContain(field);
             if (typeof text === 'string') expect(problems[field]).toBe(text);
             else expect(problems[field]).toMatch(text);
         }
     });
 
-    it('accepts a complete draft and a workflow whose map covers every parameter', () => {
-        expect(clientProblems(complete(), null)).toEqual({});
-        const withFlow = {
-            ...complete(),
-            workflowId: 'wf-org',
-            paramMap: { issue: '{{param.issue}}', ref: 'main' },
-        };
-        expect(clientProblems(withFlow, ['issue', 'ref'])).toEqual({});
-        const missing = clientProblems({ ...withFlow, paramMap: { issue: '{{param.issue}}' } }, ['issue', 'ref']);
-        expect(missing.workflow).toContain('ref');
-        const unknown = clientProblems({ ...withFlow, paramMap: { issue: '{{param.nope}}', ref: 'main' } }, [
-            'issue',
-            'ref',
-        ]);
-        expect(unknown.workflow).toContain('{{param.nope}}');
-        const extra = clientProblems({ ...withFlow, paramMap: { ...withFlow.paramMap, extra: 'x' } }, ['issue', 'ref']);
-        expect(extra.workflow).toContain('extra');
-    });
-
-    it('refuses an untrusted parameter in the workflow map', () => {
-        const draft = {
-            ...complete(),
-            promptTemplate: '{{param.branch}} {{param.note}}',
-            params: [string('branch'), string('note', { untrusted: true })],
-            workflowId: 'wf-org',
-            paramMap: { target: '{{param.branch}}-{{param.note}}' },
-        };
-        expect(clientProblems(draft, ['target']).workflow).toBe(
-            'Workflow parameter “target”: {{param.note}} is untrusted text and cannot fill a workflow parameter.'
-        );
+    it('accepts a complete draft', () => {
+        expect(clientProblems(complete())).toEqual({});
     });
 });
 
@@ -186,9 +152,6 @@ describe('refusal fields', () => {
             ['UNKNOWN_SKILL', 'skills'],
             ['BAD_BASE_BRANCH', 'baseBranch'],
             ['UNKNOWN_BASE_BRANCH', 'baseBranch'],
-            ['BAD_WORKFLOW', 'workflow'],
-            ['UNKNOWN_WORKFLOW', 'workflow'],
-            ['BAD_PARAM_MAP', 'workflow'],
             ['AGENT_IN_USE', 'form'],
             ['UNKNOWN_AGENT', 'form'],
             ['AGENTS_UNAVAILABLE', 'form'],

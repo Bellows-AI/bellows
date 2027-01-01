@@ -1,6 +1,6 @@
 # Bellows dev toolkit
 
-Development workflows for coding agents: fix an issue test-first with planner, implementer and
+Development practices for coding agents: fix an issue test-first with planner, implementer and
 reviewer agents, turn an idea into a spec a cheap model can execute, settle and check risky behaviour
 before code exists, land a pull request through CI and review, and answer review comments — over
 GitHub, Linear or Jira. Repository-agnostic: the skills follow your repository's own commands

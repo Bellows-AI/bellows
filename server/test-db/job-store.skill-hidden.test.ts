@@ -6,7 +6,6 @@ import type { Sql } from 'postgres';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { createFilesystemStore } from '../src/artifacts/fs-store.js';
 import type { ObjectStore } from '../src/artifacts/object-store.js';
-import { insertWorkflowSuccessor } from '../src/db/jobs/job-store-rows.js';
 import { reviewRefOf, reviewMethods } from '../src/db/jobs/job-store-reviews.js';
 import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
 import type { ReviewerSpec } from '../src/db/jobs/job-store-reviews.js';
@@ -267,32 +266,6 @@ describe.skipIf(!enabled)('the skill visibility decision on a job row', () => {
 
         expect(namesOf(await hiddenOf(head))).not.toContain('factory-fix');
         expect(namesOf((await claimOf(c, head)).skillHidden)).not.toContain('factory-fix');
-    });
-
-    it('gives a workflow successor and a durable wake’s row the predecessor’s skill_hidden', async () => {
-        const c = freshCase();
-        await c.skills.setBuiltinEnabled('factory-fix', false, ADMIN.id);
-        const root = await createJob(c);
-
-        const made = await sql.begin((tx) =>
-            insertWorkflowSuccessor(tx, {
-                orgId: c.org,
-                command: 'wake',
-                createdBy: ALICE.id,
-                repo: null,
-                executor: null,
-                executorScope: 'user',
-                parentJobId: root,
-                sessionId: null,
-                rootJobId: root,
-                workflowId: null,
-                workflowName: 'walk',
-                workflowNode: 'review',
-            })
-        );
-
-        expect(await hiddenOf(made)).toEqual(await hiddenOf(root));
-        expect(namesOf(await hiddenOf(made))).toContain('factory-fix');
     });
 
     it('fails the create whole when the switched-off read throws: no row, nothing narrowed', async () => {

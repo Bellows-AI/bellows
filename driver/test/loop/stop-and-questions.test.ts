@@ -7,7 +7,6 @@ import { ATTEMPTS_SPANNING_LEASE } from '../fixtures/lease-span.js';
 import type { RunOutcome, Runner } from '../../src/runner.js';
 import { readQuestion, recordQuestion } from '../../src/question-control.js';
 import type { ControlEntry } from '../../src/question-control.js';
-import type { HelperPlan } from '../../src/supervisor/helpers.js';
 import { type PublishResult, publishFailed } from '../../src/publish/publish.js';
 import { createLoop, type Loop } from '../../src/loop/loop.js';
 import type { GateStack } from '../../src/loop/loop-types.js';
@@ -57,47 +56,33 @@ describe('a stand-down after the gates (issue #427)', () => {
             fired = true;
         };
     }
-    const postPlan: HelperPlan = { helperId: 'noop', phase: 'post', input: null, githubWriting: false };
-
-    it.each(['stop', 'lost', 'removed'] as const)(
-        'G1 %s landing during a post-helper publishes nothing and reports no verdict',
-        async (kind) => {
-            const board = stubBoard([{ ...job(1), repo: 'Bellows-AI/bellows', helperPlans: [postPlan] }]);
-            const fire = armHeartbeat(board.board, kind);
-            const runner = stubRunner(async () => ok(), { publish: landed });
-            runner.runHelper = async () => {
-                fire();
-                await ticks();
-                return { ok: true, output: null };
+    it.each([
+        ['publishes nothing', { ...gatedJob(1), publish: false }, {}],
+        ['is refused by the evidence policy', { ...gatedJob(1), policy: { gates: true } }, { test: 1 }],
+    ] as const)(
+        'a stop landing while the gates checkpoint is written, for a run that %s, parks the run',
+        async (_n, claim, failing) => {
+            const board = stubBoard([claim]);
+            const fire = armHeartbeat(board.board, 'stop');
+            const write = board.board.phaseCheckpoint.bind(board.board);
+            board.board.phaseCheckpoint = async (claimed, checkpoint) => {
+                if (checkpoint.phase === 'gates') {
+                    fire();
+                    await ticks();
+                }
+                return write(claimed, checkpoint);
             };
+            const runner = stubRunner(async () => ok(), { publish: landed });
+            const stack = stubGateStack(failing);
 
-            await drive({ ...board, runner });
+            await drive({ ...board, runner, gates: stack.gates });
 
-            // The heartbeat DID observe it: a lost lease past the launch leaves the runner, a stop or a removal kills it.
-            expect(runner.killed).toEqual(kind === 'lost' ? [] : [job(1).id]);
+            expect(board.board.phaseCheckpointsWritten.some((c) => c.phase === 'gates')).toBe(true);
             expect(runner.published).toEqual([]);
             expect(board.board.completed).toEqual([]);
-            if (kind === 'stop') expect(board.board.suspended).toEqual([job(1).id]);
+            expect(board.board.suspended).toEqual([job(1).id]);
         }
     );
-
-    it('G2 a stop landing before the publish publishes nothing and parks the run', async () => {
-        const board = stubBoard([{ ...job(1), repo: 'Bellows-AI/bellows', helperPlans: [postPlan] }]);
-        const fire = armHeartbeat(board.board, 'stop');
-        const runner = stubRunner(async () => ok(), { publish: landed });
-        runner.runHelper = async () => {
-            fire();
-            await ticks();
-            return { ok: true, output: null };
-        };
-
-        await drive({ ...board, runner });
-
-        expect(runner.killed).toEqual([job(1).id]);
-        expect(runner.published).toEqual([]);
-        expect(board.board.suspended).toEqual([job(1).id]);
-        expect(board.board.completed).toEqual([]);
-    });
 
     it('G5 parks a stopped run even when the killed run() rejects', async () => {
         const board = stubBoard([job(1)]);
@@ -225,23 +210,6 @@ describe('a stand-down after the gates (issue #427)', () => {
         expect(runner.published).toHaveLength(1);
         expect(board.board.suspended).toEqual([job(1).id]);
     });
-
-    it('#488 names the post-helpers, not the publish, when no publish was due', async () => {
-        const board = stubBoard([{ ...job(1), publish: false, helperPlans: [postPlan] }]);
-        const fire = armHeartbeat(board.board, 'stop');
-        const runner = stubRunner(async () => ok());
-        runner.runHelper = async () => {
-            fire();
-            await ticks();
-            return { ok: true, output: null };
-        };
-        const lines: string[] = [];
-
-        await drive({ ...board, runner, log: (line) => lines.push(line) });
-
-        expect(lines.join('\n')).toContain('stopped during its post-helpers');
-        expect(lines.join('\n')).not.toContain('during its publish');
-    });
 });
 
 describe('a cooperative stop (issue #442)', () => {
@@ -342,10 +310,9 @@ describe('a cooperative stop (issue #442)', () => {
         expect(stack.controlClosed).toEqual(stack.controlOpened);
     });
 
-    it('runs no declared gate, post-helper, publish or completion after a draining exit', async () => {
-        const postPlan: HelperPlan = { helperId: 'noop', phase: 'post', input: null, githubWriting: false };
+    it('runs no declared gate, publish or completion after a draining exit', async () => {
         const options: { cancelRequested?: boolean } = {};
-        const board = stubBoard([{ ...gatedJob(1), helperPlans: [postPlan] }], options);
+        const board = stubBoard([gatedJob(1)], options);
         const { stack, gates } = stubGateStack({}, { control: true });
         const runner = stubRunner(async () => {
             options.cancelRequested = true;
@@ -354,9 +321,6 @@ describe('a cooperative stop (issue #442)', () => {
             // A clean exit: the agent stopped at a step boundary because it was asked to.
             return ok();
         });
-        runner.runHelper = async () => {
-            throw new Error('no helper may run after a stop');
-        };
 
         await driveControlled({ ...board, runner, gates });
 
@@ -891,12 +855,6 @@ describe('revision-bound evidence', () => {
         expect(completed).toMatchObject({ status: 'failed', failureKind: 'gate' });
         expect(completed?.output).toContain('gate "test" failed');
         expect(completed?.publication?.prNumber).toBe(42);
-    });
-
-    it('leaves a workflow publish node to its graph: a failed gate there publishes nothing', async () => {
-        const { completed, options } = await driveWith({ ...gatedJob(1), publish: true }, { gatesFail: true });
-        expect(options).toEqual([]);
-        expect(completed).toMatchObject({ status: 'failed', failureKind: 'gate' });
     });
 
     it('never publishes over a failed gate, and the failure stays a gate failure', async () => {

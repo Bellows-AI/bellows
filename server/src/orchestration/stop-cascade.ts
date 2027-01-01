@@ -1,5 +1,4 @@
 import type { Sql } from 'postgres';
-import { lockThreadRootInTx } from '../db/connection-bindings.js';
 import { coveredRun } from '../db/jobs/task-stop-fence.js';
 import { logger } from '../log.js';
 
@@ -21,7 +20,6 @@ export const RUNS_PER_PAGE = 50;
 export const PAGES_PER_FENCE = 20;
 /** The time one pass of the loop spends on stop fences; what is left stays open for the next pass. */
 export const STOP_PASS_BUDGET_MS = 10_000;
-const CANCELLED_REASON = 'task stopped';
 
 interface Fence {
     root_job_id: string;
@@ -71,26 +69,6 @@ export function createStopCascadeStore({
         limit ${limit}
     `;
 
-    /** The newest run of the wait's thread is covered by the fence: the waits that belong to a covered run. */
-    const newestCovered = (fence: Fence, wait: string) => sql`exists (
-        select 1 from job newest
-        where newest.org_id = ${sql(wait)}.org_id
-          and newest.id = (
-              select n.id from job n
-              where n.org_id = ${sql(wait)}.org_id and n.root_job_id = ${sql(wait)}.root_job_id and n.review_of is null
-              order by n.created_at desc, n.id desc limit 1
-          )
-          and ${coveredRun(sql, 'newest', { root: fence.root_job_id })}
-    )`;
-
-    /** Threads with an open PR wait whose newest run a stop covers. */
-    const waitsLeft = (fence: Fence, limit: number) => sql<{ root_job_id: string }[]>`
-        select w.root_job_id from workflow_wait w
-        where w.org_id = ${orgId} and w.completed_at is null and w.cancelled_at is null
-          and ${newestCovered(fence, 'w')}
-        limit ${limit}
-    `;
-
     /** Stops one run; false, logged, when it was not stopped. */
     async function stopOne(fence: Fence, id: string): Promise<boolean> {
         try {
@@ -127,38 +105,9 @@ export function createStopCascadeStore({
         return { stopped, failed };
     }
 
-    /**
-     * Cancels the open PR waits of the covered threads. Each thread in one transaction: its root held, and the check
-     * that the newest run is covered made in the statement that cancels, so a person's follow-up that landed since the
-     * list was read keeps its new wait. False when one could not be cancelled.
-     */
-    async function cancelOpenWaits(fence: Fence): Promise<boolean> {
-        let cancelled = true;
-        for (const { root_job_id: root } of await waitsLeft(fence, RUNS_PER_PAGE)) {
-            try {
-                await sql.begin(async (tx) => {
-                    if (!(await lockThreadRootInTx(tx, orgId, root))) return;
-                    await tx`
-                        update workflow_wait w set
-                            cancelled_at = coalesce(w.cancelled_at, now()),
-                            terminal_reason = coalesce(w.terminal_reason, ${CANCELLED_REASON}),
-                            cancelled_by = coalesce(w.cancelled_by, ${fence.stopped_by})
-                        where w.org_id = ${orgId} and w.root_job_id = ${root}
-                          and w.completed_at is null and w.cancelled_at is null
-                          and ${newestCovered(fence, 'w')}
-                    `;
-                });
-            } catch (e) {
-                cancelled = false;
-                log.error({ orgId, root, err: e }, 'stop cascade: a PR wait below a stopped task was not cancelled');
-            }
-        }
-        return cancelled;
-    }
-
     /** Closes the fence when a fresh read finds nothing left and no newer stop moved its revision meanwhile. */
     async function close(fence: Fence): Promise<boolean> {
-        if ((await left(fence, [], 1)).length > 0 || (await waitsLeft(fence, 1)).length > 0) return false;
+        if ((await left(fence, [], 1)).length > 0) return false;
         const closed = await sql`
             update task_stop set cascaded_at = clock_timestamp()
             where org_id = ${orgId} and root_job_id = ${fence.root_job_id}
@@ -170,8 +119,7 @@ export function createStopCascadeStore({
 
     async function work(fence: Fence, expired: () => boolean): Promise<{ stopped: number; closed: boolean }> {
         const { stopped, failed } = await stopRuns(fence, expired);
-        const cancelled = await cancelOpenWaits(fence);
-        return { stopped, closed: failed.length === 0 && cancelled && (await close(fence)) };
+        return { stopped, closed: failed.length === 0 && (await close(fence)) };
     }
 
     /** Works each fence of the list, one failing never holding back the others. */

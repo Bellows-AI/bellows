@@ -11,7 +11,6 @@ import {
 } from '../src/db/connection-bindings.js';
 import { createConnectionStore, type ConnectionStore } from '../src/db/connection-store.js';
 import { bindConnectionRow } from '../src/db/jobs/job-store-connections.js';
-import { insertWorkflowSuccessor } from '../src/db/jobs/job-store-rows.js';
 import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
 import { useTestDb } from './harness.js';
 import { waitForLockWaiters } from './lock-wait.js';
@@ -147,7 +146,7 @@ describe.skipIf(!enabled)('job connection bindings — database', () => {
         expect(after[0]!.n).toBe(before[0]!.n);
     });
 
-    it('follow-up, retry and workflow successor read the root: no rows of their own, no refusal', async () => {
+    it('follow-up and retry read the root: no rows of their own, no refusal', async () => {
         await connect(ALICE.id);
         const root = await create(ALICE.id, { skills: ['factory-jira'] });
         const first = (await claimNext())!;
@@ -169,25 +168,6 @@ describe.skipIf(!enabled)('job connection bindings — database', () => {
         expect(third.skillRefusal).toBeNull();
         await finish(third);
 
-        const successor = await sql.begin((tx) =>
-            insertWorkflowSuccessor(tx, {
-                orgId: ORG,
-                command: 'next',
-                createdBy: ALICE.id,
-                repo: null,
-                executor: null,
-                executorScope: 'user',
-                parentJobId: retry.id,
-                sessionId: null,
-                rootJobId: root,
-                workflowId: null,
-                workflowName: null,
-                workflowNode: 'n',
-            })
-        );
-        const fourth = (await claimNext())!;
-        expect(fourth.id).toBe(successor);
-        expect(fourth.skillRefusal).toBeNull();
         const own = await sql<{ n: number }[]>`
             select count(*)::int as n from job_connection_binding where org_id = ${ORG} and root_job_id <> ${root}`;
         expect(own[0]!.n).toBe(0);

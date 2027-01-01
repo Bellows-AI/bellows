@@ -12,10 +12,10 @@ import { registerAuthArea } from '../src/areas/auth.js';
 import { registerMcpArea } from '../src/areas/mcp.js';
 import { registerMiscArea } from '../src/areas/misc.js';
 import { registerOperatorArea } from '../src/areas/operator.js';
-import { registerWorkflowsArea } from '../src/areas/workflows.js';
+import { registerAgentsArea } from '../src/areas/agents.js';
 import { forAreas, telemetryStoreStub } from './helpers-harness-area.js';
 
-const AREAS = [registerAuthArea, registerMcpArea, registerMiscArea, registerOperatorArea, registerWorkflowsArea];
+const AREAS = [registerAuthArea, registerMcpArea, registerMiscArea, registerOperatorArea, registerAgentsArea];
 const { buildApp } = forAreas(AREAS);
 
 const track = trackApps();
@@ -150,7 +150,7 @@ describe('the bridge through the real auth plugin', () => {
         expect(read).toMatchObject({ kind: 'response', status: HTTP_OK });
         const write = await bridge.call(
             reader,
-            { method: 'POST', url: '/api/workflows', body: {} },
+            { method: 'POST', url: '/api/agents', body: {} },
             { deadlineAt: FAR() }
         );
         expect(write).toMatchObject({ kind: 'response', status: HTTP_FORBIDDEN });

@@ -29,8 +29,6 @@ import {
     handleRetry,
     handleStop,
     registerThreadReadRoutes,
-    handleWaitCancel,
-    handleWaitPoke,
 } from './job-handlers-actions.js';
 import { OCTET_STREAM_CONTENT_TYPE } from '@factory-ai/core/contract';
 import { MAX_CHUNK_BYTES } from '../../db/artifact-store.js';
@@ -183,16 +181,6 @@ export const jobRoutes =
         // still exists. Person-gated like done, beside which it is registered.
         app.post('/api/jobs/:id/reopen', { bodyLimit: CONTROL_BODY_LIMIT }, (request, reply) =>
             handleReopen(orgs, request, reply)
-        );
-        // Both control a thread parked on a durable PR wait — person's actions on a
-        // wait no worker holds a lease on, so no token and the actor off the session, exactly as
-        // stop/done/archive take them. The store author-scopes both and answers the no-open-wait
-        // conflict the issue mandates.
-        app.post('/api/jobs/:id/wait/cancel', { bodyLimit: CONTROL_BODY_LIMIT }, (request, reply) =>
-            handleWaitCancel(orgs, request, reply)
-        );
-        app.post('/api/jobs/:id/wait/poke', { bodyLimit: CONTROL_BODY_LIMIT }, (request, reply) =>
-            handleWaitPoke(orgs, request, reply)
         );
         reclaimRoutes(app, orgs);
         app.post('/api/jobs/:id/complete', { bodyLimit: BODY_LIMIT }, (request, reply) =>
