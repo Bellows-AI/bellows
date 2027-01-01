@@ -17,6 +17,9 @@ export function watchConsole(page: Page): string[] {
     page.on('requestfailed', (r) => {
         // The task poll cancels its own read when the question changes (a filter, the open task page): not a failure.
         if (r.failure()?.errorText === 'net::ERR_ABORTED' && /\/api\/tasks\?/.test(r.url())) return;
+        // The archive dialog aborts its count read when it closes before the count arrives.
+        if (r.failure()?.errorText === 'net::ERR_ABORTED' && /\/api\/jobs\/[^/?]+\/archive-preview$/.test(r.url()))
+            return;
         problems.push(`requestfailed: ${r.url()}`);
     });
     return problems;

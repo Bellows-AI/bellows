@@ -137,6 +137,22 @@ test.describe('the task detail actions', () => {
         expect(problems.join('\n')).toBe('');
     });
 
+    test('closing the archive dialog before its count arrives is not a page problem', async ({ page }) => {
+        const problems = watchConsole(page);
+        const taskId = await seededTaskId(page);
+        await page.goto(`/tasks/${taskId}`);
+        // Hold the count so Cancel always wins the race.
+        await page.route(`**/api/jobs/${taskId}/archive-preview`, () => {});
+        const requestRead = page.waitForRequest(`**/api/jobs/${taskId}/archive-preview`);
+        await header(page).getByRole('button', { name: 'More task actions' }).click();
+        await page.getByRole('menuitem', { name: 'Archive task' }).click();
+        await requestRead;
+        const aborted = page.waitForEvent('requestfailed', (r) => r.url().endsWith('/archive-preview'));
+        await page.locator('.task-remove').getByRole('button', { name: 'Cancel' }).click();
+        await aborted;
+        expect(problems).toEqual([]);
+    });
+
     test('the archive dialog: keyboard path, initial focus, focus restoration, refusal, and the route out', async ({
         page,
     }) => {
