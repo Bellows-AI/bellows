@@ -42,22 +42,6 @@ export class MigrationChecksumError extends TelemetryError {
     }
 }
 
-/**
- * The numeric prefixes more than one file carries. The ledger key is the filename, so renaming
- * one of an existing pair would re-apply it: the pairs are frozen and a new prefix must be unique.
- */
-export function duplicatePrefixes(names: string[]): string[] {
-    const seen = new Map<string, number>();
-    for (const name of names) {
-        const prefix = name.split('_')[0] as string;
-        seen.set(prefix, (seen.get(prefix) ?? 0) + 1);
-    }
-    return [...seen]
-        .filter(([, n]) => n > 1)
-        .map(([prefix]) => prefix)
-        .sort();
-}
-
 const checksum = (body: string) => createHash('sha256').update(body).digest('hex');
 
 /** The database-wide advisory lock every migrating process takes, hashed like the claim locks. */

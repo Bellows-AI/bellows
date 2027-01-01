@@ -34,7 +34,7 @@ import { guard } from '../error-handler.js';
 import { bad, body as jsonBody } from './helpers.js';
 import { validBase, validKey } from '../provider-keys/input-rules.js';
 import { refuseUnparsedBody } from './provider-connections-verify.js';
-import { badConnectionName } from './provider-connections.js';
+import { badConnectionName } from '../provider-keys/connection-name.js';
 
 /**
  * `POST /api/provider-connections/setup` (docs/api.md): the provider setup command. The intent about the connection —

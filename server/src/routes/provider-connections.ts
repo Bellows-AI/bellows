@@ -14,7 +14,7 @@ import { ProviderConnectionCapError, ProviderConnectionReferencedError } from '.
 import { createRateLimiter } from '../oauth/rate-limit.js';
 import type { OrgRegistry } from '../orgs.js';
 import { guard } from '../error-handler.js';
-import { badSegment } from '../repo-label.js';
+import { badConnectionName } from '../provider-keys/connection-name.js';
 import { bad, body as jsonBody } from './helpers.js';
 import { validBase, validKey } from '../provider-keys/input-rules.js';
 import { handleDeactivation, handleMoveAndRemove, handleVerifyConnection } from './provider-connections-lifecycle.js';
@@ -53,18 +53,8 @@ const PROVIDER_LABEL: Readonly<Partial<Record<ModelProvider, string>>> = {
 const PER_MEMBER_PER_WINDOW = 10;
 const WINDOW_MS = 60_000;
 
-const NAME_MAX = 200;
 const CREATE_FIELDS = new Set(['scope', 'name', 'provider', 'key', 'baseUrl']);
 const EDIT_FIELDS = new Set(['name', 'baseUrl', 'key']);
-
-/** The name rules a connection name follows — the same segment rules an executor name does, and no braces: a config names it as `{provider:NAME}`. */
-export const badConnectionName = (name: unknown): string | null => {
-    if (typeof name !== 'string' || name.length === 0 || name.length > NAME_MAX) {
-        return `name must be 1 to ${NAME_MAX} characters`;
-    }
-    if (/[{}]/.test(name)) return 'name cannot contain { or }';
-    return badSegment('name', name);
-};
 
 interface ParsedCreate {
     scope: ProviderConnectionScope;
