@@ -5,7 +5,7 @@ W=$(mktemp -d)
 export HOME="$W" npm_config_cache="$W/cache" npm_config_offline=true npm_config_audit=false npm_config_fund=false
 bundled() { node -p "require('$(npm root -g)/npm/node_modules/$1/package.json').version"; }
 bundled tar | grep -qx 1.0.0
-[ "$(bundled tar/node_modules/tar)" = 8.0.2 ]
+[ "$(bundled tar/node_modules/tar)" = 8.1.9 ]
 [ "$(bundled glob)" = 14.0.6 ]
 [ "$(bundled minimatch)" = 11.0.8 ]
 mkdir -p "$W/w/packages/a/src" "$W/w/packages/b" "$W/t"
