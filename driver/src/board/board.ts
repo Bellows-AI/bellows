@@ -1,12 +1,11 @@
-import { type ConnectionOutcome, connectionCalls, type RequirementVerdict } from './board-connection.js';
+import { type ConnectionBoard, type ConnectionOutcome, connectionCalls } from './board-connection.js';
 import type { GateResult } from '../gates/gate-result.js';
-import type { ModelUsage } from '../model-usage.js';
 import type { LastGateReport } from './board-gate-runs.js';
 import { heldBeat } from './board-heartbeat.js';
 import type { Interruption } from './board-interruption.js';
 import { artifactCalls } from './artifact-calls.js';
 import { type AttachmentContent, attachmentCalls, type ClaimAttachment } from './board-attachments.js';
-import { type ClaimAccess, claimOf, parseClaim } from './board-claim.js';
+import { type ClaimAccess, type ClaimSource, claimOf, parseClaim } from './board-claim.js';
 import { type ClaimSkills, skillCalls } from './board-skills.js';
 import { type CheckpointRead, checkpointCalls, type TranscriptRef, type TranscriptStream } from './board-checkpoint.js';
 import { BoardHttpError, uncodedAnswer } from './board-retry.js';
@@ -14,7 +13,7 @@ import { type Reclaim, reclaimCalls } from './reclaim-calls.js';
 import { recordCalls, type RecordBoard } from './board-pr-operations.js';
 import { phaseCheckpointCalls, type PhaseCheckpointBoard } from './board-phase-checkpoints.js';
 import { startRevisionCalls, type StartRevisionBoard } from './board-start-revision.js';
-import { verdictCalls } from './board-verdict.js';
+import { type CompleteResult, verdictCalls } from './board-verdict.js';
 import type { TaskRestore } from '../task-restore.js';
 import type { EvidencePolicy, GatesOutcome, ReviewEvidence } from '../evidence-policy.js';
 import type { ExecutorType } from '../executors.js';
@@ -45,7 +44,7 @@ export interface DeclaredGate {
     parallel?: true;
 }
 
-export interface BoardJob extends ClaimSkills, ClaimAccess {
+export interface BoardJob extends ClaimSkills, ClaimAccess, ClaimSource {
     id: string;
     gitIdentity?: import('../git-identity.js').GitIdentity; // the commits' author, the board's App bot; absent: FALLBACK_GIT_IDENTITY
     attachments?: ClaimAttachment[];
@@ -540,7 +539,7 @@ export interface ArtifactManifest {
     terminalCause: string | null;
 }
 
-export interface Board extends PhaseCheckpointBoard, StartRevisionBoard, RecordBoard {
+export interface Board extends PhaseCheckpointBoard, StartRevisionBoard, RecordBoard, ConnectionBoard {
     /**
      * Stores one chunk of an artifact stream at its source byte offset. Authorized by the job's
      * claim sequence, not its lease, so a superseded attempt may still call it; a repeat of the
@@ -574,6 +573,11 @@ export interface Board extends PhaseCheckpointBoard, StartRevisionBoard, RecordB
     ): Promise<{ bytes: Uint8Array; sha256: string } | null>;
     /** Null means the queue is empty, which is the ordinary case, not an error. */
     claim(worker: string): Promise<BoardJob | null>;
+    /**
+     * A full driver's claim (212): only a subtask of one of `askers`, which uses its asker's slot, never an ordinary run. Null
+     * is nothing to start. A board that has no such route throws (its 404 is no verdict): the caller starts nothing and goes on.
+     */
+    claimSubtask(worker: string, askers: readonly string[]): Promise<BoardJob | null>;
     /** Renews the lease. `signal` bounds the request: an aborted beat rejects, which the caller reads as inconclusive. */
     heartbeat(job: BoardJob, signal?: AbortSignal): Promise<HeartbeatVerdict>;
     /** Reports one question the agent asked (`POST /api/jobs/:id/question`); a repeat of a stored id is `held`. */
@@ -649,8 +653,6 @@ export interface Board extends PhaseCheckpointBoard, StartRevisionBoard, RecordB
      * the lease is no longer this attempt's, or the job is gone.
      */
     interrupt(job: BoardJob, interruption: Interruption): Promise<LeaseState | 'exhausted'>;
-    /** Tells the board the task lacks a connection its helper needs (docs/connections.md); a throw is no answer. */
-    requireConnection(job: BoardJob, provider: string, target?: string): Promise<RequirementVerdict>;
     /**
      * Asks the board what it thinks of a batch of job ids: each known id's status
      * and CURRENT lease token. Unknown ids are ABSENT from the answer — that absence is the
@@ -678,42 +680,7 @@ export interface Board extends PhaseCheckpointBoard, StartRevisionBoard, RecordB
      */
     complete(
         job: BoardJob,
-        result: {
-            status: 'succeeded' | 'failed';
-            exitCode: number | null;
-            output: string;
-            contextTokens?: number | null;
-            contextCostUsd?: number | null;
-            /** Per-model usage the close-time read lifted; absent when it answered none — never an empty list. */
-            modelUsage?: ModelUsage[];
-            agentTurns?: number | null;
-            /** How long `environment.setup` ran before the agent; absent when none ran. */
-            setupMs?: number;
-            summary?: string | null;
-            /**
-             * The structured terminal reason: why a failed run failed — the timeout
-             * kill, a cache loss, a blocked agent, a failed gate, an unlanded publish, a failed
-             * helper, or the runner erroring. Absent when the run succeeded, so the board stores null and the
-             * row stays queryable as "not a failure".
-             */
-            failureKind?: FailureKind;
-            /** What lies under a `gate`, `publish` or `helper` kind; null and absent stay off the wire. */
-            failureCause?: FailureCause | null;
-            /** The revision-bound evidence record; absent when the attempt measured none. */
-            evidence?: VerdictEvidence;
-            /**
-             * What the publish landed, when a publish did: the board's only trusted record of a
-             * thread's repository — review traffic and the thread's wait key on it. Omitted when
-             * the run published nothing.
-             */
-            publication?: {
-                repo: string;
-                prNumber: number;
-                prUrl: string;
-                headBranch: string;
-                baseBranch: string;
-            } | null;
-        }
+        result: CompleteResult
     ): Promise<{ state: LeaseState; reclaimId: string | null; conflict?: true }>;
     /**
      * Stages the attempt's final envelope under its lease before the verdict and the teardown:
@@ -722,10 +689,7 @@ export interface Board extends PhaseCheckpointBoard, StartRevisionBoard, RecordB
      * lands. `lost` when the lease is not this attempt's, `conflict` when it staged another,
      * `removed` when the thread is gone; any other failure throws for the retry.
      */
-    stageConclusion(
-        job: BoardJob,
-        result: Parameters<Board['complete']>[1]
-    ): Promise<LeaseState | 'conflict' | 'removed'>;
+    stageConclusion(job: BoardJob, result: CompleteResult): Promise<LeaseState | 'conflict' | 'removed'>;
 }
 
 type Fetch = typeof globalThis.fetch;
@@ -904,32 +868,40 @@ export function createBoard({
     fetch?: Fetch;
 }): Board {
     const post = createPost({ url, credential, fetch });
+    /** What a claim poll answers, counted by outcome: the ordinary claim and a full driver's subtask poll alike. */
+    const claimPoll = async (request: Promise<Response>): Promise<BoardJob | null> => {
+        let response: Response;
+        try {
+            response = await request;
+        } catch (e) {
+            onPoll('error');
+            throw e;
+        }
+        if (response.status === HTTP_NO_CONTENT) {
+            markIdlePoll();
+            onPoll('idle');
+            return null;
+        }
+        const parsed = parseClaim(await response.json().catch(() => null));
+        if ('claim' in parsed) {
+            onPoll('claimed');
+            return parsed.claim;
+        }
+        // Never a verdict on an unconfirmed read: the job is left to its lease, and the poll's trace is kept.
+        markUnconfirmedPoll();
+        onPoll('malformed');
+        onMalformedClaim(parsed.malformed);
+        return null;
+    };
 
     return {
-        async claim(worker) {
-            let response: Response;
-            try {
-                response = await post('/api/jobs/claim', { worker, leaseSeconds, readOnlyRuns: true });
-            } catch (e) {
-                onPoll('error');
-                throw e;
-            }
-            if (response.status === HTTP_NO_CONTENT) {
-                markIdlePoll();
-                onPoll('idle');
-                return null;
-            }
-            const parsed = parseClaim(await response.json().catch(() => null));
-            if ('claim' in parsed) {
-                onPoll('claimed');
-                return parsed.claim;
-            }
-            // Never a verdict on an unconfirmed read: the job is left to its lease, and the poll's trace is kept.
-            markUnconfirmedPoll();
-            onPoll('malformed');
-            onMalformedClaim(parsed.malformed);
-            return null;
-        },
+        claim: (worker) =>
+            claimPoll(post('/api/jobs/claim', { worker, leaseSeconds, readOnlyRuns: true, subtasks: true })),
+
+        claimSubtask: (worker, askers) =>
+            claimPoll(
+                post('/api/jobs/claim-subtask', { worker, leaseSeconds, readOnlyRuns: true, subtasks: true, askers })
+            ),
 
         async heartbeat(job, signal) {
             const response = await post(

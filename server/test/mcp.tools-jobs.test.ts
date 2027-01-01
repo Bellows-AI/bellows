@@ -1,10 +1,13 @@
 import { createServer } from 'node:net';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import type { McpCaller, OAuthStore } from '../src/auth/oauth-store.js';
 import { hashToken } from '../src/auth/session.js';
 import type { ArtifactStore } from '../src/db/artifact-store.js';
 import type { TaskListFilters } from '../src/db/jobs/job-store-reads.js';
+import { BoardRunSchema, stateOfTask } from '../src/mcp/tools/run-state.js';
+import { stateOf, taskResultOf } from '../src/mcp/tools/task-detail.js';
 import { decodeCursor, encodeCursor } from '../src/db/task-summary.js';
 import { staticRepoSource } from '../src/github/repo-source.js';
 import type { OrgRegistry } from '../src/orgs.js';
@@ -116,6 +119,8 @@ const question = (id: string, over: Record<string, unknown> = {}) => ({
     answerable: true,
     answers: null,
     answeredBy: null,
+    answeredByTask: null,
+    workAskedBy: 'person',
     askedAt: '2026-01-01T00:01:00.000Z',
     answeredAt: null,
     ...over,
@@ -129,6 +134,7 @@ interface Board {
     listQueries?: { status?: string; repo?: string; limit: number }[];
     threadFails?: boolean;
     tasksFail?: boolean;
+    treeReads?: number;
     artifacts?: ArtifactStore;
 }
 
@@ -136,6 +142,10 @@ const PAGE = 2;
 
 const storeOf = (board: Board) =>
     jobStoreSlice({
+        listTaskTrees: async () => {
+            board.treeReads = (board.treeReads ?? 0) + 1;
+            throw new Error('the agents read the list flat');
+        },
         listTasks: async (filters: TaskListFilters) => {
             if (board.tasksFail) throw new Error('db down');
             board.filters?.push(filters);
@@ -278,6 +288,14 @@ describe('the task, job, log and question tools over POST /api/mcp', () => {
 });
 
 describe('list_tasks', () => {
+    it('never asks for trees: agents page through single tasks (guard)', async () => {
+        const board: Board = { tasks: [taskRow(JOB_A, { status: 'running' })], treeReads: 0 };
+        const url = await boot({ a: board });
+        const { data } = await call(url, 'alice', 'list_tasks');
+        expect(data.tasks.map((t: { id: string }) => t.id)).toEqual([JOB_A]);
+        expect(board.treeReads).toBe(0);
+    });
+
     const tasks = [
         taskRow(JOB_A, { status: 'running' }),
         taskRow(FOLLOW_A, { status: 'succeeded', needsAnswer: true }),
@@ -503,6 +521,8 @@ describe('investigate_job and list_questions', () => {
         expect(data.questions[1]).toMatchObject({
             status: 'pending',
             answerable: true,
+            answeredByTask: null,
+            workAskedBy: 'person',
             prompts: [
                 {
                     question: 'Which db?',
@@ -1039,5 +1059,54 @@ describe('get_task_result', () => {
         );
         expect(garbled.isError).toBe(true);
         expect(garbled.data).toMatchObject({ outcome: 'inconclusive' });
+    });
+});
+
+describe('a task whose newest run waits for tasks it started', () => {
+    const head = (over: Record<string, unknown> = {}) =>
+        BoardRunSchema.extend({ status: z.string() }).parse({ ...run(JOB_A), requestId: JOB_A, ...over });
+    const wait = (requestId: string) => ({
+        waitId: 'w1',
+        requestId,
+        answered: 0,
+        expected: 2,
+        mode: 'all',
+        deadlineAt: '2026-01-01T00:00:00.000Z',
+    });
+
+    it('is in progress with its waits; a missing waitingFor, an ended wait or another request is finished', () => {
+        expect(taskResultOf(head({ waitingFor: [wait(JOB_A)] }))).toMatchObject({
+            state: 'running',
+            outcome: 'in_progress',
+            waitingFor: [{ waitId: 'w1' }],
+        });
+        for (const over of [{}, { waitingFor: [] }, { waitingFor: [wait(JOB_B)] }]) {
+            const finished = taskResultOf(head(over));
+            expect(finished).toMatchObject({ state: 'succeeded', outcome: 'final' });
+            expect(finished).not.toHaveProperty('waitingFor');
+        }
+    });
+
+    it('keeps an open question as needs_attention, and a list row that waits is running', () => {
+        const asked = {
+            questions: [
+                {
+                    id: 'q1',
+                    attempt: 1,
+                    questions: [],
+                    status: 'pending',
+                    answerable: true,
+                    answeredBy: null,
+                    workAskedBy: 'person',
+                    askedAt: '2026-01-01T00:00:00.000Z',
+                    answeredAt: null,
+                },
+            ],
+            waitingFor: [wait(JOB_A)],
+        };
+        expect(stateOf(head(asked))).toBe('needs_attention');
+        expect(stateOfTask('succeeded', false, true)).toBe('running');
+        expect(stateOfTask('succeeded', false)).toBe('succeeded');
+        expect(stateOfTask('queued', false, true)).toBe('pending');
     });
 });

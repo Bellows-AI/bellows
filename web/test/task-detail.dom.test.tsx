@@ -317,3 +317,59 @@ describe('the task detail page', () => {
         expect((markDone as HTMLButtonElement).disabled).toBe(false);
     });
 });
+
+describe('the tree budget line in the header of a top task', () => {
+    const top = publishedThread[0]!;
+    const branchId = '0b9b1c1e-2f5a-4c8e-9d0a-1a2b3c4d5e6f';
+    const standing = (over: { tokensUsed?: number; descendantsUsed?: number }) => ({
+        rootTaskId: top.id,
+        descendants: { used: over.descendantsUsed ?? 3, max: 100, branch: { taskId: branchId, used: 2 } },
+        tokens: { used: over.tokensUsed ?? 400, max: 1000, branch: { taskId: branchId, used: 300 } },
+    });
+    const withBudget = (reply: unknown) =>
+        board(authoredBy(publishedThread, LOCAL_AUTHOR), (call) =>
+            /\/api\/jobs\/[^/]+\/tree-budget/.test(call.url) ? reply : undefined
+        );
+
+    it('names the budget that is used up, the numbers and a link to the branch', async () => {
+        withBudget(standing({ tokensUsed: 1200 }));
+        const { container } = renderPageAt(`/tasks/${top.id}`);
+        const note = await waitFor(() => {
+            const found = container.querySelector<HTMLElement>('.tree-budget-note');
+            if (found === null) throw new Error('no budget line');
+            return found;
+        });
+        expect(note.textContent).toContain('1,200 of 1,000 tokens');
+        expect(within(note).getByRole('link').getAttribute('href')).toBe(`/tasks/${branchId}`);
+    });
+
+    it('shows nothing while both budgets have room, nothing for a failed read, and no "within budget"', async () => {
+        const ok = withBudget(standing({}));
+        const first = renderPageAt(`/tasks/${top.id}`);
+        await mounted(first.container, '.task-conversation');
+        await waitFor(() => expect(ok.some((call) => call.url.includes('/tree-budget'))).toBe(true));
+        expect(first.container.querySelector('.tree-budget-note')).toBeNull();
+        expect(first.container.textContent).not.toMatch(/within budget/i);
+        first.unmount();
+
+        const failed = withBudget({ status: 503, body: { error: 'down', code: 'UNAVAILABLE' } });
+        const second = renderPageAt(`/tasks/${top.id}`);
+        await mounted(second.container, '.task-conversation');
+        await waitFor(() => expect(failed.some((call) => call.url.includes('/tree-budget'))).toBe(true));
+        expect(second.container.querySelector('.tree-budget-note')).toBeNull();
+        expect(second.container.textContent).not.toMatch(/within budget/i);
+    });
+
+    it('is asked only for a task no task started', async () => {
+        const started = authoredBy(publishedThread, LOCAL_AUTHOR).map((job, i) =>
+            i === 0 ? { ...job, orchestratorRootJobId: branchId } : job
+        );
+        const calls = board(started, (call) =>
+            call.url.includes('/tree-budget') ? standing({ tokensUsed: 1200 }) : undefined
+        );
+        const { container } = renderPageAt(`/tasks/${top.id}`);
+        await mounted(container, '.task-conversation');
+        expect(container.querySelector('.tree-budget-note')).toBeNull();
+        expect(calls.some((call) => call.url.includes('/tree-budget'))).toBe(false);
+    });
+});

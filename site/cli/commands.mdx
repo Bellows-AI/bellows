@@ -85,7 +85,7 @@ bellows job create --repo acme/notes-api -- npm test --watch
 
 | Command | What it does |
 | --- | --- |
-| `bellows task list` | One row per task plus its latest run. |
+| `bellows task list` | One row per task plus its latest run, also for tasks started by a task: the list stays flat (the web inbox shows the tasks below a task inside its row). |
 | `bellows job list` | One row per run, independent reviewers excluded. |
 | `bellows job investigate <id>` | Show a run's details, including each run's model usage (`runtime.modelUsage`): per model, input, output, cache read and cache creation tokens, and the dollar cost when the executor reports one. A figure the executor did not report is `null` or absent, never `0`. |
 | `bellows job activity <id>` | Show a run's activity, including token usage. |
@@ -148,11 +148,11 @@ A replay is a task of its own: `bellows job activity <id>`, `job streams`, `job 
 | `bellows job edit <id> (<command...> \| --file <path> \| --stdin)` | Replace the command of a queued run you created. Refused once the run is claimed. |
 | `bellows job questions <id>` | List the agent's open questions. |
 | `bellows job answer <id> <question-id> --answer <text>...` | Answer a question. An answer that came late, lost to an earlier one, or whose run is no longer waiting is refused and not retried. |
-| `bellows job stop <id>` | Stop the run. |
+| `bellows job stop <id>` | Stop the run, and every unfinished task and review below it. A run started after the stop is not touched. |
 | `bellows job done <id>` | Mark the task done. |
 | `bellows job reopen <id>` | Undo done. |
-| `bellows job archive <id>` | Archive the task: it leaves the active list and stays readable. A running task is stopped first. |
-| `bellows job unarchive <id>` | Bring an archived task back to the active list. |
+| `bellows job archive <id>` | Archive the task: it leaves the active list and stays readable. Everything below it is archived with it, and running tasks are stopped first. It prints how many tasks go with it before it archives (on stderr with `--json`), and goes on if the count cannot be read. |
+| `bellows job unarchive <id>` | Bring an archived task back to the active list, with the tasks that were archived with it. No run starts again. |
 
 `retry` re-runs the old command. `follow-up` sends new instructions.
 

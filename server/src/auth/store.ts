@@ -1,3 +1,4 @@
+import type { TaskPrincipal } from './task-principal.js';
 import { ADMIN_ROLE, MEMBER_ROLE, type Role } from '@factory-ai/core/contract';
 import type { Sql } from 'postgres';
 import type { GitHubIdentity } from './github.js';
@@ -12,6 +13,7 @@ import type { MembershipSetup, MembershipSetupStore, SetupRow } from './setup-st
 import { buildSetupMethods, toSetup } from './setup-store.js';
 import { buildCallerMethods } from './caller-methods.js';
 import { buildInviteMethods, type InviteStore } from './invite-store.js';
+import { type AccessTokenView, type TokenRow, toIso, toTokenView } from './token-view.js';
 import { buildAgentTokenMethods, type AgentTokenStore, type Gate } from './agent-token-store.js';
 import { replaceTrackedRepos as replaceTrackedRepoRows, trackedRepos as trackedRepoRows } from '../db/tracked-repos.js';
 
@@ -100,8 +102,8 @@ export interface Caller {
      * access token, checked against the route class (route-class.ts) in the auth hook.
      */
     scopes: readonly Scope[] | 'all';
-    /** The attempt behind a task principal (a repository-free task's gwt_ on the MCP endpoint); absent for every other credential. */
-    task?: { jobId: string; rootJobId: string; claimSeq: number } | undefined;
+    /** The attempt behind a task principal (a coordinator's or a repository task's gwt_ on the MCP endpoint); absent for every other credential. */
+    task?: TaskPrincipal | undefined;
     /** The OAuth grant family an MCP access token belongs to; absent for every other credential. */
     grantFamilyId?: string | undefined;
     /** The hash of the web session behind this request; absent for every other credential. */
@@ -116,15 +118,6 @@ export interface Caller {
 }
 
 export type AccessTokenKind = 'personal' | 'org';
-
-/** A list-row view of an access token. The token and its hash are never in it. */
-export interface AccessTokenView {
-    id: string;
-    label: string;
-    createdAt: string;
-    lastUsedAt: string | null;
-    revokedAt: string | null;
-}
 
 /** What the board learns about the organization token a request arrived with. */
 export interface OrgTokenIdentity {
@@ -302,24 +295,6 @@ export interface CallerRow extends SetupRow {
     org_name: string;
     checked_at?: Date | null;
 }
-
-interface TokenRow {
-    id: string;
-    label: string;
-    created_at: Date;
-    last_used_at: Date | null;
-    revoked_at: Date | null;
-}
-
-const toIso = (at: Date | null): string | null => (at === null ? null : at.toISOString());
-
-const toTokenView = (row: TokenRow): AccessTokenView => ({
-    id: row.id,
-    label: row.label,
-    createdAt: row.created_at.toISOString(),
-    lastUsedAt: toIso(row.last_used_at),
-    revokedAt: toIso(row.revoked_at),
-});
 
 export const toCaller = (row: CallerRow): Caller => ({
     user: {

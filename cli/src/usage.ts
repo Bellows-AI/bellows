@@ -15,10 +15,10 @@ export const USAGE = `usage: bellows job create (<command...> | --file <path> | 
        bellows job edit <id> (<command...> | --file <path> | --stdin) [--json]
        bellows job questions <id> [--json]
        bellows job answer <id> <question-id> --answer <text>... [--json]
-       bellows job stop <id> [--json]
+       bellows job stop <id> [--json]       stops the tasks and reviews below it too
        bellows job done <id> [--json]
        bellows job reopen <id> [--json]
-       bellows job archive <id> [--json]    stops a running task first; list it with task list --state archived
+       bellows job archive <id> [--json]    says how many tasks go with it, stops running ones first; list it with task list --state archived
        bellows job unarchive <id> [--json]
        bellows repo list [--json]          repositories the board tracks
        bellows executor list [--json]      executor profiles by scope (--executor-scope)
@@ -94,7 +94,8 @@ exit codes: 0 ok (a wait: the run succeeded), 1 the board refused, 2 usage or co
             board, 6 the thread is parked on a workflow wait or the agent asked a question that waits
             for an answer, 7 the board was unreachable, 130 interrupted locally
 
---json prints one envelope on stdout and nothing on stderr, whatever the outcome:
+--json prints one envelope on stdout and nothing on stderr, whatever the outcome (job archive says on stderr,
+before it acts, how many tasks go with it):
   { ok, command, outcome, exitCode, data, error }
 
 retry queues a fresh attempt of the task's existing command; follow-up queues NEW instructions.

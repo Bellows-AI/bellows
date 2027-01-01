@@ -43,6 +43,9 @@ endpoint (`driver/test/supervisor.test.ts`), the real store against a disposable
 (`server/test-db/`). A failure first seen in `scripts/test-jobs.sh` or `scripts/test-k8s.sh` gets
 such a test before the next lane run; a lane is rerun to confirm a fix, never to search for a cause.
 
+**Every UI change follows the `antislop` skill** (`.claude/skills/antislop/SKILL.md`): its ten checks apply to the
+plan or mockup and again to the finished screenshots, and the PR body reports them under `## Antislop`.
+
 **Touching the frontend means running the e2e suite.** A change under `web/src` — a component,
 panel, page, style, label or `aria-*` name — or to a payload a panel renders runs
 `npm run verify:ui` before it ships, and every failure is fixed in the same change: the app if it
@@ -99,6 +102,7 @@ commit message needs a force-push to fix.
 | `server/src/gateway/routes/git.ts`, `server/src/gateway/github-mint.ts`, `docker/executor-common/git-gateway-credential.cjs`, the gateway's GitHub API route | [docs/gateway-github.md](docs/gateway-github.md) |
 | `server/src/gateway/routes/{jira,linear}.ts`, `server/src/gateway/gateway-integrations.ts` | [docs/gateway-connections.md](docs/gateway-connections.md) |
 | Any gateway control: what a route refuses, token validity, header and error scrubbing, the canary, `site/self-host/gateway.mdx` | [docs/gateway-security.md](docs/gateway-security.md) |
+| `core/src/task-results.ts`, `205_request_result.sql`, `server/src/db/request-result-store.ts`, `server/src/orchestration/result-pass.ts`, `routes/jobs/request-results.ts`, `read_result`, `submit_result` | [docs/request-results.md](docs/request-results.md) |
 | Plan retention, `retentionDays`, `ARTIFACTS_RETENTION_DAYS`, expiring threads, objects and telemetry | [docs/retention.md](docs/retention.md) |
 | Routes, status codes, query parameters | [docs/api.md](docs/api.md) |
 | `core/src/skills.ts`, `server/src/skills/*`, `server/src/db/skill-store.ts`, `128_skills.sql`, `routes/skills*.ts`, `server/src/skill-catalog.ts`, `docker/skills/`, `plugins/dev-toolkit/` | [docs/skills.md](docs/skills.md) |
@@ -106,7 +110,9 @@ commit message needs a force-push to fix.
 | `.github/workflows/*`, CI triggers, the release image build | [docs/ci.md](docs/ci.md) |
 | `server/src/commerce/*`, `server/src/db/commerce-*.ts`, `095_commerce.sql`, `routes/commerce.ts`, `COMMERCE_*` | [docs/commerce.md](docs/commerce.md) |
 | `core/src/notifications.ts`, `102_notification_event.sql`, `notification_event` | [docs/notifications.md](docs/notifications.md) |
-| `orchestrator_root_job_id`, `orchestration_wake`, `server/src/orchestration/*`, `ORCHESTRATION_MAX_*` | [docs/orchestration.md](docs/orchestration.md) |
+| `orchestrator_root_job_id`, `orchestration_wake`, `server/src/orchestration/*`, `ORCHESTRATION_MAX_*` | [docs/orchestration.md](docs/orchestration.md), [docs/orchestration-check.md](docs/orchestration-check.md) |
+| `server/migrations/204_subtask.sql`, `job.source_root_job_id`, `asked_by_job_id`, `server/src/orchestration/asker-cascade.ts`, `job-store-subtasks.ts`, `job-store-source.ts`, `start_subtask` | [docs/subtasks.md](docs/subtasks.md) |
+| `server/src/db/jobs/job-store-tree.ts`, `job-store-task-trees.ts`, `job-store-task-set.ts`, `GET /api/jobs/:id/tree`, `GET /api/tasks?view=tree`, `web/src/panels/InboxTree.tsx`, `web/src/panels/TasksBelow.tsx`, `QuestionsBelow.tsx`, `web/src/api/useTaskTree.ts`, `waitsForTasks`, "Waiting for tasks" | [docs/task-tree.md](docs/task-tree.md) |
 | `agent_reply`, `183_agent_reply.sql`, `core/src/agent-reply.ts`, `server/src/agent-replies/*`, `server/src/github/issue-comment.ts` | [docs/agent-replies.md](docs/agent-replies.md) |
 | `agent_trigger`, `185_agent_trigger.sql`, `core/src/agent-trigger.ts`, `server/src/agents/comment-trigger.ts`, `server/src/github/trigger-client.ts` | [docs/agent-triggers.md](docs/agent-triggers.md) |
 | `server/src/agents/comment-trigger.ts`, `server/src/agents/follow-up.ts`, `server/src/db/agents/agent-thread*.ts`, `agent_thread_link`, `186_agent_thread_follow_up.sql` | [docs/agent-follow-ups.md](docs/agent-follow-ups.md) |

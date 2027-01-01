@@ -19,6 +19,9 @@ import type {
 } from '../src/db/jobs/job-store-job-types.js';
 import { TelemetryError } from '../src/db/telemetry-errors.js';
 import type { ActivityRecords } from '../src/telemetry/run-activity.js';
+import { SubtaskSourceGoneError, type TaskRelation, type TreeBudget } from '../src/db/jobs/job-store-orchestration.js';
+import type { TaskTree } from '../src/db/jobs/job-store-tree.js';
+import { WaitRefusedError } from '../src/db/task-wait-store.js';
 import { activityWorld, minute } from './helpers-activity.js';
 import { trackApps } from './helpers-http.js';
 import type {
@@ -49,16 +52,22 @@ import type {
 } from '../src/db/jobs/job-store-reviews.js';
 import type { ReclaimClaim, ReclaimRenewal } from '../src/db/jobs/job-store-reclaims.js';
 import type { OrgDemand } from '../src/db/jobs/job-store-admission.js';
+import type { OrgSubagentRecord, OrgSubagentStore } from '../src/db/org-subagent-store.js';
 import type { WorkflowRecord, WorkflowStore } from '../src/db/workflows/workflow-store.js';
 import type { WorkflowDefinition } from '../src/db/workflows/workflow-schema.js';
 import { buildJobsApp } from './harness-area.js';
 import type { UserExecutorStore } from '../src/db/user-executor-store.js';
 import { memoryAuthStore } from './helpers-auth-store-credentials.js';
+import { bridgedRequestClass } from '../src/bridge-binding.js';
+import type { Caller } from '../src/auth/store.js';
+import { SUBTASK_CALLER_MESSAGE, ownRepositoryMessage } from '../src/routes/jobs/job-handlers-subtask.js';
+import { SUBAGENT_CALLER_MESSAGE } from '../src/routes/jobs/job-subagent.js';
 import { makeClaim } from './helpers-claim.js';
 import { githubAuth, testConfig, TEST_DRIVER_CREDENTIAL, testDriverCredentials } from './helpers-config.js';
 import { memoryEnvVarStore } from './helpers-env-var-store.js';
 import { signedIn } from './helpers-identity.js';
 import { jobStoreSlice, staticRegistry } from './helpers-registry.js';
+import { STOP_CASCADE_BUDGET_MS } from '../src/routes/jobs/job-handlers-actions.js';
 import { stubTelemetryClient } from './helpers-telemetry.js';
 import { memoryUserExecutorStore } from './helpers-user-executor-store.js';
 import { storeOutage } from './helpers-outage.js';
@@ -66,6 +75,7 @@ import { storeOutage } from './helpers-outage.js';
 const track = trackApps();
 
 const ID = '11111111-1111-4111-8111-111111111111';
+const OTHER_ID = '22222222-2222-4222-8222-222222222222';
 
 /** The settle answer for the thread rooted at `ID`, headed by `ID` unless told otherwise. */
 const outcomeOf = (result: SettleResult, overrides: Partial<SettleOutcome> = {}): SettleOutcome => ({
@@ -141,6 +151,7 @@ interface StoreStub extends JobStore {
     edited: { id: string; command: string; caller: string | null }[];
     markedDone: { id: string; doneBy: string | null }[];
     gatesReported: { id: string; results: GateReport[] }[];
+    treesRead: { id: string; callerRootId: string | null }[];
     stopped: { id: string; stoppedBy: string | null }[];
     archived: { id: string; archivedBy: string | null }[];
     unarchived: string[];
@@ -160,7 +171,13 @@ interface StoreStub extends JobStore {
     recordsRead: string[][];
     /** The question reports and answers the routes handed the store (050). */
     asked: { id: string; questionId: string; questions: AskedQuestion[] }[];
-    answered: { id: string; questionId: string; answers: Record<string, string>; answeredBy: string | null }[];
+    answered: {
+        id: string;
+        questionId: string;
+        answers: Record<string, string>;
+        answeredBy: string | null;
+        claim: { jobId: string; claimSeq: number } | undefined;
+    }[];
     /** The named-reviewer requests and reads the routes handed the store (056). */
     reviewRequests: { id: string; request: ReviewRequest }[];
     reviewReads: { id: string; key: string }[];
@@ -174,6 +191,8 @@ const QUESTION: JobQuestion = {
     answerable: true,
     answers: null,
     answeredBy: null,
+    answeredByTask: null,
+    workAskedBy: 'person',
     askedAt: '2026-08-21T12:00:00.000Z',
     answeredAt: null,
 };
@@ -209,6 +228,10 @@ function stubStore(
         reclaimId?: string | null;
         job?: Job | null;
         thread?: Job[] | null;
+        /** What `treeBudget` answers; null (no such task) when absent. */
+        treeBudget?: TreeBudget | null;
+        /** What `tree` answers; null (no such task) when absent. */
+        tree?: TaskTree | null;
         /** What `activityRecords` answers (issue #983 S4); empty when absent. */
         records?: ActivityRecords;
         /** What `taskJobIds` answers: the canonical task's job ids, from board records; just the asked id when absent. */
@@ -227,6 +250,7 @@ function stubStore(
         stop?: StopResult;
         archive?: ArchiveResult;
         unarchive?: UnarchiveResult;
+        archivePreview?: { below: number; running: number } | 'missing';
         remove?: RemoveResult;
         cancelWait?: CancelWaitResult;
         pokeWait?: PokeWaitResult;
@@ -243,6 +267,8 @@ function stubStore(
         /** What the question store answers a report and an answer with (050). */
         ask?: AskQuestionResult;
         answer?: AnswerQuestionResult;
+        /** What `relationToTask` answers a task caller's judgment with; `'fail'` throws, null is no such task. */
+        relation?: TaskRelation | null | 'fail';
         reviewRequest?: RequestReviewResult;
         reviewRead?: ReadReviewResult;
         /** The lease rows the store answers a batched lookup with; absent means none. */
@@ -278,6 +304,7 @@ function stubStore(
         edited: [],
         markedDone: [],
         gatesReported: [],
+        treesRead: [],
         stopped: [],
         archived: [],
         unarchived: [],
@@ -428,15 +455,28 @@ function stubStore(
             stub.reviewReads.push({ id, key });
             return options.reviewRead ?? { result: 'ok', review: REVIEW };
         },
-        async answerQuestion(id, questionId, answers, answeredBy) {
+        async answerQuestion(id, questionId, answers, by) {
             boom();
-            stub.answered.push({ id, questionId, answers, answeredBy });
+            const claim = typeof by === 'object' && by !== null ? by : undefined;
+            stub.answered.push({ id, questionId, answers, answeredBy: claim ? null : (by as string | null), claim });
             return options.answer ?? { result: 'ok', question: QUESTION };
         },
         async stop(id, stoppedBy) {
             boom();
             stub.stopped.push({ id, stoppedBy: stoppedBy ?? null });
             return options.stop ?? { result: 'stopped' };
+        },
+        async stopBelow() {
+            boom();
+            return options.stop ?? { result: 'stopped' };
+        },
+        async followArchive() {
+            boom();
+            return 'none';
+        },
+        async archivePreview() {
+            boom();
+            return options.archivePreview ?? { below: 0, running: 0 };
         },
         async archiveThread(id, archivedBy) {
             boom();
@@ -597,9 +637,44 @@ function stubStore(
             boom();
             return options.job ?? null;
         },
+        async treeBudget() {
+            boom();
+            return options.treeBudget ?? null;
+        },
+        async tree(id, callerRootId) {
+            boom();
+            stub.treesRead.push({ id, callerRootId });
+            return options.tree ?? null;
+        },
         async relationToTask() {
-            // A person's read is never judged, so no route test asks.
-            throw new Error('relationToTask is not stubbed');
+            // A person's read is never judged; a task caller's is, and a test says how.
+            if (options.relation === 'fail') throw storeOutage('relation read failed');
+            if (options.relation === undefined) throw new Error('relationToTask is not stubbed');
+            return options.relation;
+        },
+        async artifactVersion() {
+            throw new Error('artifactVersion is not stubbed: routes.artifact-versions.test.ts covers it');
+        },
+        async artifactContent() {
+            throw new Error('artifactContent is not stubbed: routes.attachment-content.test.ts covers it');
+        },
+        async publishArtifact() {
+            throw new Error('publishArtifact is not stubbed: the database suites cover it');
+        },
+        async publishArtifactLeased() {
+            throw new Error('publishArtifactLeased is not stubbed: the database suites cover it');
+        },
+        async submitResult() {
+            throw new Error('submitResult is not stubbed: routes.artifact-versions.test.ts covers it');
+        },
+        async requestResult() {
+            throw new Error('requestResult is not stubbed: routes.artifact-versions.test.ts covers it');
+        },
+        async submitResultLeased() {
+            throw new Error('submitResultLeased is not stubbed: routes.artifact-versions.test.ts covers it');
+        },
+        async registerWait() {
+            throw new Error('registerWait is not stubbed: the database suites cover it');
         },
         async waitForSettle(id, timeoutMs) {
             boom();
@@ -624,6 +699,26 @@ function stubStore(
             boom();
             return { result: 'ok' };
         },
+        async subtaskDefaultsOf() {
+            boom();
+            return { repo: null, executor: null, executorScope: null, agentModel: null, baseBranch: null };
+        },
+        async recordSourceVolume() {
+            boom();
+            return { result: 'ok', state: 'recorded' };
+        },
+        async recordSourceFingerprint(_id, _lease, fingerprint) {
+            boom();
+            return { result: 'ok', fingerprint };
+        },
+        async createSubtask() {
+            boom();
+            return { id: 'subtask-id' };
+        },
+        async recordedCreateOf() {
+            boom();
+            return null;
+        },
         async list(filter) {
             boom();
             stub.listed.push(filter);
@@ -633,6 +728,19 @@ function stubStore(
             boom();
             return {
                 navigation: { counts: { running: 0, review: 0, past: 0, archived: 0 }, running: [], review: [] },
+                page: { items: [], nextCursor: null },
+            };
+        },
+        async listTaskTrees() {
+            boom();
+            return {
+                navigation: {
+                    counts: { running: 0, review: 0, past: 0, archived: 0 },
+                    running: [],
+                    review: [],
+                    open: null,
+                },
+                asking: { total: 0, items: [] },
                 page: { items: [], nextCursor: null },
             };
         },
@@ -1453,6 +1561,431 @@ describe('POST /api/jobs/claim', () => {
             const instance = await harnessWith(stubStore({ claim, claimed }));
             await post(instance, '/api/jobs/claim', { worker: 'w1', leaseSeconds: 300, ...said });
             expect(claimed).toEqual([['w1', 300, expect.objectContaining({ readOnlyRuns: told })]]);
+        }
+    });
+
+    it('tells the store whether the driver can mount a source: only an explicit true counts, as for a read-only run', async () => {
+        for (const [said, told] of [
+            [{ subtasks: true }, true],
+            [{}, false],
+            [{ subtasks: false }, false],
+            [{ subtasks: 'true' }, false],
+            [{ subtasks: 1 }, false],
+        ] as const) {
+            const claimed: unknown[][] = [];
+            const instance = await harnessWith(stubStore({ claim, claimed }));
+            await post(instance, '/api/jobs/claim', { worker: 'w1', leaseSeconds: 300, ...said });
+            expect(claimed).toEqual([['w1', 300, expect.objectContaining({ subtasks: told })]]);
+        }
+    });
+
+    it('claims subtasks of the named askers only, and tells the store which', async () => {
+        const claimed: unknown[][] = [];
+        const instance = await harnessWith(stubStore({ claim, claimed }));
+        const askers = [ID];
+        const response = await post(instance, '/api/jobs/claim-subtask', {
+            worker: 'w1',
+            leaseSeconds: 300,
+            readOnlyRuns: true,
+            subtasks: true,
+            askers,
+        });
+        expect(response.statusCode).toBe(200);
+        expect(response.json()).toEqual(claim);
+        expect(claimed).toEqual([['w1', 300, expect.objectContaining({ readOnlyRuns: true, subtasks: true, askers })]]);
+    });
+
+    it('stamps a subtask claim with the board’s commit identity, as every claim is', async () => {
+        const config = testConfig();
+        const gitIdentity = async () => ({ name: 'acme[bot]', email: '9+acme[bot]@users.noreply.github.com' });
+        const withIdentity = track(
+            await buildJobsApp({ config, orgs: staticRegistry({ config, jobs: stubStore({ claim }) }), gitIdentity })
+        );
+        const stamped = await post(withIdentity, '/api/jobs/claim-subtask', {
+            worker: 'w1',
+            leaseSeconds: 300,
+            readOnlyRuns: true,
+            subtasks: true,
+            askers: [ID],
+        });
+        expect(stamped.json()).toEqual({
+            ...claim,
+            gitIdentity: { name: 'acme[bot]', email: '9+acme[bot]@users.noreply.github.com' },
+        });
+    });
+
+    it('refuses no askers, too many or a malformed id on the subtask claim with a 400', async () => {
+        const claimed: unknown[][] = [];
+        const instance = await harnessWith(stubStore({ claim, claimed }));
+        const base = { worker: 'w1', leaseSeconds: 300, readOnlyRuns: true, subtasks: true };
+        for (const askers of [
+            undefined,
+            null,
+            [],
+            'x',
+            ['not-a-uuid'],
+            [ID, 7],
+            Array.from({ length: 101 }, () => ID),
+        ]) {
+            const response = await post(instance, '/api/jobs/claim-subtask', { ...base, askers });
+            expect(response.statusCode).toBe(400);
+        }
+        expect(claimed).toEqual([]);
+    });
+
+    it('lets a task with a repository start a task in its own repository only, and a subtask in the same way', async () => {
+        const caller = (kind: 'coordinator' | 'task', delegation = true): Caller => ({
+            ...memoryAuthStore().seedMember('org-a', 'octocat', 'member'),
+            scopes: ['factory:read', 'factory:write'],
+            task: { jobId: ID, rootJobId: ID, claimSeq: 1, kind, delegation },
+        });
+        const config = testConfig({ auth: githubAuth() });
+        const created: { repo: string | null }[] = [];
+        const subtasks: { repo: string | null }[] = [];
+        let own: { repo: string | null } | null | Error = { repo: 'acme/web' };
+        const jobs = stubStore({});
+        jobs.subtaskDefaultsOf = async () => {
+            if (own instanceof Error) throw own;
+            return own && { ...own, executor: null, executorScope: null, agentModel: null, baseBranch: null };
+        };
+        jobs.create = (async (_command: string, _by: string | null, target: { repo: string | null }) => {
+            created.push(target);
+            return { id: OTHER_ID, status: 'queued' };
+        }) as never;
+        jobs.createSubtask = (async (_command: string, _by: string | null, target: { repo: string | null }) => {
+            subtasks.push(target);
+            return { id: OTHER_ID, status: 'queued' };
+        }) as never;
+        const instance = track(
+            await buildJobsApp({
+                config,
+                auth: memoryAuthStore(),
+                orgs: staticRegistry({ config, jobs, repos: staticRepoSource([TRACKED]) }),
+            })
+        );
+        const as = (who: Caller, url: string, payload: object = {}) =>
+            instance.inject({
+                Request: bridgedRequestClass(who as never),
+                method: 'POST',
+                url,
+                payload: { command: 'do it', ...payload },
+            });
+        const message = ownRepositoryMessage('acme/web');
+        // Its own repository: the root's spelling reaches the store, whatever case the caller used.
+        expect((await as(caller('task'), '/api/jobs', { repo: 'acme/web' })).statusCode).toBe(201);
+        expect((await as(caller('task'), '/api/jobs', { repo: 'ACME/Web' })).statusCode).toBe(201);
+        expect(created.map((t) => t.repo)).toEqual(['acme/web', 'acme/web']);
+        // Another repository or none: refused with what is allowed, and nothing is created.
+        for (const payload of [{ repo: 'acme/other' }, {}, { repo: null }]) {
+            const refused = await as(caller('task'), '/api/jobs', payload);
+            expect(refused.statusCode).toBe(403);
+            expect(refused.json()).toMatchObject({ code: 'FORBIDDEN', error: message });
+        }
+        expect(created).toHaveLength(2);
+        // An unconfirmed read of its repository starts nothing.
+        for (own of [Object.assign(new Error('down'), { code: 'ECONNREFUSED' }), null, { repo: null }]) {
+            expect((await as(caller('task'), '/api/jobs', { repo: 'acme/web' })).statusCode).toBe(503);
+        }
+        expect(created).toHaveLength(2);
+        own = { repo: 'acme/web' };
+        // Delegation off covers a repository task; a subtask is not turned off by it.
+        const off = await as(caller('task', false), '/api/jobs', { repo: 'acme/web' });
+        expect(off.statusCode).toBe(403);
+        expect(off.json()).toMatchObject({ code: 'DELEGATION_DISABLED' });
+        expect((await as(caller('task', false), '/api/jobs/subtasks')).statusCode).toBe(201);
+        // A subtask: the other case passes and is stored as the root spells it; another repository is refused alike.
+        expect((await as(caller('task'), '/api/jobs/subtasks', { repo: 'ACME/web' })).statusCode).toBe(201);
+        expect(subtasks.map((t) => t.repo)).toEqual(['acme/web', 'acme/web']);
+        const other = await as(caller('task'), '/api/jobs/subtasks', { repo: 'acme/other' });
+        expect(other.statusCode).toBe(403);
+        expect(other.json()).toMatchObject({ error: message });
+        // A person has no volume for a subtask to read.
+        const person = await as({ ...caller('task'), task: undefined }, '/api/jobs/subtasks');
+        expect(person.statusCode).toBe(403);
+        expect(person.json()).toMatchObject({ error: SUBTASK_CALLER_MESSAGE });
+    });
+
+    it('registers a wait only for a running task: a person is refused, a bad body is 400, a refused id keeps its status', async () => {
+        const jobs = stubStore({});
+        const asked: unknown[] = [];
+        jobs.registerWait = async (input) => {
+            asked.push(input);
+            if (input.requestIds[0] === OTHER_ID)
+                throw new WaitRefusedError('subtask', 'it is a subtask: use wait_task');
+            return { result: 'waiting', waitId: 'w-1', deadlineAt: '2026-01-02T00:00:00.000Z', answers: [] };
+        };
+        const config = testConfig({ auth: githubAuth() });
+        const instance = track(
+            await buildJobsApp({ config, auth: memoryAuthStore(), orgs: staticRegistry({ config, jobs }) })
+        );
+        const coordinator: Caller = {
+            ...memoryAuthStore().seedMember('org-a', 'octocat', 'member'),
+            scopes: ['factory:read', 'factory:write'],
+            task: { jobId: ID, rootJobId: ID, claimSeq: 1, kind: 'coordinator', delegation: true },
+        };
+        const as = (who: Caller, payload: object) =>
+            instance.inject({
+                Request: bridgedRequestClass(who as never),
+                method: 'POST',
+                url: '/api/waits',
+                payload,
+            });
+        const person = await as({ ...coordinator, task: undefined }, { requestIds: [ID] });
+        expect(person.statusCode).toBe(403);
+        expect(asked).toEqual([]);
+        // A task with a repository registers a wait as a coordinator does.
+        const repositoryTask = { ...coordinator, task: { ...coordinator.task!, kind: 'task' as const } };
+        expect((await as(repositoryTask, { requestIds: [ID] })).statusCode).toBe(201);
+        expect(asked).toHaveLength(1);
+        asked.length = 0;
+        expect((await as(coordinator, { requestIds: [] })).statusCode).toBe(400);
+        expect((await as(coordinator, { requestIds: [ID, ID] })).statusCode).toBe(400);
+        expect((await as(coordinator, { requestIds: [ID], timeoutSeconds: 5 })).statusCode).toBe(400);
+        const made = await as(coordinator, { requestIds: [ID] });
+        expect(made.statusCode).toBe(201);
+        expect(asked).toHaveLength(1);
+        const refused = await as(coordinator, { requestIds: [OTHER_ID] });
+        expect(refused.statusCode).toBe(409);
+        expect(refused.json()).toMatchObject({ code: 'WAIT_REQUEST_SUBTASK' });
+    });
+
+    it('gives a subtask the caller’s model only on the caller’s own executor', async () => {
+        const made: unknown[] = [];
+        const jobs = stubStore({});
+        jobs.subtaskDefaultsOf = async () => ({
+            repo: null,
+            executor: 'main',
+            executorScope: 'user',
+            agentModel: 'm1',
+            baseBranch: null,
+        });
+        jobs.createSubtask = async (_command, _by, target) => {
+            made.push(target.agentModel);
+            return { id: 'subtask-id' };
+        };
+        const config = testConfig({ auth: githubAuth() });
+        const instance = track(
+            await buildJobsApp({ config, auth: memoryAuthStore(), orgs: staticRegistry({ config, jobs }) })
+        );
+        const caller: Caller = {
+            ...memoryAuthStore().seedMember('org-a', 'octocat', 'member'),
+            scopes: ['factory:read', 'factory:write'],
+            task: { jobId: ID, rootJobId: ID, claimSeq: 1, kind: 'coordinator', delegation: true },
+        };
+        const ask = (payload: object) =>
+            instance.inject({
+                Request: bridgedRequestClass(caller as never),
+                method: 'POST',
+                url: '/api/jobs/subtasks',
+                payload,
+            });
+        expect((await ask({ command: 'look' })).statusCode).toBe(201);
+        expect((await ask({ command: 'look', executor: 'other' })).statusCode).toBe(201);
+        expect((await ask({ command: 'look', executor: 'other', model: 'm2' })).statusCode).toBe(201);
+        expect(made).toEqual(['m1', null, 'm2']);
+    });
+
+    /** A subagent of the organization. */
+    const PLANNER: OrgSubagentRecord = {
+        id: 'planner-id',
+        name: 'planner',
+        enabled: true,
+        version: 3,
+        content: '---\nname: planner\n---\nPlan first.\n',
+        updatedAt: '2026-01-02T00:00:00.000Z',
+        updatedBy: null,
+    };
+
+    /** The board of a running coordinator whose repository `acme/web` has the subagent `reviewer`. */
+    async function subagentBoard(read: { prompt?: string; fails?: boolean; recorded?: string } = {}) {
+        const made: { command: string; target: unknown }[] = [];
+        const reads: unknown[] = [];
+        const jobs = stubStore({});
+        jobs.createSubtask = async (command, _by, target) => {
+            made.push({ command, target });
+            return { id: 'subtask-id' };
+        };
+        jobs.recordedCreateOf = async () => read.recorded ?? null;
+        jobs.subtaskDefaultsOf = async () => ({
+            repo: 'acme/web',
+            executor: null,
+            executorScope: null,
+            agentModel: null,
+            baseBranch: null,
+        });
+        jobs.create = async (command, _by, target) => {
+            made.push({ command, target });
+            return { id: 'task-id' };
+        };
+        const config = testConfig({ auth: githubAuth() });
+        const orgs = staticRegistry({
+            config,
+            jobs,
+            // Only `list` is read here.
+            orgSubagents: { list: async () => [PLANNER] } as unknown as OrgSubagentStore,
+            workflows: stubWorkflows(),
+            repos: staticRepoSource([{ owner: 'acme', name: 'web' }]),
+            repoSubagents: async (repo, branch) => {
+                reads.push([repo, branch]);
+                if (read.fails) throw new Error('forbidden');
+                const prompt = read.prompt ?? 'Look for bugs.';
+                const path = '.opencode/agents/reviewer.md';
+                const subagent = { name: 'reviewer', description: 'Reviews', model: 'acme/large', permissions: null };
+                return { revision: 'c1', subagents: [{ ...subagent, prompt, path }], unreadable: [], complete: true };
+            },
+        });
+        const instance = track(await buildJobsApp({ config, auth: memoryAuthStore(), orgs }));
+        const caller: Caller = {
+            ...memoryAuthStore().seedMember('org-a', 'octocat', 'member'),
+            scopes: ['factory:read', 'factory:write'],
+            task: { jobId: ID, rootJobId: ID, claimSeq: 1, kind: 'coordinator', delegation: true },
+        };
+        const ask = (
+            payload: object,
+            url = '/api/jobs/subtasks',
+            by: Caller = caller,
+            headers: Record<string, string> = {}
+        ) => instance.inject({ Request: bridgedRequestClass(by as never), method: 'POST', url, headers, payload });
+        return { ask, made, reads, caller };
+    }
+
+    it('starts a subtask as a subagent of the repository a coordinator names', async () => {
+        const { ask, made, reads } = await subagentBoard();
+        const started = await ask({ command: 'check it', repo: 'acme/web', subagent: 'reviewer' });
+        expect(started.statusCode, started.body).toBe(201);
+        const subagent = {
+            name: 'reviewer',
+            source: 'repo',
+            path: '.opencode/agents/reviewer.md',
+            revision: 'c1',
+            description: 'Reviews',
+            model: 'acme/large',
+        };
+        expect(started.json()).toEqual({ id: 'subtask-id', status: 'queued', subagent });
+        expect(reads).toEqual([['acme/web', null]]);
+        expect(made).toHaveLength(1);
+        expect(made[0]!.command.startsWith('check it\n')).toBe(true);
+        expect(made[0]!.command.endsWith('\nLook for bugs.')).toBe(true);
+        expect(made[0]!.target).toMatchObject({ repo: 'acme/web' });
+        expect((made[0]!.target as { subagent: unknown }).subagent).toEqual(subagent);
+    });
+
+    it('starts a subtask and a task as a subagent of the organization, with and without a repository', async () => {
+        const { ask, made, reads } = await subagentBoard();
+        const kept = { name: 'planner', source: 'org', path: null, revision: 'v3' };
+        const subtask = await ask({ command: 'plan it', subagent: 'planner' });
+        expect(subtask.statusCode, subtask.body).toBe(201);
+        expect(reads).toEqual([]);
+        const task = await ask({ command: 'plan it', repo: 'acme/web', subagent: 'planner' }, '/api/jobs');
+        expect(task.statusCode, task.body).toBe(201);
+        for (const { command, target } of made) {
+            expect(command.endsWith('\nPlan first.')).toBe(true);
+            expect(target).toMatchObject({ subagent: kept });
+        }
+        expect(made).toHaveLength(2);
+    });
+
+    it('starts no subtask for a subagent it cannot confirm or fit', async () => {
+        const named = { command: 'check it', repo: 'acme/web', subagent: 'reviewer' };
+        for (const [board, payload, status, code] of [
+            [{}, { command: 'check it', subagent: 'reviewer' }, 404, 'UNKNOWN_SUBAGENT'],
+            [{}, { ...named, subagent: 'no such' }, 400, 'BAD_SUBAGENT'],
+            [{}, { ...named, subagent: 'ghost' }, 404, 'UNKNOWN_SUBAGENT'],
+            [{ fails: true }, named, 503, 'UNAVAILABLE'],
+            [{ prompt: 'x'.repeat(16_384) }, named, 400, 'SUBAGENT_TOO_LONG'],
+        ] as const) {
+            const { ask, made } = await subagentBoard(board);
+            const refused = await ask(payload);
+            expect(refused.statusCode, code).toBe(status);
+            expect(refused.json()).toMatchObject({ code });
+            expect(made, code).toEqual([]);
+        }
+    });
+
+    it('answers the first run of a repeated key, subtask or task, although the subagent can no longer be read', async () => {
+        const { ask, made, reads, caller } = await subagentBoard({ fails: true, recorded: 'first-run' });
+        const key = { 'idempotency-key': 'subagent-key-0001' };
+        for (const url of ['/api/jobs/subtasks', '/api/jobs']) {
+            const repeated = await ask(
+                { command: 'check it', repo: 'acme/web', subagent: 'reviewer' },
+                url,
+                caller,
+                key
+            );
+            expect(repeated.statusCode, repeated.body).toBe(201);
+            expect(repeated.json()).toEqual({ id: 'first-run', status: 'queued' });
+            expect(repeated.headers['idempotency-replayed']).toBe('true');
+        }
+        expect(reads).toEqual([]);
+        expect(made).toEqual([]);
+    });
+
+    it('accepts a subtask command above 4 KiB', async () => {
+        const { ask, made } = await subagentBoard();
+        const started = await ask({ command: 'x'.repeat(10_000) });
+        expect(started.statusCode, started.body).toBe(201);
+        expect(made[0]!.command).toHaveLength(10_000);
+    });
+
+    it('creates a task that works as a subagent, read at the branch it starts from', async () => {
+        const { ask, made, reads } = await subagentBoard();
+        const payload = { command: 'fix it', repo: 'acme/web', baseBranch: 'release', subagent: 'reviewer' };
+        const created = await ask(payload, '/api/jobs');
+        expect(created.statusCode, created.body).toBe(201);
+        expect(created.json()).toMatchObject({ id: 'task-id', status: 'queued', subagent: { name: 'reviewer' } });
+        expect(reads).toEqual([['acme/web', 'release']]);
+        expect(made[0]!.command.startsWith('fix it\n')).toBe(true);
+        expect(made[0]!.command.endsWith('\nLook for bugs.')).toBe(true);
+        expect(made[0]!.target).toMatchObject({ subagent: { name: 'reviewer', revision: 'c1' } });
+    });
+
+    it('lets a task with a repository create one as a subagent of its own repository, and reads no other', async () => {
+        const { ask, made, reads, caller } = await subagentBoard();
+        const own: Caller = { ...caller, task: { ...caller.task!, kind: 'task' } };
+        const named = { command: 'fix it', repo: 'acme/web', subagent: 'reviewer' };
+        const refused = await ask({ ...named, repo: 'acme/other' }, '/api/jobs', own);
+        expect(refused.statusCode, refused.body).toBe(403);
+        expect([reads, made]).toEqual([[], []]);
+        const created = await ask(named, '/api/jobs', own);
+        expect(created.statusCode, created.body).toBe(201);
+        expect(reads).toEqual([['acme/web', null]]);
+        expect(made[0]!.target).toMatchObject({ subagent: { name: 'reviewer' } });
+    });
+
+    it('creates no task as a subagent for a person, without a repository, beside a workflow or by an unknown name', async () => {
+        const { ask, made, caller } = await subagentBoard();
+        const named = { command: 'fix it', repo: 'acme/web', subagent: 'reviewer' };
+        const person = await ask(named, '/api/jobs', { ...caller, task: undefined });
+        expect(person.statusCode).toBe(403);
+        expect(person.json()).toMatchObject({ code: 'FORBIDDEN', error: SUBAGENT_CALLER_MESSAGE });
+        for (const [payload, status, code] of [
+            [{ command: 'fix it', subagent: 'reviewer' }, 404, 'UNKNOWN_SUBAGENT'],
+            [{ ...named, workflow: 'fix-issue' }, 400, 'BAD_SUBAGENT'],
+            [{ ...named, subagent: 'ghost' }, 404, 'UNKNOWN_SUBAGENT'],
+        ] as const) {
+            const refused = await ask(payload, '/api/jobs');
+            expect(refused.statusCode, code).toBe(status);
+            expect(refused.json()).toMatchObject({ code });
+        }
+        expect(made).toEqual([]);
+    });
+
+    it('answers a follow-up of a subtask whose source is gone 409 with its own code', async () => {
+        const jobs = stubStore({});
+        jobs.createFollowUp = async () => {
+            throw new SubtaskSourceGoneError();
+        };
+        jobs.createRetry = async () => {
+            throw new SubtaskSourceGoneError();
+        };
+        const instance = await harnessWith(jobs);
+        for (const [url, payload] of [
+            [`/api/jobs/${ID}/follow-up`, { command: 'more' }],
+            [`/api/jobs/${ID}/retry`, {}],
+        ] as const) {
+            const response = await post(instance, url, payload);
+            expect(response.statusCode, url).toBe(409);
+            expect(response.json()).toMatchObject({ code: 'SUBTASK_SOURCE_GONE' });
         }
     });
 
@@ -2740,6 +3273,47 @@ describe('POST /api/jobs/:id/stop', () => {
         });
     });
 
+    // The cascade of this fence runs once the stop is committed, and the answer waits for it only so long.
+    it('answers once the stop is committed, whatever the cascade does', async () => {
+        const runFor = vi.fn(async () => {
+            throw new Error('the cascade failed');
+        });
+        const config = testConfig();
+        const instance = await buildJobsApp({
+            config,
+            orgs: staticRegistry({
+                config,
+                jobs: stubStore({ stop: { result: 'stopped' } }),
+                stopCascade: { run: vi.fn(), runFor },
+            }),
+        });
+        track(instance);
+
+        const response = await post(instance, `/api/jobs/${ID}/stop`, {});
+
+        expect(response.statusCode).toBe(200);
+        expect(runFor).toHaveBeenCalledWith(ID);
+    });
+
+    it('does not wait for a slow cascade past its budget', async () => {
+        const config = testConfig();
+        const instance = await buildJobsApp({
+            config,
+            orgs: staticRegistry({
+                config,
+                jobs: stubStore({ stop: { result: 'stopped' } }),
+                stopCascade: { run: vi.fn(), runFor: () => new Promise(() => undefined) },
+            }),
+        });
+        track(instance);
+
+        const started = Date.now();
+        const response = await post(instance, `/api/jobs/${ID}/stop`, {});
+
+        expect(response.statusCode).toBe(200);
+        expect(Date.now() - started).toBeLessThan(STOP_CASCADE_BUDGET_MS * 3);
+    });
+
     it('refuses a finished task, naming its status', async () => {
         const instance = await harnessWith(stubStore({ stop: { result: 'conflict', status: 'succeeded' } }));
         const response = await post(instance, `/api/jobs/${ID}/stop`, {});
@@ -2770,6 +3344,22 @@ describe('POST /api/jobs/:id/archive and /unarchive', () => {
         expect(response.statusCode).toBe(200);
         expect(response.json()).toEqual({ id: ID, archived: false });
         expect(store.unarchived).toEqual([ID]);
+    });
+
+    it('says how many tasks an archive takes along, before it', async () => {
+        const instance = await harnessWith(stubStore({ archivePreview: { below: 7, running: 2 } }));
+        const response = await instance.inject({ method: 'GET', url: `/api/jobs/${ID}/archive-preview` });
+        expect(response.statusCode).toBe(200);
+        expect(response.json()).toEqual({ below: 7, running: 2 });
+    });
+
+    it('answers a preview of an unknown task 404, and a failed read 503, never zero', async () => {
+        const missing = await harnessWith(stubStore({ archivePreview: 'missing' }));
+        expect((await missing.inject({ method: 'GET', url: `/api/jobs/${ID}/archive-preview` })).statusCode).toBe(404);
+        const failing = await harnessWith(stubStore({ fail: true }));
+        const response = await failing.inject({ method: 'GET', url: `/api/jobs/${ID}/archive-preview` });
+        expect(response.statusCode).toBe(503);
+        expect(response.json()).not.toHaveProperty('below');
     });
 
     it('refuses to unarchive a task that is not archived', async () => {
@@ -3667,6 +4257,9 @@ describe('GET /api/jobs', () => {
         providerHold: null,
         publication: null,
         questions: [],
+        waitingFor: [],
+        hasTasksBelow: false,
+        requestId: null,
         attachments: [],
         connections: [],
         bindingRevision: 0,
@@ -3675,6 +4268,7 @@ describe('GET /api/jobs', () => {
         actingFor: null,
         agent: null,
         orchestratorRootJobId: null,
+        subagent: null,
     };
 
     const author = {
@@ -3756,6 +4350,51 @@ describe('GET /api/jobs', () => {
             expect(response.statusCode).toBe(200);
             expect(response.json().jobs).toHaveLength(2);
         }
+    });
+
+    it('reads the budget of the tree a task belongs to, and 404s a task that does not exist', async () => {
+        const budget = {
+            rootTaskId: ID,
+            descendants: { used: 3, max: 100, branch: { taskId: FOLLOW_UP_ID, used: 2 } },
+            tokens: { used: 900, max: null, branch: { taskId: FOLLOW_UP_ID, used: 800 } },
+        };
+        const instance = await harnessWith(stubStore({ treeBudget: budget }));
+        const response = await instance.inject({ method: 'GET', url: `/api/jobs/${FOLLOW_UP_ID}/tree-budget` });
+        expect(response.statusCode).toBe(200);
+        expect(response.json()).toEqual(budget);
+        const missing = await (await harnessWith(stubStore({}))).inject({
+            method: 'GET',
+            url: `/api/jobs/${ID}/tree-budget`,
+        });
+        expect(missing.statusCode).toBe(404);
+    });
+
+    it('answers the tree; 404 for no such task; 503 for a failed read, never an empty tree', async () => {
+        const tree = {
+            taskId: ID,
+            above: [],
+            total: 0,
+            counts: { open: 0, questions: 0, failed: 0, finished: 0 },
+            tasks: [],
+            tokens: { used: 0, reported: 0 },
+            questions: { total: 0, items: [] },
+        } satisfies TaskTree;
+        const store = stubStore({ tree });
+        const response = await (await harnessWith(store)).inject({
+            method: 'GET',
+            url: `/api/jobs/${FOLLOW_UP_ID}/tree`,
+        });
+        expect(response.statusCode).toBe(200);
+        expect(response.json()).toEqual(tree);
+        expect(store.treesRead).toEqual([{ id: FOLLOW_UP_ID, callerRootId: null }]);
+        const missing = await (await harnessWith(stubStore({}))).inject({ method: 'GET', url: `/api/jobs/${ID}/tree` });
+        expect(missing.statusCode).toBe(404);
+        const down = await (await harnessWith(stubStore({ fail: true, tree }))).inject({
+            method: 'GET',
+            url: `/api/jobs/${ID}/tree`,
+        });
+        expect(down.statusCode).toBe(503);
+        expect(down.json().tasks).toBeUndefined();
     });
 
     it('lists jobs', async () => {
@@ -3857,6 +4496,9 @@ describe('GET /api/jobs/:id?waitFor=terminal — the settle long-poll (issue #32
         interruptions: [],
         publication: null,
         questions: [],
+        waitingFor: [],
+        hasTasksBelow: false,
+        requestId: null,
         attachments: [],
         connections: [],
         bindingRevision: 0,
@@ -3865,6 +4507,7 @@ describe('GET /api/jobs/:id?waitFor=terminal — the settle long-poll (issue #32
         actingFor: null,
         agent: null,
         orchestratorRootJobId: null,
+        subagent: null,
     };
 
     const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -4093,6 +4736,9 @@ describe('GET /api/jobs/:id/activity — the run-activity read (issue #339)', ()
         providerHold: null,
         publication: null,
         questions: [],
+        waitingFor: [],
+        hasTasksBelow: false,
+        requestId: null,
         attachments: [],
         connections: [],
         bindingRevision: 0,
@@ -4101,6 +4747,7 @@ describe('GET /api/jobs/:id/activity — the run-activity read (issue #339)', ()
         actingFor: null,
         agent: null,
         orchestratorRootJobId: null,
+        subagent: null,
     };
 
     const jobOf = (id: string, rootJobId: string, over: Partial<Job> = {}): Job => ({
@@ -4667,6 +5314,110 @@ describe('POST /api/jobs/:id/questions/:questionId/answer', () => {
     });
 });
 
+describe('a task answers a question of the task below it', () => {
+    const answers = { 'Which database?': 'Postgres' };
+    const caller = (kind: 'coordinator' | 'task', delegation = true): Caller => ({
+        ...memoryAuthStore().seedMember('org-a', 'octocat', 'member'),
+        scopes: ['factory:read', 'factory:write'],
+        task: { jobId: ID, rootJobId: ID, claimSeq: 7, kind, delegation },
+    });
+    async function answer(who: Caller, options: Parameters<typeof stubStore>[0]) {
+        const store = stubStore(options);
+        const config = testConfig({ auth: githubAuth() });
+        const instance = track(
+            await buildJobsApp({ config, auth: memoryAuthStore(), orgs: staticRegistry({ config, jobs: store }) })
+        );
+        const response = await instance.inject({
+            Request: bridgedRequestClass(who as never),
+            method: 'POST',
+            url: ANSWER_URL,
+            payload: { answers },
+        });
+        return { response, store };
+    }
+
+    it('answers for a task of its subtree with its claim and no person', async () => {
+        const { response, store } = await answer(caller('task'), {
+            relation: { relation: 'subtree', hasSource: false },
+        });
+        expect(response.statusCode).toBe(200);
+        expect(store.answered).toEqual([
+            { id: ID, questionId: ASK.questionId, answers, answeredBy: null, claim: { jobId: ID, claimSeq: 7 } },
+        ]);
+    });
+
+    it.each(['own', 'other'] as const)(
+        'refuses a question of %s thread with 403 and tells nothing',
+        async (relation) => {
+            const { response, store } = await answer(caller('coordinator'), {
+                relation: { relation, hasSource: false },
+            });
+            expect(response.statusCode).toBe(403);
+            expect(response.json().error).toContain('answer');
+            expect(store.answered).toEqual([]);
+        }
+    );
+
+    it('reads the tree for a task caller inside its subtree, with its own thread as the end of the path, and refuses outside it', async () => {
+        const read = async (relation: 'subtree' | 'own' | 'other') => {
+            const store = stubStore({ relation: { relation, hasSource: false } });
+            const config = testConfig({ auth: githubAuth() });
+            const instance = track(
+                await buildJobsApp({ config, auth: memoryAuthStore(), orgs: staticRegistry({ config, jobs: store }) })
+            );
+            const response = await instance.inject({
+                Request: bridgedRequestClass(caller('coordinator') as never),
+                method: 'GET',
+                url: `/api/jobs/${FOLLOW_UP_ID}/tree`,
+            });
+            return { response, store };
+        };
+        const inside = await read('subtree');
+        expect(inside.response.statusCode).toBe(404);
+        expect(inside.store.treesRead).toEqual([{ id: FOLLOW_UP_ID, callerRootId: ID }]);
+        const outside = await read('other');
+        expect(outside.response.statusCode).toBe(403);
+        expect(outside.store.treesRead).toEqual([]);
+    });
+
+    it('is told 404 for a task of no organization and 503 when the relation cannot be read', async () => {
+        expect((await answer(caller('task'), { relation: null })).response.statusCode).toBe(404);
+        const failed = await answer(caller('task'), { relation: 'fail' });
+        expect(failed.response.statusCode).toBe(503);
+        expect(failed.store.answered).toEqual([]);
+    });
+
+    it('refuses a coordinator a task’s question while delegation is off, and allows a subtask’s', async () => {
+        const off = caller('coordinator', false);
+        const refused = await answer(off, { relation: { relation: 'subtree', hasSource: false } });
+        expect(refused.response.statusCode).toBe(403);
+        expect(refused.response.json().code).toBe('DELEGATION_DISABLED');
+        expect(refused.store.answered).toEqual([]);
+        const allowed = await answer(off, { relation: { relation: 'subtree', hasSource: true } });
+        expect(allowed.response.statusCode).toBe(200);
+        expect(allowed.store.answered).toHaveLength(1);
+    });
+
+    it('tells the task that answered first on the 409, as it tells a person', async () => {
+        const stored = {
+            ...QUESTION,
+            status: 'answered' as const,
+            answers,
+            answeredByTask: { taskId: '22222222-2222-4222-8222-222222222222' },
+        };
+        const { response } = await answer(caller('task'), {
+            relation: { relation: 'subtree', hasSource: false },
+            answer: { result: 'refused', reason: 'answered', question: stored },
+        });
+        expect(response.statusCode).toBe(409);
+        expect(response.json()).toMatchObject({
+            code: 'QUESTION_ANSWERED',
+            answeredBy: null,
+            answeredByTask: { taskId: '22222222-2222-4222-8222-222222222222' },
+        });
+    });
+});
+
 describe('Idempotency-Key on create, follow-up and retry (#589)', () => {
     const KEY = 'attempt-0001-abcd';
     const keyed = (instance: FastifyInstance, url: string, payload: unknown, key: string | string[] = KEY) =>
@@ -4921,6 +5672,7 @@ describe('error-path mapping', () => {
         ['a done mark on a missing task', POST(`${JOB}/done`, {}), { done: 'missing' }, [404, null]],
         ['a read of an unknown job', GET(JOB), { job: null }, [404, null]],
         ['a thread read of a missing job', GET(`${JOB}/thread`), { thread: null }, [404, null]],
+        ['a tree budget read of a missing job', GET(`${JOB}/tree-budget`), { treeBudget: null }, [404, null]],
         ['an activity read of an unknown job', GET(`${JOB}/activity`), { job: null }, [404, null]],
     ])('maps %s', async (_label, request, options, [status, code]) => {
         const instance = await harnessWith(stubStore(options));

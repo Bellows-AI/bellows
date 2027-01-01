@@ -10,6 +10,7 @@ import { boardsFor, storeFor } from './jobs/job-context.js';
 import { validateClaimBody } from './jobs/job-field-validation.js';
 import { noBoard, notFoundJob } from './jobs/job-limits.js';
 import { guard } from '../error-handler.js';
+import { DELEGATION_OFF } from '../db/board-access.js';
 
 /**
  * The preambles the `:id` and CLAIM routes open with.
@@ -24,7 +25,7 @@ import { guard } from '../error-handler.js';
 const HTTP_UNAUTHORIZED = 401;
 const HTTP_FORBIDDEN = 403;
 export const TASK_SCOPE_MESSAGE = 'A task may read only itself and the tasks it started.';
-const TASK_STEER_MESSAGE = 'A task may follow up, stop and retry only the tasks it started.';
+const TASK_STEER_MESSAGE = 'A task may follow up, stop, retry and answer the questions of only the tasks it started.';
 
 /**
  * The preamble every `/api/jobs/:id` route opens with: the caller's board, and the id its URL
@@ -61,7 +62,13 @@ export async function resolveClaimRoute<K extends keyof JobStore = keyof JobStor
     orgs: OrgRegistry,
     request: FastifyRequest,
     reply: FastifyReply
-): Promise<{ boards: Pick<JobStore, K>[]; worker: string; lease: number; readOnlyRuns: boolean } | null> {
+): Promise<{
+    boards: Pick<JobStore, K>[];
+    worker: string;
+    lease: number;
+    readOnlyRuns: boolean;
+    subtasks: boolean;
+} | null> {
     const boards = await boardsFor<K>(orgs, request);
     if (!boards.length) {
         await noBoard(reply);
@@ -120,18 +127,33 @@ export async function resolveLeasedRoute<K extends keyof JobStore = keyof JobSto
     return leaseToken === null ? null : { ...route, fields, leaseToken };
 }
 
+/** Whether a task caller was admitted while delegation was off: a person never is. */
+export const delegationOffFor = (request: FastifyRequest): boolean => {
+    const task = callerOf(request)?.task;
+    return task !== undefined && !task.delegation;
+};
+
+/** The 403 every call that starts or steers a task answers a task with while delegation is off; true once sent. */
+export async function refuseDelegationOff(request: FastifyRequest, reply: FastifyReply): Promise<boolean> {
+    if (!delegationOffFor(request)) return false;
+    await bad(reply, ERROR_CODES.DELEGATION_DISABLED, DELEGATION_OFF, HTTP_FORBIDDEN);
+    return true;
+}
+
 /**
  * The one judgment of what a task caller asks of task `id`, made before anything of it is read: true once the refusal is
- * sent. `read` reaches its own thread and its subtree; `steer` (follow-up, stop, retry) its subtree alone, and answers
+ * sent. `read` reaches its own thread and its subtree; `steer` (follow-up, stop, retry, answer) its subtree alone, and answers
  * the same for every other task, so a refusal tells nothing of the task's state. A person (no `task` on the caller) is never judged and costs no query. A task of another organization or none
  * is a 404, one outside the caller's thread and subtree a 403, and a lookup that fails is the `guard`'s retryable 503 —
- * never a refusal, never a 404.
+ * never a refusal, never a 404. `delegation` (follow-up, retry and answer): a task admitted while delegation is off is
+ * refused for a task below it and allowed for a subtask below it, judged after the check on the caller's tree so a
+ * stranger's task is refused as before and nothing is told of it.
  */
 export async function refuseOutsideSubtree(
     store: Pick<JobStore, 'relationToTask'>,
     request: FastifyRequest,
     reply: FastifyReply,
-    { id, to = 'read' }: { id: string; to?: 'read' | 'steer' }
+    { id, to = 'read', delegation = false }: { id: string; to?: 'read' | 'steer'; delegation?: boolean }
 ): Promise<boolean> {
     const task = callerOf(request)?.task;
     if (!task) return false;
@@ -145,10 +167,11 @@ export async function refuseOutsideSubtree(
         await notFoundJob(reply);
         return true;
     }
-    if (relation.value === 'other' || (to === 'steer' && relation.value === 'own')) {
+    const { relation: how, hasSource } = relation.value;
+    if (how === 'other' || (to === 'steer' && how === 'own')) {
         const message = to === 'steer' ? TASK_STEER_MESSAGE : TASK_SCOPE_MESSAGE;
         await bad(reply, ERROR_CODES.FORBIDDEN, message, HTTP_FORBIDDEN);
         return true;
     }
-    return false;
+    return delegation && !hasSource ? refuseDelegationOff(request, reply) : false;
 }

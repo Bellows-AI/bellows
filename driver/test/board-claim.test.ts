@@ -18,6 +18,52 @@ const malformedOf = (raw: unknown) => {
     return 'malformed' in parsed ? parsed.malformed : null;
 };
 
+/** The claim's source volume: the thread whose volume a subtask reads at `/source`. */
+describe('parseClaim: the source volume', () => {
+    const SOURCE = '11111111-1111-4111-8111-111111111111';
+    const claimOf = (raw: unknown) => {
+        const parsed = parseClaim(raw);
+        if (!('claim' in parsed)) throw new Error(`malformed: ${parsed.malformed.join(',')}`);
+        return parsed.claim;
+    };
+
+    it('a claim without the field is unchanged', () => {
+        const claim = claimOf(WIRE);
+        expect('sourceVolume' in claim || 'sourceVolumeFault' in claim).toBe(false);
+    });
+
+    it('keeps a source named by a uuid', () => {
+        const claim = claimOf({ ...WIRE, sourceVolume: { rootJobId: SOURCE, identity: null, repo: null } });
+        expect(claim.sourceVolume).toEqual({ rootJobId: SOURCE, repo: null, recorded: null });
+        expect('sourceVolumeFault' in claim).toBe(false);
+    });
+
+    it('reads the identity the board holds into a field of its own, never into the resolved one', () => {
+        const claim = claimOf({ ...WIRE, sourceVolume: { rootJobId: SOURCE, identity: 'uid-1', repo: 'acme/app' } });
+        expect(claim.sourceVolume).toEqual({ rootJobId: SOURCE, repo: 'acme/app', recorded: 'uid-1' });
+        expect(claim.sourceVolume?.identity).toBeUndefined();
+    });
+
+    it.each([
+        ['null', null],
+        ['a string', SOURCE],
+        ['an array', [SOURCE]],
+        ['no root', {}],
+        ['a root that is no string', { rootJobId: 7 }],
+        ['an empty root', { rootJobId: '' }],
+        ['no identity', { rootJobId: SOURCE, repo: null }],
+        ['an identity that is no string', { rootJobId: SOURCE, identity: 7, repo: null }],
+        ['an empty identity', { rootJobId: SOURCE, identity: '', repo: null }],
+        ['no repo', { rootJobId: SOURCE, identity: null }],
+        ['a repo that is no string', { rootJobId: SOURCE, identity: null, repo: 7 }],
+        ['an empty repo', { rootJobId: SOURCE, identity: null, repo: '' }],
+    ])('a source with %s is kept as a fault, never as a source', (_, sourceVolume) => {
+        const claim = claimOf({ ...WIRE, sourceVolume });
+        expect('sourceVolume' in claim).toBe(false);
+        expect(claim.sourceVolumeFault).toBe(true);
+    });
+});
+
 describe('parseClaim', () => {
     it('reads a well-formed claim into the job', () => {
         const parsed = parseClaim({ ...WIRE, env: { A: '1' }, repo: 'o/r', agent: false, baseBranch: null });
@@ -28,6 +74,15 @@ describe('parseClaim', () => {
         const kept = parseClaim({ ...WIRE, startRevision: '2222222222222222222222222222222222222222' });
         expect('claim' in kept && kept.claim.startRevision).toBe('2222222222222222222222222222222222222222');
         expect(malformedOf({ ...WIRE, startRevision: 7 })).toEqual(['startRevision']);
+    });
+
+    it('keeps the board’s decision on its tools, and a decision that is no boolean is malformed', () => {
+        for (const decided of [true, false]) {
+            const kept = parseClaim({ ...WIRE, boardTools: decided });
+            expect('claim' in kept && kept.claim.boardTools).toBe(decided);
+        }
+        expect(malformedOf({ ...WIRE, boardTools: 'yes' })).toEqual(['boardTools']);
+        expect(malformedOf({ ...WIRE, boardTools: null })).toEqual(['boardTools']);
     });
 
     it('keeps the replay start revision, and refuses one that is not a string', () => {
@@ -146,6 +201,70 @@ describe('the board client on a malformed claim', () => {
             fetch: (async () => new Response(body, { status: 200 })) as unknown as typeof globalThis.fetch,
         });
 
+    it('the claim request announces subtasks, beside read-only runs', async () => {
+        const sent: unknown[] = [];
+        const board = createBoard({
+            url: 'http://board',
+            leaseSeconds: 300,
+            fetch: (async (_url: unknown, init: RequestInit) => {
+                sent.push(JSON.parse(String(init.body)));
+                return new Response(null, { status: 204 });
+            }) as unknown as typeof globalThis.fetch,
+        });
+        await board.claim('w');
+        expect(sent).toEqual([{ worker: 'w', leaseSeconds: 300, readOnlyRuns: true, subtasks: true }]);
+    });
+
+    it('the full driver’s request names its askers, and a claim carries the run whose slot it uses', async () => {
+        const sent: { url: string; body: unknown }[] = [];
+        const askerSlotOf = '0000000a-1111-4111-8111-111111111111';
+        const board = createBoard({
+            url: 'http://board',
+            leaseSeconds: 300,
+            fetch: (async (url: string, init: RequestInit) => {
+                sent.push({ url, body: JSON.parse(String(init.body)) });
+                return new Response(JSON.stringify({ ...WIRE, askerSlotOf }), { status: 200 });
+            }) as unknown as typeof globalThis.fetch,
+        });
+        const claimed = await board.claimSubtask('w', ['a', 'b']);
+        expect(sent).toEqual([
+            {
+                url: 'http://board/api/jobs/claim-subtask',
+                body: { worker: 'w', leaseSeconds: 300, readOnlyRuns: true, subtasks: true, askers: ['a', 'b'] },
+            },
+        ]);
+        expect(claimed?.askerSlotOf).toBe(askerSlotOf);
+    });
+
+    it('the subtask poll reports the same outcomes as the claim: idle, claimed, malformed and error', async () => {
+        const outcomes: string[] = [];
+        const answers: (() => Response | Promise<Response>)[] = [
+            () => new Response(null, { status: 204 }),
+            () => new Response(JSON.stringify(WIRE), { status: 200 }),
+            () => new Response('{}', { status: 200 }),
+            () => Promise.reject(new Error('down')),
+        ];
+        const board = createBoard({
+            url: 'http://board',
+            leaseSeconds: 300,
+            onPoll: (outcome) => outcomes.push(outcome),
+            onMalformedClaim: () => undefined,
+            fetch: (async () => answers.shift()!()) as unknown as typeof globalThis.fetch,
+        });
+        await board.claimSubtask('w', ['a']);
+        await board.claimSubtask('w', ['a']);
+        await board.claimSubtask('w', ['a']);
+        await board.claimSubtask('w', ['a']).catch(() => undefined);
+        expect(outcomes).toEqual(['idle', 'claimed', 'malformed', 'error']);
+    });
+
+    it('reads a missing or malformed askerSlotOf as no slot of an asker', () => {
+        for (const askerSlotOf of [undefined, null, '', 7, {}]) {
+            const parsed = parseClaim({ ...WIRE, askerSlotOf });
+            expect('claim' in parsed && parsed.claim.askerSlotOf).toBeUndefined();
+        }
+    });
+
     it('announces that this driver knows a read-only run', async () => {
         const sent: unknown[] = [];
         const board = createBoard({
@@ -157,7 +276,7 @@ describe('the board client on a malformed claim', () => {
             }) as unknown as typeof globalThis.fetch,
         });
         await board.claim('w');
-        expect(sent).toEqual([{ worker: 'w', leaseSeconds: 300, readOnlyRuns: true }]);
+        expect(sent).toEqual([{ worker: 'w', leaseSeconds: 300, readOnlyRuns: true, subtasks: true }]);
     });
 
     it('reports it and returns no job, leaving the lease to expire', async () => {

@@ -100,8 +100,10 @@ Admission budgets apply to every claim across all drivers and replicas. Unset me
 | `ADMISSION_MAX_RUNNING_PER_ORG` | | unlimited | Most running tasks per organization. |
 | `ADMISSION_MAX_RUNNING_PER_REPO` | | unlimited | Most running tasks per repository. |
 | `REPLAY_MAX_ACTIVE_PER_ORG` | | `2` | Most replays an organization may have queued or running at once. A replay still counts in the budgets above. |
-| `ORCHESTRATION_MAX_DEPTH` | | 1 | How deep tasks started by other tasks may nest. |
+| `ORCHESTRATION_MAX_DEPTH` | | 2 | How deep tasks started by other tasks may nest, at most 32; a larger value refuses to boot. |
 | `ORCHESTRATION_MAX_CHILDREN` | | 10 | Most tasks one task may start. |
+| `ORCHESTRATION_MAX_DESCENDANTS` | | 100 | Most tasks below one top task in all, at any depth. |
+| `ORCHESTRATION_MAX_TREE_TOKENS` | | unlimited | Most tokens the tasks of one tree may use before a task's new work is refused. Running tasks finish, so a tree can pass the limit by what they still use. Counting starts when the setting is first deployed, and a board still running an older version counts nothing, so a tree is undercounted until it is gone. |
 
 `DRIVER_CONCURRENCY` (below) limits one driver.
 
@@ -207,7 +209,7 @@ Runners hold only an attempt-scoped token, never an upstream key. The gateway is
 | `GATEWAY_UPSTREAM_IDLE_TIMEOUT_MS` | | `300000` | Longest the gateway waits through silence inside an upstream response body. |
 | `GATEWAY_GIT_BASE_URL` | | `https://github.com` | Host the gateway sends git requests to, trailing slashes removed. Helm: `gateway.gitBaseUrl`. |
 | `GITHUB_API_URL` | | `https://api.github.com` | The GitHub API base the gateway mints installation tokens against (the board reads it too). Helm: `gateway.githubApiUrl`. |
-| `GATEWAY_BOARD_URL` | | unset | The board's URL, trailing slashes removed. The gateway forwards a repository-free task's MCP calls to its `/api/mcp`. Reviews, saved agents' tasks and tasks with a repository are refused, and a replay only reads. The chart and compose set it; unset, those calls answer 409. |
+| `GATEWAY_BOARD_URL` | | unset | The board's URL, trailing slashes removed. The gateway forwards a running task's MCP calls, with a repository or without, to its `/api/mcp`. Reviews and saved agents' tasks are refused, and a replay only reads. The chart and compose set it; unset, those calls answer 409. |
 | `ANTHROPIC_API_KEY` | | none | Gateway setting: the platform Anthropic API key the gateway adds to a Claude Code model call that has no stored key of its own, so a Claude Code agent runner never holds it. Docker Compose passes it from `.env`; Helm: `gateway.credentials.ANTHROPIC_API_KEY`, or a Secret of your own named by `gateway.credentialsExistingSecret`, read by the gateway container with `secretKeyRef`. |
 | `CLAUDE_CODE_OAUTH_TOKEN` | | none | Gateway setting: the platform Claude subscription token, used the same way. Helm: `gateway.credentials.CLAUDE_CODE_OAUTH_TOKEN`, or `gateway.credentialsExistingSecret`. The gateway also reads `DEPLOYMENT_MODE` and `CLOUD_SUBSCRIPTION_ORG_IDS`, which Compose and Helm (`deploymentMode`, `dashboard.cloudSubscriptionOrgIds`) copy from the board. |
 | `OPENAI_API_KEY` | | none | Gateway setting: the platform key for an OpenAI-wire model provider, used the same way. Helm: `gateway.credentials.OPENAI_API_KEY` or `gateway.credentialsExistingSecret`. |
@@ -241,7 +243,7 @@ Runners hold only an attempt-scoped token, never an upstream key. The gateway is
 
 | Variable | Req | Default | Meaning |
 | --- | --- | --- | --- |
-| `DRIVER_CONCURRENCY` | | `2` | Tasks this driver runs at once. `1` to `32`. |
+| `DRIVER_CONCURRENCY` | | `2` | Tasks this driver runs at once. `1` to `32`. A read-only subtask of a task this driver runs is started beside it when every slot is taken, one at a time per task, so a driver can hold up to twice this many runs: size a Docker host for that. |
 | `DRIVER_POLL_MS` | | `5000` | Poll interval. `250` to `300000`. |
 | `DRIVER_LEASE_SECONDS` | | `300` | Lease length per claim. `10` to `3600`. |
 | `DRIVER_JOB_TIMEOUT_MS` | | `28800000` (8 hours) | Wall-clock cap per run. `1000` ms to 24 hours. |

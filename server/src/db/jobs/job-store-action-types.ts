@@ -8,7 +8,7 @@ import type { IdempotencyInput } from './job-store-idempotency.js';
 import type { SuspendResult } from './job-store-job-types.js';
 import type { JobStore } from './job-store-types.js';
 import type { ParamValues, WorkflowDefinition } from '../workflows/workflow-schema.js';
-import type { ExecutorScope, ReplayOverrides } from '@factory-ai/core/contract';
+import type { ExecutorScope, JobSubagent, ReplayOverrides } from '@factory-ai/core/contract';
 import type { TaskClaim } from './caller-claim.js';
 import type { JobStatus } from './job-store-job-types.js';
 import type { AgentSnapshot } from '../agents/agent-store.js';
@@ -71,6 +71,11 @@ export interface JobActionStore {
              */
             attachmentIds?: readonly string[];
             /**
+             * Published artifact versions (202) granted to the new thread, named by this request: each must be readable
+             * by the caller or the create is refused with `ArtifactGrantRefusedError`. Absent is none.
+             */
+            artifactIds?: readonly string[];
+            /**
              * When the task runs a workflow: the resolved workflow — the id, the NAME frozen on
              * the root row as workflow_name, the ENTRY node the thread's first run walks, the
              * definition SNAPSHOT frozen onto the root row, and the validated launch parameter
@@ -97,6 +102,10 @@ export interface JobActionStore {
             orchestratorRootJobId?: string | undefined;
             /** The task caller's own claim, held by the writing transaction; absent for everyone else. */
             callerClaim?: TaskClaim | undefined;
+            /** A subtask (204): the thread whose volume the new root reads, read-only. Only `createSubtask` sets it. */
+            sourceRootJobId?: string | undefined;
+            /** The subagent the new thread works as (214); its instructions are already in the command. */
+            subagent?: JobSubagent | undefined;
         }
     ): Promise<{ id: string; replayed?: boolean }>;
 
@@ -130,7 +139,9 @@ export interface JobActionStore {
         /** The model this turn runs, overriding the parent's; absent or null copies the parent's. Never the agent. */
         model?: string | null,
         /** The task caller's own claim, held by the writing transaction; absent for everyone else. */
-        callerClaim?: TaskClaim
+        callerClaim?: TaskClaim,
+        /** Published artifact versions (202) granted to the thread by this follow-up; `ArtifactGrantRefusedError` when any is unreadable. */
+        artifactIds?: readonly string[]
     ): Promise<{ id: string; replayed?: boolean } | FollowUpRefusal>;
 
     /**
@@ -234,12 +245,16 @@ export interface JobActionStore {
      * and attachments stay readable. Every live member is stopped first (the stop a Stop does), then the stamp lands
      * on the whole thread; the thread's open PR wait is cancelled. Idempotent.
      * An archived thread takes no follow-up or retry until `unarchiveThread`, and plan retention skips it.
-     * `archivedBy` is the authenticated caller's id, passed by the route.
+     * `archivedBy` is the authenticated caller's id, passed by the route. The archive also records the person's act and the
+     * stop fence, always, for the tasks below the thread (`task_archive`, 207).
      */
     archiveThread(id: string, archivedBy: string | null): Promise<ArchiveResult>;
 
-    /** Archive's inverse: the thread returns to the bucket it left. `not_archived` for a thread no one archived. */
-    unarchiveThread(id: string): Promise<UnarchiveResult>;
+    /**
+     * Archive's inverse: the thread returns to the bucket it left, and the act is recorded for the tasks that were
+     * archived with it. No run starts again. `not_archived` for a thread no one archived.
+     */
+    unarchiveThread(id: string, unarchivedBy: string | null): Promise<UnarchiveResult>;
 
     /**
      * Deletes the WHOLE thread — the root and every follow-up — in one
@@ -466,12 +481,17 @@ export type CancelWaitResult = { result: 'ok' } | 'missing' | 'no_wait' | 'forbi
  *
  * - `ok`        the poke ran; `woken` says whether a round was actually woken — false is an
  *               honest answer for nothing parked, a round already woken, or an active member,
- *               and inserts nothing (a replay costs nothing and wakes nothing).
+ *               and inserts nothing (a replay costs nothing and wakes nothing). `waitingForTasks`:
+ *               not woken because the task waits for tasks it started.
  * - `missing`   no such job in this organization.
  * - `no_wait`   the thread has no OPEN wait — nothing to evaluate, the route says 409.
  * - `forbidden` the thread was queued by a different account.
  */
-export type PokeWaitResult = { result: 'ok'; woken: boolean } | 'missing' | 'no_wait' | 'forbidden';
+export type PokeWaitResult =
+    | { result: 'ok'; woken: boolean; waitingForTasks?: true }
+    | 'missing'
+    | 'no_wait'
+    | 'forbidden';
 
 /**
  * What a reopen did.
@@ -489,3 +509,25 @@ export type PokeWaitResult = { result: 'ok'; woken: boolean } | 'missing' | 'no_
  *                 expired lease reverts the row to withdrawable (`ok`).
  */
 export type ReopenResult = { result: 'ok' } | 'missing' | 'not_done' | 'reclaimed' | 'reclaiming';
+
+/** What the stop cascade needs of the job store; kept apart from `JobActionStore`, which the thread-action slice implements. */
+export interface StopBelowStore {
+    /**
+     * The stop of a run below a stopped task, applied by the stop cascade: `stop` without a fence of its own, which
+     * leaves a run that already carries a stop request as it is. `stoppedBy` is the person of the fence.
+     */
+    stopBelow(id: string, stoppedBy: string | null): Promise<StopResult>;
+}
+
+/** What the archive cascade needs of the job store: one thread at a time, the decision made under its lock. */
+export interface ArchiveBelowStore {
+    /**
+     * Brings the thread rooted at `rootJobId` in line with the acts of people above it (`task_archive`, 207): archives it
+     * (stopping what still runs), brings it back, or leaves it as it is. The question is asked again under the thread's
+     * lock. `gone`: the thread is being deleted. A read that could not be confirmed throws and changes nothing.
+     */
+    followArchive(rootJobId: string): Promise<'archive' | 'unarchive' | 'none' | 'gone'>;
+
+    /** How many tasks an archive of `id` takes along and how many of them have an unfinished run; a failed read throws. */
+    archivePreview(id: string): Promise<{ below: number; running: number } | 'missing'>;
+}

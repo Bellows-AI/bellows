@@ -130,26 +130,29 @@ describe('wait_task over the real bridge', () => {
         // The first hold is the budget less the headroom, rounded down: a millisecond spent before it would make it 41 s.
         vi.useFakeTimers({ toFake: ['Date'] });
         const { url, holdsAsked } = await boot({ holds: [], result: 'terminal' });
-        const out = await callTool(url, 'reader', { taskId: JOB });
+        const out = await callTool(url, 'reader', { taskIds: [JOB] });
         expect(out.isError).toBeFalsy();
-        expect(out.data).toMatchObject({ result: 'succeeded', state: 'succeeded', taskId: JOB, summary: 'shipped' });
+        expect(out.data).toMatchObject({
+            result: 'done',
+            tasks: [{ result: 'succeeded', state: 'succeeded', taskId: JOB, summary: 'shipped' }],
+        });
         expect(holdsAsked).toEqual([42_000]);
     });
 
     it('re-issues a timed-out hold within the budget and sends progress to a client that asked', async () => {
         const { url, holdsAsked } = await boot({ holds: [1], result: 'terminal' });
         let progressed = 0;
-        const out = await callTool(url, 'reader', { taskId: JOB }, () => {
+        const out = await callTool(url, 'reader', { taskIds: [JOB] }, () => {
             progressed += 1;
         });
-        expect(out.data).toMatchObject({ result: 'succeeded' });
+        expect(out.data).toMatchObject({ result: 'done', tasks: [{ result: 'succeeded' }] });
         expect(holdsAsked).toHaveLength(2);
         expect(progressed).toBe(1);
     });
 
     it('refuses a caller without the read scope', async () => {
         const { url, holdsAsked } = await boot({ holds: [], result: 'terminal' });
-        const out = await callTool(url, 'writer', { taskId: JOB });
+        const out = await callTool(url, 'writer', { taskIds: [JOB] });
         expect(out.isError).toBe(true);
         expect(out.data).toMatchObject({ outcome: 'refused', code: 'insufficient_scope' });
         expect(holdsAsked).toEqual([]);

@@ -53,10 +53,39 @@ const plan = (j: BoardJob, session: RunSession | null, env: NodeJS.ProcessEnv = 
     runnerPlan(loadDriverConfig(env), j, session);
 
 describe('the claude-code runner plan', () => {
+    describe('the board decides who gets the bellows server', () => {
+        const hasServer = (j: BoardJob) => plan(j, { id: SESSION, resume: false }).cliArgs.includes('--mcp-config');
+
+        it('a repository task gets the server', () => {
+            expect(hasServer({ ...job, repo: 'acme/web', boardTools: true })).toBe(true);
+        });
+
+        it('a subtask, a saved agent’s run and a review get none, whatever the repository', () => {
+            expect(hasServer({ ...job, repo: null, boardTools: false })).toBe(false);
+            expect(hasServer({ ...job, repo: 'acme/web', boardTools: false })).toBe(false);
+            const review = reviewerPlan(
+                loadDriverConfig({}),
+                { ...job, boardTools: true },
+                { id: SESSION, resume: false }
+            );
+            expect(review.argv).not.toContain('--mcp-config');
+        });
+
+        it('a claim without the field is as before: no repository, not read-only, no source', () => {
+            expect(hasServer({ ...job, repo: null })).toBe(true);
+            expect(hasServer({ ...job, repo: 'acme/web' })).toBe(false);
+            expect(hasServer({ ...job, repo: null, access: 'read' })).toBe(false);
+            expect(
+                hasServer({ ...job, repo: null, sourceVolume: { rootJobId: 'r', identity: 'uid', repo: 'acme/web' } })
+            ).toBe(false);
+        });
+    });
+
     it('configures the bellows MCP server for a repository-free claim only', () => {
         const free = plan(job, { id: SESSION, resume: false }).cliArgs;
         const backed = plan({ ...job, repo: 'acme/web' }, { id: SESSION, resume: false }).cliArgs;
-        const config = '{"mcpServers":{"bellows":{"type":"http","url":"http://127.0.0.1:18788/bellows/mcp"}}}';
+        const config =
+            '{"mcpServers":{"bellows":{"type":"http","url":"http://127.0.0.1:18788/bellows/mcp","headers":{"x-bellows-relay-key":"${BELLOWS_RELAY_KEY}"}}}}';
         expect(free[free.indexOf('--mcp-config') + 1]).toBe(config);
         expect(free).toContain('--strict-mcp-config');
         expect(backed).not.toContain('--mcp-config');
@@ -104,7 +133,7 @@ describe('the claude-code runner plan', () => {
                 SESSION,
                 ...ISOLATION,
                 '--mcp-config',
-                '{"mcpServers":{"bellows":{"type":"http","url":"http://127.0.0.1:18788/bellows/mcp"}}}',
+                '{"mcpServers":{"bellows":{"type":"http","url":"http://127.0.0.1:18788/bellows/mcp","headers":{"x-bellows-relay-key":"${BELLOWS_RELAY_KEY}"}}}}',
                 '--permission-mode',
                 'auto',
                 ...SYSTEM_PROMPT,

@@ -834,6 +834,7 @@ describe('replay routes', () => {
             [async () => ({ result: 'missing' }), 404, 'NOT_FOUND'],
             [async () => ({ result: 'refused', code: 'REPLAY_SOURCE_UNAVAILABLE' }), 422, 'REPLAY_SOURCE_UNAVAILABLE'],
             [async () => ({ result: 'refused', code: 'REPLAY_SOURCE_INVALID' }), 422, 'REPLAY_SOURCE_INVALID'],
+            [async () => ({ result: 'refused', code: 'REPLAY_SOURCE_SUBTASK' }), 422, 'REPLAY_SOURCE_SUBTASK'],
             [
                 async () => {
                     throw Object.assign(new Error('replay limit reached: 2 active replays'), { code: 'REPLAY_LIMIT' });

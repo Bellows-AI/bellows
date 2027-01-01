@@ -86,7 +86,31 @@ const REVIEW: Mailbox = {
     reviewer: 'rw',
 };
 
-export const MAILBOXES = { in: IN, out: OUT, export: EXPORT, supervisor: OWN, gate: GATE, review: REVIEW } as const;
+/**
+ * `checkout`: the read-only checkout of a repository that a coordinator's subtask names (`hasProtectedCheckout`). The
+ * supervisor makes the tree there and the agent mounts it read-only, so nothing the agent does in its scratch can put
+ * its own tree at that path. Its own volume, not a sub-mount of `/task`: a parent directory of a sub-mount can be
+ * renamed away from under it. Nothing else mounts it.
+ */
+const CHECKOUT: Mailbox = {
+    name: 'ctl-checkout',
+    path: `${CTL_ROOT}/checkout`,
+    supervisor: 'rw',
+    agent: 'ro',
+    exporter: null,
+    gate: null,
+    reviewer: null,
+};
+
+export const MAILBOXES = {
+    in: IN,
+    out: OUT,
+    export: EXPORT,
+    supervisor: OWN,
+    gate: GATE,
+    review: REVIEW,
+    checkout: CHECKOUT,
+} as const;
 
 /**
  * The gate mailbox's layout (`GATE_FILES` of supervisor.cjs, the names `scripts/gate-loop.sh` spells):
@@ -283,6 +307,8 @@ export interface StepRequest {
     tokenless?: true;
     /** A `publish` or `helper` step that runs `gh`: the supervisor adds the gateway pair to its environment (`FACTORY_GH_GATEWAY_URL`, `FACTORY_GH_GATEWAY_TOKEN`). */
     github?: true;
+    /** A step the driver may cancel while it runs (the source scan): the supervisor ends its process group on a cancel. Any other step is never ended this way. */
+    cancellable?: true;
 }
 
 /** What the supervisor answers a step with. `replayed` marks an answer read back from its ledger. */
@@ -531,6 +557,11 @@ export const GATE_CONTAINER = 'gate';
 /** The reviewer container, beside the supervisor in a group whose claim lists reviewer profiles. */
 export const REVIEWER_CONTAINER = 'reviewer';
 
-/** The mailboxes a group holds: the review mailbox only where a reviewer container is, on both executors. */
-export const mailboxesOf = (reviewing: boolean): Mailbox[] =>
-    Object.values(MAILBOXES).filter((box) => reviewing || box !== MAILBOXES.review);
+/**
+ * The mailboxes a group holds, on both executors: the review mailbox only where a reviewer container is, the checkout
+ * only for a run with a protected one.
+ */
+export const mailboxesOf = (reviewing: boolean, protectedCheckout: boolean): Mailbox[] =>
+    Object.values(MAILBOXES).filter(
+        (box) => (reviewing || box !== MAILBOXES.review) && (protectedCheckout || box !== MAILBOXES.checkout)
+    );

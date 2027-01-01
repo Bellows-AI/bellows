@@ -1,7 +1,9 @@
 import { OBJECTIVE_MODE } from '@factory-ai/core/contract';
 import { describe, expect, it } from 'vitest';
 import type { Job } from '../src/api/useJobs.js';
-import type { TaskNavigation, TaskSummary } from '../src/api/useTasks.js';
+import type { TaskTreeItem } from '../src/api/task-trees.js';
+import type { TaskNavigation } from '../src/api/useTasks.js';
+import { taskLine, taskTree } from './fixtures.js';
 import {
     sidenavPreview,
     taskDotClass,
@@ -17,27 +19,16 @@ import {
  * pinned here is the rendering contract those rows flow through.
  */
 
-const summary = (over: Partial<TaskSummary> = {}): TaskSummary => ({
-    id: over.id ?? '11111111-1111-4111-8111-111111111111',
-    command: over.command ?? 'fix the flaky login test',
-    title: null,
-    titleOrigin: null,
-    titleRevision: 0,
-    status: over.status ?? 'succeeded',
-    cancelRequestedAt: over.cancelRequestedAt ?? null,
-    doneAt: over.doneAt ?? null,
-    repo: over.repo ?? 'acme/widgets',
-    executor: over.executor ?? null,
-    author: over.author ?? null,
-    activity: over.activity ?? null,
-    summary: over.summary ?? null,
-    waitReason: over.waitReason ?? null,
-    waitingSince: over.waitingSince ?? null,
-    waitTerminalReason: over.waitTerminalReason ?? null,
-    createdAt: over.createdAt ?? '2026-09-01T12:00:00.000Z',
-    activityAt: over.activityAt ?? '2026-09-01T12:10:00.000Z',
-    needsAnswer: over.needsAnswer ?? false,
-});
+const summary = (over: Partial<TaskTreeItem> = {}): TaskTreeItem =>
+    taskTree({
+        id: over.id ?? '11111111-1111-4111-8111-111111111111',
+        command: 'fix the flaky login test',
+        status: 'succeeded',
+        repo: 'acme/widgets',
+        createdAt: '2026-09-01T12:00:00.000Z',
+        activityAt: '2026-09-01T12:10:00.000Z',
+        ...over,
+    });
 
 const status = (over: Partial<TaskStatus>): TaskStatus => ({
     status: over.status ?? null,
@@ -46,6 +37,7 @@ const status = (over: Partial<TaskStatus>): TaskStatus => ({
     waitReason: over.waitReason ?? null,
     waitTerminalReason: over.waitTerminalReason ?? null,
     needsAnswer: over.needsAnswer ?? false,
+    ...(over.waitsForTasks === undefined ? {} : { waitsForTasks: over.waitsForTasks }),
 });
 
 const DONE_AT = '2026-09-01T13:00:00.000Z';
@@ -104,6 +96,32 @@ describe('taskStatusLabel', () => {
         expect(
             taskStatusLabel(status({ status: 'failed', waitReason: 'review', waitTerminalReason: 'cancelled' }))
         ).toBe('Failed · cancelled');
+    });
+});
+
+describe('a task that waits for tasks', () => {
+    it('says Waiting for tasks, as a review wait says Waiting for review', () => {
+        expect(taskStatusLabel(status({ status: 'succeeded', waitsForTasks: true }))).toBe('Waiting for tasks');
+        expect(taskStatusLabel(status({ status: 'succeeded', waitReason: 'review', waitsForTasks: true }))).toBe(
+            'Waiting for review'
+        );
+    });
+
+    it('a queued run of a waiting task is Queued', () => {
+        expect(taskStatusLabel(status({ status: 'queued', waitsForTasks: true }))).toBe('Queued');
+    });
+
+    it('done outranks the wait', () => {
+        expect(taskStatusLabel(status({ status: 'succeeded', waitsForTasks: true, doneAt: DONE_AT }))).toBe('Done');
+    });
+
+    it('a failed last run of a waiting task is not Failed', () => {
+        expect(taskStatusLabel(status({ status: 'failed', waitsForTasks: true }))).toBe('Waiting for tasks');
+        expect(taskStatusLabel(status({ status: 'dead', waitsForTasks: true }))).toBe('Waiting for tasks');
+    });
+
+    it('a task whose wait is absent reads as it did', () => {
+        expect(taskStatusLabel(status({ status: 'failed' }))).toBe('Failed');
     });
 });
 
@@ -171,6 +189,14 @@ describe('taskTone', () => {
         [{ status: 'running', needsAnswer: true }, 'answer'],
         [{ status: 'running', cancelRequestedAt: '2026-09-01T12:00:00.000Z', needsAnswer: true }, 'answer'],
         [{ status: 'running', needsAnswer: false }, 'running'],
+        // The wait for tasks (210): the last run's verdict is not the task's present tense.
+        [{ status: 'succeeded', waitsForTasks: true }, 'waiting'],
+        [{ status: 'failed', waitsForTasks: true }, 'waiting'],
+        [{ status: 'queued', waitsForTasks: true }, 'queued'],
+        [{ status: 'running', waitsForTasks: true }, 'running'],
+        [{ status: 'succeeded', waitsForTasks: true, doneAt: DONE_AT }, 'done'],
+        [{ status: 'succeeded', waitsForTasks: true, needsAnswer: true }, 'answer'],
+        [{ status: 'succeeded', waitsForTasks: false }, 'review'],
     ];
 
     it.each(cases)('answers the label precedence as a tone: %o → %s', (over, tone) => {
@@ -259,8 +285,8 @@ describe('taskSummary', () => {
 
 describe('sidenavPreview', () => {
     const navigation = (over: {
-        running?: TaskSummary[];
-        review?: TaskSummary[];
+        running?: TaskTreeItem[];
+        review?: TaskTreeItem[];
         counts?: TaskNavigation['counts'];
     }): TaskNavigation => ({
         counts: over.counts ?? {
@@ -271,13 +297,18 @@ describe('sidenavPreview', () => {
         },
         running: over.running ?? [],
         review: over.review ?? [],
+        open: null,
     });
 
     const UUID_SUFFIX_WIDTH = 12;
     const running = (i: number) =>
         summary({ id: `00000000-0000-4000-8000-${String(i).padStart(UUID_SUFFIX_WIDTH, '0')}`, status: 'running' });
     const review = (i: number) =>
-        summary({ id: `10000000-0000-4000-8000-${String(i).padStart(UUID_SUFFIX_WIDTH, '0')}`, status: 'failed' });
+        summary({
+            id: `10000000-0000-4000-8000-${String(i).padStart(UUID_SUFFIX_WIDTH, '0')}`,
+            status: 'failed',
+            state: 'review',
+        });
 
     const THIRD = 3;
     const FOURTH = 4;
@@ -348,8 +379,52 @@ describe('sidenavPreview', () => {
         expect(sidenavPreview(nav, unknown).rows).toHaveLength(EXPECTED_ROW_COUNT);
     });
 
+    it('injects the tree of the open task, nested or not, and names the nested task as the child', () => {
+        const nav = navigation({
+            running: [running(1), running(2), running(THIRD)],
+            review: [review(1), review(2)],
+            counts: { running: 3, review: 3, past: 0, archived: 0 },
+        });
+        const hidden = review(FOURTH);
+        const line = taskLine({ id: '20000000-0000-4000-8000-000000000001', parentTaskId: hidden.id });
+        const preview = sidenavPreview({ ...nav, open: { tree: hidden, line }, askedOpen: line.id }, line.id);
+        expect(preview.rows.map((task) => task.id)).toEqual([
+            running(1).id,
+            running(2).id,
+            running(THIRD).id,
+            review(1).id,
+            hidden.id,
+        ]);
+        expect(preview.child).toBe(line);
+        // Counted by id and state: the injected review tree is shown, so two of the three are hidden no longer.
+        expect(preview.moreReview).toBe(1);
+        // The open task itself being the top task names no child.
+        expect(
+            sidenavPreview({ ...nav, open: { tree: hidden, line: null }, askedOpen: hidden.id }, hidden.id).child
+        ).toBeNull();
+    });
+
+    it("ignores an answer's open task when it was asked for another page", () => {
+        const nav = navigation({ running: [running(1)], review: [review(1)] });
+        const top = running(1);
+        const line = taskLine({ id: '20000000-0000-4000-8000-000000000009', parentTaskId: top.id });
+        const answer = { ...nav, open: { tree: top, line }, askedOpen: line.id };
+        expect(sidenavPreview(answer, line.id).child).toBe(line);
+        for (const now of [null, top.id, review(1).id, '99999999-9999-4999-8999-999999999999'])
+            expect(sidenavPreview(answer, now).child, String(now)).toBeNull();
+    });
+
+    it('does not list a past or archived tree, and names no child for it', () => {
+        const nav = navigation({ running: [running(1)], review: [review(1)] });
+        const past = summary({ id: '30000000-0000-4000-8000-000000000001', state: 'past' });
+        const line = taskLine({ parentTaskId: past.id });
+        const preview = sidenavPreview({ ...nav, open: { tree: past, line }, askedOpen: line.id }, line.id);
+        expect(preview.rows.map((task) => task.id)).toEqual([running(1).id, review(1).id]);
+        expect(preview.child).toBeNull();
+    });
+
     it('answers an empty preview for a null navigation and a quiet board', () => {
-        expect(sidenavPreview(null, null)).toEqual({ rows: [], moreReview: 0 });
-        expect(sidenavPreview(navigation({}), null)).toEqual({ rows: [], moreReview: 0 });
+        expect(sidenavPreview(null, null)).toEqual({ rows: [], moreReview: 0, child: null });
+        expect(sidenavPreview(navigation({}), null)).toEqual({ rows: [], moreReview: 0, child: null });
     });
 });

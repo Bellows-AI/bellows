@@ -1,4 +1,5 @@
-import type { Board, BoardJob } from './board.js';
+import type { BoardJob } from './board.js';
+import { type ArtifactVersionBoard, artifactVersionCalls } from './board-artifact.js';
 
 /**
  * The runtime connection requirement's board call and claim field. Split out of `board.ts`
@@ -53,8 +54,18 @@ type Post = (
     options?: { allow?: readonly number[] }
 ) => Promise<Response>;
 
-export function connectionCalls(post: Post): Pick<Board, 'requireConnection'> {
+/**
+ * The runner's two helper-driven board calls, which `createBoard` spreads together: the connection requirement and the
+ * artifact publish (`board-artifact.ts`). Both are lease-fenced and answer a verdict or throw.
+ */
+export interface ConnectionBoard extends ArtifactVersionBoard {
+    /** Tells the board the task lacks a connection its helper needs (docs/connections.md); a throw is no answer. */
+    requireConnection(job: BoardJob, provider: string, target?: string): Promise<RequirementVerdict>;
+}
+
+export function connectionCalls(post: Post): ConnectionBoard {
     return {
+        ...artifactVersionCalls(post),
         async requireConnection(job: BoardJob, provider: string, target?: string) {
             const body = { leaseToken: job.leaseToken, provider, ...(target === undefined ? {} : { target }) };
             const response = await post(`/api/jobs/${job.id}/requirements`, body, true, { allow: [HTTP_BAD_REQUEST] });

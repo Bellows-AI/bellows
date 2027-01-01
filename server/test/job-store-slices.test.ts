@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import type { JobActionStore } from '../src/db/jobs/job-store-action-types.js';
+import type { ArchiveBelowStore, JobActionStore, StopBelowStore } from '../src/db/jobs/job-store-action-types.js';
 import type { JobAdmissionStore } from '../src/db/jobs/job-store-admission.js';
+import type { JobArtifactStore } from '../src/db/jobs/job-store-artifacts.js';
 import type { JobClaimStore } from '../src/db/jobs/job-store-claim.js';
 import type { JobConclusionStore } from '../src/db/jobs/job-store-conclusions.js';
 import type { JobMergeStore } from '../src/db/jobs/job-store-merge.js';
@@ -9,11 +10,15 @@ import type { PrOperationStore } from '../src/db/jobs/job-store-pr-operations.js
 import type { TranscriptToolStore } from '../src/db/jobs/job-store-transcript-tools.js';
 import type { PhaseCheckpointStore } from '../src/db/jobs/job-store-phase-checkpoints.js';
 import type { StartRevisionStore } from '../src/db/jobs/job-store-start-revision.js';
+import type { SourceStore } from '../src/db/jobs/job-store-source.js';
+import type { SubtaskStore } from '../src/db/jobs/job-store-subtasks.js';
 import type { JobQuestionStore } from '../src/db/jobs/job-store-questions.js';
 import type { JobReadStore } from '../src/db/jobs/job-store-reads.js';
 import type { JobReclaimStore } from '../src/db/jobs/job-store-reclaims.js';
 import type { JobReplayReadStore, JobReplayVerdictStore } from '../src/db/jobs/job-store-replay-reads.js';
 import type { JobReplayStore } from '../src/db/jobs/job-store-replays.js';
+import type { JobResultStore } from '../src/db/jobs/job-store-results.js';
+import type { JobWaitStore } from '../src/db/jobs/job-store-waits.js';
 import type { JobReviewStore } from '../src/db/jobs/job-store-reviews.js';
 import type { AgentInvokeStore } from '../src/db/agents/agent-invoke.js';
 import type { AgentThreadStore } from '../src/db/agents/agent-thread.js';
@@ -29,7 +34,12 @@ import type { JobWorkerStore } from '../src/db/jobs/job-store-worker.js';
 
 type Slices =
     | JobActionStore
+    | StopBelowStore
+    | ArchiveBelowStore
     | JobAdmissionStore
+    | JobArtifactStore
+    | JobResultStore
+    | JobWaitStore
     | JobClaimStore
     | JobConclusionStore
     | JobMergeStore
@@ -46,6 +56,8 @@ type Slices =
     | JobWorkerStore
     | PhaseCheckpointStore
     | StartRevisionStore
+    | SubtaskStore
+    | SourceStore
     | GateRunStore
     | PrOperationStore
     | TranscriptToolStore;
@@ -62,9 +74,12 @@ type EveryMethodHasAConcern = Expect<Equal<keyof JobStore, SliceKeys>>;
 type Alone<S> = Equal<keyof S & KeysOfEach<Exclude<Slices, S>>, never>;
 type Disjoint = [
     Expect<Alone<JobActionStore>>,
+    Expect<Alone<StopBelowStore>>,
+    Expect<Alone<ArchiveBelowStore>>,
     Expect<Alone<AgentInvokeStore>>,
     Expect<Alone<AgentThreadStore>>,
     Expect<Alone<JobAdmissionStore>>,
+    Expect<Alone<JobArtifactStore>>,
     Expect<Alone<JobClaimStore>>,
     Expect<Alone<JobConclusionStore>>,
     Expect<Alone<JobMergeStore>>,
@@ -74,11 +89,15 @@ type Disjoint = [
     Expect<Alone<JobReplayStore>>,
     Expect<Alone<JobReplayReadStore>>,
     Expect<Alone<JobReplayVerdictStore>>,
+    Expect<Alone<JobResultStore>>,
+    Expect<Alone<JobWaitStore>>,
     Expect<Alone<JobReviewStore>>,
     Expect<Alone<JobTitleStore>>,
     Expect<Alone<JobWorkerStore>>,
     Expect<Alone<PhaseCheckpointStore>>,
     Expect<Alone<StartRevisionStore>>,
+    Expect<Alone<SubtaskStore>>,
+    Expect<Alone<SourceStore>>,
 ];
 
 // A handler typed to one slice cannot reach another concern's methods.

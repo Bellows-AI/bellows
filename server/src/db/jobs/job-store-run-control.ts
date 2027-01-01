@@ -3,7 +3,7 @@
  */
 
 import { onTarget, type TaskClaim } from './caller-claim.js';
-import type { JobActionStore } from './job-store-action-types.js';
+import type { JobActionStore, StopBelowStore } from './job-store-action-types.js';
 import type { Fragment, TransactionSql } from 'postgres';
 import { stopReviewsOf, stopRows } from './job-store-rows.js';
 import { isReadOnlyRow } from './job-store-read-only.js';
@@ -18,6 +18,26 @@ import type { JobStore } from './job-store-types.js';
 import type { JobStoreContext } from './job-store-context.js';
 import { recordLaunchOutcome } from './job-store-provenance.js';
 import { createTally, type InterruptionCause } from './job-store-outcome-tally.js';
+import { cancelWaitsInTx, hasPendingWait } from '../task-wait-store.js';
+import { terminalFragment } from './job-store-sql-fragments.js';
+
+/**
+ * The stop fence of a thread root (`task_stop`, 200): a later stop of the same root moves it forward and reopens its
+ * cascade. `clock_timestamp()`, read after the locks are held, not `now()`, the transaction's start.
+ */
+export async function recordStopFence(
+    tx: TransactionSql,
+    fence: { orgId: string; rootJobId: string; stoppedBy: string | null }
+): Promise<void> {
+    const { orgId, rootJobId, stoppedBy } = fence;
+    await tx`
+        insert into task_stop (org_id, root_job_id, stopped_at, stopped_by)
+        values (${orgId}, ${rootJobId}, clock_timestamp(), ${stoppedBy})
+        on conflict (org_id, root_job_id) do update set
+            stopped_at = clock_timestamp(), stopped_by = excluded.stopped_by,
+            revision = task_stop.revision + 1, cascaded_at = null
+    `;
+}
 
 export type StopJobResult = Awaited<ReturnType<JobStore['stop']>>;
 
@@ -26,6 +46,70 @@ export async function stopJob(
     id: string,
     stoppedBy: string | null,
     callerClaim?: TaskClaim
+): Promise<StopJobResult> {
+    return stopRun(ctx, id, stoppedBy, { callerClaim, below: false });
+}
+
+/**
+ * The stop the cascade (`orchestration/stop-cascade.ts`) applies to a run below a stopped task: the body of `stopJob`
+ * with no fence of its own, so the staged verdicts, reviews, PR waits and merge closure stay the same, and a run that
+ * already carries a stop request is left alone, so two replicas stop one run once.
+ */
+export function stopBelowJob(ctx: JobStoreContext, id: string, stoppedBy: string | null): Promise<StopJobResult> {
+    return stopRun(ctx, id, stoppedBy, { callerClaim: undefined, below: true });
+}
+
+type StoppedRow = { id: string; status: JobStatus; cancel_requested_at: Date | null; root_job_id: string };
+
+/**
+ * What a stop does to the durable waits (210), in the transaction that stops. A run the stop changed ends the waits of its
+ * thread, whether it settled now or was only asked to stop (a live lease parks later, and nothing may start after it
+ * parks), and a stop that is not below another writes the fence. A stop that changed no row may still reach a coordinator
+ * that only waits (`stopWaitingThread`), whose pseudo-row it answers.
+ */
+async function endWaitsOfStop(
+    tx: TransactionSql,
+    input: { orgId: string; id: string; stoppedBy: string | null; below: boolean; stopped: StoppedRow | undefined }
+): Promise<StoppedRow | null> {
+    const { orgId, id, stoppedBy, below, stopped } = input;
+    if (stopped) {
+        await cancelWaitsInTx(tx, { orgId, rootId: stopped.root_job_id, reason: 'stopped' });
+        // The fence is written under the locks above, in the transaction that stops the run, and only when it did.
+        if (!below) await recordStopFence(tx, { orgId, rootJobId: stopped.root_job_id, stoppedBy });
+        return null;
+    }
+    return below ? null : stopWaitingThread(tx, { orgId, id, stoppedBy });
+}
+
+/**
+ * A coordinator whose runs have all ended and that has a pending wait is waiting, not finished: a Stop on it cancels the
+ * waits, writes the stop fence as for a running one (the cascade then reaches the tasks below) and answers `stopped`.
+ * Without it nobody could stop the tree, since a stop of a finished task is a conflict. Only when no run of the thread is
+ * unfinished, and read after `commitStagedForStop`, which may just have ended a run that registered a wait.
+ */
+async function stopWaitingThread(
+    tx: TransactionSql,
+    { orgId, id, stoppedBy }: { orgId: string; id: string; stoppedBy: string | null }
+): Promise<{ id: string; status: JobStatus; cancel_requested_at: Date | null; root_job_id: string } | null> {
+    const [named] = await tx<{ root_job_id: string; status: JobStatus; unfinished: boolean }[]>`
+        select j.root_job_id, j.status, exists (
+            select 1 from job m
+            where m.org_id = j.org_id and m.root_job_id = j.root_job_id and not ${terminalFragment(tx, 'm.status')}
+        ) as unfinished
+        from job j where j.org_id = ${orgId} and j.id = ${id}
+    `;
+    if (!named || typeof named.unfinished !== 'boolean' || named.unfinished) return null;
+    if (!(await hasPendingWait(tx, orgId, named.root_job_id))) return null;
+    await cancelWaitsInTx(tx, { orgId, rootId: named.root_job_id, reason: 'stopped' });
+    await recordStopFence(tx, { orgId, rootJobId: named.root_job_id, stoppedBy });
+    return { id, status: named.status, cancel_requested_at: null, root_job_id: named.root_job_id };
+}
+
+async function stopRun(
+    ctx: JobStoreContext,
+    id: string,
+    stoppedBy: string | null,
+    { callerClaim, below }: { callerClaim: TaskClaim | undefined; below: boolean }
 ): Promise<StopJobResult> {
     const { sql, orgId, wallTick, prs } = ctx;
     // One statement decides the outcome by the status it sees. A QUEUED row never started,
@@ -46,11 +130,25 @@ export async function stopJob(
     // first asker is the actor that survives. Under the row's lock, an expired attempt that staged its
     // conclusion is committed first, its Stop stamped with it: the verdict stands, and
     // the row the statement then finds terminal answers the conflict below with the committed status.
-    const tally = createTally();
-    const rows = await onTarget(sql, { orgId, id, claim: callerClaim }, async (tx) => {
-        await tx`select id from job where org_id = ${orgId} and id = ${id} for update`;
+    // A try rolled back on a busy row has recorded outcomes of its own: each try gets a tally, and only the one that
+    // committed is reported.
+    const { rows, tally } = await onTarget(sql, { orgId, id, claim: callerClaim, holdTarget: true }, async (tx) => {
+        const tally = createTally();
         await commitStagedForStop(ctx, tx, { id, stoppedBy }, tally);
-        return stopRows(tx, { orgId, wallTick, stoppedBy, where: tx`id = ${id}` });
+        const where = below ? tx`id = ${id} and cancel_requested_at is null` : tx`id = ${id}`;
+        const stopped = await stopRows(tx, { orgId, wallTick, stoppedBy, where });
+        const settledNow = stopped[0] !== undefined && stopped[0].cancel_requested_at === null;
+        // A settled stop ends the thread's turn: its PR waits have nothing left to fold for. Cancelled here, in the
+        // transaction that stops, with the thread's root held: a follow-up that lands after the commit opens a wait
+        // of its own, which a cancel made after the commit would take with it.
+        if (stopped[0] && settledNow && prs) await prs.cancelWaitsForRoot(stopped[0].root_job_id, 'task stopped', tx);
+        const waiting = await endWaitsOfStop(tx, { orgId, id, stoppedBy, below, stopped: stopped[0] });
+        if (waiting) {
+            // The thread only waited: its pull request wait would start the stopped task again at a review event.
+            if (prs) await prs.cancelWaitsForRoot(waiting.root_job_id, 'task stopped', tx);
+            return { rows: [waiting], tally };
+        }
+        return { rows: stopped, tally };
     });
     tally.report(ctx.metrics);
     const row = rows[0];
@@ -65,11 +163,6 @@ export async function stopJob(
     // The caller's reviews go with it: a Stop reaches every separate run it started.
     await stopReviewsOf(sql, { orgId, wallTick, stoppedBy }, [id]);
     if (row.cancel_requested_at === null) {
-        // A settled stop ends the thread's turn: its PR waits have nothing left to
-        // fold for — the session a follow-up continues from starts its own wait cycle.
-        if (prs) {
-            await prs.cancelWaitsForRoot(row.root_job_id, 'task stopped');
-        }
         // A merge-marked thread whose last moving member just stopped is closed by that stop:
         // done stamp, reclaim — the shared conditional settle, a no-op on any
         // thread the closure never marked.
@@ -404,10 +497,16 @@ async function missedInterrupt(
 }
 
 /** The run-control slice of the store: stop, suspend, interrupt. */
-export function runControlMethods(ctx: JobStoreContext): Pick<JobActionStore, 'stop' | 'suspend' | 'interrupt'> {
+export function runControlMethods(
+    ctx: JobStoreContext
+): Pick<JobActionStore, 'stop' | 'suspend' | 'interrupt'> & StopBelowStore {
     return {
         async stop(id, stoppedBy, callerClaim) {
             return stopJob(ctx, id, stoppedBy, callerClaim);
+        },
+
+        async stopBelow(id, stoppedBy) {
+            return stopBelowJob(ctx, id, stoppedBy);
         },
 
         async interrupt(id, leaseToken, interruption) {

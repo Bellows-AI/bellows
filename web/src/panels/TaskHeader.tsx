@@ -1,14 +1,16 @@
+import type { JobSubagent } from '@factory-ai/core/contract';
 import { Menu, MenuButton, MenuItem, MenuItems } from '@headlessui/react';
+import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { useDownwardAnchor } from '../anchor.js';
 import { AGENT_SOURCE_LABELS, agentSourceUrlOf } from '../api/agent-ops.js';
-import { isTerminal, type Job, type JobAgent } from '../api/useJobs.js';
+import { isTerminal, type Job, type JobAgent, waitsForTasks } from '../api/useJobs.js';
 import { PRODUCT_NAME } from '../brand.js';
 import { Icon } from '../components/Icon.js';
 import { PageHeader } from '../components/PageHeader.js';
 import { RelativeTime } from '../components/RelativeTime.js';
 import { TaskStatus } from '../components/TaskStatus.js';
-import { wallClock } from '../format.js';
+import { runDuration, wallClock } from '../format.js';
 import { taskTitleText } from '../task-title.js';
 import {
     type FollowUpEligibility,
@@ -29,10 +31,12 @@ export const focusFollowUp = (): void => document.getElementById(FOLLOW_UP_INPUT
 
 /**
  * A failure the member can answer with another pass — the run's own, or a failed gate — on a task
- * nobody has closed and no review wait holds (an open wait is the workflow's to settle).
+ * nobody has closed and no wait holds (an open wait is the workflow's, or the tasks', to settle).
  */
 export function needsAnotherPass(latest: Job): boolean {
-    if (!isTerminal(latest.status) || latest.doneAt !== null || isWaitingForReview(latest)) return false;
+    if (!isTerminal(latest.status) || latest.doneAt !== null || isWaitingForReview(latest) || waitsForTasks(latest)) {
+        return false;
+    }
     return latest.status === 'failed' || latest.status === 'dead' || gateCounts(latest.gates).failed > 0;
 }
 
@@ -47,7 +51,8 @@ export const notAuthorMessage = (latest: Job): string =>
  * text announces nothing, and a second live copy would announce every change twice.
  */
 export function ThreadStatus({ jobs, live = false }: { jobs: Job[]; live?: boolean }) {
-    const job = { ...jobs[jobs.length - 1]!, needsAnswer: threadNeedsAnswer(jobs) };
+    const latest = jobs[jobs.length - 1]!;
+    const job = { ...latest, needsAnswer: threadNeedsAnswer(jobs), waitsForTasks: waitsForTasks(latest) };
     // Always the word: the page has no list around it to explain a bare dot, and "· 30m" would follow nothing.
     const { label, tone } = withFailedChecks(
         { label: taskStatusLabel(job), tone: taskTone(job) },
@@ -77,12 +82,29 @@ function withFailedChecks(
     return { ...status, label: `${status.label} · ${list} failed` };
 }
 
+/**
+ * The clock beside the status. A task whose runs ended and that waits for tasks shows how long it has waited, from the
+ * end of its last run; when the board does not know that, nothing is shown (no separator, no dash). Any other task, a
+ * running one with a registered wait included, shows its wall clock, a dash where nothing was banked.
+ */
+export function taskClock(latest: Job, now: Date = new Date()): { text: string; title: string } | null {
+    if (isTerminal(latest.status) && waitsForTasks(latest) && latest.doneAt === null) {
+        const waited = runDuration(latest.finishedAt, null, now);
+        return waited === '—' ? null : { text: waited, title: 'Waiting since its last run ended' };
+    }
+    return {
+        text: wallClock(latest.taskWallClockMs, latest.status === 'running' ? latest : null, now),
+        title: 'Wall clock',
+    };
+}
+
 /** The one primary action the matrix (plan §3.2) gives the newest run. */
 export type PrimaryAction = 'stop' | 'stopping' | 'ask' | 'mark-done' | 'none';
 
 /**
  * The action matrix as data: a live run is stopped (or is stopping, once this click or the
- * board's own stamp says so); a closed task has no primary; a failure — the run's own, or a
+ * board's own stamp says so); a task that ended but waits for tasks is stopped too (Stop task: it ends the wait and the board's cascade stops the tasks below it), unless
+ * it is closed; a closed task has no primary; a failure — the run's own, or a
  * failed gate — asks for another pass when the viewer may send one and no review wait holds the
  * task; every other terminal task is marked done.
  */
@@ -91,6 +113,7 @@ export function primaryAction(latest: Job, stoppingId: string | null, eligibilit
         return stoppingId === latest.id || latest.cancelRequestedAt !== null ? 'stopping' : 'stop';
     }
     if (latest.doneAt !== null) return 'none';
+    if (waitsForTasks(latest)) return stoppingId === latest.id ? 'stopping' : 'stop';
     return needsAnotherPass(latest) && eligibility === 'eligible' ? 'ask' : 'mark-done';
 }
 
@@ -122,7 +145,7 @@ function PrimaryControl({
         case 'stop':
             return (
                 <button type="button" className="chat-resume chat-stop" onClick={() => void onStop(latest.id)}>
-                    Stop run
+                    {isTerminal(latest.status) ? 'Stop task' : 'Stop run'}
                 </button>
             );
         case 'stopping':
@@ -151,7 +174,7 @@ function PrimaryControl({
 }
 
 /**
- * The **More task actions** overflow: Mark done while the primary is Ask for another pass, Rename
+ * The **More task actions** overflow: Mark done while the primary is Ask for another pass or Stop task, Rename
  * task for its author or an admin, and Archive task (Unarchive task once archived). Archive stops a
  * running task first, so the page asks before it; Unarchive undoes it and asks nothing. Never null: every
  * task can be archived or unarchived.
@@ -215,6 +238,10 @@ function MoreMenu({
     );
 }
 
+/** Where the subagent came from: its file and commit, or the organization's version. */
+const subagentOrigin = ({ path, revision }: JobSubagent): string =>
+    path === null ? `Organization, ${revision}` : `${path} at ${revision.slice(0, SHORT_ID_LENGTH)}`;
+
 /** `Agent <name> via <source>`: the agent links to its page, the source to where the run came from when that is known. */
 function AgentProvenance({ agent }: { agent: JobAgent }) {
     const label = agent.source === null ? null : AGENT_SOURCE_LABELS[agent.source];
@@ -238,6 +265,8 @@ function AgentProvenance({ agent }: { agent: JobAgent }) {
     );
 }
 
+const NOTHING_ABOVE: readonly { taskId: string; title: string }[] = [];
+
 /** A task id is a uuid; the head names it by its first block, with the whole id on hover. */
 const SHORT_ID_LENGTH = 8;
 
@@ -249,8 +278,11 @@ const SHORT_ID_LENGTH = 8;
  */
 export function TaskHeader({
     jobs,
+    above = NOTHING_ABOVE,
 }: {
     /** The task's whole chain, oldest first — null until the thread poll lands. */ jobs: Job[] | null;
+    /** The tasks above this one, top first, from the tree read; empty while it is loading, failed or this is a top task. */
+    above?: readonly { taskId: string; title: string }[] | undefined;
 }) {
     if (jobs === null || jobs.length === 0) {
         // No task yet, so there is nothing to name — the detail poll has not landed.
@@ -259,40 +291,66 @@ export function TaskHeader({
     const rootTask = jobs[0]!;
     const displayName = taskTitleText(rootTask);
     return (
-        <PageHeader
-            title={displayName}
-            titleClassName="task-heading"
-            titleTooltip={displayName}
-            description={
-                <span className="task-meta-line">
-                    <span title={rootTask.id}>#{rootTask.id.slice(0, SHORT_ID_LENGTH)}</span>
-                    <span aria-hidden="true">·</span>
-                    <span>
-                        Opened <RelativeTime at={rootTask.createdAt} />
+        <>
+            <PageHeader
+                title={displayName}
+                titleClassName="task-heading"
+                titleTooltip={displayName}
+                description={
+                    <span className="task-meta-line">
+                        <span title={rootTask.id}>#{rootTask.id.slice(0, SHORT_ID_LENGTH)}</span>
+                        <span aria-hidden="true">·</span>
+                        <span>
+                            Opened <RelativeTime at={rootTask.createdAt} />
+                        </span>
+                        {rootTask.agent ? (
+                            <>
+                                <span aria-hidden="true">·</span>
+                                <AgentProvenance agent={rootTask.agent} />
+                            </>
+                        ) : null}
+                        {rootTask.subagent ? (
+                            <>
+                                <span aria-hidden="true">·</span>
+                                <span title={subagentOrigin(rootTask.subagent)}>Subagent {rootTask.subagent.name}</span>
+                            </>
+                        ) : null}
+                        {rootTask.orchestratorRootJobId && above.length === 0 ? (
+                            <>
+                                <span aria-hidden="true">·</span>
+                                <span>
+                                    Started by task{' '}
+                                    <Link
+                                        to={`/tasks/${rootTask.orchestratorRootJobId}`}
+                                        title={rootTask.orchestratorRootJobId}
+                                    >
+                                        #{rootTask.orchestratorRootJobId.slice(0, SHORT_ID_LENGTH)}
+                                    </Link>
+                                </span>
+                            </>
+                        ) : null}
                     </span>
-                    {rootTask.agent ? (
-                        <>
-                            <span aria-hidden="true">·</span>
-                            <AgentProvenance agent={rootTask.agent} />
-                        </>
-                    ) : null}
-                    {rootTask.orchestratorRootJobId ? (
-                        <>
-                            <span aria-hidden="true">·</span>
-                            <span>
-                                Started by task{' '}
-                                <Link
-                                    to={`/tasks/${rootTask.orchestratorRootJobId}`}
-                                    title={rootTask.orchestratorRootJobId}
-                                >
-                                    #{rootTask.orchestratorRootJobId.slice(0, SHORT_ID_LENGTH)}
-                                </Link>
-                            </span>
-                        </>
-                    ) : null}
+                }
+            />
+            {above.length > 0 ? <StartedBy above={above} /> : null}
+        </>
+    );
+}
+
+/** The way back up: every task above this one by its title, top first, on a line of its own under the id line. */
+function StartedBy({ above }: { above: readonly { taskId: string; title: string }[] }) {
+    return (
+        <nav className="task-path" aria-label="Started by">
+            Started by{' '}
+            {above.map((step, index) => (
+                <span key={step.taskId}>
+                    {index > 0 ? <span aria-hidden="true"> › </span> : null}
+                    <Link to={`/tasks/${step.taskId}`} title={step.title}>
+                        {step.title}
+                    </Link>
                 </span>
-            }
-        />
+            ))}
+        </nav>
     );
 }
 
@@ -336,7 +394,10 @@ export function TaskControls({
     onArchiveRequest,
     onUnarchive,
     onRenameRequest,
+    waits = null,
 }: {
+    /** What the task waits for, in words, from the tree read; null while it is not read or waits for nothing. */
+    waits?: ReactNode;
     /** The task's whole chain, oldest first; non-empty. */
     jobs: Job[];
     /** Who is looking — decides whether a failure asks for another pass or offers Mark done. */
@@ -362,7 +423,7 @@ export function TaskControls({
     // The task's live summary — the newest run's activity line, while there is one.
     const summary = taskSummary(latestTask.id, jobs);
     const waiting = isWaitingForReview(latestTask);
-    const duration = wallClock(latestTask.taskWallClockMs, latestTask.status === 'running' ? latestTask : null);
+    const clock = taskClock(latestTask);
     // The board checks the same: the task's author or an org admin renames (the viewer's role comes from the session).
     const canRename = !viewer.loading && (viewer.admin || (viewer.id !== null && rootTask.author?.id === viewer.id));
     const marking = doneId === latestTask.id;
@@ -374,13 +435,18 @@ export function TaskControls({
             never run says so with a dash, not a zero. */}
             <p className="task-controls-state">
                 <ThreadStatus jobs={jobs} live />
-                <span aria-hidden="true"> · </span>
-                <span className="task-clock" title="Wall clock">
-                    {duration}
-                </span>
+                {clock === null ? null : (
+                    <>
+                        <span aria-hidden="true"> · </span>
+                        <span className="task-clock" title={clock.title}>
+                            {clock.text}
+                        </span>
+                    </>
+                )}
             </p>
             {summary !== null ? <p className="task-summary">{summary}</p> : null}
             {latestTask.providerHold != null ? <ProviderHoldNote hold={latestTask.providerHold} /> : null}
+            {waits}
             {waiting ? (
                 <p className="muted task-wait">
                     {PRODUCT_NAME} is waiting for review — no executor is occupied while it waits. Waiting since{' '}
@@ -406,7 +472,7 @@ export function TaskControls({
                     onDone={onDone}
                 />
                 <MoreMenu
-                    markDone={primary === 'ask'}
+                    markDone={primary === 'ask' || (latestTask.doneAt === null && waitsForTasks(latestTask))}
                     marking={marking}
                     archived={archived}
                     onDone={() => void onDone(latestTask.id)}

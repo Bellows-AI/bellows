@@ -30,7 +30,9 @@ export async function resolvedForClaim(
         review: false,
         isReplay: false,
         readOnlyRun: false,
+        delegation: true,
         agent: false,
+        subtask: false,
     };
     return resolveAttemptExecutor(
         {

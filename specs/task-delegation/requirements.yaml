@@ -6,9 +6,9 @@
 # U1 to U4 and U11 were answered by the owner's own statement of the feature and not asked again.
 format: 1
 id: task-delegation
-revision: 13
+revision: 17
 review: approved
-approval: sha256:e87cb17bd550f284c78c50499b66ffe80c2c9ed152a3441dd99bc0dc5ebdfec5
+approval: sha256:448fe3a8a94332bd2e02b390389d4986b32582709c463804517c0313d4420032
 origin: >-
   A running task without a repository can start and steer other tasks, and any task of the organization can be stopped
   that way. A task with a repository cannot ask another one for a review. Saved agents are kept out only because each
@@ -21,13 +21,13 @@ scope: >-
   the archiver takes an archive, and its undoing, down to the tasks below. Left out:
   what a person may do (only that these rules do not narrow it), what the invocation of an agent checks (disabled agent,
   repository, input), a request repeated under the same idempotency key, how a result is handed back, spend and tree-wide budgets, a grant per target
-  repository, durable waits and wakes, how long a task's volume lasts, where a subtask's runner is placed, and
+  repository, durable waits and wakes, telling a task that a question below it waits, how long a task's volume lasts, where a subtask's runner is placed, and
   AUTH_MODE=none, where every route is open.
 
 sources:
   - id: S1
     path: docs/mcp.md
-    quote: "a repository-free attempt's `gwt_` resolves to its execution user with `factory:read`/`factory:write` and only the orchestration tools"
+    quote: "(never a subtask's, an agent's or a review's) resolves to its execution user with `factory:read`/`factory:write` and only the orchestration tools"
   - id: S2
     path: docs/mcp.md
     quote: Every call is scoped twice.
@@ -79,6 +79,14 @@ inputs:
       above it, so that no stop and no claim can come between it and the write. The values mean what they mean for
       attempt.seen, and ended is also a run during which a task above was stopped or archived, before the cascade
       reached it.
+  - id: org.delegation
+    type: enum
+    values: [on, off, unreadable]
+    meaning: >-
+      The organization's setting for task delegation, which an administrator changes. on: a task may start and steer
+      other tasks. off: it may not; its subtasks are not concerned. unreadable: the read failed or answered something that proves nothing, or the organization has no row.
+      It is read in the same lookup as the attempt, so a failure of either fails both, and the board does not read it
+      again when it writes: a call admitted just before a change may finish.
   - id: attempt.kind
     type: enum
     values: [turn, review, replay]
@@ -101,11 +109,12 @@ inputs:
       admitted, by root.role.
   - id: call.kind
     type: enum
-    values: [read, create, spawn, follow_up, stop, retry, other]
+    values: [read, create, spawn, follow_up, stop, retry, answer, other]
     meaning: >-
       What is asked. read: lists, details, results, waits and the start check. create: a new task or
-      coordinator. spawn: a subtask, from a written prompt or a saved agent. follow_up, stop and retry name an existing task. other: everything else, such as answering a question,
-      closing, archiving and editing.
+      coordinator. spawn: a subtask, from a written prompt or a saved agent. follow_up, stop and retry name an existing task.
+      answer: answers a question that a run of an existing task asked. other: everything else, such as closing, archiving
+      and editing.
   - id: call.target
     type: enum
     values: [none, own, subtree, other, foreign, unconfirmed]
@@ -114,11 +123,23 @@ inputs:
       subtree: a thread the caller's thread started, or one started by a thread of its subtree, as the parent links stand
       now. other: any other task of the organization, the one that started the caller included. foreign: no such task in
       the organization. unconfirmed: the read that would tell failed.
+  - id: target.kind
+    type: enum
+    values: [task, subtask]
+    meaning: >-
+      What the task in call.target is: a subtask reads another task's volume and starts nothing, a task is any other.
+      Judged by the thread's root, as the board reads it with the target.
   - id: user.allowed
     type: bool
     meaning: >-
       The person behind the call (for a task, the user it runs as) could make the same
       call signed in, with the same executor and model.
+  - id: question.state
+    type: enum
+    values: [open, settled, unreadable]
+    meaning: >-
+      The question an answer names, as read in the transaction that writes. open: its run waits for the answer. settled:
+      it was answered, or its run ended, moved on or was asked to stop. unreadable: the read that would tell failed.
   - id: tree.room
     type: enum
     values: [free, full]
@@ -129,8 +150,9 @@ inputs:
     type: enum
     values: [in_reach, out_of_reach]
     meaning: >-
-      The repository a subtask is asked to run on. in_reach: for a task its own, which is also the default; for a
-      coordinator any one the call names, or none. out_of_reach: another one than its own for a task.
+      The repository a task or a subtask is asked to run on. in_reach: for a task its own; for a subtask it is also the
+      default when none is named; for a coordinator any one the call names, or none. out_of_reach: for a task another
+      one than its own, or, for a create, none, because the new task would be a coordinator that reaches any repository.
   - id: run.writes
     type: enum
     values: [nothing, scratch, parent_volume, outside, other_credential]
@@ -194,7 +216,12 @@ events:
     changes: [attempt.seen, attempt.at_commit, user.allowed]
   - id: board_unreadable
     meaning: The database does not answer, or answers something that proves nothing.
-    changes: [attempt.seen, attempt.at_commit, call.target, above.stop, above.archive, asker.run, subtree.state]
+    changes: [attempt.seen, attempt.at_commit, org.delegation, call.target, above.stop, above.archive, asker.run, subtree.state]
+  - id: delegation_changed
+    meaning: >-
+      An administrator turns delegation off or on. A call the gate admitted just before may still write, and tasks that are
+      already running go on: the setting is not a stop.
+    changes: [org.delegation]
   - id: asker_ended
     meaning: The run that asked for a subtask ends without a stop.
     changes: [asker.run]
@@ -294,6 +321,11 @@ assumptions:
     statement: The cascade looks again at every unfinished run that has a parent until the run ends, and a read that failed answers in the end.
   - id: A9
     statement: A claim, an archive, and a write that starts or continues a run or adds a child, change the job row of that task or its parent, so they wait for a removal that holds it.
+  - id: A10
+    statement: >-
+      A task's call reaches the board's rules only with the setting read: a failed read fails the whole call at the gate
+      (R50), so the board never sees org.delegation unreadable.
+    excludes: { caller.kind: [coordinator, task], org.delegation: unreadable }
 
 guarantees:
   - id: R1
@@ -326,13 +358,40 @@ guarantees:
   - id: R7
     statement: The gate SHALL admit a live coordinator or task that is no review.
     sources: [S1, U10, U13]
-    when: { call.door: mcp, attempt.seen: live, root.role: [coordinator, task], attempt.kind: [turn, replay] }
+    when: { call.door: mcp, attempt.seen: live, org.delegation: [on, off], root.role: [coordinator, task], attempt.kind: [turn, replay] }
     must: admit
+  - id: R50
+    statement: The gate SHALL NOT refuse for good while the setting could not be read.
+    sources: [S4, S6, S8]
+    when: { call.door: mcp, org.delegation: unreadable }
+    must: ask_retry
+  - id: R51
+    statement: The board SHALL NOT perform a create of a coordinator or a task while delegation is off.
+    sources: U10
+    when: { caller.kind: [coordinator, task], attempt.kind: turn, attempt.at_commit: live, call.kind: create, org.delegation: off, user.allowed: true, tree.room: free }
+    must: refuse_call
+  - id: R52
+    statement: The board SHALL NOT perform a follow-up or retry of a task by a coordinator or a task while delegation is off.
+    sources: U10
+    when: { caller.kind: [coordinator, task], attempt.kind: turn, attempt.at_commit: live, call.kind: [follow_up, retry], call.target: subtree, target.kind: task, org.delegation: off, user.allowed: true }
+    must: refuse_call
+  - id: R53
+    statement: The board SHALL let a coordinator or a task follow up, retry and stop a subtask of its subtree whatever the setting is.
+    sources: [U10, U13]
+    assumes: A3
+    when: { caller.kind: [coordinator, task], attempt.kind: turn, attempt.at_commit: live, call.kind: [follow_up, stop, retry], call.target: subtree, target.kind: subtask, org.delegation: [on, off], user.allowed: true }
+    must: perform
+  - id: R54
+    statement: The board SHALL let a coordinator or a task stop a task of its subtree while delegation is off, because stopping only ends work.
+    sources: U10
+    assumes: A3
+    when: { caller.kind: [coordinator, task], attempt.kind: turn, attempt.at_commit: live, call.kind: stop, call.target: subtree, target.kind: task, org.delegation: off, user.allowed: true }
+    must: perform
   - id: R8
     statement: The board SHALL NOT perform a write for a replay.
     sources: [S5, U3]
     assumes: A4
-    when: { caller.kind: [coordinator, task], attempt.kind: replay, call.kind: [create, spawn, follow_up, stop, retry, other] }
+    when: { caller.kind: [coordinator, task], attempt.kind: replay, call.kind: [create, spawn, follow_up, stop, retry, answer, other] }
     must: refuse_call
   - id: R9
     statement: The board SHALL NOT perform a task's call that the user it runs as could not make.
@@ -342,12 +401,12 @@ guarantees:
   - id: R10
     statement: The board SHALL NOT perform a call on a task of another organization, nor say that such a task exists.
     sources: S11
-    when: { caller.kind: [coordinator, task], call.kind: [read, follow_up, stop, retry, other], call.target: foreign }
+    when: { caller.kind: [coordinator, task], call.kind: [read, follow_up, stop, retry, answer, other], call.target: foreign }
     must: refuse_call
   - id: R11
     statement: The board SHALL answer that nothing was decided when it could not read the task a call names.
     sources: S6
-    when: { caller.kind: [coordinator, task], attempt.kind: turn, call.kind: [read, follow_up, stop, retry], call.target: unconfirmed }
+    when: { caller.kind: [coordinator, task], attempt.kind: turn, call.kind: [read, follow_up, stop, retry, answer], call.target: unconfirmed }
     must: answer_unavailable
   - id: R12
     statement: The board SHALL NOT start a child past the children cap, nor by create past the depth cap.
@@ -355,9 +414,9 @@ guarantees:
     when: { caller.kind: [coordinator, task], call.kind: [create, spawn], tree.room: full }
     must_not: perform
   - id: R13
-    statement: The board SHALL let a coordinator start tasks while there is room.
+    statement: The board SHALL let a coordinator or a task start tasks in a repository within its reach while there is room and delegation is on.
     sources: S1
-    when: { caller.kind: coordinator, attempt.kind: turn, attempt.at_commit: live, call.kind: create, user.allowed: true, tree.room: free }
+    when: { caller.kind: [coordinator, task], attempt.kind: turn, attempt.at_commit: live, call.kind: create, spawn.repo: in_reach, org.delegation: on, user.allowed: true, tree.room: free }
     must: perform
   - id: R14
     statement: The board SHALL refuse a task every call that is not one of the orchestration calls.
@@ -373,14 +432,41 @@ guarantees:
     statement: A coordinator or a task whose runner was lost SHALL eventually be admitted again, through its next attempt, unless it was stopped, removed or has no attempts left or its user left the organization.
     sources: S8
     assumes: A2
-    when: { call.door: mcp, attempt.seen: moving, root.role: [coordinator, task], attempt.kind: turn }
+    when: { call.door: mcp, attempt.seen: moving, org.delegation: [on, off], root.role: [coordinator, task], attempt.kind: turn }
     eventually: admit
   - id: R17
-    statement: The board SHALL let a coordinator or a task follow up, stop and retry a task of its subtree.
+    statement: The board SHALL let a coordinator or a task follow up, stop and retry a task of its subtree while delegation is on.
     sources: [U6, U8]
     assumes: A3
-    when: { caller.kind: [coordinator, task], attempt.kind: turn, attempt.at_commit: live, call.kind: [follow_up, stop, retry], call.target: subtree, user.allowed: true }
+    when: { caller.kind: [coordinator, task], attempt.kind: turn, attempt.at_commit: live, call.kind: [follow_up, stop, retry], call.target: subtree, target.kind: task, org.delegation: on, user.allowed: true }
     must: perform
+  - id: R56
+    statement: The board SHALL let a coordinator or a task answer an open question of a task of its subtree while delegation is on.
+    sources: [U25, S6]
+    assumes: A3
+    when: { caller.kind: [coordinator, task], attempt.kind: turn, attempt.at_commit: live, call.kind: answer, call.target: subtree, org.delegation: on, user.allowed: true, question.state: open }
+    must: perform
+  - id: R57
+    statement: The board SHALL let a coordinator or a task answer an open question of a subtask of its subtree whatever the setting is.
+    sources: [U10, U25]
+    assumes: A3
+    when: { caller.kind: [coordinator, task], attempt.kind: turn, attempt.at_commit: live, call.kind: answer, call.target: subtree, target.kind: subtask, org.delegation: [on, off], user.allowed: true, question.state: open }
+    must: perform
+  - id: R58
+    statement: The board SHALL NOT let a coordinator or a task answer a task's question while delegation is off.
+    sources: [U10, U25]
+    when: { caller.kind: [coordinator, task], attempt.kind: turn, attempt.at_commit: live, call.kind: answer, call.target: subtree, target.kind: task, org.delegation: off, user.allowed: true, question.state: open }
+    must: refuse_call
+  - id: R60
+    statement: The board SHALL NOT take an answer to a question that is settled; the first answer counts.
+    sources: U25
+    when: { caller.kind: [coordinator, task], attempt.kind: turn, attempt.at_commit: live, call.kind: answer, call.target: subtree, user.allowed: true, question.state: settled }
+    must: refuse_call
+  - id: R61
+    statement: The board SHALL answer that nothing was decided when it could not read the question an answer names.
+    sources: [S6, U25]
+    when: { caller.kind: [coordinator, task], attempt.kind: turn, attempt.at_commit: live, call.kind: answer, call.target: subtree, user.allowed: true, question.state: unreadable }
+    must: answer_unavailable
   - id: R18
     statement: The catalog SHALL NOT offer a task a call that the board always refuses it.
     sources: S1
@@ -389,7 +475,7 @@ guarantees:
   - id: R19
     statement: The catalog SHALL NOT offer a replay a write.
     sources: U3
-    when: { caller.kind: [coordinator, task], attempt.kind: replay, call.kind: [create, spawn, follow_up, stop, retry, other] }
+    when: { caller.kind: [coordinator, task], attempt.kind: replay, call.kind: [create, spawn, follow_up, stop, retry, answer, other] }
     must: hide
   - id: R20
     statement: The board SHALL refuse a caller's follow-up on its own thread, which is still running.
@@ -400,18 +486,18 @@ guarantees:
     statement: The board SHALL NOT follow up, stop or retry a task outside the caller's subtree, its own thread included.
     sources: [U6, U8]
     assumes: A3
-    when: { caller.kind: [coordinator, task], call.kind: [follow_up, stop, retry], call.target: [own, other] }
+    when: { caller.kind: [coordinator, task], call.kind: [follow_up, stop, retry, answer], call.target: [own, other] }
     must: refuse_call
   - id: R22
     statement: The board SHALL NOT perform a task's write unless its attempt is still live in the transaction that writes.
     sources: U9
     assumes: A5
-    when: { caller.kind: [coordinator, task], attempt.at_commit: [moving, ended, unreadable], call.kind: [create, spawn, follow_up, stop, retry] }
+    when: { caller.kind: [coordinator, task], attempt.at_commit: [moving, ended, unreadable], call.kind: [create, spawn, follow_up, stop, retry, answer] }
     must_not: perform
   - id: R23
     statement: The board SHALL NOT refuse for good a write whose attempt is moving, or could not be read, when it commits.
     sources: [S6, S8, U9]
-    when: { caller.kind: [coordinator, task], attempt.kind: turn, attempt.at_commit: [moving, unreadable], call.kind: [spawn, follow_up, stop, retry], call.target: subtree, user.allowed: true, tree.room: free, spawn.repo: in_reach }
+    when: { caller.kind: [coordinator, task], attempt.kind: turn, attempt.at_commit: [moving, unreadable], call.kind: [spawn, follow_up, stop, retry, answer], call.target: subtree, user.allowed: true, tree.room: free, spawn.repo: in_reach }
     must: answer_unavailable
   - id: R24
     statement: The board SHALL NOT show a task any task but its own thread and its subtree.
@@ -425,9 +511,9 @@ guarantees:
     when: { caller.kind: [coordinator, task], attempt.kind: turn, call.kind: read, call.target: [none, own, subtree], user.allowed: true }
     must: perform
   - id: R26
-    statement: The board SHALL NOT let a task with a repository start anything but a subtask.
-    sources: U13
-    when: { caller.kind: task, call.kind: create }
+    statement: The board SHALL NOT start a task for a task in any repository but its own, or in none.
+    sources: [U13, U26]
+    when: { caller.kind: [coordinator, task], call.kind: create, spawn.repo: out_of_reach }
     must: refuse_call
   - id: R27
     statement: The board SHALL let a coordinator or a task start a subtask within its reach while there is room.
@@ -452,10 +538,10 @@ guarantees:
     when: { root.role: [coordinator, task, agent], run.writes: [nothing, scratch, parent_volume, outside] }
     must: carry_out
   - id: R32
-    statement: The catalog SHALL NOT offer a task with a repository the start of another task.
-    sources: U13
-    when: { caller.kind: task, call.kind: create }
-    must: hide
+    statement: The catalog SHALL offer a task with a repository the start of a task.
+    sources: [U13, U26]
+    when: { caller.kind: task, attempt.kind: turn, call.kind: create }
+    must: offer
   - id: R33
     statement: The carrier SHALL NOT let a subtask change the volume of the task that started it.
     sources: [U18, U20]
@@ -547,6 +633,24 @@ guarantees:
     must_not: [archive_below, unarchive_below]
 
 scenarios:
+  - id: R57.S1
+    name: A task started a subtask that asks a question, and the task answers it
+    when: { caller.kind: task, attempt.kind: turn, attempt.at_commit: live, call.kind: answer, call.target: subtree, target.kind: subtask, org.delegation: off, user.allowed: true, question.state: open }
+    then: perform
+  - id: R58.S1
+    name: With delegation off a coordinator tries to answer the question of a task it started
+    after: delegation_changed
+    when: { caller.kind: coordinator, attempt.kind: turn, attempt.at_commit: live, call.kind: answer, call.target: subtree, target.kind: task, org.delegation: off, user.allowed: true, question.state: open }
+    then: refuse_call
+  - id: R60.S1
+    name: A person answers the question first, and then the coordinator answers it too
+    when: { caller.kind: coordinator, attempt.kind: turn, attempt.at_commit: live, call.kind: answer, call.target: subtree, user.allowed: true, question.state: settled }
+    then: refuse_call
+  - id: R61.S1
+    name: The database fails while the board reads the question to answer
+    after: board_unreadable
+    when: { caller.kind: coordinator, attempt.kind: turn, attempt.at_commit: live, call.kind: answer, call.target: subtree, user.allowed: true, question.state: unreadable }
+    then: answer_unavailable
   - id: R1.S1
     name: An agent sends its token to the create route instead of the MCP endpoint
     when: { call.door: other_route, attempt.seen: live }
@@ -554,7 +658,7 @@ scenarios:
   - id: R2.S1
     name: A stopped coordinator calls with the token it still holds
     after: attempt_stopped
-    when: { call.door: mcp, attempt.seen: ended }
+    when: { call.door: mcp, attempt.seen: ended, org.delegation: [on, off] }
     then: refuse_token
   - id: R3.S1
     name: The coordinator calls while its lease is moving to another driver
@@ -563,25 +667,49 @@ scenarios:
     then: ask_retry
   - id: R5.S1
     name: A saved agent started by a comment tries to start a task
-    when: { call.door: mcp, attempt.seen: live, root.role: agent }
+    when: { call.door: mcp, attempt.seen: live, root.role: agent, org.delegation: [on, off] }
     then: refuse_token
   - id: R5.S2
     name: A reviewing subtask tries to start a subtask of its own
-    when: { call.door: mcp, attempt.seen: live, root.role: subtask }
+    when: { call.door: mcp, attempt.seen: live, root.role: subtask, org.delegation: [on, off] }
     then: refuse_token
   - id: R6.S1
     name: A reviewer of a repository-free task calls the board
-    when: { call.door: mcp, attempt.seen: live, root.role: coordinator, attempt.kind: review }
+    when: { call.door: mcp, attempt.seen: live, root.role: coordinator, attempt.kind: review, org.delegation: [on, off] }
     then: refuse_token
   - id: R6.S2
     name: A reviewer of a replayed task reads the board
-    when: { call.door: mcp, attempt.seen: live, root.role: task, attempt.kind: review }
+    when: { call.door: mcp, attempt.seen: live, root.role: task, attempt.kind: review, org.delegation: [on, off] }
     then: refuse_token
   - id: R7.S1
     name: The next attempt of a coordinator calls after a takeover
     after: [runner_lost, taken_over]
-    when: { call.door: mcp, attempt.seen: live, root.role: [coordinator, task], attempt.kind: turn }
+    when: { call.door: mcp, attempt.seen: live, org.delegation: on, root.role: [coordinator, task], attempt.kind: turn }
     then: admit
+  - id: R50.S1
+    name: The database fails while the gate reads the organization's setting
+    after: board_unreadable
+    when: { call.door: mcp, attempt.seen: live, org.delegation: unreadable, root.role: coordinator, attempt.kind: turn }
+    then: ask_retry
+  - id: R51.S1
+    name: An administrator turns delegation off while a coordinator runs, and it tries to start a task
+    after: delegation_changed
+    when: { caller.kind: coordinator, attempt.kind: turn, attempt.at_commit: live, call.kind: create, spawn.repo: in_reach, org.delegation: off, user.allowed: true, tree.room: free }
+    then: refuse_call
+  - id: R52.S1
+    name: With delegation off a coordinator tries to send a finished task back for changes
+    when: { caller.kind: coordinator, attempt.kind: turn, attempt.at_commit: live, call.kind: follow_up, call.target: subtree, target.kind: task, org.delegation: off, user.allowed: true }
+    then: refuse_call
+  - id: R53.S1
+    name: With delegation off a coordinator sends its finished subtask back for another look
+    after: delegation_changed
+    when: { caller.kind: coordinator, attempt.kind: turn, attempt.at_commit: live, call.kind: follow_up, call.target: subtree, target.kind: subtask, org.delegation: off, user.allowed: true }
+    then: perform
+  - id: R54.S1
+    name: With delegation off a coordinator stops a task it started
+    after: delegation_changed
+    when: { caller.kind: coordinator, attempt.kind: turn, attempt.at_commit: live, call.kind: stop, call.target: subtree, target.kind: task, org.delegation: off, user.allowed: true }
+    then: perform
   - id: R8.S1
     name: A replayed coordinator repeats the create of the original run
     when: { caller.kind: [coordinator, task], attempt.kind: replay, call.kind: create }
@@ -602,11 +730,16 @@ scenarios:
   - id: R12.S1
     name: A coordinator that a coordinator started tries to start a task at the depth cap
     after: perform
-    when: { caller.kind: [coordinator, task], attempt.kind: turn, call.kind: create, tree.room: full }
+    when: { caller.kind: [coordinator, task], attempt.kind: turn, call.kind: create, spawn.repo: in_reach, tree.room: full }
+    then: refuse_call
+  - id: R51.S2
+    name: An administrator turns delegation off while a coding task runs, and it tries to start a task
+    after: delegation_changed
+    when: { caller.kind: task, attempt.kind: turn, attempt.at_commit: live, call.kind: create, spawn.repo: in_reach, org.delegation: off, user.allowed: true, tree.room: free }
     then: refuse_call
   - id: R13.S1
     name: A coordinator starts one task per repository
-    when: { caller.kind: coordinator, attempt.kind: turn, attempt.at_commit: live, call.kind: create, user.allowed: true, tree.room: free }
+    when: { caller.kind: coordinator, attempt.kind: turn, attempt.at_commit: live, call.kind: create, spawn.repo: in_reach, org.delegation: on, user.allowed: true, tree.room: free }
     then: perform
   - id: R15.S1
     name: A person stops a task no coordinator of theirs started
@@ -614,11 +747,11 @@ scenarios:
     then: perform
   - id: R17.S1
     name: A coordinator sends a finished child back for changes
-    when: { caller.kind: [coordinator, task], attempt.kind: turn, attempt.at_commit: live, call.kind: follow_up, call.target: subtree, user.allowed: true }
+    when: { caller.kind: coordinator, attempt.kind: turn, attempt.at_commit: live, call.kind: follow_up, call.target: subtree, target.kind: task, org.delegation: on, user.allowed: true }
     then: perform
   - id: R17.S2
     name: A coordinator retries a failed task that its child started
-    when: { caller.kind: [coordinator, task], attempt.kind: turn, attempt.at_commit: live, call.kind: retry, call.target: subtree, user.allowed: true }
+    when: { caller.kind: coordinator, attempt.kind: turn, attempt.at_commit: live, call.kind: retry, call.target: subtree, target.kind: task, org.delegation: on, user.allowed: true }
     then: perform
   - id: R21.S1
     name: A coordinator tries to stop a member's unrelated task
@@ -627,12 +760,12 @@ scenarios:
   - id: R22.S1
     name: A person stops the coordinator after its create was let in and before the create commits
     after: [admit, attempt_stopped]
-    when: { caller.kind: [coordinator, task], attempt.kind: turn, attempt.at_commit: ended, call.kind: create, user.allowed: true, tree.room: free }
+    when: { caller.kind: [coordinator, task], attempt.kind: turn, attempt.at_commit: ended, call.kind: create, spawn.repo: in_reach, user.allowed: true, tree.room: free }
     then: refuse_call
   - id: R22.S2
     name: A person stops a coordinator, and a coordinator it started creates a task before the cascade reaches it
     after: [admit, stopped_above]
-    when: { caller.kind: coordinator, attempt.kind: turn, attempt.at_commit: ended, call.kind: create, user.allowed: true, tree.room: free }
+    when: { caller.kind: coordinator, attempt.kind: turn, attempt.at_commit: ended, call.kind: create, spawn.repo: in_reach, user.allowed: true, tree.room: free }
     then: refuse_call
   - id: R23.S1
     name: The lease lapses between the gate and the write
@@ -643,9 +776,17 @@ scenarios:
     name: A coordinator asks for the result of a task somebody else started
     when: { caller.kind: [coordinator, task], attempt.kind: turn, call.kind: read, call.target: other }
     then: refuse_call
+  - id: R13.S2
+    name: A coding task splits its work in its own repository
+    when: { caller.kind: task, attempt.kind: turn, attempt.at_commit: live, call.kind: create, spawn.repo: in_reach, org.delegation: on, user.allowed: true, tree.room: free }
+    then: perform
   - id: R26.S1
     name: A coding task tries to start a task on another repository
-    when: { caller.kind: task, attempt.kind: turn, call.kind: create }
+    when: { caller.kind: task, attempt.kind: turn, call.kind: create, spawn.repo: out_of_reach }
+    then: refuse_call
+  - id: R26.S2
+    name: A coding task tries to start a task and names no repository
+    when: { caller.kind: task, attempt.kind: turn, call.kind: create, spawn.repo: out_of_reach }
     then: refuse_call
   - id: R27.S1
     name: A coding task asks another executor to review the change it has not committed yet
@@ -670,6 +811,11 @@ scenarios:
   - id: R27.S3
     name: A coordinator asks for a check of the plan on its volume and names no repository
     when: { caller.kind: coordinator, attempt.kind: turn, attempt.at_commit: live, call.kind: spawn, user.allowed: true, tree.room: free, spawn.repo: in_reach }
+    then: perform
+  - id: R27.S4
+    name: With delegation off a coordinator asks for a check of its plan, and a repository task asks for a review
+    after: delegation_changed
+    when: { caller.kind: [coordinator, task], attempt.kind: turn, attempt.at_commit: live, call.kind: spawn, org.delegation: off, user.allowed: true, tree.room: free, spawn.repo: in_reach }
     then: perform
   - id: R33.S1
     name: A reviewing subtask edits a file of the change while its parent keeps working on it
@@ -774,29 +920,34 @@ decisions:
     because: R1
   - id: D2
     by: gate
-    when: { call.door: mcp, attempt.seen: [moving, unreadable] }
+    when: { call.door: mcp, attempt.seen: [moving, unreadable], org.delegation: [on, off] }
     then: ask_retry
     because: [R2, R3]
   - id: D3
     by: gate
-    when: { call.door: mcp, attempt.seen: ended }
+    when: { call.door: mcp, attempt.seen: ended, org.delegation: [on, off] }
     then: refuse_token
     because: R2
   - id: D5
     by: gate
-    when: { call.door: mcp, attempt.seen: live, root.role: [agent, subtask] }
+    when: { call.door: mcp, attempt.seen: live, org.delegation: [on, off], root.role: [agent, subtask] }
     then: refuse_token
     because: R5
   - id: D6
     by: gate
-    when: { call.door: mcp, attempt.seen: live, root.role: [coordinator, task], attempt.kind: review }
+    when: { call.door: mcp, attempt.seen: live, org.delegation: [on, off], root.role: [coordinator, task], attempt.kind: review }
     then: refuse_token
     because: R6
   - id: D7
     by: gate
-    when: { call.door: mcp, attempt.seen: live, root.role: [coordinator, task], attempt.kind: [turn, replay] }
+    when: { call.door: mcp, attempt.seen: live, org.delegation: [on, off], root.role: [coordinator, task], attempt.kind: [turn, replay] }
     then: admit
     because: R7
+  - id: D70
+    by: gate
+    when: { call.door: mcp, org.delegation: unreadable }
+    then: ask_retry
+    because: R50
   - id: D8
     by: board
     when: { caller.kind: person, user.allowed: true }
@@ -814,7 +965,7 @@ decisions:
     because: R6
   - id: D11
     by: board
-    when: { caller.kind: [coordinator, task], attempt.kind: replay, call.kind: [create, spawn, follow_up, stop, retry, other] }
+    when: { caller.kind: [coordinator, task], attempt.kind: replay, call.kind: [create, spawn, follow_up, stop, retry, answer, other] }
     then: refuse_call
     because: R8
   - id: D12
@@ -849,22 +1000,22 @@ decisions:
     because: R9
   - id: D19
     by: board
-    when: { caller.kind: coordinator, attempt.kind: turn, attempt.at_commit: live, call.kind: create, user.allowed: true, tree.room: free }
+    when: { caller.kind: [coordinator, task], attempt.kind: turn, attempt.at_commit: live, call.kind: create, spawn.repo: in_reach, org.delegation: on, user.allowed: true, tree.room: free }
     then: perform
     because: R13
   - id: D36
     by: board
-    when: { caller.kind: coordinator, attempt.kind: turn, attempt.at_commit: ended, call.kind: create, user.allowed: true, tree.room: free }
+    when: { caller.kind: [coordinator, task], attempt.kind: turn, attempt.at_commit: ended, call.kind: create, spawn.repo: in_reach, user.allowed: true, tree.room: free }
     then: refuse_call
     because: R22
   - id: D37
     by: board
-    when: { caller.kind: coordinator, attempt.kind: turn, attempt.at_commit: [moving, unreadable], call.kind: create, user.allowed: true, tree.room: free }
+    when: { caller.kind: [coordinator, task], attempt.kind: turn, attempt.at_commit: [moving, unreadable], call.kind: create, spawn.repo: in_reach, user.allowed: true, tree.room: free }
     then: answer_unavailable
     because: R22
   - id: D40
     by: board
-    when: { caller.kind: task, attempt.kind: turn, call.kind: create }
+    when: { caller.kind: [coordinator, task], attempt.kind: turn, call.kind: create, spawn.repo: out_of_reach }
     then: refuse_call
     because: R26
   - id: D41
@@ -899,52 +1050,97 @@ decisions:
     because: [R22, R23]
   - id: D20
     by: board
-    when: { caller.kind: coordinator, attempt.kind: turn, call.kind: create, user.allowed: true, tree.room: full }
+    when: { caller.kind: [coordinator, task], attempt.kind: turn, call.kind: create, spawn.repo: in_reach, user.allowed: true, tree.room: full }
     then: refuse_call
     because: R12
   - id: D21
     by: board
-    when: { caller.kind: coordinator, attempt.kind: turn, call.kind: create, user.allowed: false }
+    when: { caller.kind: [coordinator, task], attempt.kind: turn, call.kind: create, spawn.repo: in_reach, user.allowed: false }
     then: refuse_call
     because: R9
   - id: D22
     by: board
-    when: { caller.kind: [coordinator, task], attempt.kind: turn, call.kind: [follow_up, stop, retry], call.target: unconfirmed }
+    when: { caller.kind: [coordinator, task], attempt.kind: turn, call.kind: [follow_up, stop, retry, answer], call.target: unconfirmed }
     then: answer_unavailable
     because: R11
   - id: D23
     by: board
-    when: { caller.kind: [coordinator, task], attempt.kind: turn, call.kind: [follow_up, stop, retry], call.target: [none, foreign] }
+    when: { caller.kind: [coordinator, task], attempt.kind: turn, call.kind: [follow_up, stop, retry, answer], call.target: [none, foreign] }
     then: refuse_call
     because: R10
   - id: D24
     by: board
-    when: { caller.kind: [coordinator, task], attempt.kind: turn, call.kind: [follow_up, stop, retry], call.target: subtree, user.allowed: false }
+    when: { caller.kind: [coordinator, task], attempt.kind: turn, call.kind: [follow_up, stop, retry, answer], call.target: subtree, user.allowed: false }
     then: refuse_call
     because: R9
   - id: D25
     by: board
-    when: { caller.kind: [coordinator, task], attempt.kind: turn, attempt.at_commit: live, call.kind: [follow_up, stop, retry], call.target: subtree, user.allowed: true }
+    when: { caller.kind: [coordinator, task], attempt.kind: turn, attempt.at_commit: live, call.kind: [follow_up, stop, retry], call.target: subtree, target.kind: task, org.delegation: on, user.allowed: true }
     then: perform
     because: R17
+  - id: D71
+    by: board
+    when: { caller.kind: [coordinator, task], attempt.kind: turn, attempt.at_commit: live, call.kind: create, spawn.repo: in_reach, org.delegation: off, user.allowed: true, tree.room: free }
+    then: refuse_call
+    because: R51
+  - id: D72
+    by: board
+    when: { caller.kind: [coordinator, task], attempt.kind: turn, attempt.at_commit: live, call.kind: [follow_up, retry], call.target: subtree, target.kind: task, org.delegation: off, user.allowed: true }
+    then: refuse_call
+    because: R52
+  - id: D73
+    by: board
+    when: { caller.kind: [coordinator, task], attempt.kind: turn, attempt.at_commit: live, call.kind: [follow_up, stop, retry], call.target: subtree, target.kind: subtask, org.delegation: [on, off], user.allowed: true }
+    then: perform
+    because: R53
+  - id: D74
+    by: board
+    when: { caller.kind: [coordinator, task], attempt.kind: turn, attempt.at_commit: live, call.kind: stop, call.target: subtree, target.kind: task, org.delegation: off, user.allowed: true }
+    then: perform
+    because: R54
+  - id: D76
+    by: board
+    when: { caller.kind: [coordinator, task], attempt.kind: turn, attempt.at_commit: live, call.kind: answer, call.target: subtree, org.delegation: on, user.allowed: true, question.state: open }
+    then: perform
+    because: R56
+  - id: D77
+    by: board
+    when: { caller.kind: [coordinator, task], attempt.kind: turn, attempt.at_commit: live, call.kind: answer, call.target: subtree, target.kind: subtask, org.delegation: off, user.allowed: true, question.state: open }
+    then: perform
+    because: R57
+  - id: D79
+    by: board
+    when: { caller.kind: [coordinator, task], attempt.kind: turn, attempt.at_commit: live, call.kind: answer, call.target: subtree, target.kind: task, org.delegation: off, user.allowed: true, question.state: open }
+    then: refuse_call
+    because: R58
+  - id: D80
+    by: board
+    when: { caller.kind: [coordinator, task], attempt.kind: turn, attempt.at_commit: live, call.kind: answer, call.target: subtree, user.allowed: true, question.state: settled }
+    then: refuse_call
+    because: R60
+  - id: D81
+    by: board
+    when: { caller.kind: [coordinator, task], attempt.kind: turn, attempt.at_commit: live, call.kind: answer, call.target: subtree, user.allowed: true, question.state: unreadable }
+    then: answer_unavailable
+    because: R61
   - id: D38
     by: board
-    when: { caller.kind: [coordinator, task], attempt.kind: turn, attempt.at_commit: ended, call.kind: [follow_up, stop, retry], call.target: subtree, user.allowed: true }
+    when: { caller.kind: [coordinator, task], attempt.kind: turn, attempt.at_commit: ended, call.kind: [follow_up, stop, retry, answer], call.target: subtree, user.allowed: true }
     then: refuse_call
     because: R22
   - id: D39
     by: board
-    when: { caller.kind: [coordinator, task], attempt.kind: turn, attempt.at_commit: [moving, unreadable], call.kind: [follow_up, stop, retry], call.target: subtree, user.allowed: true }
+    when: { caller.kind: [coordinator, task], attempt.kind: turn, attempt.at_commit: [moving, unreadable], call.kind: [follow_up, stop, retry, answer], call.target: subtree, user.allowed: true }
     then: answer_unavailable
     because: [R22, R23]
   - id: D26
     by: board
-    when: { caller.kind: [coordinator, task], attempt.kind: turn, call.kind: [follow_up, stop, retry], call.target: other }
+    when: { caller.kind: [coordinator, task], attempt.kind: turn, call.kind: [follow_up, stop, retry, answer], call.target: other }
     then: refuse_call
     because: R21
   - id: D27
     by: board
-    when: { caller.kind: [coordinator, task], attempt.kind: turn, call.kind: [stop, retry], call.target: own }
+    when: { caller.kind: [coordinator, task], attempt.kind: turn, call.kind: [stop, retry, answer], call.target: own }
     then: refuse_call
     because: R21
   - id: D28
@@ -964,7 +1160,7 @@ decisions:
     because: R6
   - id: D31
     by: catalog
-    when: { caller.kind: [coordinator, task], attempt.kind: replay, call.kind: [create, spawn, follow_up, stop, retry, other] }
+    when: { caller.kind: [coordinator, task], attempt.kind: replay, call.kind: [create, spawn, follow_up, stop, retry, answer, other] }
     then: hide
     because: R19
   - id: D32
@@ -979,19 +1175,14 @@ decisions:
     because: R9
   - id: D35
     by: catalog
-    when: { caller.kind: [coordinator, task], attempt.kind: turn, call.kind: [spawn, follow_up, stop, retry] }
+    when: { caller.kind: [coordinator, task], attempt.kind: turn, call.kind: [spawn, follow_up, stop, retry, answer] }
     then: offer
     because: [R17, R27]
   - id: D49
     by: catalog
-    when: { caller.kind: coordinator, attempt.kind: turn, call.kind: create }
+    when: { caller.kind: [coordinator, task], attempt.kind: turn, call.kind: create }
     then: offer
     because: R13
-  - id: D50
-    by: catalog
-    when: { caller.kind: task, attempt.kind: turn, call.kind: create }
-    then: hide
-    because: R32
   - id: D51
     by: carrier
     when: { root.role: subtask, run.writes: outside }
@@ -1159,7 +1350,12 @@ unknowns:
       - No setting, as today.
       - A setting for administrators, on by default.
       - A setting for administrators, off by default.
-    decided: No setting, as today. A setting for administrators is a separate follow-up.
+    decided: >-
+      A setting for administrators, on by default, so that an upgrade changes nothing. It was first left out and asked
+      for as a follow-up. Off stops a repository-free task from starting and steering other tasks; it does not cover
+      read-only subtasks, because a subtask is part of the task itself, like a review. Stopping stays allowed, because it
+      only ends work. Decided by the owner on 2026-12-30; this replaces revision 14, which refused every call.
+      Since U26 the setting covers a task with a repository as well, for the same calls.
   - id: U11
     question: Do these rules change what a person may do over MCP?
     today: No. A person's grant is judged by its scopes, the route's role and the person's own rights.
@@ -1185,6 +1381,7 @@ unknowns:
       Only subtasks on its own repository, with a prompt it writes or a saved agent's. For now: letting it start any task,
       and so coordinate while it changes its own repository, may be supported later. That needs an answer first to how the
       children's branches and its own changes come together, and to what repository content it read may make it start.
+      Extended by U26.
   - id: U14
     question: Where does the repository of an agent's run come from?
     today: From the agent, which holds a list of allowed repositories and a default one.
@@ -1295,3 +1492,25 @@ unknowns:
     decided: >-
       They are stopped and archived with it. Unarchiving it brings back what was archived with it, and starts no run
       again.
+  - id: U25
+    question: May a task answer a question of a task it started?
+    today: No. Only a person can; a task is offered neither the list of questions nor the answer.
+    options:
+      - No, only a person, as today.
+      - Yes, for the tasks and subtasks below it. The first answer counts, and a person can still answer.
+    decided: >-
+      Yes, for the tasks and subtasks below it. The first answer counts, and a person can still answer. Decided by the
+      project's scope of 2026-12-30.
+  - id: U26
+    question: May a task with a repository start full tasks, and where?
+    today: No, only read-only subtasks (U13).
+    options:
+      - No, as today.
+      - Full tasks in its own repository only, under the same caps and setting as a coordinator.
+      - Full tasks in any repository, as a coordinator.
+    decided: >-
+      Full tasks in its own repository only, because content it read may never make it act in another repository; work
+      across repositories belongs to a task without a repository. A started task works as any other: it starts from its
+      base branch, has its own branch and pull request, and the board merges nothing into the task that started it.
+      The default depth becomes 2; the caps on children and on the whole tree, and the delegation setting, are the same.
+      Decided by the owner on 2026-12-31.

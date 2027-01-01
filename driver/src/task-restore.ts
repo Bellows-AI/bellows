@@ -4,7 +4,7 @@ import { opencodeDbPath, runWorkingDir, transcriptDir } from './claim.js';
 import { checkpointRestoreScript } from './container-scripts.js';
 import { CLAUDE_CODE, OPENCODE } from './executors.js';
 import { parseLastJsonLine } from './json-parse.js';
-import { baseBranchOf, checkoutDir, remoteUrl, type SyncResult, worktreeBranch } from './publish/publish.js';
+import { baseBranchOf, remoteUrl, savedCheckout, type SyncResult, worktreeBranch } from './publish/publish.js';
 import { claimStepEnv, detailOf, type StepHost, stepRequest, submitStep } from './supervisor/supervised-steps.js';
 import { contradictsRecord, continuesTree, mayStartAtPin } from './start-pin.js';
 import type { StepResult } from './supervisor-contract.js';
@@ -49,6 +49,11 @@ export interface VolumeListing {
      * cleared, only when no live volume is left — and deleted once a live one is verified.
      */
     unschedulable: number[];
+    /**
+     * A subtask's scratch generations stamped with another source than the claim's: never `live` nor `unschedulable`,
+     * counted in `highest`, deleted once the new group is up (`dropStaleScratch`).
+     */
+    stale?: number[];
 }
 
 /** The thread cannot be rebuilt: the failure kind `checkpoint_unrestorable`, a person's to act on. */
@@ -109,7 +114,7 @@ async function owedRestore(
     unschedulable: number[]
 ): Promise<void> {
     const [, ...older] = live;
-    if (!checkoutDir(job)) return owedSessions(source, job, older, unschedulable);
+    if (!savedCheckout(job)) return owedSessions(source, job, older, unschedulable);
     if (!source) return;
     const read = await source.checkpoint(job);
     if (read.state === 'found' && !read.checkpoint.truncated) {
@@ -133,7 +138,7 @@ async function owedRestore(
  * a complete one there is nothing to rebuild it from.
  */
 const repoFreeSessions = (job: BoardJob, read: CheckpointRead): boolean =>
-    !checkoutDir(job) && job.executorType === CLAUDE_CODE && read.state === 'none';
+    !savedCheckout(job) && job.executorType === CLAUDE_CODE && read.state === 'none';
 
 /**
  * The newest volume no pod could be scheduled onto, when it still holds the thread's newest tree: no complete
@@ -142,6 +147,11 @@ const repoFreeSessions = (job: BoardJob, read: CheckpointRead): boolean =>
 function heldOver(read: CheckpointRead, listing: VolumeListing): number | undefined {
     if (read.state === 'found' && !read.checkpoint.truncated && !read.checkpoint.superseded) return undefined;
     return [...listing.unschedulable].sort((x, y) => y - x)[0];
+}
+
+/** Remembers the scratch of an older source, which the listing set aside, for the delete once the new group is up. */
+function noteStale(job: BoardJob, listing: VolumeListing): void {
+    if (job.sourceVolume && listing.stale?.length) job.sourceVolume.stale = [...listing.stale];
 }
 
 /**
@@ -166,6 +176,8 @@ export async function planTaskVolume(
             'the claim continues a session, but no start commit is recorded for its thread'
         );
     }
+    // The scratch of an older source, set aside by the listing: deleted once the new group is up.
+    noteStale(job, listing);
     const live = [...listing.live].sort((a, b) => b - a);
     const current = live[0];
     if (current !== undefined) {
@@ -199,7 +211,7 @@ export async function planTaskVolume(
         checkpoint: read.checkpoint,
         older: [...listing.unschedulable],
         restored: false,
-        ...(checkoutDir(job) ? {} : { sessionsOnly: true }),
+        ...(savedCheckout(job) ? {} : { sessionsOnly: true }),
     };
     return { create: true };
 }
@@ -268,7 +280,7 @@ export async function restoreTaskTree(
     }
 ): Promise<SyncResult | null> {
     const pending = job.taskRestore;
-    const checkout = checkoutDir(job);
+    const checkout = savedCheckout(job);
     const remote = remoteUrl(host.config, job);
     const base = baseBranchOf(job);
     if (!pending || pending.restored) return null;

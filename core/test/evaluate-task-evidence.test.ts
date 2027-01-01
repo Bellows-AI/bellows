@@ -174,6 +174,32 @@ describe('evaluate-task evidence extractor', () => {
         expect(doc.questions[1].waitMs.state).toBe('unmeasured');
     });
 
+    it('an answer by a task is no person’s', () => {
+        const input = JSON.parse(readFileSync(join(FIXTURES, 'board-interruption-and-question-wait.json'), 'utf8'));
+        const [answered] = input.data.thread[0].questions;
+        answered.answeredBy = null;
+        answered.answeredByTask = { taskId: 'task-above' };
+        const dir = mkdtempSync(join(tmpdir(), 'evidence-'));
+        const file = join(dir, 'input.json');
+        writeFileSync(file, JSON.stringify(input));
+        const r = spawnSync('node', [EXTRACT, '--board', file], { encoding: 'utf8' });
+        expect(r.status, r.stderr).toBe(0);
+        const doc = JSON.parse(r.stdout);
+        expect(doc.questions[0].answeredBy).toEqual({ state: 'measured', value: 'agent' });
+        expect(doc.questions[0].answeredByBasis).toBe('recorded');
+        expect(doc.questions[0].evidence).toContain('run:run-b1/question:q-1#0/answeredBy');
+        expect(
+            doc.events.find(
+                (e: { type: string; evidence: string[] }) =>
+                    e.type === 'question_answered' && e.evidence[0] === 'run:run-b1/question:q-1#0'
+            )?.actor
+        ).toBe('agent');
+        // A person's answer without a recorded person is still a person's.
+        expect(doc.questions[2].answeredBy).toEqual({ state: 'measured', value: 'human' });
+        const validate = validator();
+        expect(validate(doc), JSON.stringify(validate.errors)).toBe(true);
+    });
+
     it('a local session leaves gates unmeasured, and still measures what the transcript carries', () => {
         const { doc } = run('local-session-no-gates');
         expect(doc.gates.state).toBe('unmeasured');

@@ -2,7 +2,9 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
 import { SideNav } from '../src/components/SideNav.js';
-import type { TaskNavigation, TaskSummary } from '../src/api/useTasks.js';
+import type { TaskTreeItem } from '../src/api/task-trees.js';
+import type { TaskNavigation } from '../src/api/useTasks.js';
+import { taskLine, taskTree } from './fixtures.js';
 import { Icon } from '../src/components/Icon.js';
 import { NAV_ICON_SIZE } from '../src/components/NavItems.js';
 
@@ -29,41 +31,29 @@ function anchorWith(html: string, label: string): string {
 
 let seq = 0;
 const UUID_SUFFIX_WIDTH = 12;
-const summary = (over: Partial<TaskSummary> = {}): TaskSummary => {
+const summary = (over: Partial<TaskTreeItem> = {}): TaskTreeItem => {
     seq += 1;
     const id = over.id ?? `00000000-0000-4000-8000-${String(seq).padStart(UUID_SUFFIX_WIDTH, '0')}`;
-    return {
+    return taskTree({
         id,
-        command: over.command ?? 'newer task',
-        title: over.title ?? null,
-        titleOrigin: over.titleOrigin ?? null,
-        titleRevision: over.titleRevision ?? 0,
-        status: over.status ?? 'succeeded',
-        cancelRequestedAt: over.cancelRequestedAt ?? null,
-        doneAt: over.doneAt ?? null,
-        repo: over.repo ?? 'acme/widgets',
-        executor: over.executor ?? null,
-        author: over.author ?? null,
-        activity: over.activity ?? null,
-        summary: over.summary ?? null,
-        waitReason: over.waitReason ?? null,
-        waitingSince: over.waitingSince ?? null,
-        waitTerminalReason: over.waitTerminalReason ?? null,
-        createdAt: over.createdAt ?? '2026-09-02T12:00:00.000Z',
-        activityAt: over.activityAt ?? '2026-09-02T12:10:00.000Z',
-        needsAnswer: over.needsAnswer ?? false,
-    };
+        command: 'newer task',
+        status: 'succeeded',
+        repo: 'acme/widgets',
+        createdAt: '2026-09-02T12:00:00.000Z',
+        activityAt: '2026-09-02T12:10:00.000Z',
+        ...over,
+    });
 };
 
 /** A running task overrides the finished default wholesale, so a bare `{ status: 'running' }` stays coherent. */
-const running = (over: Partial<TaskSummary> = {}): Partial<TaskSummary> => ({
+const running = (over: Partial<TaskTreeItem> = {}): Partial<TaskTreeItem> => ({
     status: 'running',
     ...over,
 });
 
 const navigation = (
-    runningTasks: TaskSummary[],
-    reviewTasks: TaskSummary[],
+    runningTasks: TaskTreeItem[],
+    reviewTasks: TaskTreeItem[],
     counts?: TaskNavigation['counts']
 ): TaskNavigation => ({
     counts: counts ?? {
@@ -72,8 +62,10 @@ const navigation = (
         past: 0,
         archived: 0,
     },
-    running: runningTasks,
-    review: reviewTasks,
+    // The previews are trees by state: what a list holds is what its state says.
+    running: runningTasks.map((task) => ({ ...task, state: 'running' as const })),
+    review: reviewTasks.map((task) => ({ ...task, state: 'review' as const })),
+    open: null,
 });
 
 describe('SideNav', () => {
@@ -353,6 +345,48 @@ describe('SideNav task preview', () => {
         expect(html.indexOf('sidenav-link is-active')).toBeLessThan(html.indexOf('sidenav-task is-active'));
     });
 
+    it('the open nested task stands below its top task and is the current page', () => {
+        const top = summary({ status: 'running', command: 'the top task' });
+        const line = taskLine({
+            id: '55555555-5555-4555-8555-555555555555',
+            parentTaskId: top.id,
+            title: 'the nested task',
+            status: 'running',
+            finished: false,
+        });
+        const nav = {
+            ...navigation([top], []),
+            open: { tree: { ...top, state: 'running' as const }, line },
+            askedOpen: line.id,
+        };
+        const html = render(`/tasks/${line.id}`, nav);
+        const child = anchorWith(html, 'the nested task');
+        expect(child).toContain('class="sidenav-task sidenav-child is-active"');
+        expect(child).toContain(`href="/tasks/${line.id}"`);
+        expect(child).toContain('aria-current="page"');
+        expect(html.indexOf('the top task')).toBeLessThan(html.indexOf('the nested task'));
+        // The only current page of the two, besides the Tasks item.
+        expect(html.match(/aria-current="page"/g)).toHaveLength(2);
+        expect(anchorWith(html, 'the top task')).not.toContain('aria-current');
+    });
+
+    it("an asking tree wears the question's dot", () => {
+        const asking = summary({ status: 'running', asks: true, command: 'asks somewhere below' });
+        const quiet = summary({ status: 'running', command: 'quiet tree' });
+        const html = render('/tasks', navigation([asking, quiet], []));
+        expect(anchorWith(html, 'asks somewhere below')).toContain('sidenav-dot sidenav-dot-review');
+        expect(anchorWith(html, 'quiet tree')).toContain('sidenav-dot sidenav-dot-running');
+    });
+
+    it('a past tree is not listed, nested open task or not', () => {
+        const past = summary({ command: 'a past tree', state: 'past' });
+        const line = taskLine({ parentTaskId: past.id, title: 'a nested past task' });
+        const nav = { ...navigation([], []), open: { tree: past, line }, askedOpen: line.id };
+        const html = render(`/tasks/${line.id}`, nav);
+        expect(html).not.toContain('a past tree');
+        expect(html).not.toContain('a nested past task');
+    });
+
     it('shows no preview until there is one to show', () => {
         // Null is what the shell hands over off /tasks*, where the poll is not running: neither an
         // empty sentence nor dead links, just no list.
@@ -408,7 +442,7 @@ describe('SideNav status dots and live lines', () => {
     it('keeps the live line out of queued and finished tasks', () => {
         const html = render(
             '/tasks',
-            navigation([], [summary(), summary({ ...running(), status: 'queued' } as Partial<TaskSummary>)])
+            navigation([], [summary(), summary({ ...running(), status: 'queued' } as Partial<TaskTreeItem>)])
         );
         expect(html).not.toContain('sidenav-task-summary');
     });

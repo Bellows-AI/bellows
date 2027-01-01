@@ -22,7 +22,7 @@ PARALLEL_SLOTS=2
 WATCH_STALLS="${LANE_WATCH_STALLS:-0}"
 valid_phase() {
     case "$1" in
-    board|driver|services|orphan-reaper|node-disruption|driver-kill|run-deadline|capacity|review|acceptance|compose-driver|auth|cooperative-stop|tool-isolation|credential-canary|image-checks|ask-user-question|question-round-trip|finish-gate|pinned-skills|repo-skills|replay|mcp|agent-action|claude-gateway) return 0 ;;
+    board|driver|services|orphan-reaper|node-disruption|driver-kill|run-deadline|capacity|review|acceptance|compose-driver|auth|cooperative-stop|tool-isolation|credential-canary|image-checks|ask-user-question|question-round-trip|finish-gate|pinned-skills|repo-skills|replay|subtasks|mcp|agent-action|claude-gateway) return 0 ;;
     esac
     return 1
 }
@@ -62,7 +62,7 @@ while [ "$#" -gt 0 ]; do
         echo 'Usage: scripts/test-jobs.sh [--phase PHASE[,PHASE...] | --changed BASE] [--cli-workers 1|2] [--watch-stalls] [--parallel [--slots 2|3|4]]'
         echo 'Phases: all (default), board, driver, services, orphan-reaper,'
         echo '        node-disruption, run-deadline, review, acceptance, compose-driver, auth, cooperative-stop,'
-        echo '        tool-isolation, credential-canary, image-checks, ask-user-question, question-round-trip, finish-gate, pinned-skills, repo-skills, driver-kill, capacity, replay, mcp, agent-action, claude-gateway'
+        echo '        tool-isolation, credential-canary, image-checks, ask-user-question, question-round-trip, finish-gate, pinned-skills, repo-skills, driver-kill, capacity, replay, subtasks, mcp, agent-action, claude-gateway'
         echo 'A comma list (--phase driver,services) runs those phases, in lane order, on one board fixture.'
         echo '--changed BASE runs the phases scripts/test-jobs-changed.mjs maps from `git diff --name-only` since the merge base with BASE'
         echo '        (uncommitted and untracked files included), prints why, and falls back to the full lane for'
@@ -309,7 +309,8 @@ start_postgres() { # start_postgres <log>
     fi
     local ready=''
     for _ in $(seq 1 120); do
-        compose exec -T postgres pg_isready -U factory >/dev/null 2>&1 && { ready=1; break; }
+        # Over TCP: on a fresh volume the image first runs a temporary server on the socket alone, then restarts.
+        compose exec -T postgres pg_isready -h 127.0.0.1 -U factory >/dev/null 2>&1 && { ready=1; break; }
         sleep 1
     done
     [ -n "$ready" ] || { echo 'test-jobs: postgres never became ready'; exit 1; }
@@ -766,6 +767,16 @@ LANE_GH_DIR='/task/.lane-gh'
 LANE_VOL=''
 LANE_MNT='/task'
 
+lane_gh_image() { # lane_gh_image <base image> <tag> -> builds <tag> from the executor image, its `gh` the lane's stand-in
+    # The agent's change is published, and the publish runs `gh pr create` in the executor image; the lane has no
+    # GitHub, so the stand-in the stub runners carry (scripts/lane-gh.sh) answers it. Nothing else differs.
+    local dir="$work/gh-image-$(printf '%s' "$2" | tr -c 'A-Za-z0-9.-' _)"
+    mkdir -p "$dir" && cp "$work/lane-gh.sh" "$dir/" &&
+        printf 'FROM %s\nUSER root\nCOPY lane-gh.sh /usr/local/bin/gh\nRUN chmod 0755 /usr/local/bin/gh\nUSER %s\n' \
+            "$1" "$(docker image inspect -f '{{.Config.User}}' "$1")" >"$dir/Dockerfile" &&
+        docker build -q -t "$2" "$dir" >/dev/null
+}
+
 lane_use() { # lane_use <job id> -> later lane_* calls read that job's task volume (a first job: its id is its thread's root)
     LANE_VOL="factory-task-$1-1"
     LANE_MNT=/task
@@ -785,9 +796,11 @@ lane_vol_state() { # -> present, absent, or ? when docker did not answer
     case "$out" in '') printf absent ;; *) printf present ;; esac
 }
 
+# `nocopy`: a look at an empty volume must not change it. docker makes the working directory in the container first and
+# then copies it, mode included, over the root of an empty volume, so a poll undid the group write the driver had just set.
 lane_run() { # lane_run <sh script> [arg...] -> the script's own status; 124-127 mean docker or the timeout failed, not the script
     [ "$(lane_vol_state)" = present ] || return 125
-    timeout 30 docker run --rm -v "$LANE_VOL:$LANE_MNT" --user 1000 -e HOME=/tmp -w "$LANE_MNT" "$IMAGE_BASE" \
+    timeout 30 docker run --rm -v "$LANE_VOL:$LANE_MNT:nocopy" --user 1000 -e HOME=/tmp -w "$LANE_MNT" "$IMAGE_BASE" \
         sh -c "$1" sh "${@:2}"
 }
 
@@ -1039,9 +1052,9 @@ if compose exec -T postgres psql -U factory -d postgres -tAc \
     "select 1 from pg_database where datname = '$DB'" 2>/dev/null | grep 1 >/dev/null; then
     echo "reusing database $DB"
 else
-    compose exec -T postgres psql -U factory -d postgres -c "create database $DB" >/dev/null 2>&1 ||
+    created="$(compose exec -T postgres psql -U factory -d postgres -c "create database $DB" 2>&1)" ||
         {
-            echo "test-jobs: could not create $DB"
+            echo "test-jobs: could not create $DB: $created"
             exit 1
         }
     db_created=1
@@ -1290,6 +1303,8 @@ fi
 . "$REPO/scripts/lanes/jobs/pinned-skills.sh"
 
 . "$REPO/scripts/lanes/jobs/replay.sh"
+
+. "$REPO/scripts/lanes/jobs/subtasks.sh"
 
 . "$REPO/scripts/lanes/jobs/mcp.sh"
 . "$REPO/scripts/lanes/jobs/agent-action.sh"

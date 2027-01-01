@@ -13,7 +13,7 @@ The status you see on a task is the state of its newest job, plus what you still
 
 ## Statuses
 
-<span className="status status-queued">Queued</span> <span className="status status-running">Running</span> <span className="status status-stopping">Stopping</span> <span className="status status-question">Needs answer</span> <span className="status status-review">Waiting for review</span> <span className="status status-done">Done</span> <span className="status status-failed">Failed</span>
+<span className="status status-queued">Queued</span> <span className="status status-running">Running</span> <span className="status status-stopping">Stopping</span> <span className="status status-question">Needs answer</span> <span className="status status-review">Waiting for review</span> <span className="status status-queued">Waiting for tasks</span> <span className="status status-done">Done</span> <span className="status status-failed">Failed</span>
 
 | Status | What it means |
 | --- | --- |
@@ -22,6 +22,7 @@ The status you see on a task is the state of its newest job, plus what you still
 | <span className="status status-stopping">Stopping</span> | You asked to stop. The run is winding down. |
 | <span className="status status-question">Needs answer</span> | The agent asked a question and waits for you. See [Run tasks](/guides/run-tasks). |
 | <span className="status status-review">Waiting for review</span> | The pull request is published and Bellows waits for review on it. |
+| <span className="status status-queued">Waiting for tasks</span> | The task's run ended and it waits for tasks it started (`await_children`). It is not finished and is listed as running; the page says what it waits for and offers **Stop task**, which ends the wait and stops the unfinished tasks below it. See [Run tasks](/guides/run-tasks#tasks-below-a-task). |
 | <span className="status status-review">Succeeded</span> | The run finished and passed. You have not closed the task yet. The Tasks list shows a blue dot and no visible label; screen readers read **Succeeded**. The task header writes **Succeeded** in plain text. |
 | <span className="status status-failed">Failed</span> | The run failed. Read the reason on the run. |
 | <span className="status status-queued">Stopped</span> | The run was stopped before it finished. |
@@ -42,7 +43,7 @@ Queued -> Running -> Succeeded -> Done
 
 - Sending the first prompt (`Enter`, or the round **Start task** arrow on a narrow screen) creates the first job. It is **Queued**, then **Running** when a runner picks it up.
 - When the agent asks a question, the task shows **Needs answer** until you answer. Your answer starts a new job.
-- **Stop run** moves a running task to **Stopping**, then **Stopped**.
+- **Stop run** moves a running task to **Stopping**, then **Stopped**. It also stops every unfinished task and review below it, at any depth, and cancels their pull request waits. A run started after the stop is not touched, and a follow-up on the stopped task does not restart what the stop ended. A task that finishes, fails or runs out of time on its own stops nothing below it.
 - A gate that fails when the agent finishes goes back to the agent in the same run, up to the executor's **Gate repair rounds**; no new run is started. See [Gates](/guides/gates#when-a-gate-fails).
 - A finished run waits for you. A follow-up, or a retry from the CLI or MCP, starts a new job. **Mark done** closes the task. `bellows job reopen` brings it back.
 - When review on the pull request is pending, the task shows **Waiting for review**. Once that wait ends without a merge, the reason replaces the label, for example **Review timed out**.

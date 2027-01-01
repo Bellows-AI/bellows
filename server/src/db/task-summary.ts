@@ -19,6 +19,8 @@ export interface TaskCursor {
     v: number;
     sort: 'newest' | 'oldest';
     state: TaskState;
+    /** `tree` for a cursor of the list of trees; absent for the flat list. The two refuse each other's cursors. */
+    view?: 'tree' | undefined;
     q?: string | undefined;
     repo?: string | undefined;
     author?: string | undefined;
@@ -30,7 +32,7 @@ export interface TaskCursor {
 const CURSOR_VERSION = 1;
 
 /** The filters a cursor binds — the fields of `TaskListFilters` the store normalizes before use. */
-export type TaskCursorFilters = Pick<TaskCursor, 'sort' | 'state' | 'q' | 'repo' | 'author'>;
+export type TaskCursorFilters = Pick<TaskCursor, 'sort' | 'state' | 'view' | 'q' | 'repo' | 'author'>;
 
 export function encodeCursor(payload: Omit<TaskCursor, 'v'>): string {
     const cursor: TaskCursor = { v: CURSOR_VERSION, ...payload };
@@ -53,7 +55,7 @@ export function decodeCursor(raw: string, expected: TaskCursorFilters): TaskCurs
     const cursor = parsed as Record<string, unknown>;
     if (cursor.v !== CURSOR_VERSION) return null;
     if (cursor.sort !== expected.sort || cursor.state !== expected.state) return null;
-    for (const key of ['q', 'repo', 'author'] as const) {
+    for (const key of ['view', 'q', 'repo', 'author'] as const) {
         if (cursor[key] !== expected[key]) return null;
     }
     // The minted shape is exact ISO — a parseable-but-non-ISO stamp would survive here and die

@@ -27,7 +27,7 @@
     },
     "permissions": {
         "defaultMode": "auto",
-        "additionalDirectories": ["/task", "/tmp"],
+        "additionalDirectories": ["/task", "/tmp", "/source"],
         "allow": [
             "Bash(sed -i *)",
             "Bash(grep *)",
@@ -44,6 +44,7 @@
             "Bash(git restore *)",
             "Bash(factory-gate *)",
             "Bash(factory-control *)",
+            "Bash(factory-artifact *)",
             "Bash(factory-exec *)",
             "Edit(//tmp/**)",
             "Write(//tmp/**)"

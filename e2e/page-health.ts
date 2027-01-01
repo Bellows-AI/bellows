@@ -14,7 +14,11 @@ export function watchConsole(page: Page): string[] {
         if (msg.type() === 'error') problems.push(`console: ${msg.text()}`);
     });
     page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`));
-    page.on('requestfailed', (r) => problems.push(`requestfailed: ${r.url()}`));
+    page.on('requestfailed', (r) => {
+        // The task poll cancels its own read when the question changes (a filter, the open task page): not a failure.
+        if (r.failure()?.errorText === 'net::ERR_ABORTED' && /\/api\/tasks\?/.test(r.url())) return;
+        problems.push(`requestfailed: ${r.url()}`);
+    });
     return problems;
 }
 

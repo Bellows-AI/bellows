@@ -55,7 +55,7 @@ never utilities, and every color it renders resolves through a token.
 
 ## Quiet UI
 
-New and changed UI follows these rules:
+New and changed UI follows these rules, checked with the `antislop` skill (`.claude/skills/antislop/SKILL.md`):
 
 - No colored left borders or inset left stripes, in either `box-shadow` spelling; 1px `--line` dividers are structure, not status. A button skin that drops its frame restates `box-shadow: none`, or the light theme's hairline draws a box around it — `web/test/styles.test.ts` ("no rule draws a left stripe", "a borderless button variant draws no hairline shadow", "no borderless button keeps a hairline shadow, whatever its class is called" — every class on a `<button>`), `web/src/styles/primitives.css`.
 - A `pill` marks an exception: a failure, a warning, a question or a live run. Type, scope, defaults and ordinary outcomes are plain text — `.pill` in `web/src/styles/primitives.css`.
@@ -80,7 +80,7 @@ Shell and navigation: `shell-main`, `page-header-leading`,
 `appbar-org`, `appbar-trigger`, `appbar-actions`, `sidenav-brand`, `sidenav-items`, `sidenav-link`,
 `sidenav-sublink`, `sidenav-subitems`, `sidenav-count`, `sidenav-newtask`, `sidenav-preview`,
 `sidenav-section`, `sidenav-empty`, `sidenav-task-title`, `sidenav-task-summary`,
-`sidenav-task-author`, `sidenav-dot-running`, `sidenav-dot-stopping`, `sidenav-dot-paused`,
+`sidenav-task-author`, `sidenav-child`, `sidenav-dot-running`, `sidenav-dot-stopping`, `sidenav-dot-paused`,
 `sidenav-dot-failed`, `sidenav-dot-done`, `sidenav-dot-review`, `mobile-nav-head`,
 `mobile-nav-title`, `mobile-nav-close`, `mobile-nav-count`, `is-active`.
 

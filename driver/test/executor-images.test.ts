@@ -1005,7 +1005,8 @@ describe('the claude-executor managed settings', () => {
         expect(settings.permissions).toEqual({
             // Pinned: a session left to the CLI's default mode denies every command outside this allowlist.
             defaultMode: 'auto',
-            additionalDirectories: ['/task', '/tmp'],
+            // /source: where a subtask reads the files of the task that asked for it (mounted read-only, or not there).
+            additionalDirectories: ['/task', '/tmp', '/source'],
             allow: [
                 'Bash(sed -i *)',
                 'Bash(grep *)',
@@ -1022,6 +1023,7 @@ describe('the claude-executor managed settings', () => {
                 'Bash(git restore *)',
                 'Bash(factory-gate *)',
                 'Bash(factory-control *)',
+                'Bash(factory-artifact *)',
                 'Bash(factory-exec *)',
                 'Edit(//tmp/**)',
                 'Write(//tmp/**)',
@@ -1044,7 +1046,7 @@ describe('the claude-executor managed settings', () => {
 // fixed and the allowlist names exactly those. This pins the two together: a skill that starts a gate
 // or control call any other way fails here, not in a live run.
 describe('the skills and the allowlist agree on the gate and control commands (issue #1061)', () => {
-    const WRAPPER = /^factory-(?:gate|control|exec)\b/;
+    const WRAPPER = /^factory-(?:gate|control|exec|artifact)\b/;
     const GUIDES = [
         ...readdirSync(join(ROOT, 'docker/skills'))
             .filter((dir) => existsSync(join(ROOT, 'docker/skills', dir, 'SKILL.md')))
@@ -1064,8 +1066,10 @@ describe('the skills and the allowlist agree on the gate and control commands (i
         return [...fenced, ...inline].map((line) => line.trim()).filter((line) => WRAPPER.test(line));
     };
 
-    it('allows the three wrappers and nothing broader', () => {
-        expect(allowed).toEqual(expect.arrayContaining(['factory-gate', 'factory-control', 'factory-exec']));
+    it('allows the four wrappers and nothing broader', () => {
+        expect(allowed).toEqual(
+            expect.arrayContaining(['factory-gate', 'factory-control', 'factory-artifact', 'factory-exec'])
+        );
         // Whole words: `git stash` is not a shell, `sh -c` is.
         expect(allowed.filter((prefix) => /\b(?:curl|wget|node|sh|bash|dash|zsh)\b/.test(prefix))).toEqual([]);
     });
@@ -1393,6 +1397,17 @@ describe('the shared executor skills', () => {
                 'COPY --from=common connection-ask.cjs /usr/local/bin/connection-ask.cjs'
             );
             expect(dockerfile, image).toMatch(/chmod 0755 [^\n]*\/usr\/local\/bin\/connection-ask\.cjs/);
+        }
+    });
+
+    it('ships the artifact helper one shared file as `factory-artifact`, root-owned and executable, in both images', () => {
+        expect(read('docker/executor-common/artifact-publish.cjs').length).toBeGreaterThan(0);
+        for (const image of ['claude', 'opencode']) {
+            const dockerfile = read(`docker/${image}-executor/Dockerfile`);
+            expect(dockerfile, image).toContain(
+                'COPY --from=common artifact-publish.cjs /usr/local/bin/factory-artifact\n'
+            );
+            expect(dockerfile, image).toMatch(/chmod 0755 [^\n]*\/usr\/local\/bin\/factory-artifact /);
         }
     });
 
@@ -2834,4 +2849,26 @@ describe('the opencode entrypoint asks the finish gate before the run ends', () 
         },
         CASE_TIMEOUT_MS
     );
+});
+
+/*
+ * Every shell file under docker/ parses. The entrypoints embed `node -e '…'` programs in single quotes, where one apostrophe
+ * in a comment ends the string and the whole run exits 2 before the CLI starts. A script that names `/bin/sh` is read by
+ * `sh` (the images ship dash); the others, the image checks and the files they source, are bash.
+ */
+describe('the shell files of docker/ parse', () => {
+    const files = execFileSync('git', ['ls-files', 'docker'], { cwd: ROOT, encoding: 'utf8' })
+        .split('\n')
+        .filter((name) => name.endsWith('.sh'));
+
+    it('finds the entrypoints among them', () => {
+        expect(files).toContain('docker/claude-executor/entrypoint.sh');
+        expect(files).toContain('docker/opencode-executor/entrypoint.sh');
+    });
+
+    it.each(files)('%s', (file) => {
+        const shell = /^#!\s*\/bin\/sh\b/.test(read(file).split('\n')[0] ?? '') ? 'sh' : 'bash';
+        const checked = spawnSync(shell, ['-n', join(ROOT, file)], { encoding: 'utf8' });
+        expect([file, shell, checked.stderr]).toEqual([file, shell, '']);
+    });
 });

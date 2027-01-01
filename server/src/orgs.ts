@@ -6,13 +6,20 @@ import type { CommentTriggerGitHub } from './github/trigger-client.js';
 import type { ArtifactStore } from './db/artifact-store.js';
 import type { SkillStore } from './db/skill-store.js';
 import type { OrgExport } from './db/org-export.js';
+import type { OrgDelegation } from './db/org-delegation.js';
 import { orgRetentionView, type RetentionView } from './db/org-retention.js';
 import type { AttachmentStore } from './attachments/attachment-store.js';
 import type { ArtifactBackend } from './artifacts/backend.js';
 import type { AppConfig } from './config.js';
 import type { PrFollower } from './pr-follower.js';
 import type { ConnectionGrants } from './db/connection-grants.js';
+import type { RequestResultStore } from './orchestration/result-pass.js';
+import type { AskerCascadeStore } from './orchestration/asker-cascade.js';
+import type { ArchiveCascadeStore } from './orchestration/archive-cascade.js';
+import type { StopCascadeStore } from './orchestration/stop-cascade.js';
 import type { OrchestrationWakeStore } from './orchestration/wake-store.js';
+import type { TaskWaitStore } from './orchestration/wait-pass.js';
+import type { QuestionPassStore } from './orchestration/question-pass.js';
 import type { OrgConnectionStore } from './db/org-connections.js';
 import type { ConnectionStore } from './db/connection-store.js';
 import type { EnvVarStore } from './db/env-var-store.js';
@@ -30,8 +37,10 @@ import { installationTokenProvider, type InstallationTokenProvider } from './git
 import { patTokenProvider } from './github/pat-token.js';
 import { createRepoSource, type RepoSource } from './github/repo-source.js';
 import type { RepoSkillReader } from './skill-catalog.js';
+import type { RepoSubagentReader } from './subagents.js';
 import { trackedRepos } from './db/tracked-repos.js';
 import type { CommerceStore } from './db/commerce-store.js';
+import type { OrgSubagentStore } from './db/org-subagent-store.js';
 import type { WorkflowStore } from './db/workflows/workflow-store.js';
 import type { AgentStore } from './db/agents/agent-store.js';
 import type { AgentTriggerStore } from './db/agents/agent-trigger-store.js';
@@ -67,6 +76,8 @@ export interface OrgRuntime {
     jobs?: JobStore | undefined;
     /** The workflow definitions (027) this org's tasks may walk; present with the other stores. */
     workflows?: WorkflowStore | undefined;
+    /** The subagents the organization offers every running task (215). */
+    orgSubagents?: OrgSubagentStore | undefined;
     /** The saved agents (180) an outside event starts a task from; present with the other stores. */
     agents?: AgentStore | undefined;
     /** The comment triggers and their pending commands (185); present with the other stores. */
@@ -84,6 +95,8 @@ export interface OrgRuntime {
     listBranches?: GitHubAppClient['listBranches'] | undefined;
     /** The repository's own skills at a branch tip through the org's installation; rejects when unconfirmed; absent offline. */
     repoSkills?: RepoSkillReader | undefined;
+    /** The repository's own subagents at a branch tip; rejects when unconfirmed; absent offline. */
+    repoSubagents?: RepoSubagentReader | undefined;
     /** A branch's tip through the org's installation, null when it cannot be read; absent offline. */
     branchHead?: ((repo: string, branch: string) => Promise<string | null>) | undefined;
     /** A pull request's merge-base through the org's installation: null when GitHub says it is absent, rejects when unconfirmed; absent offline. */
@@ -98,6 +111,8 @@ export interface OrgRuntime {
     orgExport?: OrgExport | undefined;
     /** The org's retention window and any pending lower one (`GET /api/org/retention`). */
     retention?: (() => Promise<RetentionView>) | undefined;
+    /** Whether tasks may start other tasks (`GET`/`PUT /api/org/delegation`). */
+    delegation?: OrgDelegation | undefined;
     /** The managed connector connections (054) a task may select; present with the other stores. */
     connections?: ConnectionStore | undefined;
     /** The organization's own Jira connections (196), made by an admin; present with the other stores. */
@@ -121,6 +136,18 @@ export interface OrgRuntime {
     agentReplyComments?: IssueCommentClient | undefined;
     /** The org's orchestration wakes (189); present with the other stores. */
     orchestrationWakes?: OrchestrationWakeStore | undefined;
+    /** The durable waits of coordinators (210); present with the other stores. */
+    taskWaits?: TaskWaitStore | undefined;
+    /** The follow-up that tells an idle task that a task below it asks a question (211); present with the other stores. */
+    questionPass?: QuestionPassStore | undefined;
+    /** The final results of requests nothing settles again (205); present with the other stores. */
+    requestResults?: RequestResultStore | undefined;
+    /** The stop of everything below a stopped task (200); present with the other stores. */
+    stopCascade?: StopCascadeStore | undefined;
+    /** The end of a subtask with the run that asked for it (204); present with the other stores. */
+    askerCascade?: AskerCascadeStore | undefined;
+    /** The archive of everything below an archived task (207); present with the other stores. */
+    archiveCascade?: ArchiveCascadeStore | undefined;
     /** The usage outbox and the pushed plan (094); present with the other stores, and only when COMMERCE_ENABLED. */
     commerce?: CommerceStore | undefined;
 }
@@ -235,6 +262,7 @@ export function createOrgRegistry(deps: OrgRegistryDeps): OrgRegistry {
                       prMergeBase: (repo: string, number: number) => client.readPrMergeBase(repo, number),
                       listBranches: (repo, request) => client.listBranches(repo, request),
                       repoSkills: (repo, branch, dirs, signal) => client.listRepoSkills(repo, branch, dirs, signal),
+                      repoSubagents: (repo, branch, signal) => client.listRepoSubagents(repo, branch, signal),
                   }
                 : {}),
             githubToken: tokens,

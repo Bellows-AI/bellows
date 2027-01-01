@@ -81,6 +81,9 @@ const edited = (from: string, to: string, text = TEXT) => {
 const approved = (text: string) => text.replace(/^approval: .*$/m, `approval: ${hashOf(parsed(text))}`);
 
 const run = async (args: string[]) => {
+    // Each check is a blocking child process, and vitest awaits tests without an event-loop turn: a suite of these past
+    // 60 s answers none of the runner's calls, which then fail a run whose tests all passed. One turn per run.
+    await new Promise((resolve) => setImmediate(resolve));
     const lines: string[] = [];
     const code = main(args, (line) => lines.push(line));
     return { code, text: lines.join('\n') };

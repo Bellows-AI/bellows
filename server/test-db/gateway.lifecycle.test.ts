@@ -97,20 +97,27 @@ describe.skipIf(!enabled)('gateway process', () => {
 });
 
 describe.skipIf(!enabled)('gateway readiness', () => {
-    it('stays unready until job.access exists', async () => {
+    it('stays unready until job.access and organization.delegation_enabled exist', async () => {
         const schema = `gw_ready_${randomUUID().replaceAll('-', '')}`;
         await db.sql.unsafe(`create schema ${schema}`);
         const old = postgres(db.url as string, { max: 1, connection: { search_path: schema }, onnotice: () => {} });
         const retries: unknown[] = [];
         try {
-            await old.unsafe('create table gateway_token (token_hash text); create table job (id uuid)');
+            await old.unsafe(
+                'create table gateway_token (token_hash text); create table job (id uuid); create table organization (id text)'
+            );
             let ready = false;
             const waiting = awaitSchema(old, { retryMs: 5, onRetry: (error) => retries.push(error) });
             const landed = waiting.ready.then(() => (ready = true));
             await vi.waitFor(() => expect(retries.length).toBeGreaterThan(1));
             expect(ready).toBe(false);
             expect(String(retries[0])).toContain('access');
+            const retries0 = retries.length;
             await old.unsafe("alter table job add column access text not null default 'write'");
+            await vi.waitFor(() => expect(retries.length).toBeGreaterThan(retries0 + 1));
+            expect(ready).toBe(false);
+            expect(String(retries.at(-1))).toContain('delegation_enabled');
+            await old.unsafe('alter table organization add column delegation_enabled boolean not null default true');
             await landed;
         } finally {
             await old.end();

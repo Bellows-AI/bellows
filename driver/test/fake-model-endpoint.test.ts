@@ -83,6 +83,74 @@ describe('the scripted model endpoint', () => {
         expect(endpoint.agentRequests).toBe(3);
     });
 
+    describe('a step names what an earlier tool answered', () => {
+        const ID = '99999999-9999-4999-8999-999999999999';
+        const ask = (url: string, messages: object[]) =>
+            fetch(`${url}/v1/messages?beta=true`, {
+                method: 'POST',
+                body: JSON.stringify({
+                    stream: false,
+                    tools: [{ name: 'mcp__bellows__start_subtask' }, { name: 'mcp__bellows__wait_task' }],
+                    messages,
+                }),
+            }).then(
+                (answer) =>
+                    answer.json() as Promise<{ stop_reason: string; content: { input?: unknown; text?: string }[] }>
+            );
+        const resultOf = (text: string) => [
+            {
+                role: 'user',
+                content: [{ type: 'tool_result', tool_use_id: 'toolu_1', content: [{ type: 'text', text }] }],
+            },
+        ];
+        const steps = [
+            { tool: 'mcp__bellows__start_subtask', input: { command: 'x' } },
+            { tool: 'mcp__bellows__wait_task', input: { taskIds: ['{{uuid:1}}'], budgetSeconds: 5 } },
+        ];
+
+        it('puts the first uuid of the result of step N into a string of a later step', async () => {
+            const { url } = await start({ steps });
+            await ask(url, []);
+            const second = await ask(url, resultOf(`queued ${ID} (queued){"id":"${ID}"}`));
+            expect(second.content[0]!.input).toEqual({ taskIds: [ID], budgetSeconds: 5 });
+        });
+
+        const search = (...names: string[]) => ({ tool: 'ToolSearch', input: { query: `select:${names.join(',')}` } });
+        const askWith = (url: string, tools: string[]) =>
+            fetch(`${url}/v1/messages?beta=true`, {
+                method: 'POST',
+                body: JSON.stringify({ stream: false, tools: tools.map((name) => ({ name })), messages: [] }),
+            }).then((answer) => answer.json() as Promise<{ content: { id?: string; name?: string; text?: string }[] }>);
+
+        it('passes over a tool search the CLI does not need, and keeps the ids of the steps', async () => {
+            const { url } = await start({ steps: [search('mcp__bellows__start_subtask'), steps[0]!] });
+            const first = await askWith(url, ['Bash', 'mcp__bellows__start_subtask']);
+            expect(first.content[0]).toMatchObject({ id: 'toolu_2', name: 'mcp__bellows__start_subtask' });
+        });
+
+        it('calls the tool search the CLI offers', async () => {
+            const { url } = await start({ steps: [search('mcp__bellows__start_subtask'), steps[0]!] });
+            const first = await askWith(url, ['Bash', 'ToolSearch']);
+            expect(first.content[0]).toMatchObject({ id: 'toolu_1', name: 'ToolSearch' });
+            const second = await askWith(url, ['Bash', 'ToolSearch', 'mcp__bellows__start_subtask']);
+            expect(second.content[0]).toMatchObject({ id: 'toolu_2', name: 'mcp__bellows__start_subtask' });
+        });
+
+        it('does not pass over a search for a tool the CLI lists nowhere', async () => {
+            const { url } = await start({ steps: [search('mcp__bellows__start_subtask'), steps[0]!] });
+            const first = await askWith(url, ['Bash']);
+            expect(first.content[0]!.text).toBe('missing tool ToolSearch');
+        });
+
+        it('ends the turn naming the step when that result had no uuid: nothing is called with an empty id', async () => {
+            const { url } = await start({ steps });
+            await ask(url, []);
+            const second = await ask(url, resultOf('refused'));
+            expect(second.stop_reason).toBe('end_turn');
+            expect(second.content[0]!.text).toContain('no uuid in the result of step 1');
+        });
+    });
+
     it('answers the gateway-wired claude path, a leading /anthropic on the messages route', async () => {
         const { endpoint, url } = await start({ toolSteps: 1 });
 
@@ -861,6 +929,22 @@ describe('the scripted model endpoint as the recorder of a read-only run', () =>
         });
         const steps = JSON.stringify(await (await fetch(`${url}/steps`)).json());
         expect(steps).toContain('the output');
+    });
+
+    it('reports whether the model was told that a refused write is about one folder, in or beside the result', async () => {
+        const { url } = await start({ openai: true, steps: [{ tool: 'bash', input: { command: 'pwd' } }] });
+        const tools = [{ type: 'function', name: 'bash' }];
+        const told = async () =>
+            ((await (await fetch(`${url}/steps`)).json()) as { toldFolderOnly: boolean }).toldFolderOnly;
+        const answer = (output: string) =>
+            post(`${url}/v1/responses`, {
+                tools,
+                input: [{ type: 'function_call_output', call_id: 'toolu_1', output }],
+            });
+        await answer('EROFS');
+        expect(await told()).toBe(false);
+        await answer('This is about /source only, not about your whole run');
+        expect(await told()).toBe(true);
     });
 
     it('streams a Responses answer from response.created to response.completed', async () => {

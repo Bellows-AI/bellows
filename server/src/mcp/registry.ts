@@ -8,16 +8,20 @@ import { mapResult, refusal, inconclusive, type Tagged, type ToolOutcome } from 
 import { secondsSince } from '../timing.js';
 import type { Tool, ToolContext } from './tool.js';
 import { getAgentInvocation, invokeAgent, listAgents } from './tools/agents.js';
+import { publishArtifact, readArtifact } from './tools/artifacts.js';
 import { createAttachmentUpload } from './tools/attachments.js';
 import { listAvailableIntegrations, listConnections } from './tools/connections.js';
 import { listExecutors, listRepos } from './tools/discovery.js';
 import { listJobStreams, readJobLog } from './tools/logs.js';
 import { preflightTask } from './tools/preflight.js';
 import { investigateJob, jobActivity, listQuestions } from './tools/runs.js';
+import { readResult, submitResult } from './tools/results.js';
 import { listSkills } from './tools/skills.js';
+import { listSubagents } from './tools/subagents.js';
 import { listJobs, listTasks } from './tools/tasks.js';
 import { getTask, getTaskResult } from './tools/task-detail.js';
 import { waitTask } from './tools/task-wait.js';
+import { awaitChildren } from './tools/waits.js';
 import { TASK_WRITE_TOOLS } from './tools/task-writes.js';
 import { whoami } from './tools/whoami.js';
 
@@ -27,6 +31,7 @@ export const TOOLS: readonly Tool[] = [
     listRepos,
     listExecutors,
     listSkills,
+    listSubagents,
     listConnections,
     listAvailableIntegrations,
     preflightTask,
@@ -34,6 +39,7 @@ export const TOOLS: readonly Tool[] = [
     getTask,
     getTaskResult,
     waitTask,
+    awaitChildren,
     listJobs,
     investigateJob,
     jobActivity,
@@ -42,6 +48,10 @@ export const TOOLS: readonly Tool[] = [
     listQuestions,
     ...TASK_WRITE_TOOLS,
     createAttachmentUpload,
+    publishArtifact,
+    readArtifact,
+    readResult,
+    submitResult,
     listAgents,
     invokeAgent,
     getAgentInvocation,
@@ -117,21 +127,37 @@ const openOutput = <S extends z.ZodType>(schema: S): S => {
     } as unknown as S;
 };
 
-/** The tools a task principal sees: discover repos, start, read, wait on, follow up, retry and stop tasks (docs/mcp.md). */
+/** The tools a task principal sees: discover repos, executors and subagents (never saved agents), start, read, wait on, follow up, retry and stop tasks, list and answer the questions of the tasks below it, publish and read artifact versions, and submit the result of their own request (docs/mcp.md). */
 export const ORCHESTRATION_TOOL_NAMES: readonly string[] = [
     'list_repos',
+    'list_executors',
+    'list_subagents',
     'preflight_task',
     'create_task',
+    'start_subtask',
     'list_tasks',
     'get_task',
     'get_task_result',
     'wait_task',
+    'await_children',
     'follow_up_task',
     'retry_task',
     'stop_task',
+    'publish_artifact',
+    'read_artifact',
+    'read_result',
+    'submit_result',
+    'list_questions',
+    'answer_question',
 ];
 
-/** The tools one caller is offered: a task principal only the orchestration tools its scopes allow, so a replay reads. */
+/** What only a running task is offered: a person has no volume for a subtask to read. */
+const TASK_ONLY_TOOLS: readonly string[] = ['start_subtask', 'await_children'];
+
+/**
+ * The tools one caller is offered: a task principal only the orchestration tools its scopes allow, so a replay reads; a
+ * task, with or without a repository, the same list.
+ */
 export const toolsForCaller = (caller: Caller | null): readonly Tool[] =>
     caller?.task
         ? TOOLS.filter(
@@ -139,7 +165,7 @@ export const toolsForCaller = (caller: Caller | null): readonly Tool[] =>
                   ORCHESTRATION_TOOL_NAMES.includes(tool.name) &&
                   requiredScopes(tool).every((scope) => holds(caller, scope))
           )
-        : TOOLS;
+        : TOOLS.filter((tool) => !TASK_ONLY_TOOLS.includes(tool.name));
 
 /** Registers every tool on a per-request server. */
 export function registerTools(

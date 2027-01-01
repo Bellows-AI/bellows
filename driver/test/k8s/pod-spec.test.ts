@@ -113,6 +113,26 @@ describe('the finish pass bounds', () => {
     });
 });
 
+describe('the board decides who gets the bellows server (kubernetes)', () => {
+    const argsOf = (over: Partial<BoardJob>) =>
+        runnerJobSpec(loadDriverConfig({ EXECUTOR: 'kubernetes' }), { ...job, ...over }, { id: SESSION, resume: false })
+            .spec.template.spec.containers[0]!.args;
+
+    it('a repository task gets the server', () => {
+        expect(argsOf({ repo: 'acme/web', boardTools: true })).toContain('--mcp-config');
+    });
+
+    it('a subtask, a saved agent’s run and a review get none, whatever the repository', () => {
+        expect(argsOf({ repo: null, boardTools: false })).not.toContain('--mcp-config');
+        expect(argsOf({ repo: 'acme/web', boardTools: false })).not.toContain('--mcp-config');
+    });
+
+    it('a claim without the field is as before', () => {
+        expect(argsOf({ repo: 'acme/web' })).not.toContain('--mcp-config');
+        expect(argsOf({ repo: null })).toContain('--mcp-config');
+    });
+});
+
 describe('the runner job spec', () => {
     it('is a batch/v1 Job named after the job id and lease token, within the label bound', () => {
         expect(spec().apiVersion).toBe('batch/v1');
@@ -137,7 +157,7 @@ describe('the runner job spec', () => {
             '--add-dir',
             '.',
             '--mcp-config',
-            '{"mcpServers":{"bellows":{"type":"http","url":"http://127.0.0.1:18788/bellows/mcp"}}}',
+            '{"mcpServers":{"bellows":{"type":"http","url":"http://127.0.0.1:18788/bellows/mcp","headers":{"x-bellows-relay-key":"${BELLOWS_RELAY_KEY}"}}}}',
             '--permission-mode',
             'auto',
             '--append-system-prompt',
@@ -1418,5 +1438,47 @@ describe.each(FOREIGN_EXECUTORS)('a $label run', ({ job: base, session }) => {
         expect(step?.env).toBeDefined();
         expect(Object.keys(step?.env ?? {})).not.toContain(name);
         expect(step?.env.MY_OWN).toBe('kept');
+    });
+});
+
+/** A coordinator's subtask that names a repository: its checkout is an emptyDir of its own (`hasProtectedCheckout`). */
+describe('a protected checkout', () => {
+    const SOURCE_ROOT = '99999999-9999-4999-8999-999999999999';
+    const config = loadDriverConfig({ EXECUTOR: 'kubernetes', K8S_NAMESPACE: namespace });
+    const subtask = (sourceRepo: string | null, repo: string | null = 'acme/widgets') =>
+        ({
+            ...job,
+            ...SUPERVISED,
+            repo,
+            sourceVolume: {
+                rootJobId: SOURCE_ROOT,
+                repo: sourceRepo,
+                volume: `factory-task-${SOURCE_ROOT}-1`,
+                beside: true,
+            },
+        }) as BoardJob;
+    const podOf = (j: BoardJob) => runnerJobSpec(config, j, { id: SESSION, resume: false }).spec.template.spec;
+    const holders = (j: BoardJob) =>
+        [...podOf(j).containers, ...(podOf(j).initContainers ?? [])].flatMap((c) =>
+            (c.volumeMounts ?? []).filter((m) => m.name === 'ctl-checkout').map((m) => [c.name, m] as const)
+        );
+
+    it('is an emptyDir the supervisor mounts writable and the agent read-only, and no other container mounts', () => {
+        const j = subtask(null);
+        expect(podOf(j).volumes).toContainEqual({ name: 'ctl-checkout', emptyDir: {} });
+        expect(holders(j)).toEqual(
+            expect.arrayContaining([
+                ['supervisor', { name: 'ctl-checkout', mountPath: '/factory/checkout' }],
+                [AGENT_CONTAINER, { name: 'ctl-checkout', mountPath: '/factory/checkout', readOnly: true }],
+            ])
+        );
+        expect(holders(j)).toHaveLength(2);
+    });
+
+    it('is not there for a repository task’s subtask, a subtask with no repository, or a run with no source', () => {
+        for (const j of [subtask('acme/widgets'), subtask(null, null), { ...job, ...SUPERVISED } as BoardJob]) {
+            expect(holders(j)).toEqual([]);
+            expect(podOf(j).volumes.some((v) => v.name === 'ctl-checkout')).toBe(false);
+        }
     });
 });

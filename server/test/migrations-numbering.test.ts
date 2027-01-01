@@ -1,6 +1,21 @@
 import { readdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { duplicatePrefixes } from '../src/db/migrate.js';
+
+/**
+ * The numeric prefixes more than one file carries. The ledger key is the filename, so renaming
+ * one of an existing pair would re-apply it: the pairs are frozen and a new prefix must be unique.
+ */
+function duplicatePrefixes(names: string[]): string[] {
+    const seen = new Map<string, number>();
+    for (const name of names) {
+        const prefix = name.split('_')[0] as string;
+        seen.set(prefix, (seen.get(prefix) ?? 0) + 1);
+    }
+    return [...seen]
+        .filter(([, n]) => n > 1)
+        .map(([prefix]) => prefix)
+        .sort();
+}
 
 // The ledger key is the filename, so a rename re-applies the file: these pairs are frozen.
 const FROZEN = [

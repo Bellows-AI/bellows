@@ -40,7 +40,8 @@ import {
     transcriptDir,
     workspacePathOf,
 } from '../claim.js';
-import { TASK_MOUNT, TASK_VOLUME, taskInitScript, taskPodVolume } from '../task-volume.js';
+import { hasProtectedCheckout } from '../publish/publish.js';
+import { SOURCE_MOUNT, SOURCE_VOLUME, TASK_MOUNT, TASK_VOLUME, taskInitScript, taskPodVolume } from '../task-volume.js';
 import {
     claudeTurnsScript,
     claudeExportScript,
@@ -90,6 +91,8 @@ import {
     resourcesField,
     runnerVolumesField,
     schedulingField,
+    schedulingOf,
+    sourceThreadLabel,
     serviceResourcesField,
     SUPERVISOR_RESOURCES,
     type ContainerSecurityContext,
@@ -312,7 +315,11 @@ function supervisorContainer(
         ],
         volumeMounts: [
             taskMount(),
-            ...mailboxesOf(group.reviewing).map((box) => mailboxMount(box, 'rw')),
+            // A subtask's source, read-only: the supervisor's scan of it (`source-scan.cjs`) runs where the agent cannot forge it.
+            ...(!group.agentless && job.sourceVolume
+                ? [{ name: SOURCE_VOLUME, mountPath: SOURCE_MOUNT, readOnly: true as const }]
+                : []),
+            ...mailboxesOf(group.reviewing, hasProtectedCheckout(job)).map((box) => mailboxMount(box, 'rw')),
             bindingMount,
             ...serviceRestartMounts(group.services),
         ],
@@ -632,6 +639,8 @@ function agentPart(
                 ...mounts,
                 mailboxMount(MAILBOXES.in, 'ro'),
                 mailboxMount(MAILBOXES.out, 'rw'),
+                // A protected checkout: the agent reads it, the supervisor made it (`hasProtectedCheckout`).
+                ...(hasProtectedCheckout(job) ? [mailboxMount(MAILBOXES.checkout, 'ro')] : []),
                 ...(docker ? dockerClientMounts() : []),
             ],
         },
@@ -737,6 +746,7 @@ export function runnerJobSpec(config: DriverConfig, job: BoardJob, session: RunS
                         [THREAD_LABEL]: threadOf(job),
                         ...releaseLabel(config),
                         [RUNNER_CLASS_LABEL]: runnerClass.name,
+                        ...sourceThreadLabel(job),
                     },
                     ...doNotDisruptField(config),
                 },
@@ -755,7 +765,7 @@ export function runnerJobSpec(config: DriverConfig, job: BoardJob, session: RunS
                         fsGroupChangePolicy: 'OnRootMismatch',
                     },
                     ...pullSecretsField(config),
-                    ...schedulingField(runnerClass),
+                    ...schedulingOf(runnerClass, job),
                     ...(servicesFields.hostAliases ? { hostAliases: servicesFields.hostAliases } : {}),
                     ...(sidecars.length > 0 ? { initContainers: sidecars } : {}),
                     containers: [
@@ -771,7 +781,7 @@ export function runnerJobSpec(config: DriverConfig, job: BoardJob, session: RunS
                     ],
                     volumes: [
                         ...volumes,
-                        ...mailboxVolumes(reviewing),
+                        ...mailboxVolumes(reviewing, hasProtectedCheckout(job)),
                         bindingVolume(secretName(job)),
                         ...servicesFields.volumes,
                         ...(gateImage ? [{ name: GATE_TMP_VOLUME, emptyDir: { medium: 'Memory' as const } }] : []),

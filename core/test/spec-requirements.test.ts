@@ -104,9 +104,25 @@ describe('specs/task-delegation/requirements.yaml', () => {
             {
                 'call.door': 'mcp',
                 'attempt.seen': 'live',
+                'org.delegation': ['on', 'off'],
                 'root.role': ['coordinator', 'task'],
                 'attempt.kind': ['turn', 'replay'],
             },
+        ]);
+    });
+
+    it('never refuses a live coordinator or task at the gate for the setting; the board refuses the calls it covers', () => {
+        expect(
+            rowsThat('refuse_token').filter(
+                (when) =>
+                    [when['org.delegation']].flat().includes('off') && [when['attempt.kind']].flat().includes('turn')
+            )
+        ).toEqual([]);
+        const refused = rowsThat('refuse_call').filter((when) => when['org.delegation'] === 'off');
+        expect(refused.map((when) => [when['caller.kind'], when['call.kind'], when['target.kind']])).toEqual([
+            [['coordinator', 'task'], 'create', undefined],
+            [['coordinator', 'task'], ['follow_up', 'retry'], 'task'],
+            [['coordinator', 'task'], 'answer', 'task'],
         ]);
     });
 
@@ -115,10 +131,14 @@ describe('specs/task-delegation/requirements.yaml', () => {
     );
 
     it('performs a write only for a turn still live at commit, and steers only its own subtree', () => {
-        expect(taskWrites.map((when) => [when['call.kind'], when['call.target']])).toEqual([
-            ['create', undefined],
-            ['spawn', undefined],
-            [['follow_up', 'stop', 'retry'], 'subtree'],
+        expect(taskWrites.map((when) => [when['call.kind'], when['call.target'], when['target.kind']])).toEqual([
+            ['create', undefined, undefined],
+            ['spawn', undefined, undefined],
+            [['follow_up', 'stop', 'retry'], 'subtree', 'task'],
+            [['follow_up', 'stop', 'retry'], 'subtree', 'subtask'],
+            ['stop', 'subtree', 'task'],
+            ['answer', 'subtree', undefined],
+            ['answer', 'subtree', 'subtask'],
         ]);
         for (const when of taskWrites)
             expect(when).toMatchObject({ 'attempt.kind': 'turn', 'attempt.at_commit': 'live' });
@@ -133,10 +153,12 @@ describe('specs/task-delegation/requirements.yaml', () => {
         expect(refused.map((when) => when['call.target'])).toContain('other');
     });
 
-    it('lets a task with a repository start only subtasks, on its repository, which change neither its files nor anything outside', () => {
+    it('lets a task with a repository start tasks and subtasks only on its repository, and subtasks change neither its files nor anything outside', () => {
         const starts = taskWrites.filter((when) => [when['caller.kind']].flat().includes('task'));
-        expect(starts.map((when) => when['call.kind'])).not.toContain('create');
+        expect(starts.find((when) => when['call.kind'] === 'create')).toMatchObject({ 'spawn.repo': 'in_reach' });
         expect(starts.find((when) => when['call.kind'] === 'spawn')).toMatchObject({ 'spawn.repo': 'in_reach' });
+        const outOfReach = rowsThat('refuse_call').filter((when) => when['spawn.repo'] === 'out_of_reach');
+        expect(outOfReach.map((when) => when['call.kind'])).toEqual(['create', 'spawn']);
         expect(rowsThat('refuse_write')).toEqual([
             { 'root.role': 'subtask', 'run.writes': 'outside' },
             { 'root.role': 'subtask', 'run.writes': 'parent_volume' },
@@ -156,8 +178,11 @@ describe('specs/task-delegation/requirements.yaml', () => {
     it('answers what it could not confirm with a retry, never with a refusal or an end', () => {
         const caller = { 'caller.kind': ['coordinator', 'task'], 'attempt.kind': 'turn' };
         const unsettled = { 'attempt.at_commit': ['moving', 'unreadable'], 'user.allowed': true };
-        const steer = ['follow_up', 'stop', 'retry'];
-        expect(rowsThat('ask_retry')).toEqual([{ 'call.door': 'mcp', 'attempt.seen': ['moving', 'unreadable'] }]);
+        const steer = ['follow_up', 'stop', 'retry', 'answer'];
+        expect(rowsThat('ask_retry')).toEqual([
+            { 'call.door': 'mcp', 'attempt.seen': ['moving', 'unreadable'], 'org.delegation': ['on', 'off'] },
+            { 'call.door': 'mcp', 'org.delegation': 'unreadable' },
+        ]);
         expect(rowsThat('answer_unavailable')).toEqual([
             {
                 ...caller,
@@ -165,9 +190,17 @@ describe('specs/task-delegation/requirements.yaml', () => {
                 'call.kind': 'read',
                 'call.target': 'unconfirmed',
             },
-            { ...caller, ...unsettled, 'caller.kind': 'coordinator', 'call.kind': 'create', 'tree.room': 'free' },
+            { ...caller, ...unsettled, 'call.kind': 'create', 'spawn.repo': 'in_reach', 'tree.room': 'free' },
             { ...caller, ...unsettled, 'call.kind': 'spawn', 'spawn.repo': 'in_reach', 'tree.room': 'free' },
             { ...caller, 'call.kind': steer, 'call.target': 'unconfirmed' },
+            {
+                ...caller,
+                'attempt.at_commit': 'live',
+                'call.kind': 'answer',
+                'call.target': 'subtree',
+                'user.allowed': true,
+                'question.state': 'unreadable',
+            },
             { ...caller, ...unsettled, 'call.kind': steer, 'call.target': 'subtree' },
         ]);
         const unfinished = { 'run.unfinished': true };

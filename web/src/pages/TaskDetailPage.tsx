@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import type { NavigateFunction } from 'react-router-dom';
 import { useThread } from '../api/useJobs.js';
+import { useTreeOfThread } from '../api/useTaskTree.js';
 import type { Job } from '../api/useJobs.js';
 import type { WorkspacePayload } from '../api/useWorkspace.js';
 import { type ChipConnection, chipConnectionOf } from '../workspace/model-catalog.js';
@@ -10,12 +11,16 @@ import { useThreadActivity } from '../api/useJobActivity.js';
 import type { SubmittedFiles } from '../api/taskWrites.js';
 import type { UseTasks } from '../api/useTasks.js';
 import { useComposerDraftStore } from '../composer-draft.js';
+import { TaskBudgetNote } from '../components/TaskBudgetNote.js';
 import { TaskDeletionNote } from '../components/TaskDeletionNote.js';
+import { useArchivePreview } from '../api/useArchivePreview.js';
 import { TaskArchiveDialog } from '../components/TaskArchiveDialog.js';
 import { TaskRenameDialog } from '../components/TaskRenameDialog.js';
 import { TaskControls, TaskHeader } from '../panels/TaskHeader.js';
 import { taskTitleText } from '../task-title.js';
 import { TaskDetail } from '../panels/TaskDetail.js';
+import { QuestionsBelow } from '../panels/QuestionsBelow.js';
+import { TasksBelow, TaskWaits } from '../panels/TasksBelow.js';
 import type { OnAnswer } from '../panels/TaskRun.js';
 import { useTasksPage } from './TasksLayout.js';
 import { StateNote } from '../components/StateNote.js';
@@ -161,6 +166,7 @@ function useTaskArchive({
     const [archiveOpen, setArchiveOpen] = useState(false);
     const [archiveError, setArchiveError] = useState<string | null>(null);
     const [unarchiveError, setUnarchiveError] = useState<string | null>(null);
+    const archivePreview = useArchivePreview(latest?.id ?? null, archiveOpen);
     const generation = useRef(0);
     useEffect(() => {
         generation.current += 1;
@@ -191,6 +197,8 @@ function useTaskArchive({
             if (generation.current !== atStart) return;
             if (message !== null) {
                 setArchiveError(message);
+                // The answer may have been lost after the board archived: the page reads the task again.
+                refresh();
                 return;
             }
             // Discarded on purpose: the route change is the last thing this does, and the
@@ -214,6 +222,7 @@ function useTaskArchive({
     return {
         archivingId,
         archiveOpen,
+        archivePreview,
         archiveError,
         unarchiveError,
         openArchive,
@@ -338,6 +347,7 @@ export function TaskDetailPage() {
     const {
         archivingId,
         archiveOpen,
+        archivePreview,
         archiveError,
         unarchiveError,
         openArchive,
@@ -346,6 +356,12 @@ export function TaskDetailPage() {
         unarchiveTask,
     } = useTaskArchive({ id, tasks, latest, navigate, refresh: detail.refresh });
     const rename = useTaskRename(id, tasks, detail.jobs?.[0] ?? null, detail.refresh);
+    const { tree, answerBelow, belowKey, belowExpected } = useTreeOfThread({
+        id,
+        jobs: detail.jobs,
+        refreshThread: detail.refresh,
+        answerQuestion: tasks.actions.answerQuestion,
+    });
     // A settled answer — ours, or the 409 that says what the board already holds — re-arms the
     // thread poll, so the stored answer, its author and its time replace the local overlay.
     const answerQuestion: OnAnswer = async (jobId, questionId, answers) => {
@@ -361,7 +377,8 @@ export function TaskDetailPage() {
                 key={id ?? 'none'}
                 header={
                     <>
-                        <TaskHeader jobs={detail.jobs} />
+                        <TaskHeader jobs={detail.jobs} above={tree.data?.above} />
+                        <TaskBudgetNote jobs={detail.jobs} />
                         <TaskDeletionNote jobs={detail.jobs} />
                     </>
                 }
@@ -377,9 +394,15 @@ export function TaskDetailPage() {
                             onArchiveRequest={openArchive}
                             onUnarchive={() => void unarchiveTask()}
                             onRenameRequest={rename.openRename}
+                            waits={<TaskWaits tree={tree.data} />}
                         />
                     ) : null
                 }
+                below={
+                    <TasksBelow tree={tree.data} error={tree.error} onRetry={tree.refresh} expected={belowExpected} />
+                }
+                questionsBelow={<QuestionsBelow tree={tree.data} onAnswer={answerBelow} />}
+                belowKey={belowKey}
                 jobs={detail.jobs}
                 viewer={viewer}
                 error={detail.error}
@@ -400,6 +423,7 @@ export function TaskDetailPage() {
                     open={archiveOpen}
                     name={taskTitleText(detail.jobs[0]!)}
                     running={detail.jobs.some((job) => job.status === 'running')}
+                    preview={archivePreview}
                     archiving={archivingId !== null}
                     error={archiveError}
                     onClose={closeArchive}

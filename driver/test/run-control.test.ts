@@ -281,7 +281,12 @@ describe("Claude Code's PostToolUse stop hook", () => {
         const settings = JSON.parse(read('docker/claude-executor/claude-home/settings.json')) as {
             hooks: Record<string, { hooks: { command: string }[] }[]>;
         };
-        expect(Object.keys(settings.hooks).sort()).toEqual(['PostToolUse', 'Stop', 'UserPromptSubmit']);
+        expect(Object.keys(settings.hooks).sort()).toEqual([
+            'PostToolUse',
+            'PostToolUseFailure',
+            'Stop',
+            'UserPromptSubmit',
+        ]);
         expect(settings.hooks.PostToolUse!.flatMap((entry) => entry.hooks.map((hook) => hook.command))).toEqual([
             'node /usr/local/bin/stop-hook.cjs',
         ]);
@@ -407,6 +412,20 @@ describe('the images ship the cooperative Stop', () => {
         for (const line of terms) expect(line).toContain('$PROXY_PID $RELAY_PID');
     });
 
+    it.each(['claude-executor', 'opencode-executor'])(
+        'the %s entrypoint makes a random relay key and exports it before the relay starts',
+        (image) => {
+            const entrypoint = read(`docker/${image}/entrypoint.sh`);
+            const make = entrypoint.indexOf('BELLOWS_RELAY_KEY="$(node -e');
+            const exported = entrypoint.indexOf('export BELLOWS_RELAY_KEY');
+            const relay = entrypoint.indexOf('node /usr/local/bin/model-relay.cjs');
+            expect(make).toBeGreaterThan(-1);
+            expect(entrypoint).toContain('randomBytes(32)');
+            expect(exported).toBeGreaterThan(make);
+            expect(relay).toBeGreaterThan(exported);
+        }
+    );
+
     // #829: a helper TERMed between its fork and exec swallows the signal, so no helper is reaped by
     // a bare `wait` — the behaviour is pinned on the lane stub in lane-stubs.test.ts.
     it.each([
@@ -436,7 +455,7 @@ describe('the images ship the cooperative Stop', () => {
     it.each(['claude', 'opencode'])('the %s image bakes the mailbox mount points node-owned', (name) => {
         const dockerfile = read(`docker/${name}-executor/Dockerfile`);
         expect(dockerfile).toContain(
-            'RUN mkdir -p /factory/in /factory/out /factory/export /factory/supervisor /factory/gate /factory/review /factory/binding && chown -R node:node /factory'
+            'RUN mkdir -p /factory/in /factory/out /factory/export /factory/supervisor /factory/gate /factory/review /factory/checkout /factory/binding && chown -R node:node /factory'
         );
     });
 });

@@ -203,6 +203,8 @@ COPY claude-bridge.cjs /usr/local/bin/claude-bridge.cjs
 # stop marker, the PostToolUse hook in settings.json reads it. Absolute paths in /usr/local/bin for
 # the same reason as the branch reporter.
 COPY --from=common ctl-agent.cjs /usr/local/bin/ctl-agent.cjs
+# What an agent is told about a write on a read-only mount: that folder alone, where writing works, and to go on.
+COPY --from=common read-only-note.cjs /usr/local/bin/read-only-note.cjs
 COPY stop-hook.cjs /usr/local/bin/stop-hook.cjs
 # The claim's turn context (issue #509): settings.json's UserPromptSubmit hook answers it from
 # FACTORY_TURN_CONTEXT. Absolute path for the same reason as the branch reporter.
@@ -256,14 +258,16 @@ COPY --from=common factory-gate.cjs /usr/local/bin/factory-gate
 COPY --from=common factory-control.cjs /usr/local/bin/factory-control
 COPY --from=common factory-exec.cjs /usr/local/bin/factory-exec
 COPY --from=common control-call.cjs /usr/local/bin/control-call.cjs
+# `factory-artifact publish <file> <name>`: hands a document to the board as an artifact version through the control socket.
+COPY --from=common artifact-publish.cjs /usr/local/bin/factory-artifact
 # The finish pass's caller (docs/jobs.md): asks the driver whether the agent may stop. Beside the
 # transport it requires; run by the image itself, never named in the agent's allowlist.
 COPY --from=common factory-finish.cjs /usr/local/bin/factory-finish.cjs
-RUN chmod 0755 /usr/local/bin/factory-launch /usr/local/libexec/factory-tool/bash /usr/local/bin/control-proxy.cjs /usr/local/bin/model-relay.cjs /usr/local/bin/factory-gate /usr/local/bin/factory-control /usr/local/bin/factory-exec /usr/local/bin/control-call.cjs /usr/local/bin/factory-finish.cjs
+RUN chmod 0755 /usr/local/bin/factory-launch /usr/local/libexec/factory-tool/bash /usr/local/bin/control-proxy.cjs /usr/local/bin/model-relay.cjs /usr/local/bin/factory-gate /usr/local/bin/factory-control /usr/local/bin/factory-artifact /usr/local/bin/factory-exec /usr/local/bin/control-call.cjs /usr/local/bin/factory-finish.cjs
 # The task supervisor's mailbox mount points (driver/src/supervisor-contract.ts). Baked and node-
 # owned so a docker volume mounted over them inherits the owner and mode — the agent's two closed to
 # the tool uid (issue #814); a kubernetes emptyDir is made sticky by the tool broker instead.
-RUN mkdir -p /factory/in /factory/out /factory/export /factory/supervisor /factory/gate /factory/review /factory/binding && chown -R node:node /factory \
+RUN mkdir -p /factory/in /factory/out /factory/export /factory/supervisor /factory/gate /factory/review /factory/checkout /factory/binding && chown -R node:node /factory \
     && chmod 0700 /factory/in /factory/out
 
 USER node

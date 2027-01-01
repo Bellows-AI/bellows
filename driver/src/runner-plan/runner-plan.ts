@@ -17,6 +17,9 @@ import { agentPrompt } from '../continuation.js';
 import { OPENCODE } from '../executors.js';
 import {
     BELLOWS_MCP_URL,
+    boardToolsOf,
+    CLAUDE_RELAY_KEY_REF,
+    RELAY_KEY_HEADER,
     claudeSystemPromptArgs,
     claudeTurnContextEnv,
     opencodeAgentArgs,
@@ -249,9 +252,20 @@ function claudePlan(
         session.id,
         ...CLAUDE_ISOLATION_ARGS,
         ...claudeHiddenArgs(job),
-        ...(job.repo
+        ...(!boardToolsOf(job)
             ? []
-            : ['--mcp-config', JSON.stringify({ mcpServers: { bellows: { type: 'http', url: BELLOWS_MCP_URL } } })]),
+            : [
+                  '--mcp-config',
+                  JSON.stringify({
+                      mcpServers: {
+                          bellows: {
+                              type: 'http',
+                              url: BELLOWS_MCP_URL,
+                              headers: { [RELAY_KEY_HEADER]: CLAUDE_RELAY_KEY_REF },
+                          },
+                      },
+                  }),
+              ]),
     ];
     // Auto mode is pinned on the command line as well as in managed settings: a resumed session
     // otherwise restores the mode it recorded, and default mode denies every unlisted command.
@@ -294,7 +308,13 @@ export function reviewerPlan(
     review: BoardJob,
     session: RunSession | null
 ): { argv: string[]; env: [string, string][] } {
-    const plan = runnerPlan(config, review, session, `${REVIEWER_HOME}/${reviewerAttachmentsName(review)}`);
+    // A reviewer shares the task's loopback and is no caller of the board: whatever the claim says, it gets no tools.
+    const plan = runnerPlan(
+        config,
+        { ...review, boardTools: false },
+        session,
+        `${REVIEWER_HOME}/${reviewerAttachmentsName(review)}`
+    );
     const home: Record<string, string> = {
         FACTORY_TRANSCRIPT_DIR: `${REVIEWER_HOME}/${reviewerTranscriptName(review)}`,
         XDG_DATA_HOME: `${REVIEWER_HOME}/${reviewerDataName(review)}`,

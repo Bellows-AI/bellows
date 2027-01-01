@@ -14,14 +14,14 @@ const refusal = (status: number, code: string, message: string): GatewayRefusal 
 });
 
 /**
- * The board's MCP endpoint for a repository-free task (docs/gateway.md): `POST /mcp` only, carrying the attempt's own
+ * The board's MCP endpoint for a coordinator or a repository task (docs/gateway.md): `POST /mcp` only, carrying the attempt's own
  * gateway token, which the board resolves to the task principal (server/src/auth/task-caller.ts).
  */
 export const bellowsRoute: GatewayRoute = {
     id: 'bellows',
     async resolve(request, attempt, deps) {
         const access = boardAccessOf(attempt);
-        if (!access.ok) return refusal(HTTP_FORBIDDEN, ERROR_CODES.FORBIDDEN, access.message);
+        if (!access.ok) return refusal(HTTP_FORBIDDEN, access.code, access.message);
         const board = deps.config.boardUrl;
         if (board === null) {
             return refusal(

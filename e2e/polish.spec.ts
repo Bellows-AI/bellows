@@ -90,12 +90,12 @@ const COMPOSITE_PAIRS: readonly Composite[] = [
     ['primary button hover', '--ink-inverse', ['--accent-hover']],
     ['primary button pressed', '--ink-inverse', ['--accent-pressed']],
     ['primary button disabled', '--ink-muted', ['--surface-strong']],
-    // The tinted verdict buttons (.chat-remove, .chat-stop, danger) rest transparent, so their
+    // The red verdict buttons (.chat-remove, .chat-stop, danger) rest transparent, so their
     // label is measured on each surface they sit on, then on their own hover wash.
     ...(
         [
             ['chat-remove / danger', '--lamp-stop', '--bad-wash'],
-            ['chat-stop', '--lamp-wait', '--warn-wash'],
+            ['chat-stop', '--lamp-stop', '--bad-wash'],
         ] as const
     ).flatMap(([name, ink, wash]): Composite[] => [
         ...SITTING_ON.map((surface): Composite => [`${name} at rest on ${surface}`, ink, [surface]]),

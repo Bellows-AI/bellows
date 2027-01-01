@@ -49,7 +49,7 @@ export function testConfig(overrides: Partial<AppConfig> = {}): AppConfig {
         },
         admission: {},
         replayMaxActivePerOrg: 2,
-        orchestration: { maxDepth: 1, maxChildren: 10 },
+        orchestration: { maxDepth: 2, maxChildren: 10 },
         runnerClasses: [],
         planDefaults: {},
         integrations: { callbackOrigin: null, jira: null, linear: null },

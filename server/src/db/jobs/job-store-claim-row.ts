@@ -46,8 +46,22 @@ export interface ClaimCandidateRow {
     replay_start_revision: string | null;
     /** The thread root's recorded start commit (190); null until the first starting sync reports it. */
     start_revision: string | null;
+    /** Whether the run may be offered the board's MCP tools (the rule of `board-access.ts`); a non-boolean fails the claim. */
+    board_tools: boolean;
+    /** The thread the root reads the volume of (204), read in the same RETURNING; null for any run that is no subtask. */
+    source_root_job_id: string | null;
+    /** The run that asked, when this claim uses its slot (212); null for every other run. */
+    asker_slot_of: string | null;
+    /** The source volume's identity the driver reported (204); null until its first mount is recorded. */
+    source_identity: string | null;
+    /** The source thread's repository, null for none; meaningful only while `source_found` (a coordinator has none). */
+    source_repo: string | null;
+    /** Whether the source thread's root row was read: a source that is not found is no "no repository". */
+    source_found: boolean;
     /** The thread root's access (199), read in the same RETURNING: `read` is a run that may write nothing outside. */
     access: AgentAccess;
+    /** Whether another task asked for the run's request (205), read from the request's first run in the same RETURNING. */
+    asked_by_task: boolean;
     /** Whether this attempt's loss retires the job: attempts and interruption budget spent. */
     last_attempt: boolean;
     /** Whether this claim continues, in its session, the interrupted attempt it supersedes. */
@@ -60,18 +74,47 @@ export interface ClaimCandidateRow {
 /** What `resolveClaimWorkflow` reads of the claimed row. */
 export type ClaimWorkflowRow = Pick<
     ClaimCandidateRow,
-    'workflow_node' | 'workflow_name' | 'mode' | 'skills' | 'command' | 'repo' | 'replay_start_revision' | 'access'
+    | 'workflow_node'
+    | 'workflow_name'
+    | 'mode'
+    | 'skills'
+    | 'command'
+    | 'repo'
+    | 'replay_start_revision'
+    | 'access'
+    | 'asked_by_task'
 >;
 
 export const rootRowClaimFields = (
     row: ClaimCandidateRow
-): Pick<Claim, 'finishRounds' | 'replayStartRevision' | 'startRevision' | 'access'> => ({
+): Pick<
+    Claim,
+    'finishRounds' | 'replayStartRevision' | 'startRevision' | 'access' | 'sourceVolume' | 'boardTools' | 'askerSlotOf'
+> => ({
+    boardTools: boardToolsOf(row),
     ...(row.finish_rounds !== null ? { finishRounds: row.finish_rounds } : {}),
     ...(row.replay_start_revision !== null ? { replayStartRevision: row.replay_start_revision } : {}),
     ...(row.start_revision !== null ? { startRevision: row.start_revision } : {}),
     // A read-only claim always says which commit, an explicit null while none is recorded.
     ...(row.access === 'write' ? {} : { access: row.access, startRevision: row.start_revision }),
+    // Present only for a subtask: its absence is how the driver knows the run reads no other volume.
+    ...(row.source_root_job_id === null ? {} : { sourceVolume: sourceVolumeOf(row, row.source_root_job_id) }),
+    // Present only for a subtask that uses its asker's slot (212).
+    ...(row.asker_slot_of === null ? {} : { askerSlotOf: row.asker_slot_of }),
 });
+
+/** The claim's `boardTools`: a read that did not answer true or false is no answer, and fails the claim. */
+function boardToolsOf(row: ClaimCandidateRow): boolean {
+    if (typeof row.board_tools !== 'boolean')
+        throw new Error(`the board's tools for job ${row.id} could not be decided`);
+    return row.board_tools;
+}
+
+/** The claim's source: null `repo` means the source has no repository, so a row that was not found fails the claim. */
+function sourceVolumeOf(row: ClaimCandidateRow, rootJobId: string): NonNullable<Claim['sourceVolume']> {
+    if (!row.source_found) throw new Error(`the source thread ${rootJobId} of job ${row.id} was not found`);
+    return { rootJobId, identity: row.source_identity, repo: row.source_repo };
+}
 
 /**
  * Try, never wait, the thread root's ROW for a member candidate: the cancellation fence locks it while the

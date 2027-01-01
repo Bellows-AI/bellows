@@ -13,4 +13,5 @@ export const listingClient = (listRepositories: GitHubAppClient['listRepositorie
     listBranches: unstubbed('listBranches'),
     readFileAtBranchTip: unstubbed('readFileAtBranchTip'),
     listRepoSkills: unstubbed('listRepoSkills'),
+    listRepoSubagents: unstubbed('listRepoSubagents'),
 });

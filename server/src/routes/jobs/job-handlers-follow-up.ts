@@ -33,7 +33,7 @@ export async function handleFollowUp(orgs: OrgRegistry, request: FastifyRequest,
     const route = await resolveJobRoute<keyof JobActionStore | 'relationToTask'>(orgs, request, reply);
     if (!route) return reply;
     const { store, id } = route;
-    if (await refuseOutsideSubtree(store, request, reply, { id, to: 'steer' })) return reply;
+    if (await refuseOutsideSubtree(store, request, reply, { id, to: 'steer', delegation: true })) return reply;
 
     const fields = body(request.body);
     const commandResult = validateCommandField(fields.command);
@@ -48,13 +48,14 @@ export async function handleFollowUp(orgs: OrgRegistry, request: FastifyRequest,
 
     const refs = taskRefsOf(reply, fields);
     if (!refs) return reply;
-    const { connectionIds, attachmentIds } = refs;
+    const { connectionIds, attachmentIds, artifactIds } = refs;
 
     const fingerprint = {
         id,
         command: commandResult.value,
         connections: fields.connections,
         attachments: fields.attachments,
+        artifacts: fields.artifacts,
         model: model.value,
     };
     const idempotency = idempotencyOf(request, reply, 'follow-up', fingerprint);
@@ -74,7 +75,8 @@ export async function handleFollowUp(orgs: OrgRegistry, request: FastifyRequest,
                 admin,
                 attachmentIds,
                 model.value,
-                callerClaimOf(request)
+                callerClaimOf(request),
+                artifactIds
             )
     );
     if (!created.ok) return reply;

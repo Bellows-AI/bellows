@@ -87,6 +87,7 @@ const runner =
         ? createKubernetesRunner(config, metrics.k8s(request!, 'runner'), undefined, {
               leases: (ids) => board.leases(ids),
               checkpoints: board,
+              sources: board,
               steps,
               endpoint,
           })
@@ -94,6 +95,7 @@ const runner =
               steps,
               endpoint,
               checkpoints: board,
+              sources: board,
           });
 
 // The gate machinery is one on both executors: every gate and the setup run in the

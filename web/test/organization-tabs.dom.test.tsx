@@ -1,8 +1,9 @@
 import { MEMBER_ROLE } from '@factory-ai/core/contract';
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
+import { DELEGATION_NOTE, SUBTASKS_NOTE } from '../src/panels/DelegationSection.js';
 import { organizationTabs } from '../src/settings/organization-tabs.js';
-import { inSettings, inShell, OPEN_BOARD_SESSION, renderPage, stubFetch } from './dom.js';
+import { type FetchCall, inSettings, inShell, OPEN_BOARD_SESSION, renderPage, stubFetch } from './dom.js';
 import { organizationRoute } from './organization-route.js';
 import { boardHandler, settingsBoard } from './settings-board.js';
 
@@ -96,5 +97,134 @@ describe('the organization tabs', () => {
         expect(await screen.findByRole('alert')).toBeTruthy();
         expect(screen.getByText(/session store down/)).toBeTruthy();
         expect(router.state.location.pathname).toBe('/settings/organization/members');
+    });
+});
+
+const ADDRESS = '/api/org/delegation';
+
+/**
+ * The board over the Variables tab: the setting is `state.enabled`. `readFails` fails the reads; a PUT answers as
+ * `writeAnswer` says: `lost` saves the value and answers 502, a status refuses and saves nothing.
+ */
+interface DelegationState {
+    enabled: boolean;
+    readFails?: boolean;
+    writeAnswer?: 'lost' | { status: number; body?: unknown };
+    /** Holds the next read until this settles, then answers it with the setting as it was asked. */
+    hold?: Promise<unknown> | undefined;
+}
+
+function stubDelegationBoard(state: DelegationState, role?: typeof MEMBER_ROLE): FetchCall[] {
+    return stubFetch(
+        boardHandler(settingsBoard(role ? { role } : {}), (call) => {
+            if (call.url !== ADDRESS) return;
+            if (call.method === 'PUT') {
+                const wanted = (call.body as { enabled: boolean }).enabled;
+                if (state.writeAnswer === 'lost') {
+                    state.enabled = wanted;
+                    return { status: 502, body: { error: 'bad gateway' } };
+                }
+                if (state.writeAnswer) return state.writeAnswer;
+                state.enabled = wanted;
+                return { enabled: state.enabled };
+            }
+            if (state.hold) {
+                const held = state.hold;
+                state.hold = undefined;
+                return held;
+            }
+            return state.readFails ? { status: 503, body: { error: 'database down' } } : { enabled: state.enabled };
+        })
+    );
+}
+
+const open = () => renderAt('/settings/organization/variables');
+
+describe('task delegation on the Organization page', () => {
+    it('gives an administrator a switch that writes the other value', async () => {
+        const calls = stubDelegationBoard({ enabled: true });
+        open();
+        const toggle = await screen.findByRole('switch', { name: /may start and steer other tasks/ });
+        expect((toggle as HTMLInputElement).checked).toBe(true);
+        fireEvent.click(toggle);
+        await waitFor(() => expect((toggle as HTMLInputElement).checked).toBe(false));
+        expect(calls.filter((call) => call.method === 'PUT' && call.url === ADDRESS).map((c) => c.body)).toEqual([
+            { enabled: false },
+        ]);
+        expect(screen.getByText(DELEGATION_NOTE)).toBeTruthy();
+        expect(screen.getByText(SUBTASKS_NOTE)).toBeTruthy();
+    });
+
+    it('shows a member the value without the control', async () => {
+        stubDelegationBoard({ enabled: false }, MEMBER_ROLE);
+        open();
+        expect(await screen.findByText('Tasks may not start or steer other tasks.')).toBeTruthy();
+        expect(screen.queryByRole('switch', { name: /may start and steer other tasks/ })).toBeNull();
+    });
+
+    it('says a failed read is an error, never on or off', async () => {
+        stubDelegationBoard({ enabled: true, readFails: true });
+        open();
+        const alert = await screen.findByText(/database down/);
+        expect(alert.getAttribute('role')).toBe('alert');
+        expect(screen.queryByRole('switch', { name: /may start and steer other tasks/ })).toBeNull();
+        expect(screen.queryByText(/Tasks may/)).toBeNull();
+    });
+
+    it('reads the setting again when a change is saved but its answer is lost, and shows the stored value', async () => {
+        const state: DelegationState = { enabled: true, writeAnswer: 'lost' };
+        stubDelegationBoard(state);
+        open();
+        const toggle = await screen.findByRole('switch', { name: /may start and steer other tasks/ });
+        fireEvent.click(toggle);
+        await waitFor(() => expect((screen.getByRole('switch') as HTMLInputElement).checked).toBe(false));
+        expect(screen.getByRole('alert').textContent).toMatch(/bad gateway/);
+    });
+
+    it('shows neither value while the read after a lost answer fails, and a retry reads it', async () => {
+        const state: DelegationState = { enabled: true, writeAnswer: 'lost' };
+        stubDelegationBoard(state);
+        open();
+        const toggle = await screen.findByRole('switch', { name: /may start and steer other tasks/ });
+        state.readFails = true;
+        fireEvent.click(toggle);
+        // The re-read after the lost answer fails: no switch, no value, a way to try again.
+        await waitFor(() => expect(screen.queryByRole('switch')).toBeNull());
+        const retry = await screen.findByRole('button', { name: 'Try again' });
+        expect(screen.queryByText(/Tasks may/)).toBeNull();
+        state.readFails = false;
+        fireEvent.click(retry);
+        const back = await screen.findByRole('switch', { name: /may start and steer other tasks/ });
+        expect((back as HTMLInputElement).checked).toBe(false);
+    });
+
+    it('keeps the confirmed value after a refusal the board sent', async () => {
+        stubDelegationBoard({ enabled: true, writeAnswer: { status: 403, body: { error: 'Admins only' } } });
+        open();
+        fireEvent.click(await screen.findByRole('switch', { name: /may start and steer other tasks/ }));
+        expect(await screen.findByText(/Admins only/)).toBeTruthy();
+        expect((screen.getByRole('switch') as HTMLInputElement).checked).toBe(true);
+    });
+
+    it('allows one read at a time: clicking Try again twice sends one read, and its answer is shown', async () => {
+        const state: DelegationState = { enabled: false, readFails: true };
+        const calls = stubDelegationBoard(state);
+        let answer: (reply: unknown) => void = () => undefined;
+        const held = new Promise((resolve) => {
+            answer = resolve;
+        });
+        open();
+        const retry = await screen.findByRole('button', { name: 'Try again' });
+        const reads = () => calls.filter((call) => call.url === ADDRESS && call.method === 'GET').length;
+        const before = reads();
+        state.readFails = false;
+        state.hold = held;
+        fireEvent.click(retry);
+        fireEvent.click(retry);
+        await waitFor(() => expect(reads()).toBe(before + 1));
+        answer({ enabled: false });
+        const toggle = await screen.findByRole('switch', { name: /may start and steer other tasks/ });
+        expect((toggle as HTMLInputElement).checked).toBe(false);
+        expect(reads()).toBe(before + 1);
     });
 });

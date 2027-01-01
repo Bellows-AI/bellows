@@ -18,8 +18,12 @@ export interface GatewayAttempt {
     isReplay: boolean;
     /** The thread root's access is not `write` (`job.access`): what the board hands the run cannot write (docs/gateway-security.md). */
     readOnlyRun: boolean;
+    /** The organization lets tasks start other tasks (`organization.delegation_enabled`). */
+    delegation: boolean;
     /** A saved agent started the thread (`job.agent_id` on its root), so every run of it is an agent's. */
     agent: boolean;
+    /** The thread reads another thread's volume (`job.source_root_job_id` on its root, 204): a subtask. */
+    subtask: boolean;
 }
 
 /** A refusal: `pending` is a current claim whose lease lapsed on a running job (retry), else terminal. */
@@ -46,6 +50,8 @@ interface Row {
     replay_scope: unknown;
     read_only_run: unknown;
     agent: unknown;
+    subtask: unknown;
+    delegation: unknown;
     current: unknown;
     running: unknown;
     live: unknown;
@@ -80,6 +86,8 @@ export function createAttemptOfGatewayToken({
                    (j.is_replay or root.is_replay) as replay_scope,
                    (root.access <> 'write') as read_only_run,
                    (root.agent_id is not null) as agent,
+                   (root.source_root_job_id is not null) as subtask,
+                   o.delegation_enabled as delegation,
                    coalesce(j.claim_seq = t.claim_seq, false) as current,
                    (coalesce(j.status = 'running', false) and j.finished_at is null and j.cancel_requested_at is null
                     and root.execution_user_id is not null
@@ -91,15 +99,18 @@ export function createAttemptOfGatewayToken({
             from gateway_token t
             join job j on j.org_id = t.org_id and j.id = t.job_id
             join job root on root.org_id = j.org_id and root.id = j.root_job_id
+            left join organization o on o.id = t.org_id
             where t.token_hash = ${hashGatewayToken(token)}
         `;
         const row = rows[0];
         if (!row) return { ok: false, pending: false };
-        const [review, isReplay, readOnlyRun, agent, current, running, live] = [
+        const [review, isReplay, readOnlyRun, agent, subtask, delegation, current, running, live] = [
             flag(row.review),
             flag(row.replay_scope),
             flag(row.read_only_run),
             flag(row.agent),
+            flag(row.subtask),
+            flag(row.delegation),
             flag(row.current),
             flag(row.running),
             flag(row.live),
@@ -118,6 +129,8 @@ export function createAttemptOfGatewayToken({
                 isReplay,
                 readOnlyRun,
                 agent,
+                subtask,
+                delegation,
             };
         }
         return { ok: false, pending: current && running && !live };

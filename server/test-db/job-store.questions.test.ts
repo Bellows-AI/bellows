@@ -1,6 +1,12 @@
+import { randomUUID } from 'node:crypto';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Sql } from 'postgres';
-import { QUESTIONS_PER_ATTEMPT, REPLAY_QUESTION_ANSWER, questionMethods } from '../src/db/jobs/job-store-questions.js';
+import {
+    QUESTIONS_PER_ATTEMPT,
+    REPLAY_QUESTION_ANSWER,
+    openQuestionsBelow,
+    questionMethods,
+} from '../src/db/jobs/job-store-questions.js';
 import type { AskedQuestion } from '../src/db/jobs/job-store-questions.js';
 import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
 import { useTestDb } from './harness.js';
@@ -403,6 +409,195 @@ describe.skipIf(!enabled)('a replay question — database', () => {
             result: 'existing',
             question: { status: 'answered', answers: { [QUESTION_TEXT]: REPLAY_QUESTION_ANSWER } },
         });
+    });
+
+    describe('the questions below a task', () => {
+        let family: JobSlices;
+        beforeAll(() => {
+            family = jobStoreOf({ sql, orgId: ORG, orchestration: { maxDepth: 3, maxChildren: 10 } });
+        });
+        const below = async (root: string) => (await openQuestionsBelow(sql, ORG, root, 50)).items;
+
+        it('open ones only, at any depth, not its own; closed by a takeover, back when the run asks again', async () => {
+            const top = (await family.create('coordinate', null, { repo: null, executor: null })) as { id: string };
+            const topRun = (await family.claim('w-top', LEASE_SECONDS)) as Claim;
+            await family.askQuestion(top.id, topRun.leaseToken, { questionId: 'own', questions: asked('Its own?') });
+            const child = (await family.create('child', null, {
+                repo: null,
+                executor: null,
+                orchestratorRootJobId: top.id,
+                callerClaim: { jobId: top.id, claimSeq: topRun.claimSeq },
+            })) as { id: string };
+            const childRun = (await family.claim('w-child', LEASE_SECONDS)) as Claim;
+            const grandchild = (await family.create('grandchild', null, {
+                repo: null,
+                executor: null,
+                orchestratorRootJobId: child.id,
+                callerClaim: { jobId: child.id, claimSeq: childRun.claimSeq },
+            })) as { id: string };
+            const grandchildRun = (await family.claim('w-grand', LEASE_SECONDS)) as Claim;
+            await family.askQuestion(child.id, childRun.leaseToken, { questionId: 'mid', questions: asked('Middle?') });
+            await family.askQuestion(grandchild.id, grandchildRun.leaseToken, {
+                questionId: 'deep',
+                questions: asked('Deep?'),
+            });
+
+            const items = await below(top.id);
+            expect(items.map((item) => [item.taskId, item.question.id])).toEqual([
+                [child.id, 'mid'],
+                [grandchild.id, 'deep'],
+            ]);
+            expect(items[0]).toMatchObject({ jobId: child.id, question: { status: 'pending', answerable: true } });
+            expect((await below(child.id)).map((item) => item.question.id)).toEqual(['deep']);
+
+            // A takeover changes the lease: the question is closed, so it is no longer listed.
+            await expireLease(sql, grandchild.id);
+            const takeover = (await family.claim('w-grand-2', LEASE_SECONDS)) as Claim;
+            expect(takeover.id).toBe(grandchild.id);
+            expect((await below(top.id)).map((item) => item.question.id)).toEqual(['mid']);
+            // Back when the run asks again under its new lease.
+            await family.askQuestion(grandchild.id, takeover.leaseToken, {
+                questionId: 'deep-2',
+                questions: asked('Deep?'),
+            });
+            expect((await below(top.id)).map((item) => item.question.id)).toEqual(['mid', 'deep-2']);
+            expect(await openQuestionsBelow(sql, ORG, top.id, 1)).toMatchObject({
+                total: 2,
+                items: [{ question: { id: 'mid' } }],
+            });
+        });
+    });
+
+    describe('a task answers a question of the task below it', () => {
+        let family: JobSlices;
+        beforeAll(() => {
+            family = jobStoreOf({ sql, orgId: ORG, orchestration: { maxDepth: 2, maxChildren: 10 } });
+        });
+
+        /** A running coordinator, and a running task it started that has asked `toolu_1`. */
+        async function asking() {
+            const parentRef = await family.create('coordinate', null, { repo: null, executor: null });
+            const parentRun = (await family.claim('w-parent', LEASE_SECONDS)) as Claim;
+            expect(parentRun.id).toBe(parentRef.id);
+            const callerClaim = { jobId: parentRef.id, claimSeq: parentRun.claimSeq };
+            const childRef = await family.create('ask me things', null, {
+                repo: null,
+                executor: null,
+                orchestratorRootJobId: parentRef.id,
+                callerClaim,
+            });
+            const child = (await family.claim('w-child', LEASE_SECONDS)) as Claim;
+            expect(child.id).toBe(childRef.id);
+            await family.askQuestion(child.id, child.leaseToken, { questionId: 'toolu_1', questions: asked() });
+            return { parent: parentRef.id, parentRun, callerClaim, child };
+        }
+
+        it('a task’s answer reaches the asking run’s heartbeat and names the task', async () => {
+            const { parent, callerClaim, child } = await asking();
+
+            const answered = await family.answerQuestion(child.id, 'toolu_1', ANSWERS, callerClaim);
+
+            expect(answered).toMatchObject({
+                result: 'ok',
+                question: { status: 'answered', answeredBy: null, answeredByTask: { taskId: parent } },
+            });
+            const [row] = await sql<{ answered_by: string | null; answered_by_job_id: string | null }[]>`
+                select answered_by, answered_by_job_id from job_question where job_id = ${child.id}
+            `;
+            expect(row).toEqual({ answered_by: null, answered_by_job_id: parent });
+            expect((await family.heartbeat(child.id, child.leaseToken, LEASE_SECONDS)).answeredQuestions).toEqual([
+                { questionId: 'toolu_1', answers: ANSWERS },
+            ]);
+            expect((await family.get(child.id))!.questions[0]).toMatchObject({ answeredByTask: { taskId: parent } });
+        });
+
+        it('an answer given by a follow-up run names the task’s root, and a task that is gone is still no person', async () => {
+            const { parent, parentRun, callerClaim, child } = await asking();
+            await family.complete(parent, parentRun.leaseToken, { status: 'succeeded', exitCode: 0, output: 'ok' });
+            const followUp = await family.createFollowUp(parent, 'answer them', null);
+            if (typeof followUp === 'string') throw new Error(followUp);
+            const second = (await family.claim('w-follow-up', LEASE_SECONDS)) as Claim;
+            expect(second.id).toBe(followUp.id);
+            expect(callerClaim.jobId).toBe(parent);
+
+            const answered = await family.answerQuestion(child.id, 'toolu_1', ANSWERS, {
+                jobId: second.id,
+                claimSeq: second.claimSeq,
+            });
+
+            expect(answered).toMatchObject({ result: 'ok', question: { answeredByTask: { taskId: parent } } });
+            expect((await family.get(child.id))!.questions[0]).toMatchObject({ answeredByTask: { taskId: parent } });
+            // The answering run's row may be gone: still a task's answer, no person's, and the read does not fail.
+            await sql`update job_question set answered_by_job_id = ${randomUUID()} where job_id = ${child.id}`;
+            expect((await family.get(child.id))!.questions[0]).toMatchObject({
+                answeredBy: null,
+                answeredByTask: { taskId: null },
+            });
+        });
+
+        it('a person and a task at once: one lands, the other is told which', async () => {
+            const { parent, callerClaim, child } = await asking();
+
+            const results = await Promise.all([
+                family.answerQuestion(child.id, 'toolu_1', ANSWERS, ANSWERER.id),
+                family.answerQuestion(child.id, 'toolu_1', { [QUESTION_TEXT]: 'SQLite' }, callerClaim),
+            ]);
+
+            expect(results.filter((r) => r.result === 'ok')).toHaveLength(1);
+            const winner = results.find((r) => r.result === 'ok');
+            const loser = results.find((r) => r.result !== 'ok');
+            expect(loser).toMatchObject({ result: 'refused', reason: 'answered' });
+            const kept = (winner as { question: { answers: unknown } }).question.answers;
+            expect(loser).toMatchObject({ question: { answers: kept } });
+            const attribution = (r: unknown) => {
+                const q = (r as { question: { answeredBy: unknown; answeredByTask?: unknown } }).question;
+                return { by: q.answeredBy === null ? null : 'person', task: q.answeredByTask ?? null };
+            };
+            expect(attribution(loser)).toEqual(attribution(winner));
+            // The task wrote 'SQLite': when it won, the task is named, and when the person won, no task is.
+            const taskWon = (kept as Record<string, string>)[QUESTION_TEXT] === 'SQLite';
+            expect(attribution(winner).task).toEqual(taskWon ? { taskId: parent } : null);
+        });
+
+        it('a taken-over caller writes nothing', async () => {
+            const { parent, callerClaim, child } = await asking();
+            await expireLease(sql, parent);
+            const takeover = (await family.claim('w-new', LEASE_SECONDS)) as Claim;
+            expect(takeover).toMatchObject({ id: parent, claimSeq: callerClaim.claimSeq + 1 });
+
+            await expect(family.answerQuestion(child.id, 'toolu_1', ANSWERS, callerClaim)).rejects.toMatchObject({
+                name: 'CallerClaimError',
+                retryable: false,
+            });
+
+            expect(await stateOf(child.id, 'toolu_1')).toBe('pending');
+        });
+
+        it('a question of a run that was asked to stop is refused', async () => {
+            const { callerClaim, child } = await asking();
+            expect(await family.stop(child.id, null)).toMatchObject({ result: 'requested' });
+
+            expect(await family.answerQuestion(child.id, 'toolu_1', ANSWERS, callerClaim)).toEqual({
+                result: 'refused',
+                reason: 'closed',
+            });
+
+            expect(await stateOf(child.id, 'toolu_1')).toBe('pending');
+        });
+    });
+
+    // A guard: it passed before the change and must keep passing.
+    it('a person’s answer is recorded as before', async () => {
+        const { id, claim } = await running();
+        await ask(id, claim.leaseToken, 'toolu_1');
+
+        expect(await store.answerQuestion(id, 'toolu_1', ANSWERS, ANSWERER.id)).toMatchObject({
+            result: 'ok',
+            question: { status: 'answered', answeredBy: { id: ANSWERER.id, login: ANSWERER.login } },
+        });
+        const [question] = (await store.get(id))!.questions;
+        expect(question).toMatchObject({ answers: ANSWERS, answeredBy: { id: ANSWERER.id } });
+        expect(question!.answeredByTask ?? null).toBeNull();
     });
 });
 

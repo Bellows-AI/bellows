@@ -63,6 +63,7 @@ export const orgConfigRead = (model: string | null, updatedAt = CREATED) => ({
             type: 'claude-code',
             createdAt: CREATED,
             gateFixRounds: 3,
+            description: '',
             runnerClass: null,
             suspended: false,
             config: model === null ? {} : { model },

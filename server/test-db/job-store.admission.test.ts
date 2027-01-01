@@ -2,19 +2,24 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import type { Sql } from 'postgres';
 import { ReplayLimitError, refuseAtReplayCap } from '../src/db/jobs/job-store-replay-cap.js';
 import { replayMethods } from '../src/db/jobs/job-store-replays.js';
-import { admissionLockKey, type AdmissionBudgets } from '../src/db/jobs/job-store-admission.js';
+import { admissionLockKey, takeAskerSlot, type AdmissionBudgets } from '../src/db/jobs/job-store-admission.js';
+import { STAGED_COMMIT_REASON, conclusionMethods } from '../src/db/jobs/job-store-conclusions.js';
 import { useTestDb } from './harness.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
 import { type CraftShape, craftJob, expireLease, spendInterruptionBudget } from './fixtures-jobs.js';
+import { randomUUID } from 'node:crypto';
+import type { PlanLimits } from '../src/db/plan-limits.js';
 import { expectUnblocked } from './fixtures-locks.js';
 import { jobSlices } from './job-slices.js';
 import { SHA_A, readersAnswering, recordStart } from './replay-fixtures.js';
 import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
 import { claimMethods } from '../src/db/jobs/job-store-claim.js';
+import { readMethods } from '../src/db/jobs/job-store-reads.js';
 import { runControlMethods } from '../src/db/jobs/job-store-run-control.js';
 import { workerMethods } from '../src/db/jobs/job-store-worker.js';
 
-const jobStoreOf = (deps: CreateJobStoreDeps) => jobSlices(deps, claimMethods, runControlMethods, workerMethods);
+const jobStoreOf = (deps: CreateJobStoreDeps) =>
+    jobSlices(deps, claimMethods, conclusionMethods, readMethods, runControlMethods, workerMethods);
 type JobSlices = ReturnType<typeof jobStoreOf>;
 
 const enabled = Boolean(process.env.DATABASE_URL);
@@ -388,5 +393,364 @@ describe.skipIf(!enabled)('createReplay cap', () => {
         const sourceId = await source(ORG_A);
         await makeReplay(store, sourceId);
         await expect(makeReplay(store, sourceId)).rejects.toMatchObject({ name: 'ReplayLimitError', max: 1 });
+    });
+});
+
+/** `base` whose transactions fail the statement that matches `pattern`: a read that did not answer. */
+const failingRead = (base: Sql, pattern: RegExp): Sql => {
+    const wrap = (tx: Sql): Sql =>
+        new Proxy(tx, {
+            apply(target, thisArg, args: unknown[]) {
+                const strings = args[0];
+                if (Array.isArray(strings) && pattern.test(strings.join('?')))
+                    return Promise.reject(new Error('read failed'));
+                return Reflect.apply(target as never, thisArg, args);
+            },
+            get: (target, prop) => Reflect.get(target, prop),
+        });
+    return new Proxy(base, {
+        apply: (target, thisArg, args: unknown[]) => Reflect.apply(target as never, thisArg, args),
+        get(target, prop) {
+            if (prop !== 'begin') return Reflect.get(target, prop);
+            return (...args: unknown[]) => {
+                const run = args[args.length - 1] as (tx: Sql) => unknown;
+                return (target.begin as (...a: unknown[]) => unknown)(...args.slice(0, -1), (tx: Sql) => run(wrap(tx)));
+            };
+        },
+    });
+};
+
+/**
+ * A subtask uses its asker's slot (212): one at a time per asker, counted by no running limit while the asker runs. Rows
+ * are written directly; the claim is the real one, with the capabilities of a driver that knows subtasks.
+ */
+describe.skipIf(!enabled)('a subtask on its asker’s slot', () => {
+    const CAPABLE = { readOnlyRuns: true, subtasks: true } as const;
+    const ONE = { global: 1, org: 1, repo: 1 } as const;
+
+    const subStore = (org: string, admission?: AdmissionBudgets, planDefaults?: PlanLimits): JobSlices =>
+        jobStoreOf({
+            sql,
+            orgId: org,
+            ...(admission ? { admission } : {}),
+            ...(planDefaults ? { planDefaults } : {}),
+        });
+
+    /** The run that asks: a running thread root whose lease is live. */
+    const asker = (org: string, shape: CraftShape = {}) =>
+        craft(org, { repo: REPO_X, status: 'running', lease: 'live', startedMinutesAgo: 1, ...shape });
+
+    /** A subtask root of `askerId`'s thread, asked for by `askedBy`; the database makes it read-only. */
+    const subtask = async (
+        org: string,
+        askerId: string,
+        over: {
+            askedBy?: string | null;
+            source?: string | null;
+            status?: 'queued' | 'running';
+            lease?: 'live' | 'expired';
+            marked?: boolean;
+        } = {}
+    ): Promise<string> => {
+        const id = randomUUID();
+        const askedBy = over.askedBy === undefined ? askerId : over.askedBy;
+        await sql`
+            insert into job (org_id, id, command, status, root_job_id, created_by, execution_user_id, repo,
+                             lease_expires_at, source_root_job_id, asked_by_job_id, asker_slot, claimed_by, lease_token)
+            values (${org}, ${id}, 'review', ${over.status ?? 'queued'}, ${id}, ${USER.id}, ${USER.id}, ${REPO_X},
+                    ${over.lease === 'live' ? sql`now() + interval '5 minutes'` : sql`now() - interval '1 second'`},
+                    ${over.source === undefined ? askerId : over.source}, ${askedBy}, ${over.marked === true},
+                    ${over.status === 'running' ? 'w0' : null}, ${over.status === 'running' ? randomUUID() : null})
+        `;
+        return id;
+    };
+
+    const markOf = async (id: string) => {
+        const [row] = await sql<{ asker_slot: boolean; slot: number | null }[]>`
+            select asker_slot, admission_slot_org as slot from job where id = ${id}
+        `;
+        return row!;
+    };
+
+    it.each([
+        ['the deployment', { global: 1 }, undefined],
+        ['the organization', { org: 1 }, undefined],
+        ['the repository', { repo: 1 }, undefined],
+        ['the plan', undefined, { running: 1 }],
+    ] as const)('is counted by no limit of %s', async (_scope, budgets, plan) => {
+        const store = subStore(ORG_A, budgets, plan);
+        const askerId = await asker(ORG_A);
+        const sub = await subtask(ORG_A, askerId);
+        const claim = await store.claim('w1', LEASE_SECONDS, CAPABLE);
+        expect(claim).toMatchObject({ id: sub, askerSlotOf: askerId });
+        expect((await markOf(sub)).asker_slot).toBe(true);
+
+        // The asker ends; the subtask runs on and holds no place: the one place the limit has is free for ordinary work.
+        await sql`update job set status = 'succeeded', finished_at = now() where id = ${askerId}`;
+        const ordinary = await queued(ORG_A, REPO_X);
+        expect((await store.claim('w2', LEASE_SECONDS, CAPABLE))?.id).toBe(ordinary);
+    });
+
+    it('a slot number an older board gave to such a row is not taken twice', async () => {
+        const store = subStore(ORG_A, { org: 3 });
+        const askerId = await asker(ORG_A);
+        const sub = await subtask(ORG_A, askerId, { status: 'running', lease: 'live', marked: true });
+        await sql`update job set admission_slot_org = 1 where id = ${sub}`;
+        const ordinary = await queued(ORG_A, REPO_X);
+
+        expect((await store.claim('w1', LEASE_SECONDS, CAPABLE))?.id).toBe(ordinary);
+
+        const held = await sql<{ slot: number }[]>`
+            select admission_slot_org as slot from job
+            where org_id = ${ORG_A} and status = 'running' and admission_slot_org is not null
+        `;
+        expect(new Set(held.map((row) => row.slot)).size).toBe(held.length);
+        expect(await runningCount(sql`org_id = ${ORG_A} and not asker_slot`)).toBe(2);
+    });
+
+    it('the deployment’s function leaves such a row out of its count and keeps its slot number taken', async () => {
+        const store = subStore(ORG_A, { global: 3 });
+        const askerId = await asker(ORG_A);
+        const sub = await subtask(ORG_A, askerId, { status: 'running', lease: 'live', marked: true });
+        await sql`update job set admission_slot_global = 1 where id = ${sub}`;
+        const ordinary = await queued(ORG_A, REPO_X);
+
+        expect((await store.claim('w1', LEASE_SECONDS, CAPABLE))?.id).toBe(ordinary);
+
+        const held = await sql<{ slot: number }[]>`
+            select admission_slot_global as slot from job where status = 'running' and admission_slot_global is not null
+        `;
+        expect(new Set(held.map((row) => row.slot)).size).toBe(held.length);
+        expect(await runningCount(sql`org_id = ${ORG_A} and not asker_slot`)).toBe(2);
+    });
+
+    it('the limits hold for every other run as before', async () => {
+        const store = subStore(ORG_A, ONE);
+        const askerId = await asker(ORG_A);
+        // Asked by a run, but no subtask: no source, so it takes no slot of its asker.
+        await subtask(ORG_A, askerId, { source: null });
+        await queued(ORG_A, REPO_X);
+
+        expect(await store.claim('w1', LEASE_SECONDS, CAPABLE)).toBeNull();
+        expect(await runningCount(sql`org_id = ${ORG_A}`)).toBe(1);
+    });
+
+    it('with every limit at one and the asker running, its first subtask is claimed', async () => {
+        const store = subStore(ORG_A, ONE);
+        const askerId = await asker(ORG_A);
+        const sub = await subtask(ORG_A, askerId);
+        expect((await store.claim('w1', LEASE_SECONDS, CAPABLE))?.id).toBe(sub);
+        expect(await markOf(sub)).toEqual({ asker_slot: true, slot: null });
+    });
+
+    it('the second waits, and is claimed when the first ended', async () => {
+        const store = subStore(ORG_A, ONE);
+        const askerId = await asker(ORG_A);
+        const first = await subtask(ORG_A, askerId);
+        const second = await subtask(ORG_A, askerId);
+        const claimed = await store.claim('w1', LEASE_SECONDS, CAPABLE);
+        expect(claimed?.id).toBe(first);
+        expect(await store.claim('w2', LEASE_SECONDS, CAPABLE)).toBeNull();
+        expect((await markOf(second)).asker_slot).toBe(false);
+
+        await store.complete(first, claimed!.leaseToken, { status: 'succeeded', exitCode: 0, output: 'ok' });
+        expect((await store.claim('w2', LEASE_SECONDS, CAPABLE))?.id).toBe(second);
+        expect((await markOf(second)).asker_slot).toBe(true);
+    });
+
+    it('two claims at once for two subtasks of one asker: one uses the slot, the other is refused', async () => {
+        const store = subStore(ORG_A, ONE);
+        const askerId = await asker(ORG_A);
+        await subtask(ORG_A, askerId);
+        await subtask(ORG_A, askerId);
+        const claims = await Promise.all([
+            store.claim('w1', LEASE_SECONDS, CAPABLE),
+            store.claim('w2', LEASE_SECONDS, CAPABLE),
+        ]);
+        expect(claims.filter((c) => c !== null)).toHaveLength(1);
+        expect(await runningCount(sql`org_id = ${ORG_A} and asker_slot`)).toBe(1);
+    });
+
+    it('a person’s follow-up of a subtask is refused at the limit', async () => {
+        const store = subStore(ORG_A, ONE);
+        const askerId = await asker(ORG_A);
+        const followUp = await subtask(ORG_A, askerId, { askedBy: null });
+        expect(await store.claim('w1', LEASE_SECONDS, CAPABLE)).toBeNull();
+        expect((await markOf(followUp)).asker_slot).toBe(false);
+    });
+
+    it('a subtask of an asker that is queued again is an ordinary run', async () => {
+        const askerId = await asker(ORG_A, { status: 'queued', lease: 'expired' });
+        await sql`update job set claim_deferred_until = now() + interval '1 hour' where id = ${askerId}`;
+        const sub = await subtask(ORG_A, askerId);
+        await runningUnslotted(ORG_A, REPO_Y);
+
+        expect(await subStore(ORG_A, { org: 1 }).claim('w1', LEASE_SECONDS, CAPABLE)).toBeNull();
+        expect((await markOf(sub)).asker_slot).toBe(false);
+        const roomy = await subStore(ORG_A, { org: 3 }).claim('w2', LEASE_SECONDS, CAPABLE);
+        expect(roomy?.id).toBe(sub);
+        expect(roomy).not.toHaveProperty('askerSlotOf');
+        expect(await markOf(sub)).toMatchObject({ asker_slot: false, slot: expect.any(Number) });
+    });
+
+    it('a takeover keeps the slot of its asker', async () => {
+        const store = subStore(ORG_A, ONE);
+        const askerId = await asker(ORG_A);
+        const sub = await subtask(ORG_A, askerId, { status: 'running', lease: 'expired', marked: true });
+        const claim = await store.claim('w1', LEASE_SECONDS, { ...CAPABLE, takeoverOnly: true });
+        expect(claim).toMatchObject({ id: sub, askerSlotOf: askerId });
+        expect((await markOf(sub)).asker_slot).toBe(true);
+    });
+
+    it('a claim whose preparation failed does not hold the slot', async () => {
+        const store = subStore(ORG_A, ONE);
+        const askerId = await asker(ORG_A);
+        // Its source thread is not found, which fails the claim after the slot was taken: it rolls back.
+        const broken = await subtask(ORG_A, askerId, { source: randomUUID() });
+        const sibling = await subtask(ORG_A, askerId);
+
+        await expect(store.claim('w1', LEASE_SECONDS, CAPABLE)).rejects.toThrow(/was not found/);
+        expect((await markOf(broken)).asker_slot).toBe(false);
+        expect((await store.claim('w2', LEASE_SECONDS, CAPABLE))?.id).toBe(sibling);
+    });
+
+    it('a failed read claims nothing', async () => {
+        const askerId = await asker(ORG_A);
+        const sub = await subtask(ORG_A, askerId);
+        // The statement that reads the asker of the candidate fails, as a dropped connection would.
+        const failing = failingRead(sql, /asked_by_job_id as asker/);
+        await expect(
+            jobStoreOf({ sql: failing, orgId: ORG_A, admission: ONE }).claim('w1', LEASE_SECONDS, CAPABLE)
+        ).rejects.toThrow('read failed');
+        expect(await markOf(sub)).toEqual({ asker_slot: false, slot: null });
+        const [row] = await sql<
+            { status: string; attempts: number }[]
+        >`select status, attempts from job where id = ${sub}`;
+        expect(row).toEqual({ status: 'queued', attempts: 0 });
+        await expect(sql.begin((tx) => takeAskerSlot(tx, ORG_A, randomUUID()))).rejects.toThrow(/could not be read/);
+        // Nothing was spent: a healthy poll claims it.
+        await sql`update job set claim_deferred_until = null where id = ${sub}`;
+        expect((await subStore(ORG_A, ONE).claim('w2', LEASE_SECONDS, CAPABLE))?.id).toBe(sub);
+    });
+
+    it('an expired asker is offered before its expired subtask, whatever their ages say', async () => {
+        const store = subStore(ORG_A, ONE);
+        const askerId = await asker(ORG_A, { lease: 'expired', createdMinutesAgo: 1 });
+        const sub = await subtask(ORG_A, askerId, { status: 'running', lease: 'expired', marked: true });
+        await sql`update job set created_at = now() - interval '1 hour' where id = ${sub}`;
+        expect((await store.claim('w1', LEASE_SECONDS, CAPABLE))?.id).toBe(askerId);
+        expect(sub).not.toBe(askerId);
+    });
+
+    it('handed back and claimed as an older board does: it counts, and nothing fails', async () => {
+        const askerId = await asker(ORG_A);
+        const sub = await subtask(ORG_A, askerId, { status: 'running', lease: 'live', marked: true });
+        await sql`update job set status = 'queued', lease_expires_at = now() - interval '1 second' where id = ${sub}`;
+        expect((await markOf(sub)).asker_slot).toBe(false);
+        // An older replica claims it as an ordinary run: no column to fail on, and every replica counts it.
+        await sql`update job set status = 'running', lease_expires_at = now() + interval '5 minutes' where id = ${sub}`;
+        expect((await markOf(sub)).asker_slot).toBe(false);
+        expect(await runningCount(sql`org_id = ${ORG_A} and not asker_slot`)).toBe(2);
+    });
+
+    describe('the full driver’s route', () => {
+        const askersOf = (...ids: string[]) => ({ ...CAPABLE, askers: ids });
+
+        it('answers only for the askers named', async () => {
+            const store = subStore(ORG_A, ONE);
+            const mine = await asker(ORG_A);
+            const other = await asker(ORG_A, { repo: REPO_Y });
+            await subtask(ORG_A, other);
+            expect(await store.claim('w1', LEASE_SECONDS, askersOf(mine))).toBeNull();
+            const sub = await subtask(ORG_A, mine);
+            expect((await store.claim('w1', LEASE_SECONDS, askersOf(mine)))?.id).toBe(sub);
+        });
+
+        it('never hands out an ordinary run, nor its takeover', async () => {
+            const store = subStore(ORG_A);
+            const mine = await asker(ORG_A);
+            await queued(ORG_A, REPO_X);
+            await craft(ORG_A, { repo: REPO_X, status: 'running', lease: 'expired', startedMinutesAgo: 5 });
+            expect(await store.claim('w1', LEASE_SECONDS, askersOf(mine))).toBeNull();
+            // Nor a second subtask while the first runs.
+            const first = await subtask(ORG_A, mine);
+            await subtask(ORG_A, mine);
+            expect((await store.claim('w1', LEASE_SECONDS, askersOf(mine)))?.id).toBe(first);
+            expect(await store.claim('w2', LEASE_SECONDS, askersOf(mine))).toBeNull();
+        });
+
+        it('an expired subtask with a staged conclusion is concluded, and its asker reads the result', async () => {
+            const store = subStore(ORG_A, ONE);
+            const mine = await asker(ORG_A);
+            const sub = await subtask(ORG_A, mine);
+            const claim = await store.claim('w1', LEASE_SECONDS, askersOf(mine));
+            await store.stageConclusion(
+                sub,
+                claim!.leaseToken,
+                { status: 'succeeded', exitCode: 0, output: 'reviewed' },
+                LEASE_SECONDS
+            );
+            await expireLease(sql, sub);
+
+            expect(await store.claim('w1', LEASE_SECONDS, askersOf(mine))).toBeNull();
+            const [row] = await sql<{ status: string; output: string | null; interruptions: { reason: string }[] }[]>`
+                select status, output, interruptions from job where id = ${sub}
+            `;
+            expect(row).toMatchObject({ status: 'succeeded', output: 'reviewed' });
+            expect(row!.interruptions.at(-1)?.reason).toBe(STAGED_COMMIT_REASON);
+            // The asker reads the result through the thread's own read.
+            expect(await store.get(sub)).toMatchObject({ status: 'succeeded', output: 'reviewed' });
+        });
+
+        it('an expired subtask that ran without the mark is taken over on the asker’s slot once its sibling ended', async () => {
+            const store = subStore(ORG_A, ONE);
+            const mine = await asker(ORG_A);
+            const first = await subtask(ORG_A, mine, { status: 'running', lease: 'live', marked: true });
+            // Claimed as an ordinary run by another driver, which was then lost: running, expired, no mark.
+            const lost = await subtask(ORG_A, mine, { status: 'running', lease: 'expired' });
+            await sql`update job set admission_slot_org = 1 where id = ${lost}`;
+            // While the first holds the slot, the lost one is not offered; the poll still settles nothing it should not.
+            expect(await store.claim('w1', LEASE_SECONDS, askersOf(mine))).toBeNull();
+            await sql`update job set status = 'succeeded', finished_at = now() where id = ${first}`;
+
+            const claim = await store.claim('w1', LEASE_SECONDS, askersOf(mine));
+            expect(claim).toMatchObject({ id: lost, askerSlotOf: mine });
+            expect(await markOf(lost)).toEqual({ asker_slot: true, slot: null });
+        });
+
+        it('an expired subtask that ran without the mark and staged its conclusion is concluded, and its asker reads it', async () => {
+            const store = subStore(ORG_A);
+            const mine = await asker(ORG_A);
+            await subtask(ORG_A, mine, { status: 'running', lease: 'live', marked: true });
+            const other = await subtask(ORG_A, mine);
+            const claim = await store.claim('w1', LEASE_SECONDS, CAPABLE);
+            expect(claim?.id).toBe(other);
+            expect((await markOf(other)).asker_slot).toBe(false);
+            await store.stageConclusion(
+                other,
+                claim!.leaseToken,
+                { status: 'succeeded', exitCode: 0, output: 'reviewed' },
+                LEASE_SECONDS
+            );
+            await expireLease(sql, other);
+
+            expect(await store.claim('w2', LEASE_SECONDS, askersOf(mine))).toBeNull();
+            expect(await store.get(other)).toMatchObject({ status: 'succeeded', output: 'reviewed' });
+        });
+
+        it('an expired subtask with nothing left to spend ends, and its sibling starts', async () => {
+            const store = subStore(ORG_A, ONE);
+            const mine = await asker(ORG_A);
+            const first = await subtask(ORG_A, mine);
+            const sibling = await subtask(ORG_A, mine);
+            await store.claim('w1', LEASE_SECONDS, askersOf(mine));
+            await sql`update job set max_attempts = 1 where id = ${first}`;
+            await spendInterruptionBudget(sql, first);
+            await expireLease(sql, first);
+
+            expect((await store.claim('w2', LEASE_SECONDS, askersOf(mine)))?.id).toBe(sibling);
+            const [row] = await sql<{ status: string }[]>`select status from job where id = ${first}`;
+            expect(row!.status).toBe('dead');
+        });
     });
 });

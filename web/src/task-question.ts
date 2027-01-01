@@ -67,8 +67,8 @@ export type QuestionView = 'waiting' | 'submitting' | 'failed' | 'answered' | 'e
 export function settle(question: JobQuestion, outcome: AnswerOutcome | null): JobQuestion {
     if (question.status !== 'pending' || outcome === null || outcome.state === 'failed') return question;
     if (outcome.state === 'answered') {
-        const { answers, answeredBy, answeredAt } = outcome;
-        return { ...question, status: 'answered', answerable: false, answers, answeredBy, answeredAt };
+        const { answers, answeredBy, answeredByTask, answeredAt } = outcome;
+        return { ...question, status: 'answered', answerable: false, answers, answeredBy, answeredByTask, answeredAt };
     }
     return { ...question, status: outcome.state, answerable: false };
 }

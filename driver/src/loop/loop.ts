@@ -21,7 +21,10 @@ export interface Loop {
      */
     start(): Promise<void>;
     stop(): void;
-    /** Busy attempts and the room the claim loop would claim into now: 0 while full or stopped. */
+    /**
+     * Busy attempts, subtasks on their asker's slot included, and the room the claim loop would claim into now: 0 while full
+     * or stopped. `open` counts the driver's own slots alone.
+     */
     slots(): { busy: number; open: number };
     /**
      * Hands every attempt still in flight back to the board as an interruption: each
@@ -40,6 +43,10 @@ export interface LoopDeps {
     sleep?: (ms: number) => Promise<void>;
     /** Test seam for the draining grace (`STOP_GRACE_MS`); production never sets it. */
     stopGraceMs?: number;
+    /** Test seam for the grace of a subtask whose source moved (`SOURCE_MOVED_GRACE_MS`); production never sets it. */
+    sourceMovedGraceMs?: number;
+    /** Test seam for the bound on the `source_moved` mark's write; production never sets it. */
+    sourceMarkBoundMs?: number;
 }
 
 /**
@@ -204,6 +211,133 @@ function startVerdictReclaim(
     reclaims.set(root, reclaim);
 }
 
+/**
+ * The runs of one driver: `active` fills its slots; `onAskerSlot` holds the subtasks that run on the slot of a run in `active`
+ * (212), each with that run's id, one more run per asker that the board counts nowhere; `askers` is the runs in `active` that
+ * are no subtasks, the ones a full driver may ask the board for subtasks of. A run whose asker is not in `active` counts in it.
+ */
+export function runSets() {
+    const active = new Set<Promise<void>>();
+    const onAskerSlot = new Map<Promise<void>, string>();
+    const askers = new Map<string, Promise<void>>();
+    // Whoever waits for some run to leave. A wait that ends by its timer takes itself off, so nothing piles up over the polls.
+    const waiting = new Set<() => void>();
+    return {
+        subtaskPoll: { note: '' },
+        waiting,
+        /** Resolves when some run leaves, or when `timer` settles. */
+        anyEnded: (timer?: Promise<unknown>): Promise<void> =>
+            new Promise((resolve) => {
+                const done = () => {
+                    waiting.delete(done);
+                    resolve();
+                };
+                waiting.add(done);
+                timer?.then(done, done);
+            }),
+        active,
+        onAskerSlot,
+        askers,
+        enter(job: BoardJob, promise: Promise<void>): void {
+            // One run per asker beside it: the board frees the slot at the first one's verdict, while its teardown may still
+            // run here, so a second one of the same asker counts in `active`.
+            const asker = job.askerSlotOf;
+            if (asker !== undefined && askers.has(asker) && ![...onAskerSlot.values()].includes(asker)) {
+                onAskerSlot.set(promise, asker);
+                return;
+            }
+            active.add(promise);
+            if (job.sourceVolume === undefined) askers.set(job.id, promise);
+        },
+        leave(job: BoardJob, promise: Promise<void>): void {
+            for (const done of [...waiting]) done();
+            active.delete(promise);
+            onAskerSlot.delete(promise);
+            if (askers.get(job.id) !== promise) return;
+            askers.delete(job.id);
+            // The asker is gone while its subtask still stops: that one now fills a slot of its own, so the driver never
+            // holds more than twice its slots.
+            for (const [slotted, asker] of onAskerSlot) {
+                if (asker !== job.id) continue;
+                onAskerSlot.delete(slotted);
+                active.add(slotted);
+            }
+        },
+    };
+}
+
+/**
+ * What a full driver does instead of claiming (212): asks for the subtasks of the runs it holds, which run on those runs'
+ * slots, and for nothing else. An answer other than a claim or "none" (a board without the route answers 404, a refused
+ * credential, a failure) means nothing to start: logged when it changes, and the loop goes on.
+ */
+export async function claimSubtask(
+    { board, config, log }: Pick<LoopRuntime, 'board' | 'config' | 'log'>,
+    asking: readonly string[],
+    poll: { note: string }
+): Promise<{ job: BoardJob; claimSentAt: number } | null> {
+    // The board's lease runs from when it received the request, so the clock starts here, never at the answer.
+    const claimSentAt = Date.now();
+    try {
+        const job = await withClaimSpan('claim', config.executor, () => board.claimSubtask(config.worker, asking));
+        poll.note = '';
+        return job ? { job, claimSentAt } : null;
+    } catch (e) {
+        const note = `subtask claim failed, starting none: ${describeError(e)}`;
+        if (note !== poll.note) log(note);
+        poll.note = note;
+        return null;
+    }
+}
+
+/**
+ * A full driver: waits for a run to end or for `pollMs`, then, still full and still running, asks for the subtasks of the runs
+ * it holds. With no such run it only waits for one to end.
+ */
+export async function waitWhileFull(
+    rt: LoopRuntime,
+    held: {
+        active: ReadonlySet<Promise<void>>;
+        anyEnded: (timer?: Promise<unknown>) => Promise<void>;
+        onAskerSlot: ReadonlyMap<unknown, string>;
+        askers: ReadonlyMap<string, unknown>;
+        subtaskPoll: { note: string };
+    },
+    stillRunning: () => boolean
+): Promise<{ job: BoardJob; claimSentAt: number } | null> {
+    const { active, anyEnded, onAskerSlot, askers, subtaskPoll } = held;
+    if (askers.size === 0) {
+        await anyEnded();
+        return null;
+    }
+    await anyEnded(rt.sleep(rt.config.pollMs));
+    if (!stillRunning() || active.size < rt.config.concurrency || askers.size === 0) return null;
+    // Only the askers with no subtask beside them: the board frees an asker's slot at its subtask's verdict, before the
+    // subtask's teardown here ends.
+    const beside = new Set(onAskerSlot.values());
+    const asking = [...askers.keys()].filter((id) => !beside.has(id));
+    return asking.length === 0 ? null : claimSubtask(rt, asking, subtaskPoll);
+}
+
+/**
+ * Reported with a reason rather than dropped, so a job this loop cannot run as claimed reaches a terminal state somebody
+ * can see instead of being reclaimed on every lease expiry forever. True when it was refused.
+ */
+async function refusedClaim(rt: Pick<LoopRuntime, 'log' | 'report'>, job: BoardJob): Promise<boolean> {
+    const refusal = claimRefusal(job);
+    if (!refusal) return false;
+    rt.log(`job ${job.id}: ${refusal.log}`);
+    await rt
+        .report(job, {
+            status: 'failed',
+            exitCode: null,
+            output: refusal.output,
+            failureKind: refusal.config ? 'config' : 'runner_error',
+        })
+        .catch((e: Error) => rt.log(`job ${job.id}: could not report the failure: ${describeError(e)}`));
+    return true;
+}
+
 export function createLoop({
     board,
     runner,
@@ -212,9 +346,12 @@ export function createLoop({
     log = () => {},
     sleep = wait,
     stopGraceMs,
+    sourceMovedGraceMs,
+    sourceMarkBoundMs,
 }: LoopDeps): Loop {
     let running = true;
-    const active = new Set<Promise<void>>();
+    const sets = runSets();
+    const { active, onAskerSlot, enter, leave } = sets;
 
     /*
      * In-flight worktree reclaims, keyed by the thread's ROOT id (`rootJobId ?? id`, the same
@@ -260,8 +397,10 @@ export function createLoop({
         report,
         ...(gates ? { gates } : {}),
         ...(stopGraceMs === undefined ? {} : { stopGraceMs }),
+        ...(sourceMovedGraceMs === undefined ? {} : { sourceMovedGraceMs }),
+        ...(sourceMarkBoundMs === undefined ? {} : { sourceMarkBoundMs }),
     };
-    const handoff = handoverOf(rt, () => [...active]);
+    const handoff = handoverOf(rt, () => [...active, ...onAskerSlot.keys()]);
 
     /**
      * The verdict is reported, then the task worktree is reclaimed — but only when the thread is
@@ -309,10 +448,10 @@ export function createLoop({
     // `start()` or an unhandled rejection that takes every other claim down with the process.
     function track(job: BoardJob, claimSentAt: number): void {
         // As its class runs it: a docker class's platform DOCKER_HOST wins in every env the attempt renders.
-        const promise = runJob(rt, classClaimOf(config, job), claimSentAt)
+        const promise: Promise<void> = runJob(rt, classClaimOf(config, job), claimSentAt)
             .catch((e: Error) => log(`job ${job.id}: the attempt threw, leaving it to the lease: ${describeError(e)}`))
-            .finally(() => active.delete(promise));
-        active.add(promise);
+            .finally(() => leave(job, promise));
+        enter(job, promise);
     }
 
     /**
@@ -386,21 +525,11 @@ export function createLoop({
             return;
         }
 
-        // Reported with a reason rather than dropped, so a job this loop cannot run as claimed
-        // reaches a terminal state somebody can see instead of being reclaimed on every lease
-        // expiry forever.
-        const refusal = claimRefusal(job);
-        if (refusal) {
-            log(`job ${job.id}: ${refusal.log}`);
-            await report(job, {
-                status: 'failed',
-                exitCode: null,
-                output: refusal.output,
-                failureKind: refusal.config ? 'config' : 'runner_error',
-            }).catch((e: Error) => log(`job ${job.id}: could not report the failure: ${describeError(e)}`));
-            return;
-        }
-        track(job, claimSentAt);
+        await startClaimed(job, claimSentAt);
+    }
+
+    async function startClaimed(job: BoardJob, claimSentAt: number): Promise<void> {
+        if (!(await refusedClaim(rt, job))) track(job, claimSentAt);
     }
 
     return {
@@ -408,7 +537,10 @@ export function createLoop({
             running = false;
         },
 
-        slots: () => ({ busy: active.size, open: running ? Math.max(0, config.concurrency - active.size) : 0 }),
+        slots: () => ({
+            busy: active.size + onAskerSlot.size,
+            open: running ? Math.max(0, config.concurrency - active.size) : 0,
+        }),
 
         handover: (reason) => handoff.run(reason),
 
@@ -426,7 +558,8 @@ export function createLoop({
 
             while (running) {
                 if (active.size >= config.concurrency) {
-                    await Promise.race(active);
+                    const subtask = await waitWhileFull(rt, sets, () => running);
+                    if (subtask) await startClaimed(subtask.job, subtask.claimSentAt);
                     continue;
                 }
                 await claimAndTrack();
@@ -434,8 +567,9 @@ export function createLoop({
 
             // Claiming has stopped; let what is already running finish rather than orphaning
             // containers that are mid-edit in a checkout.
-            if (active.size) log(`draining ${active.size} running job(s)`);
-            await Promise.race([Promise.all(active), handoff.settled()]);
+            const going = [...active, ...onAskerSlot.keys()];
+            if (going.length) log(`draining ${going.length} running job(s)`);
+            await Promise.race([Promise.all(going), handoff.settled()]);
             await draining;
         },
     };

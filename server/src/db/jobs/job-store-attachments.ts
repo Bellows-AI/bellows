@@ -1,5 +1,6 @@
 import { MAX_FILES_PER_REQUEST, MAX_REQUEST_BYTES, type AttachmentMeta } from '@factory-ai/core/contract';
 import type { Sql, TransactionSql } from 'postgres';
+import { effectiveArtifacts } from '../artifact-grant-store.js';
 
 /**
  * The files a task carries (116): bound to a job in the transaction that inserts it, read back per thread, revoked
@@ -125,7 +126,10 @@ export async function effectiveAttachmentScope(
     return { scopeRoot: row.scope_root!, cutoff: row.cutoff! };
 }
 
-/** The files the job's run carries, computed at read: the oldest carrier first, each file in the order named. */
+/**
+ * The files the job's run carries, computed at read: the oldest carrier first, each file in the order named, then the
+ * published artifact versions its request was granted (`effectiveArtifacts`).
+ */
 export async function effectiveAttachments(
     sql: Sql | TransactionSql,
     orgId: string,
@@ -142,7 +146,7 @@ export async function effectiveAttachments(
           and b.created_at <= (${cutoff}::text)::timestamptz
         order by b.created_at, a.position
     `;
-    return rows.map((row) => ({
+    const files = rows.map((row) => ({
         id: row.id,
         name: row.name,
         mediaType: row.media_type,
@@ -150,4 +154,5 @@ export async function effectiveAttachments(
         sha256: row.sha256,
         originJobId: row.bound_job_id,
     }));
+    return [...files, ...(await effectiveArtifacts(sql, orgId, jobId))];
 }

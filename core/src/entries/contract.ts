@@ -156,14 +156,17 @@ export {
     executorMissingMessage,
     noExecutorMessage,
     executorSuspendedMessage,
+    EXECUTOR_DESCRIPTION_LIMIT,
     MAX_GATE_FIX_ROUNDS,
     OPENCODE,
     ORG_SCOPE,
     RUNNER_MANAGED_KEYS,
     USER_SCOPE,
 } from '../executors.js';
+export type { JobSubagent, ParsedSubagent, SubagentDefinition, SubagentSource } from '../subagents.js';
+export { isSubagentName, MAX_SUBAGENT_NAME_CHARS, parseSubagent, subagentCommand } from '../subagents.js';
 export { CONTENT_TYPE_HEADER, JSON_CONTENT_TYPE, JSON_HEADERS, OCTET_STREAM_CONTENT_TYPE } from '../http.js';
-export { COMMAND_LIMIT } from '../limits.js';
+export { COMMAND_LIMIT, ORCHESTRATION_ANCESTOR_LIMIT } from '../limits.js';
 export type { Role } from '../roles.js';
 export { ADMIN_ROLE, MEMBER_ROLE, ROLES } from '../roles.js';
 export {
@@ -178,6 +181,9 @@ export * from '../agent-reply.js';
 export * from '../notifications.js';
 export type * from '../types.js';
 export * from '../attachments.js';
+export * from '../artifact-version.js';
+export * from '../task-results.js';
+export * from '../task-waits.js';
 export type {
     GateFailedTest,
     GateResources,

@@ -6,6 +6,7 @@ import { BranchCursorError, createBranchLister, type BranchPage, type PagedCall 
 import { readRepoFileAtBranchTip, type RepoFileRead } from './file-read.js';
 import { classifyReadFailure, GitHubReadError, readBranchHead, readPrMergeBase, readPullRequest } from './pr-read.js';
 import { readRepoSkills, type RepoSkillRead } from './skill-read.js';
+import { readRepoSubagents, type RepoSubagentRead } from './subagent-read.js';
 
 /**
  * What the App installation reports it can see. This replaced ORG_REPOS: the credential and the
@@ -77,6 +78,8 @@ export interface GitHubAppClient {
         dirs: readonly string[],
         signal?: AbortSignal
     ): Promise<RepoSkillRead>;
+    /** The repository's own subagents at the tip of `branch`; every failure rejects. */
+    listRepoSubagents(repo: string, branch: string | null, signal?: AbortSignal): Promise<RepoSubagentRead>;
 }
 
 /** GitHub's page size for the repositories listing — the standard, and the largest, `per_page`. */
@@ -305,6 +308,14 @@ export function createGitHubAppClient(
         async listRepoSkills(repo, branch, dirs, signal) {
             try {
                 return await readRepoSkills(call, repo, branch, signal ? { dirs, signal } : { dirs });
+            } catch (e) {
+                throw readError(e);
+            }
+        },
+
+        async listRepoSubagents(repo, branch, signal) {
+            try {
+                return await readRepoSubagents(call, repo, branch, signal ? { signal } : {});
             } catch (e) {
                 throw readError(e);
             }

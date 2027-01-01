@@ -24,7 +24,7 @@ jobs:
             matrix:
                 # Every phase `scripts/test-k8s.sh --help` names, bench excepted: it takes an hour or more. The
                 # light phases share one install; drain and replicas each install the release their own way.
-                phase: ['smoke,admission,workspace,control,acceptance,credential-canary', recovery, services, takeover, observability, drain, replicas, opencode-gateway]
+                phase: ['smoke,admission,workspace,control,acceptance,credential-canary', recovery, services, takeover, observability, drain, replicas, opencode-gateway, subtasks]
         steps:
             - uses: actions/checkout@v4
             - name: install helm by checksum
@@ -74,7 +74,7 @@ jobs:
             - name: npm run test:jobs
               run: >-
                   npm run test:jobs -- --phase
-                  board,driver,services,orphan-reaper,node-disruption,driver-kill,run-deadline,capacity,review,acceptance,auth,cooperative-stop,tool-isolation,credential-canary,image-checks,ask-user-question,finish-gate,pinned-skills,repo-skills,replay,mcp,agent-action,claude-gateway
+                  board,driver,services,orphan-reaper,node-disruption,driver-kill,run-deadline,capacity,review,acceptance,auth,cooperative-stop,tool-isolation,credential-canary,image-checks,ask-user-question,finish-gate,pinned-skills,repo-skills,replay,subtasks,mcp,agent-action,claude-gateway
             - if: failure()
               uses: actions/upload-artifact@v4
               with:

@@ -119,7 +119,7 @@ describe('the supervisor container', () => {
         // The review mailbox is the reviewer container's and the supervisor's alone.
         expect(mounted.some((mount) => mount.includes(volumeOf('review')))).toBe(false);
         const task = mounted.filter((mount) => mount.includes(taskVolumeName(reviewing)));
-        expect(task).toEqual([`type=volume,src=${taskVolumeName(reviewing)},target=${TASK_MOUNT}`]);
+        expect(task).toEqual([`type=volume,src=${taskVolumeName(reviewing)},volume-nocopy,target=${TASK_MOUNT}`]);
     });
 
     it('runs the supervisor script split across argv, no element near the kernel’s per-string cap', () => {
@@ -278,6 +278,106 @@ describe('the agent container', () => {
         expect(mounted.some((mount) => mount.includes(volumeOf('supervisor')))).toBe(false);
     });
 
+    // A subtask's source is the agent's and the supervisor's (which scans it): the exporter, gate and reviewer never mount it.
+    it('mounts a subtask’s source read-only at /source, in the agent and the supervisor and no other', () => {
+        const SOURCE = 'factory-task-99999999-9999-4999-8999-999999999999-1';
+        const subtask: BoardJob = {
+            ...gated,
+            reviewerProfiles: ['reviewer'],
+            sourceVolume: { rootJobId: '99999999-9999-4999-8999-999999999999', repo: null, volume: SOURCE },
+        };
+        const withSource = (argv: string[]) => mounts(argv).filter((mount) => mount.includes(SOURCE));
+        expect(withSource(dockerArgs(config, subtask, SESSION, { envFile: '/tmp/e' }))).toEqual([
+            `type=volume,src=${SOURCE},volume-nocopy,target=/source,readonly`,
+        ]);
+        expect(withSource(dockerArgs(config, gated, SESSION, { envFile: '/tmp/e' }))).toEqual([]);
+        const supervisor = supervisorCreateArgs(
+            config,
+            subtask,
+            { exporting: true, agentless: false, gated: true, reviewing: true },
+            null
+        );
+        expect(withSource(supervisor)).toEqual([`type=volume,src=${SOURCE},volume-nocopy,target=/source,readonly`]);
+        const agentless = supervisorCreateArgs(
+            config,
+            subtask,
+            { exporting: false, agentless: true, gated: true, reviewing: false },
+            null
+        );
+        expect(withSource(agentless)).toEqual([]);
+        const others = [
+            exporterCreateArgs(config, subtask),
+            gateCreateArgs(config, subtask, 'node:24'),
+            reviewerCreateArgs(config, subtask),
+        ];
+        for (const argv of others) expect(withSource(argv)).toEqual([]);
+    });
+
+    // A coordinator's subtask that names a repository: its checkout is a volume of its own (`hasProtectedCheckout`).
+    describe('a protected checkout', () => {
+        const SOURCE_ROOT = '99999999-9999-4999-8999-999999999999';
+        const protectedJob: BoardJob = {
+            ...gated,
+            reviewerProfiles: ['reviewer'],
+            sourceVolume: { rootJobId: SOURCE_ROOT, repo: null, volume: `factory-task-${SOURCE_ROOT}-1` },
+        };
+        const checkoutOf = (j: BoardJob) => `src=${ctlVolumeName(j, MAILBOXES.checkout)},target=/factory/checkout`;
+        const holding = (argv: string[]) => mounts(argv).filter((m) => m.includes(checkoutOf(protectedJob)));
+        const supervisorArgs = (j: BoardJob) =>
+            supervisorCreateArgs(config, j, { exporting: true, agentless: false, gated: true, reviewing: true }, null);
+
+        it('is mounted read-only by the agent and writable by the supervisor', () => {
+            expect(holding(dockerArgs(config, protectedJob, SESSION, { envFile: '/tmp/e' }))).toEqual([
+                `type=volume,${checkoutOf(protectedJob)},readonly`,
+            ]);
+            expect(holding(supervisorArgs(protectedJob))).toEqual([`type=volume,${checkoutOf(protectedJob)}`]);
+        });
+
+        it('is mounted by no other container', () => {
+            const others = [
+                exporterCreateArgs(config, protectedJob),
+                gateCreateArgs(config, protectedJob, 'node:24'),
+                reviewerCreateArgs(config, protectedJob),
+            ];
+            for (const argv of others) expect(holding(argv)).toEqual([]);
+        });
+
+        it('is made with the group’s other volumes, labelled for its teardown and its reaper', () => {
+            const created = ctlVolumeArgs(config, protectedJob).map((argv) => argv.at(-1));
+            expect(created).toContain(ctlVolumeName(protectedJob, MAILBOXES.checkout));
+            const labelled = ctlVolumeArgs(config, protectedJob).find(
+                (argv) => argv.at(-1) === ctlVolumeName(protectedJob, MAILBOXES.checkout)
+            )!;
+            const plain = ctlVolumeArgs(config, protectedJob).find(
+                (argv) => argv.at(-1) === ctlVolumeName(protectedJob, MAILBOXES.in)
+            )!;
+            expect(labelled.slice(0, -1)).toEqual(plain.slice(0, -1));
+        });
+
+        it('is removed with the group', async () => {
+            const calls: string[][] = [];
+            await removeGroup(async (argv: string[]) => {
+                calls.push(argv);
+                return { stdout: '' };
+            }, protectedJob);
+            expect(calls).toContainEqual(['volume', 'rm', '-f', ctlVolumeName(protectedJob, MAILBOXES.checkout)]);
+        });
+
+        it('a subtask of a repository task keeps its clone in scratch: no such volume, and a plain run has none either', () => {
+            const clone: BoardJob = {
+                ...protectedJob,
+                sourceVolume: { ...protectedJob.sourceVolume!, repo: 'Bellows-AI/bellows' },
+            };
+            for (const j of [clone, gated]) {
+                expect(holding(dockerArgs(config, j, SESSION, { envFile: '/tmp/e' }))).toEqual([]);
+                expect(supervisorArgs(j).join(' ')).not.toContain('/factory/checkout');
+                expect(ctlVolumeArgs(config, j).map((argv) => argv.at(-1))).not.toContain(
+                    ctlVolumeName(j, MAILBOXES.checkout)
+                );
+            }
+        });
+    });
+
     // Issue #814: the agent's own owner-only directories inside the two mailboxes it mounts.
     it('is told two mailbox paths and no control credential', () => {
         expect(argv).toEqual(
@@ -311,7 +411,9 @@ describe('the exporter container', () => {
     it('mounts the thread’s task volume and only the mailbox it shares with the supervisor', () => {
         const mounted = mounts(exporterCreateArgs(config, job));
         expect(mounted).toHaveLength(2);
-        expect(mounted.some((mount) => mount.includes(`src=${taskVolumeName(job)},target=${TASK_MOUNT}`))).toBe(true);
+        expect(
+            mounted.some((mount) => mount.includes(`src=${taskVolumeName(job)},volume-nocopy,target=${TASK_MOUNT}`))
+        ).toBe(true);
         expect(mounted.some((mount) => mount.includes(volumeOf('export')))).toBe(true);
     });
 });
@@ -347,8 +449,8 @@ describe('creating and starting the group', () => {
     it('creates the labelled mailbox volumes, then the supervisor, then the exporter', async () => {
         const { calls, deps } = recorder();
         await createGroup(deps, job, SESSION);
-        // Without a reviewer the review mailbox has no volume.
-        expect(ctlVolumeArgs(config, job)).toHaveLength(Object.keys(MAILBOXES).length);
+        // Without a reviewer the review mailbox has no volume, nor has the checkout without a protected one; the binding has.
+        expect(ctlVolumeArgs(config, job)).toHaveLength(Object.keys(MAILBOXES).length - 1);
         expect(calls.slice(0, ctlVolumeArgs(config, job).length)).toEqual(ctlVolumeArgs(config, job));
         expect(calls.some((argv) => argv.includes(ctlVolumeName(job, MAILBOXES.review)))).toBe(false);
         const created = calls.filter((argv) => argv[0] === 'create').map((argv) => argv[argv.indexOf('--name') + 1]);
@@ -467,7 +569,8 @@ describe('creating and starting the group', () => {
         await createGroup(deps, reviewing, SESSION);
         const created = calls.filter((argv) => argv[0] === 'create').map((argv) => argv[argv.indexOf('--name') + 1]);
         expect(created).toEqual([supervisorName(reviewing), exporterName(reviewing), reviewerName(reviewing)]);
-        expect(calls.slice(0, Object.keys(MAILBOXES).length + 1)).toEqual(
+        // Every mailbox but the protected checkout, and the binding volume.
+        expect(calls.slice(0, Object.keys(MAILBOXES).length)).toEqual(
             ctlVolumeArgs(config, reviewing, { reviewing: true })
         );
         expect(calls.some((argv) => argv.includes(ctlVolumeName(reviewing, MAILBOXES.review)))).toBe(true);
@@ -638,7 +741,9 @@ describe('the gate container (issue #773)', () => {
     it('mounts the thread’s task volume and the gate mailbox, and no other mailbox', () => {
         const mounted = mounts(argv);
         expect(mounted).toHaveLength(2);
-        expect(mounted.some((mount) => mount.includes(`src=${taskVolumeName(gated)},target=${TASK_MOUNT}`))).toBe(true);
+        expect(
+            mounted.some((mount) => mount.includes(`src=${taskVolumeName(gated)},volume-nocopy,target=${TASK_MOUNT}`))
+        ).toBe(true);
         expect(mounted.some((mount) => mount.includes(volumeOf('gate')))).toBe(true);
     });
 

@@ -33,6 +33,8 @@ import { reviewMethods } from './job-store-reviews.js';
 import { conclusionMethods } from './job-store-conclusions.js';
 import { phaseCheckpointMethods } from './job-store-phase-checkpoints.js';
 import { startRevisionMethods } from './job-store-start-revision.js';
+import { sourceMethods } from './job-store-source.js';
+import { subtaskMethods } from './job-store-subtasks.js';
 import { gateRunMethods } from './job-store-gate-runs.js';
 import { finishPassMethods } from './job-store-finish-passes.js';
 import { prOperationMethods } from './job-store-pr-operations.js';
@@ -44,6 +46,9 @@ import { agentThreadMethods } from '../agents/agent-thread.js';
 import { replayReadMethods, replayVerdictMethods } from './job-store-replay-reads.js';
 import { titleMethods } from './job-store-title.js';
 import { activityMethods } from './job-store-activity-records.js';
+import { artifactMethods } from './job-store-artifacts.js';
+import { resultMethods } from './job-store-results.js';
+import { waitMethods } from './job-store-waits.js';
 import { readMethods } from './job-store-reads.js';
 import { runControlMethods } from './job-store-run-control.js';
 import { threadActionMethods } from './job-store-thread-actions.js';
@@ -86,6 +91,8 @@ export function createJobStore(deps: CreateJobStoreDeps): JobStore {
         ...conclusionMethods(ctx),
         ...phaseCheckpointMethods(ctx),
         ...startRevisionMethods(ctx),
+        ...subtaskMethods(ctx),
+        ...sourceMethods(ctx),
         ...gateRunMethods(ctx),
         ...finishPassMethods(ctx),
         ...prOperationMethods(ctx),
@@ -98,6 +105,9 @@ export function createJobStore(deps: CreateJobStoreDeps): JobStore {
         ...agentInvokeMethods(ctx),
         ...agentThreadMethods(ctx),
         ...activityMethods(ctx),
+        ...artifactMethods(ctx),
+        ...resultMethods(ctx),
+        ...waitMethods(ctx),
         ...readMethods(ctx),
         ...runControlMethods(ctx),
         ...threadActionMethods(ctx),

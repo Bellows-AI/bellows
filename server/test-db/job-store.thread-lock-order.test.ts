@@ -21,12 +21,26 @@ import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
 import { claimMethods } from '../src/db/jobs/job-store-claim.js';
 import { mergeMethods } from '../src/db/jobs/job-store-merge.js';
 import { runControlMethods } from '../src/db/jobs/job-store-run-control.js';
+import { sourceMethods } from '../src/db/jobs/job-store-source.js';
+import { startRevisionMethods } from '../src/db/jobs/job-store-start-revision.js';
+import { subtaskMethods } from '../src/db/jobs/job-store-subtasks.js';
 import { threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js';
 import { titleMethods } from '../src/db/jobs/job-store-title.js';
 import { workerMethods } from '../src/db/jobs/job-store-worker.js';
 
 const jobStoreOf = (deps: CreateJobStoreDeps) =>
-    jobSlices(deps, claimMethods, mergeMethods, runControlMethods, threadActionMethods, titleMethods, workerMethods);
+    jobSlices(
+        deps,
+        claimMethods,
+        mergeMethods,
+        runControlMethods,
+        sourceMethods,
+        startRevisionMethods,
+        subtaskMethods,
+        threadActionMethods,
+        titleMethods,
+        workerMethods
+    );
 type JobSlices = ReturnType<typeof jobStoreOf>;
 
 /**
@@ -161,6 +175,30 @@ async function raceWithClaim<W>(
     const [claimed, result] = await settledWithin([claim, written]);
     return { claimed: value(claimed), result: value(result) };
 }
+
+describe.skipIf(!enabled)('archive vs a verdict', () => {
+    it('an archive and a verdict at once both finish', async () => {
+        const root = await queued();
+        const lease = await mustClaim();
+        // The thread's root is held: the verdict takes its own row and waits for the root, the archive queues for the
+        // root first, so it holds the root when the row it needs is the verdict's.
+        const rootHeld = await holder(sql, (tx) => tx`select id from job where id = ${root} for no key update`);
+        const archive = writer.archiveThread(root, ALICE.id);
+        await waitForLockWait(sql, WRITER, Date.now() + DEADLINE_MS);
+        const verdict = jobStoreOf({ sql: claimPool, orgId: ORG }).complete(root, lease.leaseToken, succeeded);
+        await waitForLockWait(sql, CLAIMER, Date.now() + DEADLINE_MS);
+        rootHeld.release();
+        await rootHeld.done;
+
+        const [archived, completed] = await settledWithin([archive, verdict]);
+        expect(value(archived)).toMatchObject({ result: 'ok', rootJobId: root });
+        expect(value(completed)).toMatchObject({ result: 'ok' });
+        const row = await rowOf(root);
+        expect(['succeeded', 'stopped']).toContain(row.status);
+        const [archivedRow] = await sql<{ archived_at: Date | null }[]>`select archived_at from job where id = ${root}`;
+        expect(archivedRow!.archived_at).not.toBeNull();
+    });
+});
 
 describe.skipIf(!enabled)('claim vs thread writers', () => {
     it('L1: retry of a queued root the claim holds answers not_finished, without a deadlock', async () => {
@@ -381,6 +419,76 @@ describe.skipIf(!enabled)('claim vs thread writers', () => {
                 () => plain.complete(followUp, lease.leaseToken, succeeded)
             )
         ).toBe('not_finished');
+    });
+});
+
+describe.skipIf(!enabled)('a subtask’s reports vs its verdict (204)', () => {
+    const SUBTASK_DRIVER = { readOnlyRuns: true, subtasks: true } as const;
+    const HEAD = 'a'.repeat(40);
+    const BASE = 'b'.repeat(40);
+
+    /** A subtask whose follow-up run is running: its thread root's row and the run's lease. */
+    async function runningFollowUp() {
+        const source = await queued();
+        const caller = await mustClaim();
+        const sub = await plain.createSubtask('review it', ALICE.id, {
+            repo: REPO,
+            executor: null,
+            executorScope: 'user',
+            agentModel: null,
+            callerClaim: { jobId: caller.id, claimSeq: caller.claimSeq },
+        });
+        const first = await plain.claim(WORKER, LEASE_SECONDS, SUBTASK_DRIVER);
+        await plain.complete(sub.id, first!.leaseToken, succeeded);
+        const followUp = await followUpOf(sub.id);
+        const lease = await plain.claim(WORKER, LEASE_SECONDS, SUBTASK_DRIVER);
+        expect(lease?.id).toBe(followUp);
+        return { source, root: sub.id, followUp, lease: lease! };
+    }
+
+    /**
+     * The report queues for the thread root first, then the verdict takes the run's row and queues behind it. When the root
+     * is let go the report gets it and wants the run's row, which the verdict holds while it waits for the root: waiting for
+     * the row would be the deadlock. Both must finish.
+     */
+    async function raceWithVerdict(report: (id: string, leaseToken: string) => Promise<unknown>) {
+        const { root, followUp, lease } = await runningFollowUp();
+        const rootHeld = await holder(sql, (tx) => tx`select id from job where id = ${root} for no key update`);
+        const reported = report(followUp, lease.leaseToken);
+        await waitForLockWait(sql, WRITER, Date.now() + DEADLINE_MS);
+        const verdict = jobStoreOf({ sql: claimPool, orgId: ORG }).complete(followUp, lease.leaseToken, succeeded);
+        await waitForLockWait(sql, CLAIMER, Date.now() + DEADLINE_MS);
+        rootHeld.release();
+        await rootHeld.done;
+        const [completed, answered] = await settledWithin([verdict, reported]);
+        expect(value(completed)).toMatchObject({ result: 'ok' });
+        return value(answered);
+    }
+
+    it('a verdict and a source report at once both finish, for a follow-up run', async () => {
+        const answer = await raceWithVerdict((id, lease) => writer.recordSourceVolume(id, lease, 'claim-uid'));
+        // Whichever side got the run's row first: the report was kept, or found the attempt concluded.
+        expect(['ok', 'lost']).toContain((answer as { result: string }).result);
+    });
+
+    it('a verdict and a start commit at once both finish, for a follow-up run', async () => {
+        const answer = await raceWithVerdict((id, lease) =>
+            writer.recordStartRevision(id, lease, { head: HEAD, base: BASE })
+        );
+        expect(['ok', 'kept', 'lost']).toContain((answer as { result: string }).result);
+    });
+
+    it('an attempt that stays locked answers 503 and stores nothing', async () => {
+        const { root, followUp, lease } = await runningFollowUp();
+        const held = await holder(sql, (tx) => tx`select id from job where id = ${followUp} for update`);
+        await expect(writer.recordSourceVolume(followUp, lease.leaseToken, 'claim-uid')).rejects.toMatchObject({
+            name: 'CallerClaimError',
+            retryable: true,
+        });
+        held.release();
+        await held.done;
+        const [stored] = await sql`select source_identity from job where id = ${root}`;
+        expect(stored!.source_identity).toBeNull();
     });
 });
 

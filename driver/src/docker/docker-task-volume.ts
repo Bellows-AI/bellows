@@ -8,7 +8,10 @@ import { type VolumeListing, planTaskVolume } from '../task-restore.js';
 import {
     TASK_MOUNT,
     TASK_ROOT_LABEL,
+    TASK_SOURCE_LABEL,
     generationOfName,
+    sourceMark,
+    staleOf,
     taskInitScript,
     taskMountArgs,
     taskRootOf,
@@ -31,10 +34,10 @@ const labelMap = (stdout: string): Record<string, unknown> | null => {
     }
 };
 
-const readTaskVolume = (execDocker: ExecDocker, job: BoardJob, signal?: AbortSignal) =>
+const readTaskVolume = (execDocker: ExecDocker, job: BoardJob, signal?: AbortSignal, generation?: number) =>
     readDocker(
         (args) => execDocker(args, signal ? { signal } : undefined),
-        ['volume', 'inspect', '--format', '{{json .Labels}}', taskVolumeName(job)],
+        ['volume', 'inspect', '--format', '{{json .Labels}}', taskVolumeName(job, generation)],
         `the task volume of job ${job.id}`,
         { parse: labelMap, absentOn: ['volume'] }
     );
@@ -109,7 +112,33 @@ export async function listTaskVolumes(
             );
         return generation;
     });
-    return { live, highest: Math.max(0, ...live, ...taken), unschedulable: [] };
+    const highest = Math.max(0, ...live, ...taken);
+    if (job.sourceVolume?.identity === undefined) return { live, highest, unschedulable: [] };
+    const stale = await staleScratch(execDocker, job, live, signal);
+    return {
+        live: live.filter((generation) => !stale.includes(generation)),
+        highest,
+        unschedulable: [],
+        ...(stale.length > 0 ? { stale } : {}),
+    };
+}
+
+/** A subtask's scratch stamped with another source than the claim's is the old source's: counted, never mounted. */
+async function staleScratch(
+    execDocker: ExecDocker,
+    job: BoardJob,
+    live: readonly number[],
+    signal?: AbortSignal
+): Promise<number[]> {
+    const stale: number[] = [];
+    for (const generation of live) {
+        const labels = await readTaskVolume(execDocker, job, signal, generation);
+        if (labels.kind !== 'value') {
+            throw new Error(labels.kind === 'inconclusive' ? labels.reason : `the listed volume ${generation} is gone`);
+        }
+        if (staleOf(job, labels.value[TASK_SOURCE_LABEL])) stale.push(generation);
+    }
+    return stale;
 }
 
 /** Removes the thread's older generations once a restore has landed. An already-gone volume is removed. */
@@ -148,10 +177,10 @@ export async function ensureTaskVolume(
     const name = taskVolumeName(job);
     signal?.throwIfAborted();
     if (create) {
-        const labels = Object.entries(taskVolumeLabels(job, boardIdentity(deps.config))).flatMap(([key, value]) => [
-            '--label',
-            `${key}=${value}`,
-        ]);
+        const labels = Object.entries({
+            ...taskVolumeLabels(job, boardIdentity(deps.config)),
+            ...sourceMark(job),
+        }).flatMap(([key, value]) => ['--label', `${key}=${value}`]);
         await deps.execDocker(['volume', 'create', ...labels, name], signal ? { signal } : undefined);
         // `volume create` of a name that exists answers ok and labels nothing: only a labelled volume is ours.
         await assertTaskVolumeIsOurs(deps.execDocker, job, signal);
@@ -165,9 +194,10 @@ export async function ensureTaskVolume(
         }
     }
     // The task group cannot write a fresh named volume's root: kubernetes hands it to GATE_GID
-    // through fsGroup, the daemon has no such thing. The daemon copies the image's /task (uid 1000)
-    // into the empty volume, so root does not own what it hands over: chmod needs FOWNER, and
-    // keeping the setgid bit while root is outside the group needs FSETID.
+    // through fsGroup, the daemon has no such thing. The mounts are `volume-nocopy` (taskMountArgs): otherwise the
+    // daemon copies the image's /task, mode included, over an empty volume's root at every `docker create`, and undoes
+    // this. A volume made before that is owned by uid 1000, not root: chmod needs FOWNER, and keeping the setgid bit
+    // while root is outside the group needs FSETID.
     const opts = signal ? { timeout: INIT_DEADLINE_MS, signal } : { timeout: INIT_DEADLINE_MS };
     // Each init runs the executor image before the group does: a daemon refusing that image is the same
     // typed startup refusal the group start answers (`startupRefusalOf`), never a raw error.

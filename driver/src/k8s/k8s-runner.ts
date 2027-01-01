@@ -1,3 +1,4 @@
+import { k8sSourceMoved } from './k8s-source-watch.js';
 import type { Board, BoardJob } from '../board/board.js';
 import type { DriverConfig } from '../config.js';
 import { composeRuntimeSample, onOwnGroup } from '../runner.js';
@@ -533,7 +534,9 @@ async function syncCheckout(
     const repoJob = checkoutDir(job) !== null;
     // A command-only job syncs nothing, but its session may be owed a rebuild (a lost volume) and its inputs and skills a delivery,
     // and both need the group: it plans the volume. A first claim with nothing attached has nothing to do here.
-    if (!repoJob && !claimContinuesSession(job) && !hasClaimInputs(job)) return { ok: true, reason: null };
+    // A subtask has a source to scan before its agent starts, and the scan needs the group made for its session here.
+    if (!repoJob && !claimContinuesSession(job) && !hasClaimInputs(job) && job.sourceVolume === undefined)
+        return { ok: true, reason: null };
 
     // The checkout fence is the repo job's: the sync is the first writer on its worktree.
     if (repoJob) await acquireClaim(deps, job);
@@ -594,6 +597,7 @@ export function createKubernetesRunner(
     wiring: {
         leases?: Board['leases'];
         checkpoints?: Pick<Board, 'checkpoint'>;
+        sources?: Pick<Board, 'recordSourceVolume'>;
         steps?: StepSink;
         endpoint?: SupervisorEndpoint;
         groupWatchMs?: number;
@@ -614,6 +618,7 @@ export function createKubernetesRunner(
         deadServices: (job: BoardJob) => deadServices(deps, job),
         restartServices: (job: BoardJob, signal: AbortSignal) => restartServiceFleet(deps, job, signal),
         startServices: (job: BoardJob, signal?: AbortSignal) => startServiceFleet(deps, job, signal),
+        sourceMoved: (job: BoardJob, signal: AbortSignal) => k8sSourceMoved(deps, job, signal),
         run: (job: BoardJob, session: RunSession | null, onOutput?: (tail: string) => void) =>
             run(deps, job, session, onOutput),
         adopt: (job: BoardJob, signal?: AbortSignal) => adoptFinishedRunner(deps, job, adoptionReads, signal),

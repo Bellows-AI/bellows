@@ -16,6 +16,7 @@
 import {
     type AgentInvocationSource,
     type AttachmentMeta,
+    type JobSubagent,
     OBJECTIVE_MODE,
     type ReplyTarget,
     WORKFLOW_MODE,
@@ -74,6 +75,8 @@ export interface ThreadQuestion {
     answerable: boolean;
     answers: Record<string, string> | null;
     answeredBy: ThreadUser | null;
+    answeredByTask?: { taskId: string | null } | null;
+    workAskedBy?: 'task' | 'person';
     askedAt: string;
     answeredAt: string | null;
 }
@@ -142,6 +145,19 @@ export interface ThreadJob {
     providerHold: { reason: 'deactivated' | 'not_allowed' | 'key_rejected'; message: string } | null;
     /** The matched `job_pr` row (036), null unless the run published one. */
     publication: ThreadPublication | null;
+    /** The request the run belongs to (the id of its first run); a fixture's runs are each their own. */
+    requestId: string | null;
+    /** The thread's pending waits for the answers of several requests (210); empty on every fixture that waits for none. */
+    waitingFor: {
+        waitId: string;
+        requestId: string;
+        answered: number;
+        expected: number;
+        mode: 'all' | 'any';
+        deadlineAt: string;
+    }[];
+    /** Whether any task was started below the thread; false on every fixture without one. */
+    hasTasksBelow: boolean;
     /** The run's agent questions, `asked_at` order; empty on every fixture that asked none. */
     questions: ThreadQuestion[];
     /** The files the request carried, in the order named; empty on every fixture that carried none. */
@@ -168,6 +184,8 @@ export interface ThreadJob {
     agent: ThreadAgent | null;
     /** The root of the task that started this thread through its task principal; null on every fixture a person started. */
     orchestratorRootJobId: string | null;
+    /** The subagent the thread was started as; null on every fixture no subagent started. */
+    subagent: JobSubagent | null;
 }
 
 /** The agent a task belongs to as the job view shows it; copied from the server's job read. */
@@ -294,6 +312,9 @@ function run(fields: RunFields): ThreadJob {
         interruptions: [],
         taskWallClockMs: null,
         publication: null,
+        requestId: fields.id,
+        waitingFor: [],
+        hasTasksBelow: false,
         questions: [],
         attachments: [],
         connections: [],
@@ -306,6 +327,7 @@ function run(fields: RunFields): ThreadJob {
         actingFor: fields.actingFor === undefined ? null : fields.actingFor,
         agent: fields.agent === undefined ? null : fields.agent,
         orchestratorRootJobId: fields.orchestratorRootJobId === undefined ? null : fields.orchestratorRootJobId,
+        subagent: null,
         createdBy: author?.id ?? null,
     };
 }
@@ -919,8 +941,292 @@ export function measuredActivityOf(jobs: readonly ThreadJob[], options: { live?:
     };
 }
 
+/** What the tree-budget read answers for a task whose budgets have room: nothing is shown. */
+const ROOMY_BUDGET = {
+    descendants: { used: 0, max: 100, branch: { taskId: '00000000-0000-4000-8000-000000000000', used: 0 } },
+    tokens: { used: 0, max: null, branch: { taskId: '00000000-0000-4000-8000-000000000000', used: 0 } },
+};
+
+/** A task of the tree, as `GET /api/jobs/:id/tree` lists it (`TaskTreeNode` in server/src/db/jobs/job-store-tree.ts). */
+export interface TreeFixtureNode {
+    taskId: string;
+    parentTaskId: string | null;
+    title: string;
+    kind: 'task' | 'subtask';
+    repo: string | null;
+    agent: string | null;
+    executor: string | null;
+    headRunId: string;
+    status: ThreadStatus;
+    cancelRequestedAt: string | null;
+    doneAt: string | null;
+    archivedAt: string | null;
+    waitReason: string | null;
+    waitTerminalReason: string | null;
+    needsAnswer: boolean;
+    open: boolean;
+    waits: {
+        mode: 'all' | 'any';
+        deadlineAt: string;
+        requests: { taskId: string | null; answered: boolean }[];
+    }[];
+    tokens: number | null;
+}
+
+export interface TreeFixtureQuestion {
+    taskId: string;
+    title: string;
+    jobId: string;
+    question: ThreadQuestion;
+}
+
+/** What `GET /api/jobs/:id/tree` answers (`TaskTree` in server/src/db/jobs/job-store-tree.ts). */
+export interface TreeFixture {
+    taskId: string;
+    above: { taskId: string; title: string }[];
+    total: number;
+    counts: { open: number; questions: number; failed: number; finished: number };
+    tasks: TreeFixtureNode[];
+    tokens: { used: number; reported: number };
+    questions: { total: number; items: TreeFixtureQuestion[] };
+}
+
+/** One tree node with the defaults of a running task by the local executor; `open` follows the status unless given. */
+export function treeNode(
+    fields: Pick<TreeFixtureNode, 'taskId' | 'title'> & Partial<TreeFixtureNode>
+): TreeFixtureNode {
+    const status = fields.status ?? 'running';
+    return {
+        parentTaskId: null,
+        kind: 'task',
+        repo: null,
+        agent: null,
+        executor: 'main',
+        headRunId: fields.taskId,
+        status,
+        cancelRequestedAt: null,
+        doneAt: null,
+        archivedAt: null,
+        waitReason: null,
+        waitTerminalReason: null,
+        needsAnswer: false,
+        open: status === 'queued' || status === 'running' || status === 'failed' || status === 'dead',
+        waits: [],
+        tokens: null,
+        ...fields,
+    };
+}
+
+/**
+ * A tree as the board would read it for its first node: the counts, the total and the token sum follow from the nodes,
+ * the way the board derives them. `total` overrides for a cut list (the nodes are what fits, the total is what exists),
+ * and `questions` lists the open questions of the whole tree.
+ */
+export function treeOf(
+    nodes: TreeFixtureNode[],
+    extra: {
+        above?: TreeFixture['above'];
+        total?: number;
+        counts?: Partial<TreeFixture['counts']>;
+        questions?: TreeFixtureQuestion[];
+        questionsTotal?: number;
+    } = {}
+): TreeFixture {
+    const below = nodes.slice(1);
+    const failed = (node: TreeFixtureNode) =>
+        node.open &&
+        (node.status === 'failed' || node.status === 'dead') &&
+        !node.needsAnswer &&
+        node.waits.length === 0;
+    const questions = extra.questions ?? [];
+    return {
+        taskId: nodes[0]!.taskId,
+        above: extra.above ?? [],
+        total: extra.total ?? below.length,
+        counts: {
+            open: below.filter((node) => node.open).length,
+            questions: below.filter((node) => node.needsAnswer).length,
+            failed: below.filter(failed).length,
+            finished: below.filter((node) => !node.open).length,
+            ...extra.counts,
+        },
+        tasks: nodes,
+        tokens: {
+            used: nodes.reduce((sum, node) => sum + (node.tokens ?? 0), 0),
+            reported: nodes.filter((node) => node.tokens !== null).length,
+        },
+        questions: { total: extra.questionsTotal ?? questions.length, items: questions },
+    };
+}
+
+/** The tree of a task nothing is below: the task itself, no waits, no questions. */
+export const loneTreeOf = (taskId: string): TreeFixture =>
+    treeOf([treeNode({ taskId, title: 'Task', status: 'succeeded', open: false })]);
+
+const COORDINATOR_ID = '5c1e07ab-0000-4000-8000-000000000201';
+const COORDINATOR_WAIT_AT = '2026-09-01T18:40:00.000Z';
+const API_ID = 'aaaaaaaa-0000-4000-8000-000000000202';
+const MENU_ID = 'aaaaaaaa-0000-4000-8000-000000000203';
+const GUIDE_ID = 'aaaaaaaa-0000-4000-8000-000000000204';
+const MEASURE_ID = 'c48e7d21-0000-4000-8000-000000000205';
+const NOTES_ID = 'aaaaaaaa-0000-4000-8000-000000000206';
+const DATES_ID = 'aaaaaaaa-0000-4000-8000-000000000207';
+
+/** The coordinator of the design: it split a job into three tasks and waits for all of them. Its run ended; the task did not. */
+export const coordinatorThread = thread([
+    run({
+        id: COORDINATOR_ID,
+        command: 'Ship saved filters for the orders list: API, menu and user docs. Split the work as you see fit.',
+        title: 'Ship saved filters for the orders list',
+        titleOrigin: 'user',
+        summary:
+            'I split this into three tasks and compared the filter libraries first. I continue when all three are finished.',
+        waitingFor: [
+            {
+                waitId: 'dddddddd-0000-4000-8000-000000000201',
+                requestId: COORDINATOR_ID,
+                answered: 0,
+                expected: 3,
+                mode: 'all',
+                deadlineAt: COORDINATOR_WAIT_AT,
+            },
+        ],
+    }),
+]);
+
+const MENU_QUESTION: ThreadQuestion = {
+    id: 'toolu_menu_1',
+    attempt: 1,
+    questions: [
+        {
+            question: 'Who should see a saved filter?',
+            header: 'Scope',
+            multiSelect: false,
+            options: [
+                { label: 'Only its author', description: 'Simplest. Sharing can follow later.' },
+                { label: 'Everyone in the workspace', description: 'Needs a name and an owner on each filter.' },
+            ],
+        },
+    ],
+    status: 'pending',
+    answerable: true,
+    answers: null,
+    answeredBy: null,
+    answeredByTask: null,
+    workAskedBy: 'task',
+    askedAt: '2026-09-01T18:20:00.000Z',
+    answeredAt: null,
+};
+
+/** The tree of `coordinatorThread`: four open tasks (one asks, one failed subtask), two finished. */
+export const coordinatorTree: TreeFixture = treeOf(
+    [
+        treeNode({
+            taskId: COORDINATOR_ID,
+            title: 'Ship saved filters for the orders list',
+            status: 'succeeded',
+            open: true,
+            waits: [
+                {
+                    mode: 'all',
+                    deadlineAt: COORDINATOR_WAIT_AT,
+                    requests: [
+                        { taskId: API_ID, answered: false },
+                        { taskId: MENU_ID, answered: false },
+                        { taskId: GUIDE_ID, answered: false },
+                    ],
+                },
+            ],
+            tokens: 48_210,
+        }),
+        treeNode({
+            taskId: MENU_ID,
+            parentTaskId: COORDINATOR_ID,
+            title: 'Build the filter menu',
+            agent: 'ui-builder',
+            repo: 'web-app',
+            needsAnswer: true,
+            tokens: 87_000,
+        }),
+        treeNode({
+            taskId: API_ID,
+            parentTaskId: COORDINATOR_ID,
+            title: 'Add saved filters to the orders API',
+            executor: 'Claude Code',
+            repo: 'web-api',
+            tokens: 133_000,
+        }),
+        treeNode({
+            taskId: MEASURE_ID,
+            parentTaskId: API_ID,
+            title: 'Measure the orders query with five filters',
+            kind: 'subtask',
+            executor: 'Claude Code',
+            repo: 'web-api',
+            status: 'failed',
+            tokens: 9_120,
+        }),
+        treeNode({
+            taskId: GUIDE_ID,
+            parentTaskId: COORDINATOR_ID,
+            title: 'Write the user guide for saved filters',
+            agent: 'docs-writer',
+            repo: 'web-app',
+            status: 'queued',
+        }),
+        treeNode({
+            taskId: NOTES_ID,
+            parentTaskId: COORDINATOR_ID,
+            title: 'Update the release notes',
+            status: 'succeeded',
+            tokens: 21_000,
+        }),
+        treeNode({
+            taskId: DATES_ID,
+            parentTaskId: COORDINATOR_ID,
+            title: 'Fix the date filter offset',
+            status: 'succeeded',
+            tokens: 19_541,
+        }),
+    ],
+    {
+        questions: [{ taskId: MENU_ID, title: 'Build the filter menu', jobId: MENU_ID, question: MENU_QUESTION }],
+    }
+);
+
+/** The ids of `coordinatorTree`'s tasks, for a spec that names them. */
+export const COORDINATOR_TASKS = {
+    coordinator: COORDINATOR_ID,
+    api: API_ID,
+    menu: MENU_ID,
+    guide: GUIDE_ID,
+    measure: MEASURE_ID,
+    notes: NOTES_ID,
+    dates: DATES_ID,
+} as const;
+
+/**
+ * Answer the page's reads of the budget and the tasks below for a task the board does not hold: the real board
+ * would 404 a fixture's id, and a task page whose tile reads an error is not what the spec is about. The tree is a lone
+ * task unless `tree` is given (then it answers every id with it).
+ */
+export async function routeTreeReads(page: Page, tree?: TreeFixture | ((id: string) => TreeFixture)): Promise<void> {
+    await page.unroute('**/api/jobs/*/tree-budget');
+    await page.route('**/api/jobs/*/tree-budget', (route) => {
+        const [, id] = /\/api\/jobs\/([^/]+)\/tree-budget/.exec(route.request().url()) ?? [];
+        return route.fulfill({ json: { rootTaskId: id, ...ROOMY_BUDGET } });
+    });
+    await page.unroute('**/api/jobs/*/tree');
+    await page.route('**/api/jobs/*/tree', (route) => {
+        const [, id] = /\/api\/jobs\/([^/]+)\/tree/.exec(route.request().url()) ?? [];
+        const body = typeof tree === 'function' ? tree(id!) : (tree ?? loneTreeOf(id!));
+        return route.fulfill({ json: body });
+    });
+}
+
 /** Answer every thread poll on the page with `jobs` — the rest of the page stays the real board's. */
 export async function routeThread(page: Page, jobs: readonly ThreadJob[]): Promise<void> {
+    await routeTreeReads(page);
     await page.unroute('**/api/jobs/*/thread*');
     await page.route('**/api/jobs/*/thread*', (route) => route.fulfill({ json: { jobs } }));
     await page.unroute('**/api/jobs/*/activity');
@@ -987,9 +1293,12 @@ export function taskSummaryOf(jobs: readonly ThreadJob[]) {
     return {
         id: root.id,
         command: root.command,
+        title: root.title,
+        titleOrigin: root.titleOrigin,
         status: head.status,
         cancelRequestedAt: head.cancelRequestedAt,
         doneAt: head.doneAt,
+        archivedAt: root.archivedAt,
         repo: head.repo,
         executor: head.executor,
         author: root.author,
@@ -1001,6 +1310,7 @@ export function taskSummaryOf(jobs: readonly ThreadJob[]) {
         createdAt: root.createdAt,
         activityAt: head.doneAt ?? head.finishedAt ?? head.createdAt,
         needsAnswer: jobs.some((job) => job.questions.some((question) => question.answerable)),
+        waitsForTasks: head.waitingFor.length > 0,
     };
 }
 

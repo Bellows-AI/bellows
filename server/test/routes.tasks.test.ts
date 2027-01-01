@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { buildTasksApp } from './harness-settings.js';
 import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import type { TaskListFilters, TaskListResponse, TaskSummary } from '../src/db/jobs/job-store-reads.js';
+import type { TaskTreeFilters, TaskTreeListResponse } from '../src/db/jobs/job-store-task-trees.js';
 import { encodeCursor } from '../src/db/task-summary.js';
 import { memoryAuthStore } from './helpers-auth-store-credentials.js';
 import { githubAuth, testConfig } from './helpers-config.js';
@@ -37,6 +38,7 @@ const summary = (n: number, status: TaskSummary['status']): TaskSummary => ({
     cancelRequestedAt: null,
     doneAt: null,
     archivedAt: null,
+    waitsForTasks: false,
     repo: null,
     executor: null,
     executorScope: 'user',
@@ -64,14 +66,28 @@ const ANSWER: TaskListResponse = {
     page: { items: [summary(1, 'running'), summary(2, 'succeeded')], nextCursor: null },
 };
 
+/** The trees' answer, canned the same way. */
+const TREE_ANSWER: TaskTreeListResponse = {
+    navigation: { counts: { running: 1, review: 0, past: 0, archived: 0 }, running: [], review: [], open: null },
+    asking: { total: 0, items: [] },
+    page: { items: [], nextCursor: null },
+};
+
 interface TaskStub extends JobStore {
     asked: TaskListFilters[];
+    askedTrees: TaskTreeFilters[];
 }
 
 /** A board answering ANSWER, with the filters each call saw recorded. */
 const taskStub = (options: { fail?: boolean } = {}): TaskStub => {
     const stub = {
         asked: [] as TaskListFilters[],
+        askedTrees: [] as TaskTreeFilters[],
+        async listTaskTrees(filters: TaskTreeFilters): Promise<TaskTreeListResponse> {
+            if (options.fail) throw storeOutage('database is down');
+            stub.askedTrees.push(filters);
+            return TREE_ANSWER;
+        },
         async listTasks(filters: TaskListFilters): Promise<TaskListResponse> {
             if (options.fail) throw storeOutage('database is down');
             stub.asked.push(filters);
@@ -207,6 +223,80 @@ describe('GET /api/tasks: filters and cursors', () => {
 
         expect(response.statusCode).toBe(HTTP_OK);
         expect(store.asked[0]).toMatchObject({ q: 'fix the', cursor });
+    });
+});
+
+describe('GET /api/tasks?view=tree', () => {
+    const OPEN = '00000000-0000-4000-8000-0000000000aa';
+    const STAMP_MIN = 30;
+    const ROOT = 99;
+    const treeCursor = (over: Record<string, unknown> = {}) =>
+        encodeCursor({
+            sort: 'newest',
+            state: 'attention',
+            view: 'tree',
+            activityAt: at(STAMP_MIN),
+            rootId: uid(ROOT),
+            ...over,
+        });
+
+    it('asks for trees and passes open and every filter', async () => {
+        const store = taskStub();
+        const instance = await openHarness(store);
+        const response = await instance.inject({
+            method: 'GET',
+            url: `/api/tasks?view=tree&open=${OPEN}&state=past&q=%20fix%20&repo=acme/web&author=Cat&sort=oldest&limit=7`,
+        });
+        expect(response.statusCode).toBe(HTTP_OK);
+        expect(response.json()).toEqual(TREE_ANSWER);
+        expect(store.asked).toEqual([]);
+        expect(store.askedTrees).toEqual([
+            { state: 'past', q: 'fix', repo: 'acme/web', author: 'cat', sort: 'oldest', limit: 7, open: OPEN },
+        ]);
+    });
+
+    it('accepts a tree cursor it minted', async () => {
+        const store = taskStub();
+        const instance = await openHarness(store);
+        const cursor = treeCursor();
+        const response = await instance.inject({ method: 'GET', url: `/api/tasks?view=tree&cursor=${cursor}` });
+        expect(response.statusCode).toBe(HTTP_OK);
+        expect(store.askedTrees[0]).toMatchObject({ cursor });
+    });
+
+    it('without view the flat list is asked (guard)', async () => {
+        const store = taskStub();
+        const instance = await openHarness(store);
+        const response = await instance.inject({ method: 'GET', url: '/api/tasks?state=running' });
+        expect(response.json()).toEqual(ANSWER);
+        expect(store.askedTrees).toEqual([]);
+        expect(store.asked).toHaveLength(1);
+    });
+
+    it.each([
+        ['an unknown view', '/api/tasks?view=forest', 'BAD_QUERY'],
+        ['a repeated view', '/api/tasks?view=tree&view=tree', 'BAD_QUERY'],
+        ['an open that is not a uuid', '/api/tasks?view=tree&open=nope', 'BAD_QUERY'],
+        ['a repeated open', `/api/tasks?view=tree&open=${OPEN}&open=${OPEN}`, 'BAD_QUERY'],
+        ['an open without the tree view', `/api/tasks?open=${OPEN}`, 'BAD_QUERY'],
+        [
+            'a flat cursor in the tree view',
+            `/api/tasks?view=tree&cursor=${treeCursor({ view: undefined })}`,
+            'BAD_CURSOR',
+        ],
+        ['a tree cursor in the flat view', `/api/tasks?cursor=${treeCursor()}`, 'BAD_CURSOR'],
+    ])('refuses %s', async (_label, url, code) => {
+        const instance = await openHarness(taskStub());
+        const response = await instance.inject({ method: 'GET', url });
+        expect(response.statusCode).toBe(HTTP_BAD_REQUEST);
+        expect(response.json().code).toBe(code);
+    });
+
+    it('answers 503 for a failed tree read, never an empty list', async () => {
+        const instance = await openHarness(taskStub({ fail: true }));
+        const response = await instance.inject({ method: 'GET', url: '/api/tasks?view=tree' });
+        expect(response.statusCode).toBe(HTTP_SERVICE_UNAVAILABLE);
+        expect(response.json()).not.toHaveProperty('page');
     });
 });
 

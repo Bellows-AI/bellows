@@ -203,6 +203,138 @@ describe('a runner class no longer declared, on a group that survived', () => {
     });
 });
 
+describe('a taken-over subtask whose source moved', () => {
+    it('is watched like the run its first claim launched: one interruption, a node loss', async () => {
+        const prior = { ...job(1), leaseToken: 'lease-prior' };
+        const live = {
+            live: true as const,
+            prior,
+            claimSeq: 4,
+            session: 'ses_live',
+            startedAt: 'then',
+            forget: () => {},
+        };
+        const board = stubBoard([]).board;
+        const { gates, stack } = stubGateStack({}, { control: true, polled: true });
+        const runner = stubRunner(
+            async () => {
+                for (let i = 0; i < 2_000 && stack.stopsRaised.length === 0; i++)
+                    await new Promise((r) => setTimeout(r, 0));
+                return ok();
+            },
+            { adopt: async () => live, sourceMoved: async () => 'moved' }
+        );
+        await runJob(stubRuntime(board, runner, { gates }), {
+            ...job(1),
+            claimSeq: 5,
+            sourceVolume: {
+                rootJobId: '99999999-9999-4999-8999-999999999999',
+                repo: null,
+                recorded: 'id-1',
+                identity: 'id-1',
+            },
+            supervisorEnv: { [SUPERVISOR_ENV.controlUrl]: 'http://driver:1/', [SUPERVISOR_ENV.controlToken]: 'tok' },
+        });
+        // A taken-over run has no "before" to measure: the board is asked for the first digest, and a `failed` is stored
+        // where the first attempt stored none. The run yielded, so nothing was scanned after it either.
+        expect(runner.scans).toEqual([]);
+        expect(board.sourceFingerprints).toEqual([{ id: job(1).id, fingerprint: 'failed' }]);
+        expect(runner.killRecords).toEqual([{ reason: 'source_moved', detail: expect.any(String) }]);
+        expect(stack.stopsRaised).toHaveLength(1);
+        expect(board.completed).toEqual([]);
+        // The takeover reported its own interruption first; the last one is the yield.
+        expect(board.interrupted.at(-1)).toMatchObject({
+            id: job(1).id,
+            nodeLoss: true,
+            release: true,
+            reason: expect.stringContaining('source'),
+        });
+    });
+});
+
+describe('whether the files a subtask read changed (sourceChanged)', () => {
+    const SOURCE = '99999999-9999-4999-8999-999999999999';
+    const subtask = (over: object = {}) =>
+        ({ ...job(1), sourceVolume: { rootJobId: SOURCE, recorded: 'id-1', identity: 'id-1' }, ...over }) as BoardJob;
+    /** One attempt of a subtask whose scans answer `scans`, one per call, null for a scan that failed. */
+    async function scanned(scans: (string | null)[], boardOptions: Parameters<typeof stubBoard>[1] = {}, rtOver = {}) {
+        const stubbed = stubBoard([], boardOptions);
+        return { ...(await again(stubbed, scans, rtOver)), stubbed };
+    }
+    async function again(
+        stubbed: ReturnType<typeof stubBoard>,
+        scans: (string | null)[],
+        rtOver: object = {},
+        runnerOptions: RunnerOptions = {}
+    ) {
+        const queue = [...scans];
+        const runner = stubRunner(async () => ok(), {
+            scanSource: async () => queue.shift() ?? null,
+            ...runnerOptions,
+        });
+        const completed = stubbed.board.completed.length;
+        await runJob(stubRuntime(stubbed.board, runner, rtOver), subtask());
+        return { board: stubbed.board, runner, verdict: stubbed.board.completed[completed] };
+    }
+
+    it('says yes when the digests differ and no when they match, and stores the first one on the board', async () => {
+        const changed = await scanned(['A', 'B']);
+        expect(changed.verdict).toMatchObject({ status: 'succeeded', sourceChanged: 'yes' });
+        expect(changed.runner.scans).toHaveLength(2);
+        expect(changed.board.sourceFingerprints).toEqual([{ id: job(1).id, fingerprint: 'A' }]);
+        expect((await scanned(['A', 'A'])).verdict).toMatchObject({ sourceChanged: 'no' });
+    });
+
+    it('a second attempt compares with the first digest, not with what it saw itself', async () => {
+        const stubbed = stubBoard([]);
+        expect((await again(stubbed, ['A', 'B'])).verdict).toMatchObject({ sourceChanged: 'yes' });
+        // The files changed meanwhile and stay changed: the second attempt starts on B, but the first saw A.
+        expect((await again(stubbed, ['B', 'B'])).verdict).toMatchObject({ sourceChanged: 'yes' });
+    });
+
+    it('is unknown only for a check that failed: a scan before or after, or a first value that failed', async () => {
+        const before = await scanned([null, 'B']);
+        expect(before.verdict).toMatchObject({ sourceChanged: 'unknown' });
+        // A failed first scan is stored as `failed`, for a later attempt to read as unknown too.
+        expect(before.board.sourceFingerprints).toEqual([{ id: job(1).id, fingerprint: 'failed' }]);
+        expect((await scanned(['A', null])).verdict).toMatchObject({ sourceChanged: 'unknown' });
+        const stubbed = stubBoard([]);
+        await again(stubbed, [null, 'B']);
+        expect((await again(stubbed, ['B', 'B'])).verdict).toMatchObject({ sourceChanged: 'unknown' });
+    });
+
+    it('is unknown when the board could not be asked for the first digest, and the verdict still lands', async () => {
+        const { verdict } = await scanned(['A', 'A'], {
+            sourceFingerprint: { state: 'unconfirmed', reason: 'HTTP 500', retry: false },
+        });
+        expect(verdict).toMatchObject({ status: 'succeeded', sourceChanged: 'unknown' });
+    });
+
+    it('the deadline gives unknown and the verdict still lands', async () => {
+        const stubbed = stubBoard([]);
+        const runner = stubRunner(async () => ok(), { scanSource: () => new Promise<string | null>(() => {}) });
+        await runJob(stubRuntime(stubbed.board, runner, { sourceScanBoundMs: 20 }), subtask());
+        expect(stubbed.board.completed).toHaveLength(1);
+        expect(stubbed.board.completed[0]).toMatchObject({ status: 'succeeded', sourceChanged: 'unknown' });
+    });
+
+    it('an ended run adopted without a supervisor is unknown, and nothing is scanned', async () => {
+        const stubbed = stubBoard([]);
+        const adopted = { outcome: ok({ output: 'the adopted run' }), claimSeq: 4 };
+        const runner = stubRunner(async () => ok(), { adopt: async () => adopted, scanSource: async () => 'A' });
+        await runJob(stubRuntime(stubbed.board, runner), subtask({ claimSeq: 5 }));
+        expect(runner.scans).toEqual([]);
+        expect(stubbed.board.completed[0]).toMatchObject({ sourceChanged: 'unknown' });
+    });
+
+    it('a task that is no subtask is not scanned and its verdict carries no such field', async () => {
+        const r = await attempt(job(1), { scanSource: async () => 'A' });
+        expect(r.runner.scans).toEqual([]);
+        expect(r.board.sourceFingerprints).toEqual([]);
+        expect(r.board.completed[0]).not.toHaveProperty('sourceChanged');
+    });
+});
+
 describe('the checkout sync answer', () => {
     const refused = (over: Partial<SyncResult>): SyncResult => ({ ok: false, reason: 'boom', ...over });
 
@@ -229,6 +361,54 @@ describe('the checkout sync answer', () => {
         const r = await attempt(claimed, { sync: { ok: false, reason: 'boom' } });
 
         expect(r.runner.synced).toHaveLength(1);
+    });
+});
+
+describe('a subtask with a protected checkout', () => {
+    const protectedClaim = () =>
+        ({
+            ...job(1),
+            repo: 'org/repo',
+            access: 'read',
+            publish: false,
+            startRevision: 'a'.repeat(40),
+            sourceVolume: { rootJobId: '99999999-9999-4999-8999-999999999999', repo: null },
+        }) as BoardJob;
+
+    it.each([
+        ['fails', 'the checkout script said no'],
+        ['times out', 'the worktree sync failed: timed out after 600000 ms'],
+    ])('starts no agent when its sync %s', async (_how, reason) => {
+        const r = await attempt(protectedClaim(), { sync: { ok: false, reason } });
+
+        expect(r.runner.synced).toHaveLength(1);
+        expect(r.board.sessions).toEqual([]);
+        // A read-only run that cannot sync is handed back, never completed as having done its work.
+        expect(r.board.completed).toEqual([]);
+        expect(r.board.interrupted[0]?.reason).toContain(reason);
+    });
+
+    it('is not synced again when its group is adopted: the checkout is as the group left it', async () => {
+        const prior = { ...protectedClaim(), leaseToken: 'lease-prior' };
+        const live = {
+            live: true as const,
+            prior,
+            claimSeq: 4,
+            session: 'ses_live',
+            startedAt: 'then',
+            forget: () => {},
+        };
+        const board = stubBoard([]).board;
+        const runner = stubRunner(async () => ok({ output: 'the live run' }), { adopt: async () => live });
+        const { gates } = stubGateStack({}, { control: true, polled: true });
+        await runJob(stubRuntime(board, runner, { gates }), {
+            ...protectedClaim(),
+            claimSeq: 5,
+            supervisorEnv: { [SUPERVISOR_ENV.controlUrl]: 'http://driver:1/', [SUPERVISOR_ENV.controlToken]: 'tok' },
+        });
+
+        expect(runner.synced).toEqual([]);
+        expect(board.completed).toHaveLength(1);
     });
 });
 
@@ -796,7 +976,7 @@ describe('the start commit of a read-only run', () => {
         runner.releaseFence = async () => {
             events.push('released');
         };
-        const claimed = { ...job(1), access: 'read', publish: false, ...over } as BoardJob;
+        const claimed = { ...job(1), repo: 'acme/widgets', access: 'read', publish: false, ...over } as BoardJob;
         const logs: string[] = [];
         // Half of this lease bounds the whole wait.
         await runJob(
@@ -855,6 +1035,13 @@ describe('the start commit of a read-only run', () => {
         expect(run.board.startRevisionsWritten).toEqual([]);
     });
 
+    it('of a run with no repository is none: it starts, and records nothing', async () => {
+        const run = await attempt({}, { over: { repo: null }, sync: { ok: true, reason: null } });
+        expect(run.events).toContain('launched');
+        expect(run.board.interrupted).toEqual([]);
+        expect(run.board.startRevisionsWritten).toEqual([]);
+    });
+
     it('a stop during the wait parks the run at once and launches nothing', async () => {
         const options: Options = {
             startConfirmation: (_call, signal) => {
@@ -886,7 +1073,7 @@ describe('the start commit of a read-only run', () => {
 });
 
 describe('a group the platform refused to start for a read-only run', () => {
-    const read = { ...job(1), access: 'read', publish: false } as BoardJob;
+    const read = { ...job(1), repo: 'acme/widgets', access: 'read', publish: false } as BoardJob;
     const refusedFor = async (syncError: Error) => {
         const { board } = stubBoard([], {});
         await runJob(
@@ -915,7 +1102,7 @@ describe('a group the platform refused to start for a read-only run', () => {
 });
 
 describe('the bound on the wait for the start commit', () => {
-    const read = { ...job(1), access: 'read', publish: false } as BoardJob;
+    const read = { ...job(1), repo: 'acme/widgets', access: 'read', publish: false } as BoardJob;
 
     it('hands the run back once one deadline over every request and pause has passed', async () => {
         const { board } = stubBoard([], {});

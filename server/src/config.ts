@@ -1,4 +1,10 @@
-import { CLOUD, DEPLOYMENT_MODES, type DeploymentMode, SELF_HOSTED } from '@factory-ai/core/contract';
+import {
+    CLOUD,
+    DEPLOYMENT_MODES,
+    type DeploymentMode,
+    ORCHESTRATION_ANCESTOR_LIMIT,
+    SELF_HOSTED,
+} from '@factory-ai/core/contract';
 import { loadArtifactsConfig, refuseSecondRetentionKnob, type ArtifactsConfig } from './config-artifacts.js';
 import { loadCommerceConfig, type CommerceConfig } from './config-commerce.js';
 import { loadPostHogConfig, type PostHogConfig } from './config-posthog.js';
@@ -128,7 +134,7 @@ export interface AppConfig {
      * (ADMISSION_MAX_RUNNING_PER_REPO). An unset one is unlimited. See `db/jobs/job-store-admission.ts`.
      */
     readonly admission: { readonly global?: number; readonly org?: number; readonly repo?: number };
-    /** The orchestration caps (ORCHESTRATION_MAX_DEPTH, ORCHESTRATION_MAX_CHILDREN); see db/jobs/job-store-orchestration.ts. */
+    /** The orchestration caps (ORCHESTRATION_MAX_DEPTH, ORCHESTRATION_MAX_CHILDREN, ORCHESTRATION_MAX_DESCENDANTS, ORCHESTRATION_MAX_TREE_TOKENS); see db/jobs/job-store-orchestration.ts. */
     readonly orchestration: OrchestrationLimits;
     /**
      * The most replays one organization may have queued or running at once (REPLAY_MAX_ACTIVE_PER_ORG, default 2).
@@ -321,17 +327,30 @@ function optionalInt(raw: string | undefined, label: string): number | undefined
 
 // config.ts never value-imports db/ (server/test/import-boundaries.test.ts); config.orchestration.test.ts pins these to
 // ORCHESTRATION_DEFAULTS.
-const DEFAULT_ORCHESTRATION_MAX_DEPTH = 1;
+const DEFAULT_ORCHESTRATION_MAX_DEPTH = 2;
 const DEFAULT_ORCHESTRATION_MAX_CHILDREN = 10;
+const DEFAULT_ORCHESTRATION_MAX_DESCENDANTS = 100;
 
 function loadOrchestration(env: NodeJS.ProcessEnv): OrchestrationLimits {
+    const maxDepth = int(env.ORCHESTRATION_MAX_DEPTH, DEFAULT_ORCHESTRATION_MAX_DEPTH, 'ORCHESTRATION_MAX_DEPTH');
+    if (maxDepth > ORCHESTRATION_ANCESTOR_LIMIT) {
+        throw new Error(
+            `ORCHESTRATION_MAX_DEPTH must be at most ${ORCHESTRATION_ANCESTOR_LIMIT}, the longest chain of tasks the board walks above a task`
+        );
+    }
     return {
-        maxDepth: int(env.ORCHESTRATION_MAX_DEPTH, DEFAULT_ORCHESTRATION_MAX_DEPTH, 'ORCHESTRATION_MAX_DEPTH'),
+        maxDepth,
         maxChildren: int(
             env.ORCHESTRATION_MAX_CHILDREN,
             DEFAULT_ORCHESTRATION_MAX_CHILDREN,
             'ORCHESTRATION_MAX_CHILDREN'
         ),
+        maxDescendants: int(
+            env.ORCHESTRATION_MAX_DESCENDANTS,
+            DEFAULT_ORCHESTRATION_MAX_DESCENDANTS,
+            'ORCHESTRATION_MAX_DESCENDANTS'
+        ),
+        maxTreeTokens: optionalInt(env.ORCHESTRATION_MAX_TREE_TOKENS, 'ORCHESTRATION_MAX_TREE_TOKENS'),
     };
 }
 

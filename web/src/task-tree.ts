@@ -1,5 +1,6 @@
 import type { Job, JobStatus } from './api/useJobs.js';
-import type { TaskNavigation, TaskSummary } from './api/useTasks.js';
+import type { TaskTreeItem, TaskTreeLine } from './api/task-trees.js';
+import type { TaskNavigation } from './api/useTasks.js';
 
 /**
  * The pure half of the task UI, shared by the sidenav preview, the inbox rows and the detail
@@ -27,7 +28,13 @@ export interface TaskStatus {
     waitTerminalReason: string | null;
     /** Whether any run of the thread holds a question a member can still answer. */
     needsAnswer?: boolean;
+    /** Whether the thread has a pending wait for other tasks (210); absent, as from an older board, is false. */
+    waitsForTasks?: boolean;
 }
+
+/** An OPEN PR-review wait: the reason set, no terminal reason yet. */
+const reviewWaitOpen = (status: TaskStatus): boolean =>
+    status.waitReason !== null && status.waitTerminalReason === null;
 
 /** A terminal verdict's label, with the wait's bounded reason appended once it has one. */
 const withWaitReason = (status: TaskStatus, label: string): string =>
@@ -53,8 +60,8 @@ export type TaskTone =
 /**
  * The ONE status precedence, first match wins: no run → `none`; a question the agent is blocked
  * on → `answer`, ahead of the run it holds; a live run → `running` /
- * `stopping`; a task the user closed → `done`; an OPEN PR-review wait (206) → `waiting`; `queued`;
- * then the terminal verdicts the user has not closed yet (`review` for a success, `failed` for
+ * `stopping`; a task the user closed → `done`; an OPEN PR-review wait (206) → `waiting`; `queued`; a pending wait
+ * for other tasks (210) → `waiting`, so a coordinator whose last run ended is no verdict yet; then the terminal verdicts the user has not closed yet (`review` for a success, `failed` for
  * failed/dead, `stopped`).
  *
  * `running` stays the loudest state — the contract never expects a run and a wait at once, and a
@@ -67,7 +74,8 @@ export function taskTone(status: TaskStatus): TaskTone {
     if (status.needsAnswer === true) return 'answer';
     if (status.status === 'running') return status.cancelRequestedAt !== null ? 'stopping' : 'running';
     if (status.doneAt !== null) return 'done';
-    if (status.waitReason !== null && status.waitTerminalReason === null) return 'waiting';
+    if (reviewWaitOpen(status)) return 'waiting';
+    if (status.status !== 'queued' && status.waitsForTasks === true) return 'waiting';
     switch (status.status) {
         case 'queued':
             return 'queued';
@@ -84,7 +92,7 @@ export function taskTone(status: TaskStatus): TaskTone {
 /**
  * The visible status label: workflow state and execution result as TEXT, never color alone —
  * the dot is supplementary. A lookup on `taskTone`, so the label and the dot never disagree:
- * Running / Stopping / Done / Waiting for review / Queued, then the terminal verdicts in one short
+ * Running / Stopping / Done / Waiting for review / Queued / Waiting for tasks, then the terminal verdicts in one short
  * word. `dead` (the board's verdict for a worker that vanished) reads as the failure it is. A
  * terminal wait's reason is kept: it rides beside a failure or stop and replaces a success's word
  * ("Review timed out").
@@ -102,7 +110,7 @@ export function taskStatusLabel(status: TaskStatus): string {
         case 'done':
             return 'Done';
         case 'waiting':
-            return 'Waiting for review';
+            return reviewWaitOpen(status) ? 'Waiting for review' : 'Waiting for tasks';
         case 'queued':
             return 'Queued';
         case 'review':
@@ -185,11 +193,13 @@ export function taskDotClass(status: TaskStatus): string {
     return toneDotClass(taskTone(status));
 }
 
-/** The sidenav's preview: the rows chosen, plus how many review tasks did not fit. */
+/** The sidenav's preview: the top tasks chosen, how many review trees did not fit, and the open nested task. */
 export interface SidenavPreview {
-    rows: TaskSummary[];
-    /** counts.review minus the review rows shown — zero means every review task is visible. */
+    rows: TaskTreeItem[];
+    /** counts.review minus the review trees shown — zero means every review tree is visible. */
     moreReview: number;
+    /** The open task when it is nested below one of `rows`: it stands directly below that row. */
+    child: TaskTreeLine | null;
 }
 
 const PREVIEW_ROWS = 5;
@@ -197,29 +207,39 @@ const PREVIEW_RUNNING = 3;
 
 /**
  * Which tasks the compact sidenav preview shows, from the org-wide navigation alone — a pure
- * selection, tested here and rendered verbatim: up to 3 running first, the remaining slots
- * filled with the newest needs-review, five rows total, never Past. A task the member is
- * LOOKING at stays visible: if the open task is running or in review but outside the five
- * chosen rows, it is injected and the last non-active row evicted to make room. Whatever review
- * rows did not fit collapse into the `+N more need review` summary the caller renders.
+ * selection, tested here and rendered verbatim: top tasks only (the previews are trees, one that asks first),
+ * up to 3 running first, the remaining slots filled with the newest needs-review, five rows total, never Past. A
+ * task the member is LOOKING at stays visible: if the open task, or the top task of the tree it is nested in, is running
+ * or in review but outside the five chosen rows, its tree is injected and the last non-active row evicted to make room;
+ * a past or archived tree is not listed. A nested open task stands below its top task. Whatever review trees did not
+ * fit collapse into the `+N more need review` summary the caller renders.
  */
 export function sidenavPreview(navigation: TaskNavigation | null, activeId: string | null): SidenavPreview {
-    if (navigation === null) return { rows: [], moreReview: 0 };
+    if (navigation === null) return { rows: [], moreReview: 0, child: null };
     const running = navigation.running.slice(0, PREVIEW_RUNNING);
     const reviewSlots = PREVIEW_ROWS - running.length;
     const review = navigation.review.slice(0, reviewSlots);
     const rows = [...running, ...review];
+    // An answer's open task counts only while the page it was asked for is the current one.
+    const open = navigation.askedOpen === activeId ? navigation.open : null;
+    const openTop = open?.tree.id ?? activeId;
 
-    if (activeId !== null && !rows.some((task) => task.id === activeId)) {
-        const active = [...navigation.running, ...navigation.review].find((task) => task.id === activeId);
+    if (openTop !== null && !rows.some((task) => task.id === openTop)) {
+        const live = (task: TaskTreeItem) => task.state === 'running' || task.state === 'review';
+        const active =
+            open !== null && live(open.tree)
+                ? open.tree
+                : [...navigation.running, ...navigation.review].find((task) => task.id === openTop);
         if (active !== undefined) {
             // Evict from the end, never the active row itself (it is not among them yet).
             if (rows.length >= PREVIEW_ROWS) rows.pop();
             rows.push(active);
         }
     }
-    // Counted from the rows that actually survived the injection: an eviction frees a slot, and
+    // Counted by id and state from the rows that survived the injection: an eviction frees a slot, and
     // the overflow line must not count an evicted row as still visible.
-    const shownReview = rows.filter((row) => navigation.review.includes(row)).length;
-    return { rows, moreReview: Math.max(0, navigation.counts.review - shownReview) };
+    const shownReview = rows.filter((row) => row.state === 'review').length;
+    const child =
+        open?.line !== null && open !== null && rows.some((row) => row.id === open.tree.id) ? open.line : null;
+    return { rows, moreReview: Math.max(0, navigation.counts.review - shownReview), child };
 }

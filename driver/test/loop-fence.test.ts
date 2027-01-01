@@ -21,10 +21,11 @@ import {
     thrownRunDecision,
     unreportedDecision,
 } from '../src/loop/loop-fence.js';
+import { sourceVolumeStep } from '../src/loop/loop-source.js';
 import { StepChannelClosed, StepTimedOut, StepTokenUnanswered } from '../src/step-control.js';
 import { StartupRefused } from '../src/startup-cause.js';
 import type { GroupTakenAway, RunOutcome } from '../src/runner.js';
-import { LeftoverTerminating } from '../src/runner.js';
+import { LeftoverTerminating, SourceWaitExpired } from '../src/runner.js';
 import type { AttemptCtx, LoopRuntime, SetupHalt } from '../src/loop/loop-types.js';
 
 const JOB = { id: 'job-1' } as BoardJob;
@@ -250,6 +251,20 @@ describe('the attempt fences have exactly one owner (issue #472)', () => {
             expect(lines.join('\n')).toContain(halt.log);
         }
     );
+
+    // A source that never became usable within its wait is no failure either: the run never started.
+    describe('a source volume that was not usable within its wait', () => {
+        const expired = new SourceWaitExpired('the source volume of thread t is not there; waited 300000ms');
+        it('hands the claim back blocked and refused, outside the board’s budget, naming the source', () => {
+            expect(syncThrewHalt(expired)).toEqual({
+                halt: 'interrupt',
+                reason: `the claim waits for its source volume: ${expired.message}`,
+                refused: true,
+                blocked: true,
+            });
+            expect(thrownRunDecision(JOB, expired)).toMatchObject({ kind: 'interrupt', blocked: true, refused: true });
+        });
+    });
 
     // a sweep blocked by leftovers still deleting is no failure of the attempt.
     describe('a sweep blocked by a terminating leftover', () => {
@@ -592,5 +607,28 @@ describe('a kill or a claim release the loop does not wait for', () => {
         const adoption = runtime();
         releaseAbandonedAdoption(adoption.rt, JOB, Promise.resolve({}));
         await adoption.failed();
+    });
+});
+
+describe('a claim with a malformed source volume', () => {
+    it('starts nothing and is handed back, naming the field', async () => {
+        const halt = await sourceVolumeStep({ job: { ...JOB, sourceVolumeFault: true } });
+        expect(halt).toEqual({
+            halt: 'interrupt',
+            reason: expect.stringContaining('sourceVolume'),
+            refused: true,
+        });
+        expect(setupDecision(halt as SetupHalt)).toMatchObject({ kind: 'interrupt', refused: true });
+    });
+
+    it('hands back a source whose root is no uuid, before it can name a volume', async () => {
+        const halt = await sourceVolumeStep({ job: { ...JOB, sourceVolume: { rootJobId: '../etc', repo: null } } });
+        expect(halt).toMatchObject({ halt: 'interrupt', refused: true });
+    });
+
+    it('lets a claim with a well-formed source, or none, go on', async () => {
+        const source = { rootJobId: '11111111-1111-4111-8111-111111111111', repo: null };
+        expect(await sourceVolumeStep({ job: { ...JOB, sourceVolume: source } })).toBeNull();
+        expect(await sourceVolumeStep({ job: JOB })).toBeNull();
     });
 });

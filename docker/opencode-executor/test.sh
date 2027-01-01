@@ -62,6 +62,13 @@ case "$dupe" in
 *) bad "the duplicate baseline platform package is not in the image" "found: $dupe" ;;
 esac
 
+# The artifact helper (factory-artifact): root-owned and executable by the tool uid, and its usage error is its own exit 2.
+got="$(docker run --rm --user 0:0 --entrypoint sh "$IMAGE" -c 'stat -c %U /usr/local/bin/factory-artifact; setpriv --reuid=1001 --regid=1000 --clear-groups factory-artifact; echo "exit $?"' 2>&1)"
+case "$got" in
+*root*'usage: factory-artifact'*'exit 2'*) ok 'factory-artifact runs as the tool uid and refuses a usage error' ;;
+*) bad 'factory-artifact runs as the tool uid and refuses a usage error' "got: $got" ;;
+esac
+
 # The shared skills (docker/skills/, the same files claude-executor bakes) are ones opencode itself
 # discovers, not just files on disk. Written to a file first: piped straight out, the listing is
 # cut short once it passes the pipe buffer.
@@ -323,6 +330,32 @@ if node -e '
     ok 'the fence stays as baked without the driver-shaped XDG_DATA_HOME'
 else
     bad 'the fence stays as baked without the driver-shaped XDG_DATA_HOME' "${standalone:0:400}"
+fi
+
+# A subtask's source at /source: opencode may open it, and /task and a protected checkout beside it, only where /source is
+# mounted. Any other run keeps the fence it had.
+SRC_VOL="$(mktemp -d)"
+WS="$(mktemp -d)"
+chmod -R a+rwX "$WS"
+with_source="$(docker run --rm -v "$SRC_VOL:/source:ro" -v "$WS:/task" -e XDG_DATA_HOME=/task/.factory/opencode/task \
+    "$IMAGE" debug config 2>/dev/null)"
+without_source="$(docker run --rm -v "$WS:/task" -e XDG_DATA_HOME=/task/.factory/opencode/task "$IMAGE" debug config 2>/dev/null)"
+rm -rf "$SRC_VOL" "$WS"
+if node -e '
+    const s = process.argv[1]; const o = JSON.parse(s.slice(s.indexOf("{"))).permission.external_directory;
+    const keys = Object.keys(o);
+    process.exit(["/source/**", "/task/**", "/factory/checkout/**"].every((k) => o[k] === "allow" && keys.indexOf("*") < keys.indexOf(k)) && o["*"] === "deny" ? 0 : 1);' \
+    "$with_source" >/dev/null 2>&1; then
+    ok 'a run with /source may open it, its scratch and a protected checkout'
+else
+    bad 'a run with /source may open it, its scratch and a protected checkout' "${with_source:0:400}"
+fi
+if node -e '
+    const s = process.argv[1]; const o = JSON.parse(s.slice(s.indexOf("{"))).permission.external_directory;
+    process.exit(!("/source/**" in o) && !("/factory/checkout/**" in o) ? 0 : 1);' "$without_source" >/dev/null 2>&1; then
+    ok 'a run without /source has the rules it had'
+else
+    bad 'a run without /source has the rules it had' "${without_source:0:400}"
 fi
 
 # A missing WORKDIR must refuse in place, not start an agent in the wrong directory.
@@ -647,9 +680,43 @@ for provider in anthropic litellm openai openrouter openai-compatible; do
     check_undeclared_run_fails "a run of $provider fails without the model's declaration" "$provider" "$ABSENT_MODEL"
 done
 
+# The files of the task that asked, read through the CLI's own tools (docker/subtask-source-checks.sh).
+# shellcheck source=../subtask-source-checks.sh
+. "$HERE/../subtask-source-checks.sh"
+check_subtask_source opencode opencode
+
 # The agent's tool isolation, the same checks in both images.
 # shellcheck source=../tool-isolation-checks.sh
 . "$HERE/../tool-isolation-checks.sh"
+
+# The model relay refuses a caller that does not hold the run's key (a declared reviewer shares this loopback) and serves
+# one that does. The probe is a variable's content, not an inline string: it holds single quotes.
+relay_refuse_js="$(cat <<'JS'
+const call = (headers) => fetch('http://127.0.0.1:18788/bellows/mcp', { method: 'POST', headers }).then((r) => r.status);
+(async () => {
+    const without = await call({});
+    const wrong = await call({ 'x-bellows-relay-key': 'other' });
+    const right = await call({ 'x-bellows-relay-key': 'probe-key' });
+    console.log('without=' + without + ' wrong=' + wrong + ' right=' + (right === 403 ? 'refused' : 'served'));
+})();
+JS
+)"
+relay_got="$(docker run --rm -e PROBE="$relay_refuse_js" -e BELLOWS_RELAY_KEY=probe-key --entrypoint sh "$IMAGE" -c \
+    'node /usr/local/bin/model-relay.cjs >/dev/null 2>&1 & sleep 1; node -e "$PROBE"' 2>&1)"
+case "$relay_got" in
+*'without=403 wrong=403 right=served'*) ok 'a caller without the key is refused by the relay' ;;
+*) bad 'a caller without the key is refused by the relay' "$relay_got" ;;
+esac
+# The real CLI, with the configuration the driver writes, reaches the board's tools (the `bellows` server) and its model (a
+# provider routed through the relay) with the key filled in from the environment. The probe stands a stub in for the
+# gateway: docker/key-cli-probe.cjs.
+probe_got="$(docker run --rm -v "$REPO/docker/key-cli-probe.cjs:/probe.cjs:ro" -e HOME=/tmp/probe-home \
+    -e XDG_CONFIG_HOME=/tmp/probe-home/.config -e XDG_DATA_HOME=/tmp/probe-home/.data --entrypoint node "$IMAGE" /probe.cjs opencode 2>&1)"
+case "$probe_got" in
+*'tools=0'* | *'model=0'*) bad "the CLI reaches the board's tools and its model through the relay" "$probe_got" ;;
+*'tools='*'model='*) ok "the CLI reaches the board's tools through the relay" ; ok "the task's own CLI still reaches its model" ;;
+*) bad "the CLI reaches the board's tools and its model through the relay" "$probe_got" ;;
+esac
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

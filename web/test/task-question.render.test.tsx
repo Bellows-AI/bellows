@@ -1,5 +1,6 @@
 import { ERROR_CODES } from '@factory-ai/core/contract';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { postAnswer } from '../src/api/answer-question.js';
 import type { AskedQuestion, JobQuestion } from '../src/api/useJobs.js';
@@ -37,16 +38,18 @@ function render(
     }: { phase?: QuestionPhase; drafts?: QuestionDraft[]; error?: string | null } = {}
 ): string {
     const html = renderToStaticMarkup(
-        <TaskQuestionView
-            question={q}
-            phase={phase}
-            drafts={drafts ?? q.questions.map(() => emptyDraft())}
-            error={error}
-            onChoose={() => {}}
-            onOtherText={() => {}}
-            onSubmit={() => {}}
-            now={NOW}
-        />
+        <MemoryRouter>
+            <TaskQuestionView
+                question={q}
+                phase={phase}
+                drafts={drafts ?? q.questions.map(() => emptyDraft())}
+                error={error}
+                onChoose={() => {}}
+                onOtherText={() => {}}
+                onSubmit={() => {}}
+                now={NOW}
+            />
+        </MemoryRouter>
     );
     for (const bad of FORBIDDEN) expect(html).not.toContain(bad);
     return html;
@@ -56,6 +59,37 @@ const liveRegion = (html: string): string => {
     const start = html.indexOf('aria-live="polite"');
     return html.slice(start, html.indexOf('</p>', start));
 };
+
+const TASK_ID = '1a2b3c4d-0000-4000-8000-000000000000';
+
+describe('TaskQuestion: who answered', () => {
+    const answeredBy = (over: Partial<JobQuestion>): JobQuestion => ({
+        ...question(),
+        status: 'answered',
+        answerable: false,
+        answers: { 'Which database?': 'SQLite' },
+        answeredAt: '2026-09-01T12:05:00.000Z',
+        ...over,
+    });
+
+    it('an answer by a task links that task', () => {
+        const html = render(answeredBy({ answeredByTask: { taskId: TASK_ID } }));
+        expect(liveRegion(html)).toMatch(/Answered by task <a [^>]*href="\/tasks\/1a2b3c4d-[^"]*"[^>]*>#1a2b3c4d<\/a>/);
+    });
+
+    it('by a removed task it says so and links nothing', () => {
+        const html = render(answeredBy({ answeredByTask: { taskId: null } }));
+        expect(liveRegion(html)).toContain('Answered by a task that was removed');
+        expect(liveRegion(html)).not.toContain('<a ');
+    });
+
+    // guard: passes before the change.
+    it('an answer nobody is recorded for stays "Answered"', () => {
+        const html = render(answeredBy({ answeredBy: null, answeredByTask: null }));
+        expect(liveRegion(html)).toMatch(/^[^>]*>Answered( · |<)/);
+        expect(liveRegion(html)).not.toContain('Answered by');
+    });
+});
 
 describe('TaskQuestion: the form', () => {
     it('is a labelled group of its own, apart from the history around it', () => {
@@ -247,6 +281,19 @@ describe('TaskQuestion: what an answer POST settles to', () => {
         const html = render(settle(question(), outcome));
         expect(html).toContain('<dd>Postgres</dd>');
         expect(liveRegion(html)).toContain('Answered by Other Member');
+    });
+
+    it('a 409 won by a task names the task', async () => {
+        respond(409, {
+            code: ERROR_CODES.QUESTION_ANSWERED,
+            answers: { 'Which database?': 'Postgres' },
+            answeredBy: null,
+            answeredByTask: { taskId: TASK_ID },
+        });
+        const outcome = await postAnswer('job-1', 'toolu_01', { 'Which database?': 'SQLite' });
+        const html = render(settle(question(), outcome));
+        expect(liveRegion(html)).toContain('Answered by task <a');
+        expect(html).toContain(`href="/tasks/${TASK_ID}"`);
     });
 
     it('a 400, a 5xx and a network error are failures that keep the form', async () => {

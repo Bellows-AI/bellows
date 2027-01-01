@@ -18,7 +18,7 @@ import { githubAuth, testConfig } from '../test/helpers-config.js';
 import { testSecretStore } from './env-secrets-harness.js';
 import { randomGithubId, testOrg } from './fixtures-accounts.js';
 import { oauthConnection } from './fixtures-connections.js';
-import { mustCreate } from './fixtures-jobs.js';
+import { craftJob, mustCreate } from './fixtures-jobs.js';
 import { useTestDb } from './harness.js';
 import { begin, connectionsOf, jiraRuntime, newTag, READ_SCOPE, script, WRITE_SCOPE } from './jira-rig.js';
 import { jobSlices } from './job-slices.js';
@@ -650,5 +650,55 @@ describe.skipIf(!enabled)('a row names its target', () => {
         expect(await nameOf(org, 'member.role', 'not-a-uuid')).toBeNull();
         expect(await nameOf(org, 'task.admin_action', null)).toBeNull();
         expect(await nameOf(org, 'test.hour', member.userId)).toBeNull();
+    });
+});
+
+describe.skipIf(!enabled)('/api/org/delegation', () => {
+    const delegationRows = () => rowsOf('org.delegation');
+    const settingOf = async () =>
+        (
+            await sql<{ delegation_enabled: boolean }[]>`select delegation_enabled from organization where id = ${org}`
+        )[0]!.delegation_enabled;
+
+    it('is on for an organization that never set it, and a member reads it', async () => {
+        const read = await call(member, 'GET', '/api/org/delegation');
+        expect([read.statusCode, read.json()]).toEqual([200, { enabled: true }]);
+    });
+
+    it('a member is refused', async () => {
+        expect((await call(member, 'PUT', '/api/org/delegation', { enabled: false })).statusCode).toBe(403);
+        expect(await settingOf()).toBe(true);
+        expect(await delegationRows()).toHaveLength(0);
+    });
+
+    it('an administrator turns it off and on, each change with its audit row', async () => {
+        expect((await call(admin, 'PUT', '/api/org/delegation', { enabled: false })).json()).toEqual({
+            enabled: false,
+        });
+        expect((await call(member, 'GET', '/api/org/delegation')).json()).toEqual({ enabled: false });
+        expect((await call(admin, 'PUT', '/api/org/delegation', { enabled: true })).json()).toEqual({ enabled: true });
+        expect((await delegationRows()).map((row) => [row.actor_id, row.target, row.detail])).toEqual([
+            [admin.userId, org, { enabled: false }],
+            [admin.userId, org, { enabled: true }],
+        ]);
+    });
+
+    it('refuses a body that is not true or false', async () => {
+        for (const payload of [{}, { enabled: 'off' }, { enabled: null }]) {
+            expect((await call(admin, 'PUT', '/api/org/delegation', payload)).statusCode).toBe(400);
+        }
+        expect(await settingOf()).toBe(true);
+    });
+
+    it('children already running go on', async () => {
+        const id = await craftJob(
+            { sql, org, author: admin.userId },
+            { status: 'running', lease: 'live', repo: 'acme/web' }
+        );
+        await call(admin, 'PUT', '/api/org/delegation', { enabled: false });
+        const [job] = await sql<{ status: string; cancel_requested_at: Date | null }[]>`
+            select status, cancel_requested_at from job where org_id = ${org} and id = ${id}
+        `;
+        expect(job).toEqual({ status: 'running', cancel_requested_at: null });
     });
 });

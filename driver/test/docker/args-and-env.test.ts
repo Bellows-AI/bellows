@@ -23,6 +23,32 @@ import {
 import { sized } from '../fixtures/runner-classes.js';
 import { StartupRefused } from '../../src/startup-cause.js';
 
+describe('the board decides who gets the bellows server (docker)', () => {
+    const line = (over: Partial<BoardJob>) =>
+        dockerArgs(
+            loadDriverConfig({}),
+            { ...job, ...over },
+            { id: SESSION, resume: false },
+            { envFile: '/tmp/env-file' }
+        );
+    const opencodeEnv = (over: Partial<BoardJob>) => envFileBody({ ...opencodeJob, ...over }, loadDriverConfig({}));
+
+    it('a repository task gets the server, in both executors', () => {
+        expect(line({ repo: 'acme/web', boardTools: true })).toContain('--mcp-config');
+        expect(opencodeEnv({ repo: 'acme/web', boardTools: true })).toContain('"bellows":{"type":"remote"');
+    });
+
+    it('a subtask, a saved agent’s run and a review get none, whatever the repository', () => {
+        expect(line({ repo: null, boardTools: false })).not.toContain('--mcp-config');
+        expect(opencodeEnv({ repo: null, boardTools: false })).not.toContain('"bellows"');
+    });
+
+    it('a claim without the field is as before', () => {
+        expect(line({ repo: 'acme/web' })).not.toContain('--mcp-config');
+        expect(line({ repo: null })).toContain('--mcp-config');
+    });
+});
+
 describe('the docker run arguments', () => {
     // The plan itself is pinned in runner-plan.test.ts; this is docker's rendering of it: every
     // env pair as `-e NAME=value` BEFORE the image — docker stops option parsing there, and an
@@ -45,7 +71,7 @@ describe('the docker run arguments', () => {
             '--add-dir',
             '.',
             '--mcp-config',
-            '{"mcpServers":{"bellows":{"type":"http","url":"http://127.0.0.1:18788/bellows/mcp"}}}',
+            '{"mcpServers":{"bellows":{"type":"http","url":"http://127.0.0.1:18788/bellows/mcp","headers":{"x-bellows-relay-key":"${BELLOWS_RELAY_KEY}"}}}}',
             '--permission-mode',
             'auto',
             '--append-system-prompt',
@@ -96,7 +122,7 @@ describe('the docker run arguments', () => {
         // The mount is the thread's volume by name, with no subPath: one task = one volume, so the
         // container can reach nothing of any other task, whatever the WORKDIR points at.
         expect(args()).toEqual(expect.arrayContaining([...taskMountArgs(job), `WORKDIR=${TASK_MOUNT}`]));
-        expect(args().join(' ')).toContain(`type=volume,src=${taskVolumeName(job)},target=/task`);
+        expect(args().join(' ')).toContain(`type=volume,src=${taskVolumeName(job)},volume-nocopy,target=/task`);
         expect(args().join(' ')).not.toContain('volume-subpath');
     });
 
@@ -660,7 +686,7 @@ describe('an opencode runner', () => {
         it('merges the reserved factory agent into the runner env file', () => {
             const body = envFileBody(opencodeJob, loadDriverConfig({}));
             expect(body).toContain(
-                `OPENCODE_CONFIG_CONTENT={"agent":{"factory":{"mode":"primary","prompt":${JSON.stringify(MASTER_PROMPT)},"disable":false}},"mcp":{"bellows":{"type":"remote","url":"http://127.0.0.1:18788/bellows/mcp","enabled":true}}}`
+                `OPENCODE_CONFIG_CONTENT={"agent":{"factory":{"mode":"primary","prompt":${JSON.stringify(MASTER_PROMPT)},"disable":false}},"mcp":{"bellows":{"type":"remote","url":"http://127.0.0.1:18788/bellows/mcp","enabled":true,"headers":{"x-bellows-relay-key":"{env:BELLOWS_RELAY_KEY}"}}}}`
             );
         });
 

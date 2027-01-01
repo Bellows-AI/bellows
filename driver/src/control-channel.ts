@@ -1,4 +1,12 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import {
+    ARTIFACT_BODY_LIMIT,
+    ARTIFACT_PATH,
+    type ArtifactRelay,
+    RESULT_PATH,
+    serveArtifact,
+    serveResult,
+} from './artifact-control.js';
 import { CONNECTION_BODY_LIMIT, CONNECTION_PATH, type ConnectionRelay, serveConnection } from './connection-control.js';
 import { CONTENT_TYPE_HEADER, OCTET_STREAM_CONTENT_TYPE, readBody, respondJson } from './http.js';
 import { PUBLISH_BODY_LIMIT, type PublishRelay, servePublish } from './publish/publish-control.js';
@@ -128,6 +136,8 @@ export interface ControlChannel {
     attachCheckpoint(token: string, checkpoint: CheckpointRelay): void;
     /** Gives an open token the relay of its agent's connection ask: `/connection` answers 503 until then. */
     attachConnection(token: string, connection: ConnectionRelay): void;
+    /** Gives an open token the relay of its agent's artifact publish: `/artifact` answers 503 until then. */
+    attachArtifact(token: string, artifact: ArtifactRelay): void;
     /**
      * Gives an open token the door of its agent's tool calls (`POST /tools/call`): 503 retryable until then, so a call
      * asked for in the takeover window, before the new holder registers its gate claim, is retried and never read as
@@ -175,6 +185,7 @@ export interface ControlChannel {
 }
 
 type Route =
+    | 'artifact'
     | 'checkpoint'
     | 'connection'
     | 'control'
@@ -184,6 +195,7 @@ type Route =
     | 'publish'
     | 'question'
     | 'report'
+    | 'result'
     | 'review'
     | 'step'
     | 'tools';
@@ -207,6 +219,8 @@ function stepRouteOf(request: IncomingMessage, url: string): 'step' | 'report' |
 const POST_ROUTES = new Map<string, Route>([
     [PUBLISH_PATH, 'publish'],
     [CONNECTION_PATH, 'connection'],
+    [ARTIFACT_PATH, 'artifact'],
+    [RESULT_PATH, 'result'],
     [FINISH_PATH, 'finish'],
 ]);
 
@@ -233,7 +247,7 @@ const isRelayRoute = (route: Route): route is RelayRoute => RELAY_ROUTES.include
 /** The routes each token opens: the supervisor's, the exporter's one and the agent's four. */
 const SUPERVISOR_ROUTES: readonly Route[] = ['checkpoint', 'control', 'input', 'question', 'report', 'step'];
 const EXPORTER_ROUTES: readonly Route[] = ['export'];
-const AGENT_ROUTES: readonly Route[] = ['connection', 'finish', 'publish', 'review', 'tools'];
+const AGENT_ROUTES: readonly Route[] = ['artifact', 'connection', 'finish', 'publish', 'result', 'review', 'tools'];
 
 /** `GET /step`, `POST /step/:id` and `POST /report`: the supervised steps' routes, under the supervisor token. */
 function serveSupervisorStep(
@@ -311,6 +325,14 @@ const serveDraftPublish = (control: ControlEntry, request: IncomingMessage, stal
 /** `POST /connection`: the provider the agent's helper needs, relayed to the board. */
 const serveConnectionAsk = (control: ControlEntry, request: IncomingMessage, stale: Stale) =>
     afterBody(request, CONNECTION_BODY_LIMIT, stale, (raw) => serveConnection(control.connecting, raw));
+
+/** `POST /artifact`: a document the agent's helper wrote, relayed to the board as an immutable version. */
+const serveArtifactPublish = (control: ControlEntry, request: IncomingMessage, stale: Stale) =>
+    afterBody(request, ARTIFACT_BODY_LIMIT, stale, (raw) => serveArtifact(control.artifacting, raw));
+
+/** `POST /result`: the typed result of the request the run answers, relayed to the board. */
+const serveResultSubmit = (control: ControlEntry, request: IncomingMessage, stale: Stale) =>
+    afterBody(request, ARTIFACT_BODY_LIMIT, stale, (raw) => serveResult(control.artifacting, raw));
 
 /** An attempt's gate door and tool manifest; the entry is dropped with the attempt, and both with it. */
 const gateDoors = new WeakMap<ControlEntry, GateRunDoor>();
@@ -428,11 +450,18 @@ const relayAttachers = (
     controls: Map<string, ControlEntry>
 ): Pick<
     ControlChannel,
-    'attachExporter' | 'attachCheckpoint' | 'attachConnection' | 'attachGateRun' | 'attachFinish' | 'attachTools'
+    | 'attachExporter'
+    | 'attachCheckpoint'
+    | 'attachConnection'
+    | 'attachArtifact'
+    | 'attachGateRun'
+    | 'attachFinish'
+    | 'attachTools'
 > => ({
     attachExporter: (token, exporter) => attachRelay(controls.get(token)?.exporting, exporter),
     attachCheckpoint: (token, checkpoint) => attachRelay(controls.get(token)?.checkpointing, checkpoint),
     attachConnection: (token, connection) => attachRelay(controls.get(token)?.connecting, connection),
+    attachArtifact: (token, artifact) => attachRelay(controls.get(token)?.artifacting, artifact),
     attachGateRun(token, door) {
         const control = controls.get(token);
         if (control) gateDoors.set(control, door);
@@ -571,6 +600,8 @@ export function createControlChannel(steps: StepBroker = createStepBroker()): Co
             const serveRoute = {
                 publish: serveDraftPublish,
                 connection: serveConnectionAsk,
+                artifact: serveArtifactPublish,
+                result: serveResultSubmit,
                 review: serveReview,
                 question: serveQuestion,
                 step: serveStep,
@@ -590,16 +621,24 @@ export const attachersOf = ({
     attachExporter,
     attachCheckpoint,
     attachConnection,
+    attachArtifact,
     attachInputs,
     attachFinish,
     attachTools,
 }: ControlChannel): Pick<
     ControlChannel,
-    'attachExporter' | 'attachCheckpoint' | 'attachConnection' | 'attachInputs' | 'attachFinish' | 'attachTools'
+    | 'attachExporter'
+    | 'attachCheckpoint'
+    | 'attachConnection'
+    | 'attachArtifact'
+    | 'attachInputs'
+    | 'attachFinish'
+    | 'attachTools'
 > => ({
     attachExporter,
     attachCheckpoint,
     attachConnection,
+    attachArtifact,
     attachInputs,
     attachFinish,
     attachTools,

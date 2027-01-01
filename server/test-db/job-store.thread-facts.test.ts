@@ -11,12 +11,24 @@ import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
 import { claimMethods } from '../src/db/jobs/job-store-claim.js';
 import { readMethods } from '../src/db/jobs/job-store-reads.js';
 import { runControlMethods } from '../src/db/jobs/job-store-run-control.js';
+import { withoutTransitionGuard } from './fixtures-jobs.js';
+import { createAskerCascadeStore } from '../src/orchestration/asker-cascade.js';
+import { subtaskMethods } from '../src/db/jobs/job-store-subtasks.js';
 import { threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js';
 import { titleMethods } from '../src/db/jobs/job-store-title.js';
 import { workerMethods } from '../src/db/jobs/job-store-worker.js';
 
 const jobStoreOf = (deps: CreateJobStoreDeps) =>
-    jobSlices(deps, claimMethods, readMethods, runControlMethods, threadActionMethods, titleMethods, workerMethods);
+    jobSlices(
+        deps,
+        claimMethods,
+        readMethods,
+        runControlMethods,
+        subtaskMethods,
+        threadActionMethods,
+        titleMethods,
+        workerMethods
+    );
 type JobSlices = ReturnType<typeof jobStoreOf>;
 
 /**
@@ -92,6 +104,21 @@ describe.skipIf(!enabled)('lease lookup thread facts — database', () => {
             lastJobId: t.id,
             lastClaimSeq: t.first.claimSeq,
         });
+    });
+
+    it('a pending wait keeps the volume', async () => {
+        const t = await task();
+        await t.succeed(t.id, t.first.leaseToken);
+        expect(await t.threadOf()).toMatchObject({ live: false });
+        await sql`
+            insert into task_wait (org_id, parent_root_job_id, parent_job_id, request_job_id, awaited, mode, deadline_at)
+            values (${ORG}, ${t.id}, ${t.id}, ${t.id}, array[gen_random_uuid()], 'all', now() + interval '7 days')`;
+        // The driver deletes the volume of an idle thread after a day, and a wait may last seven.
+        expect(await t.threadOf()).toMatchObject({ live: true });
+        await sql`
+            update task_wait set state = 'cancelled', cancel_reason = 'closed', settled_at = now()
+            where org_id = ${ORG} and parent_root_job_id = ${t.id}`;
+        expect(await t.threadOf()).toMatchObject({ live: false });
     });
 
     it('answers a finalized attempt with a complete checkpoint as complete', async () => {
@@ -206,5 +233,96 @@ describe.skipIf(!enabled)('lease lookup thread facts — database', () => {
         expect(row).toBeDefined();
         expect(row).not.toHaveProperty('thread');
         await claim();
+    });
+});
+
+describe.skipIf(!enabled)('the volume of a thread that a subtask reads (204)', () => {
+    const SUBTASK_DRIVER = { readOnlyRuns: true, subtasks: true } as const;
+
+    /** A repository task, running, that asked for one subtask. */
+    async function withSubtask() {
+        const created = await jobs.create('thread with a subtask', null, { repo: 'acme/web', executor: null });
+        const source = await jobs.claim('worker-1', 60);
+        if (source?.id !== created.id) throw new Error('the source was not claimed');
+        const sub = await jobs.createSubtask('review it', null, {
+            repo: 'acme/web',
+            executor: null,
+            executorScope: 'user',
+            agentModel: null,
+            callerClaim: { jobId: source.id, claimSeq: source.claimSeq },
+        });
+        await jobs.complete(source.id, source.leaseToken, { status: 'succeeded', exitCode: 0, output: 'done' });
+        return { root: created.id, sub: sub.id };
+    }
+    const liveOf = async (root: string) => (await jobs.leases([root], true))[0]!.thread!.live;
+    const reclaimsOf = async (root: string) =>
+        (await sql`select 1 from task_reclaim where org_id = ${ORG} and root_job_id = ${root}`).length;
+
+    it('is kept while a subtask is queued or running', async () => {
+        const { root, sub } = await withSubtask();
+        // The thread itself is idle: only the queued subtask keeps its volume.
+        expect(await liveOf(root)).toBe(true);
+        const claimed = await jobs.claim('worker-2', 60, SUBTASK_DRIVER);
+        expect(claimed?.id).toBe(sub);
+        expect(await liveOf(root)).toBe(true);
+        await jobs.complete(sub, claimed!.leaseToken, { status: 'succeeded', exitCode: 0, output: 'ok' });
+        expect(await liveOf(root)).toBe(false);
+    });
+
+    it('is reclaimed, once the thread is done, when the last subtask ends', async () => {
+        const { root, sub } = await withSubtask();
+        // Done while the subtask is queued: no reclaim is queued for a tree it reads.
+        expect(await jobs.markDone(root, null)).toMatchObject({ status: 'succeeded' });
+        expect(await reclaimsOf(root)).toBe(0);
+        const claimed = await jobs.claim('worker-2', 60, SUBTASK_DRIVER);
+        await jobs.complete(sub, claimed!.leaseToken, { status: 'succeeded', exitCode: 0, output: 'ok' });
+        expect(await reclaimsOf(root)).toBe(1);
+    });
+
+    describe('is reclaimed, once the thread is done, whichever way the last subtask ends', () => {
+        const passOf = () =>
+            createAskerCascadeStore({ sql, orgId: ORG, stopBelow: (id, by) => jobs.stopBelow(id, by) });
+        const ENDS: [string, (sub: string) => Promise<unknown>][] = [
+            ['stopped while queued by a person', (sub) => jobs.stop(sub, null)],
+            ['stopped by the asker cascade', async () => passOf().run()],
+            ['archived', (sub) => jobs.archiveThread(sub, null)],
+            [
+                'retired dead',
+                (sub) =>
+                    withoutTransitionGuard(
+                        sql,
+                        (tx) => tx`update job set status = 'dead', finished_at = now() where id = ${sub}`
+                    ),
+            ],
+            ['removed', (sub) => jobs.removeThread(sub, null)],
+            [
+                'suspended and stopped',
+                (sub) => sql`update job set status = 'stopped', finished_at = now() where id = ${sub}`,
+            ],
+        ];
+        it.each(ENDS)('%s', async (_name, end) => {
+            const { root, sub } = await withSubtask();
+            expect(await jobs.markDone(root, null)).toMatchObject({ status: 'succeeded' });
+            expect(await reclaimsOf(root)).toBe(0);
+            // The asker ended (the source's run finished), so the cascade has a subtask to stop.
+            await end(sub);
+            expect(await passOf().run()).toMatchObject({ failed: 0 });
+            expect(await reclaimsOf(root)).toBe(1);
+            // A second pass queues nothing more, and one after the ack queues nothing at all.
+            await passOf().run();
+            expect(await reclaimsOf(root)).toBe(1);
+            await sql`update job set worktree_reclaimed_at = now() where id = ${root}`;
+            await sql`delete from task_reclaim where org_id = ${ORG} and root_job_id = ${root}`;
+            await passOf().run();
+            expect(await reclaimsOf(root)).toBe(0);
+        });
+
+        it('waits while a subtask is unfinished', async () => {
+            const { root } = await withSubtask();
+            await jobs.markDone(root, null);
+            // A pass whose stop does nothing leaves the subtask queued: the volume is still read.
+            await createAskerCascadeStore({ sql, orgId: ORG, stopBelow: async () => undefined }).run();
+            expect(await reclaimsOf(root)).toBe(0);
+        });
     });
 });

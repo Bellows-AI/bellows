@@ -7,10 +7,18 @@ import type { Caller } from '../../auth/store.js';
 import type { GitIdentity } from '../../github/git-identity.js';
 import type { OrgRegistry } from '../../orgs.js';
 import { launchableSelection } from './launch-checks.js';
-import { type FairBoardScanner, boardsFor, everyBoard, storeFor, workflowsFor } from './job-context.js';
+import { launchTaskAsSubagent, sendLaunched } from './job-subagent.js';
+import {
+    type BoardScanner,
+    type FairBoardScanner,
+    boardsFor,
+    everyBoard,
+    storeFor,
+    workflowsFor,
+} from './job-context.js';
 import { taskRefsOf } from './job-task-refs.js';
 import { resolveLaunchWorkflow } from './job-workflow-resolution.js';
-import { createIdempotencyOf, guardKeyed, sendQueued } from './job-idempotency.js';
+import { createIdempotencyOf, guardKeyed } from './job-idempotency.js';
 import {
     type ResolvedWorkflow,
     validateBaseBranchField,
@@ -21,12 +29,12 @@ import {
     validateRepoField,
     validateTitleField,
     validateSkillsField,
-    validateVerdictBody,
 } from './job-field-validation.js';
 import { validateGates } from './job-gate-validation.js';
 import { bad, body } from '../helpers.js';
+import { validateVerdict } from './job-verdict-body.js';
 import { guard } from '../../error-handler.js';
-import { resolveLeasedRoute, resolveClaimRoute, resolveJobRoute } from '../route-guards.js';
+import { refuseDelegationOff, resolveLeasedRoute, resolveClaimRoute, resolveJobRoute } from '../route-guards.js';
 import { UUID } from '../../identifiers.js';
 import type { ClaimPollOutcome } from '../../metrics.js';
 import { markClaimed, markIdlePoll } from '../../board-span.js';
@@ -38,6 +46,7 @@ import {
     HTTP_UNAVAILABLE,
     LEASE_BATCH_MAX,
     LEASE_SECONDS_MAX,
+    SUBTASK_ASKERS_MAX,
     OUTPUT_LIMIT,
     SESSION_ID,
     conclusionConflict,
@@ -49,6 +58,9 @@ import {
     runtimeVitals,
 } from './job-limits.js';
 import { callerClaimOf } from './job-handlers-follow-up.js';
+import { callerDefaultsOf, ownRepositoryMessage } from './job-handlers-subtask.js';
+import { sameRepo } from '../../identifiers.js';
+import type { SubtaskStore } from '../../db/jobs/job-store-subtasks.js';
 import type { JobActionStore } from '../../db/jobs/job-store-action-types.js';
 import type { JobAdmissionStore } from '../../db/jobs/job-store-admission.js';
 import type { JobClaimStore } from '../../db/jobs/job-store-claim.js';
@@ -106,8 +118,55 @@ function checkedFields(reply: FastifyReply, fields: Record<string, unknown>) {
     };
 }
 
+/**
+ * The repository a create runs on. A person or a coordinator: the one named, or none. A task with a repository (R26):
+ * only its own, and it must be named, so the new task is never a coordinator that reaches any repository; the root's
+ * spelling is the one stored. Undefined once a refusal (403, or the 503 of an unconfirmed read) is on `reply`.
+ */
+async function ownRepositoryOf(
+    request: FastifyRequest,
+    reply: FastifyReply,
+    store: Pick<SubtaskStore, 'subtaskDefaultsOf'>,
+    named: string | null
+): Promise<string | null | undefined> {
+    const task = callerOf(request)?.task;
+    if (task?.kind !== 'task') return named;
+    const own = await callerDefaultsOf(request, reply, store, task);
+    if (own === null) return undefined;
+    if (named === null || !sameRepo(named, own.repo!)) {
+        await bad(reply, ERROR_CODES.FORBIDDEN, ownRepositoryMessage(own.repo!), HTTP_FORBIDDEN);
+        return undefined;
+    }
+    return own.repo;
+}
+
+/** The create's checked fields, with the repository a task caller is held to; null once a refusal is on `reply`. */
+async function createFields(
+    request: FastifyRequest,
+    reply: FastifyReply,
+    store: Pick<SubtaskStore, 'subtaskDefaultsOf'>,
+    fields: Record<string, unknown>
+) {
+    const simple = checkedFields(reply, fields);
+    if (!simple) return null;
+    const repo = await ownRepositoryOf(request, reply, store, simple.repo);
+    return repo === undefined ? null : { ...simple, repo };
+}
+
+/**
+ * Parameters are workflow-bound: sent beside an objective-mode task they are a client bug — refused, never silently
+ * dropped. A named workflow already validated `workflowParams` against its own definition's declarations.
+ */
+function refuseOrphanParams(reply: FastifyReply, params: unknown, workflow: ResolvedWorkflow | null): boolean {
+    if (workflow !== null || params === undefined || params === null) return false;
+    bad(reply, ERROR_CODES.BAD_WORKFLOW_PARAMS, 'workflowParams requires a resolved workflow');
+    return true;
+}
+
 export async function handleCreateJob(orgs: OrgRegistry, request: FastifyRequest, reply: FastifyReply) {
-    const store = await storeFor<keyof JobActionStore>(orgs, request);
+    // A task caller is judged by the delegation setting (R51); a repository task also by its own repository below (R26).
+    if (await refuseDelegationOff(request, reply)) return reply;
+    const store = await storeFor<keyof JobActionStore | keyof SubtaskStore>(orgs, request);
     if (!store) return noBoard(reply);
     const fields = body(request.body);
     const commandResult = validateCommandField(fields.command);
@@ -116,7 +175,7 @@ export async function handleCreateJob(orgs: OrgRegistry, request: FastifyRequest
     // interpolated ENTRY prompt built below.
     let command = commandResult.value;
 
-    const simple = checkedFields(reply, fields);
+    const simple = await createFields(request, reply, store, fields);
     if (!simple) return reply;
     const { title, repo } = simple;
     const skillsField = validateSkillsField(fields.skills);
@@ -162,12 +221,17 @@ export async function handleCreateJob(orgs: OrgRegistry, request: FastifyRequest
     if (resolved.handled) return reply;
     const workflow: ResolvedWorkflow | null = resolved.workflow;
     command = resolved.command;
-    // Parameters are workflow-bound: sent beside an objective-mode task they are a client bug —
-    // refused, never silently dropped. A named workflow already validated `workflowParams`
-    // against its own definition's declarations before returning here.
-    if (fields.workflowParams !== undefined && fields.workflowParams !== null && workflow === null) {
-        return bad(reply, ERROR_CODES.BAD_WORKFLOW_PARAMS, 'workflowParams requires a resolved workflow');
-    }
+    if (refuseOrphanParams(reply, fields.workflowParams, workflow)) return reply;
+
+    const launch = await launchTaskAsSubagent(orgs, request, reply, {
+        value: fields.subagent,
+        command,
+        repo,
+        branch: baseBranch,
+        workflow: workflow !== null,
+        keyed: { store, claim: callerClaimOf(request), idempotency: idempotency.value },
+    });
+    if (!launch) return reply;
 
     const refs = taskRefsOf(reply, fields);
     if (!refs) return reply;
@@ -176,7 +240,7 @@ export async function handleCreateJob(orgs: OrgRegistry, request: FastifyRequest
         reply,
         (e) => request.log.error({ err: e }, 'job create failed'),
         () =>
-            store.create(command, createdBy, {
+            store.create(launch.command, createdBy, {
                 repo,
                 executor,
                 executorScope,
@@ -186,6 +250,7 @@ export async function handleCreateJob(orgs: OrgRegistry, request: FastifyRequest
                 baseBranch,
                 title,
                 ...refs,
+                subagent: launch.subagent ?? undefined,
                 ...(workflow ? { workflow } : {}),
                 idempotency: idempotency.value,
                 ...(orchestratorRootJobId !== null ? { orchestratorRootJobId } : {}),
@@ -193,7 +258,7 @@ export async function handleCreateJob(orgs: OrgRegistry, request: FastifyRequest
             })
     );
     if (!created.ok) return reply;
-    return sendQueued(reply, created.value);
+    return sendLaunched(reply, created.value, launch.subagent);
 }
 
 export async function handleClaimJob(
@@ -209,11 +274,13 @@ export async function handleClaimJob(
     const { orgs, firstJobClaim, claimPoll, gitIdentity } = claiming;
     const claimRoute = await resolveClaimRoute<keyof (JobClaimStore & JobAdmissionStore)>(orgs, request, reply);
     if (!claimRoute) return reply;
-    const { boards, worker, lease, readOnlyRuns } = claimRoute;
+    const { boards, worker, lease, readOnlyRuns, subtasks } = claimRoute;
 
     const claimFailed = (e: Error) => request.log.error({ err: e }, 'job claim failed');
     const claim = await guard(reply, claimFailed, () =>
-        firstJobClaim(boards, claimFailed, (board, options) => board.claim(worker, lease, { ...options, readOnlyRuns }))
+        firstJobClaim(boards, claimFailed, (board, options) =>
+            board.claim(worker, lease, { ...options, readOnlyRuns, subtasks })
+        )
     );
     if (!claim.ok) {
         claimPoll?.('error');
@@ -229,6 +296,56 @@ export async function handleClaimJob(
     claimPoll?.('claimed');
     markClaimed(claim.value);
     // The identity never rejects (it answers the fallback on any failure), so a claim is never held for GitHub.
+    const routed = withoutModelRoute(claim.value);
+    return reply.code(HTTP_OK).send(gitIdentity ? { ...routed, gitIdentity: await gitIdentity() } : routed);
+}
+
+/**
+ * A full driver's claim (212): only the subtasks of the runs it holds, which use their asker's slot. A board that has
+ * no such route answers 404 and the driver goes on; this one never offers an ordinary run. It skips the demand reads of
+ * the fair scan, so a poll of an organization with nothing to offer is one statement.
+ */
+export async function handleClaimSubtask(
+    claiming: {
+        orgs: OrgRegistry;
+        firstSubtaskClaim: BoardScanner;
+        claimPoll?: (outcome: ClaimPollOutcome) => void;
+        gitIdentity?: () => Promise<GitIdentity>;
+    },
+    request: FastifyRequest,
+    reply: FastifyReply
+) {
+    const { orgs, firstSubtaskClaim, claimPoll, gitIdentity } = claiming;
+    const claimRoute = await resolveClaimRoute<keyof JobClaimStore>(orgs, request, reply);
+    if (!claimRoute) return reply;
+    const { boards, worker, lease, readOnlyRuns, subtasks } = claimRoute;
+    const { askers } = body(request.body);
+    if (
+        !Array.isArray(askers) ||
+        askers.length < 1 ||
+        askers.length > SUBTASK_ASKERS_MAX ||
+        askers.some((id) => typeof id !== 'string' || !UUID.test(id))
+    ) {
+        return bad(reply, ERROR_CODES.BAD_ID, `askers must be 1..${SUBTASK_ASKERS_MAX} uuids`);
+    }
+    const claimFailed = (e: Error) => request.log.error({ err: e }, 'subtask claim failed');
+    const claim = await guard(reply, claimFailed, () =>
+        firstSubtaskClaim(boards, claimFailed, (board, options) =>
+            board.claim(worker, lease, { ...options, readOnlyRuns, subtasks, askers: askers as string[] })
+        )
+    );
+    if (!claim.ok) {
+        claimPoll?.('error');
+        return reply;
+    }
+    if (claim.value === null) {
+        claimPoll?.('idle');
+        markIdlePoll();
+        return reply.code(HTTP_NO_CONTENT).send();
+    }
+    claimPoll?.('claimed');
+    markClaimed(claim.value);
+    // The identity every claim carries, never rejecting: a subtask publishes nothing, but its answer is the claim's shape.
     const routed = withoutModelRoute(claim.value);
     return reply.code(HTTP_OK).send(gitIdentity ? { ...routed, gitIdentity: await gitIdentity() } : routed);
 }
@@ -402,7 +519,7 @@ export async function handleConclusion(orgs: OrgRegistry, request: FastifyReques
     if (lease === null) {
         return bad(reply, ERROR_CODES.BAD_LEASE, `leaseSeconds must be an integer 1..${LEASE_SECONDS_MAX}`);
     }
-    const parsed = validateVerdictBody(fields);
+    const parsed = validateVerdict(fields);
     if (!parsed.ok) return bad(reply, parsed.code, parsed.message);
 
     const result = await guard(

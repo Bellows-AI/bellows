@@ -3,6 +3,7 @@ import type { FastifyInstance } from 'fastify';
 import { buildJobFamilyApp } from './harness-job-family.js';
 import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import type { PhaseCheckpointStore } from '../src/db/jobs/job-store-phase-checkpoints.js';
+import type { SourceStore } from '../src/db/jobs/job-store-source.js';
 import type { StartRevisionResult, StartRevisionStore } from '../src/db/jobs/job-store-start-revision.js';
 import { trackApps } from './helpers-http.js';
 import { testConfig } from './helpers-config.js';
@@ -221,5 +222,74 @@ describe('POST /api/jobs/:id/start-revision', () => {
         const res = await postRevision(await harnessWith(stubRevisionStore(answer).store), goodRevision);
         expect(res.statusCode).toBe(status);
         expect(res.json()).toMatchObject({ code });
+    });
+});
+
+/** The worker routes of a subtask's source (204): the identity of its volume and the digest of its files. */
+describe('POST /api/jobs/:id/source-volume and /source-fingerprint', () => {
+    const volume = (instance: FastifyInstance, payload: unknown) =>
+        instance.inject({ method: 'POST', url: `/api/jobs/${ID}/source-volume`, payload: payload as object });
+    const fingerprint = (instance: FastifyInstance, payload: unknown) =>
+        instance.inject({ method: 'POST', url: `/api/jobs/${ID}/source-fingerprint`, payload: payload as object });
+    const stubSource = (answer: 'ok' | 'lost' | 'missing' = 'ok', state: 'recorded' | 'replaced' = 'recorded') => {
+        const written: unknown[][] = [];
+        const store = jobStoreSlice<SourceStore>({
+            async recordSourceVolume(...args: unknown[]) {
+                written.push(args);
+                return answer === 'ok' ? { result: 'ok', state } : { result: answer };
+            },
+            async recordSourceFingerprint(id: string, lease: string, value: string) {
+                written.push([id, lease, value]);
+                return answer === 'ok' ? { result: 'ok', fingerprint: 'first-value' } : { result: answer };
+            },
+        });
+        return { store, written };
+    };
+
+    it.each(['recorded', 'replaced'] as const)('answers %s as the store says', async (state) => {
+        const { store, written } = stubSource('ok', state);
+        const res = await volume(await harnessWith(store), { leaseToken: TOKEN, identity: 'uid-1' });
+        expect(res.statusCode).toBe(200);
+        expect(res.json()).toEqual({ state });
+        expect(written).toEqual([[ID, TOKEN, 'uid-1']]);
+    });
+
+    it('answers the fingerprint the run holds, not the one it sent', async () => {
+        const res = await fingerprint(await harnessWith(stubSource().store), { leaseToken: TOKEN, fingerprint: 'abc' });
+        expect(res.statusCode).toBe(200);
+        expect(res.json()).toEqual({ fingerprint: 'first-value' });
+    });
+
+    it.each([
+        ['an empty identity', { identity: '' }],
+        ['a numeric identity', { identity: 7 }],
+        ['an identity of 513 characters', { identity: 'x'.repeat(513) }],
+        ['no identity', { identity: undefined }],
+    ])('refuses %s', async (_label, patch) => {
+        const { store, written } = stubSource();
+        const res = await volume(await harnessWith(store), { leaseToken: TOKEN, ...patch });
+        expect(res.statusCode).toBe(400);
+        expect(written).toEqual([]);
+    });
+
+    it('refuses an empty or over-long fingerprint', async () => {
+        const instance = await harnessWith(stubSource().store);
+        for (const value of ['', 'x'.repeat(513), 3]) {
+            expect((await fingerprint(instance, { leaseToken: TOKEN, fingerprint: value })).statusCode).toBe(400);
+        }
+    });
+
+    it.each([
+        ['missing', 404, 'NOT_FOUND'],
+        ['lost', 409, 'LEASE_LOST'],
+    ] as const)('answers a lost lease as 409 and an unknown run as 404 (%s)', async (answer, status, code) => {
+        const instance = await harnessWith(stubSource(answer).store);
+        for (const res of [
+            await volume(instance, { leaseToken: TOKEN, identity: 'uid-1' }),
+            await fingerprint(instance, { leaseToken: TOKEN, fingerprint: 'abc' }),
+        ]) {
+            expect(res.statusCode).toBe(status);
+            expect(res.json()).toMatchObject({ code });
+        }
     });
 });

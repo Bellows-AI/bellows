@@ -4,7 +4,7 @@ import { currentActivity, DEAD_SERVICE_STATES, serviceHint } from '../runner.js'
 import type { DeadService } from '../runner.js';
 import type { RuntimeSample } from '../runner.js';
 import { type LeaseClock, leasedBeat } from './loop-lease.js';
-import { lostOf, ORG_SUSPENDED_REASON, recordEnding } from './loop-phase.js';
+import { lostOf, ORG_SUSPENDED_REASON, recordEnding, SOURCE_MOVED_REASON } from './loop-phase.js';
 import type { AttemptPhase, AttemptTransition, Ending } from './loop-phase.js';
 import type { LoopRuntime } from './loop-types.js';
 import type { ExportRun } from './loop-export.js';
@@ -46,6 +46,11 @@ export { RUN_CONTROL_POLL_MS };
  * current model step) gets before the hard kill lands. Not configurable.
  */
 export const STOP_GRACE_MS = 300_000;
+/**
+ * How long a subtask whose source moved gets to stop before the hard kill: the moved parent cannot attach its volume
+ * while the subtask holds it, so this wait is shorter than a Stop's. Not configurable.
+ */
+export const SOURCE_MOVED_GRACE_MS = 60_000;
 
 /** One review being supervised: the order to cancel it, and its end (after the review row is settled and the reviewer released). */
 export interface ReviewSupervision {
@@ -151,8 +156,15 @@ export interface JobState {
      * control endpoint like a requirement wait and the attempt handed back as a resumable interruption.
      */
     orgSuspended: boolean;
+    /**
+     * The source the subtask reads moved or was replaced, confirmed (`loop-source-watch.ts`): the agent is stopped like a
+     * suspended organization's and the attempt handed back as an infrastructure interruption, to run again beside it.
+     */
+    sourceMoved: boolean;
     /** The grace deadline's timer while draining; cleared when the attempt settles. */
     graceTimer: ReturnType<typeof setTimeout> | null;
+    /** When the hand-back drain's grace ends (epoch ms), so a shorter one can replace it; null before one is armed. */
+    graceEndsAt: number | null;
     /**
      * The reviews this attempt supervises, by key: each runs in this attempt's task
      * group and ends with it. A key already here starts no second supervisor (`loop-review.ts`).
@@ -242,7 +254,9 @@ export function newJobState(): JobState {
         draining: false,
         requirement: null,
         orgSuspended: false,
+        sourceMoved: false,
         graceTimer: null,
+        graceEndsAt: null,
         reviews: new Map(),
         endedReviewLeases: new Set(),
         pendingQuestions: new Set(),
@@ -377,7 +391,11 @@ type HeldVerdict = Exclude<HeartbeatVerdict, 'lost' | 'removed'>;
 
 /** Why the board holds the attempt for a hand-back: a requirement wait wins over a suspended organization. */
 const handBackWhy = (state: JobState): string =>
-    state.requirement !== null ? 'the task waits for a connection' : ORG_SUSPENDED_REASON;
+    state.requirement !== null
+        ? 'the task waits for a connection'
+        : state.sourceMoved
+          ? SOURCE_MOVED_REASON
+          : ORG_SUSPENDED_REASON;
 
 /**
  * A hand-back of a running agent — a requirement wait, or its organization suspended: like a Stop it is raised once
@@ -385,19 +403,48 @@ const handBackWhy = (state: JobState): string =>
  * exits on its own. Unlike a Stop the attempt does not settle as stopped: the run's end hands it back (`standDown`).
  * An agent that never reaches a boundary is killed when the grace passes, and the hand-back still follows.
  */
-function startHandBackDrain(rt: LoopRuntime, job: BoardJob, state: JobState, control: string): void {
-    if (state.draining || state.graceTimer !== null) return;
+export function startHandBackDrain(rt: LoopRuntime, job: BoardJob, state: JobState, control: string): void {
+    // A person's Stop has its own drain and grace: it is left alone.
+    if (state.draining) return;
+    if (state.graceTimer !== null) {
+        shortenHandBackGrace(rt, job, state, control);
+        return;
+    }
     rt.gates?.server.raiseStop(control);
     rt.gates?.server.cancelQuestions(control);
     clearPendingQuestions(state);
-    const graceMs = rt.stopGraceMs ?? STOP_GRACE_MS;
+    const graceMs = handBackGraceMs(rt, state);
     rt.log(`job ${job.id}: ${handBackWhy(state)}, letting the agent finish its current step (${graceMs}ms grace)`);
+    armHandBackGrace(rt, job, state, control);
+}
+
+const handBackGraceMs = (rt: LoopRuntime, state: JobState): number =>
+    state.sourceMoved ? (rt.sourceMovedGraceMs ?? SOURCE_MOVED_GRACE_MS) : (rt.stopGraceMs ?? STOP_GRACE_MS);
+
+/** The grace deadline: the hard kill for an agent that never reaches a boundary, the hand-back still following. */
+function armHandBackGrace(rt: LoopRuntime, job: BoardJob, state: JobState, control: string): void {
+    const graceMs = handBackGraceMs(rt, state);
+    state.graceEndsAt = Date.now() + graceMs;
     state.graceTimer = setTimeout(() => {
         if (state.phase === 'ended' || state.phase === 'concluding' || down(state)) return;
         rt.log(`job ${job.id}: the agent did not stop within ${graceMs}ms, killing the runner`);
         void killAgent(rt, job, control).catch(unkilled(rt, job));
     }, graceMs);
     state.graceTimer.unref?.();
+}
+
+/**
+ * A drain already runs (a suspended organization's, with the long grace) and the source moved: the moved parent cannot
+ * attach its volume meanwhile, so the grace ends at the earlier of the two. The stop and the questions are not raised a
+ * second time, and a repeat of the same answer moves nothing.
+ */
+function shortenHandBackGrace(rt: LoopRuntime, job: BoardJob, state: JobState, control: string): void {
+    if (!state.sourceMoved || state.graceEndsAt === null) return;
+    const graceMs = handBackGraceMs(rt, state);
+    if (Date.now() + graceMs >= state.graceEndsAt) return;
+    if (state.graceTimer) clearTimeout(state.graceTimer);
+    rt.log(`job ${job.id}: ${handBackWhy(state)}, the drain already running ends after ${graceMs}ms`);
+    armHandBackGrace(rt, job, state, control);
 }
 
 /**
@@ -421,7 +468,7 @@ function holdForHandBack(rt: LoopRuntime, job: BoardJob, state: JobState, verdic
 
 /** Whether the agent is being stopped to end the run: a Stop, a requirement wait, or a suspended organization. */
 export const settling = (state: JobState): boolean =>
-    state.draining || state.requirement !== null || state.orgSuspended;
+    state.draining || state.requirement !== null || state.orgSuspended || state.sourceMoved;
 
 /**
  * Whether a heartbeat verdict may no longer act on the attempt: a handed-over attempt's runner
@@ -454,7 +501,7 @@ async function deliverVerdictAnswers(
  * otherwise nothing would ever hear it. A pending question is a runner in contact however it got there:
  * its POST counts as a poll.
  */
-function drainableControl(rt: LoopRuntime, state: JobState): string | null {
+export function drainableControl(rt: LoopRuntime, state: JobState): string | null {
     const server = rt.gates?.server;
     if (!state.running || state.control === null) return null;
     return server?.controlPolled(state.control) || server?.hasPendingQuestion(state.control) ? state.control : null;

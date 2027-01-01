@@ -144,6 +144,10 @@ spec:
                         value: {{ .Values.dashboard.orchestration.maxDepth | quote }}
                       - name: ORCHESTRATION_MAX_CHILDREN
                         value: {{ .Values.dashboard.orchestration.maxChildren | quote }}
+                      - name: ORCHESTRATION_MAX_DESCENDANTS
+                        value: {{ .Values.dashboard.orchestration.maxDescendants | quote }}
+                      - name: ORCHESTRATION_MAX_TREE_TOKENS
+                        value: {{ .Values.dashboard.orchestration.maxTreeTokens | quote }}
                       # The runner classes, the same JSON the driver reads: the board offers their
                       # names (and docker flags) to an org executor profile and refuses any other
                       # class. The driver stays the authority on the rest of a class.

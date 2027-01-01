@@ -1,11 +1,13 @@
 /** The job record and the vocabulary around it: status, outcome, failure kinds, gate reports, vitals, and the lease/settle results. Types only. */
 
+import type { SourceChanged } from './source-changed.js';
 import type {
     AgentInvocationSource,
     AttachmentMeta,
     ExecutorScope,
     GateResult,
     JobMode,
+    JobSubagent,
     ProviderHold,
     ReplyTarget,
     TaskTitleOrigin,
@@ -205,8 +207,21 @@ export interface JobInterruption {
     refunded?: boolean;
 }
 
+/** One pending wait of a thread: `answered` of the `expected` requests it names have their results. */
+export interface JobWaitingFor {
+    waitId: string;
+    /** The request that waits: the one whose run registered the wait. */
+    requestId: string;
+    answered: number;
+    expected: number;
+    mode: 'all' | 'any';
+    deadlineAt: string;
+}
+
 export interface Job {
     id: string;
+    /** The request the run belongs to (its first run's id); filled by the detail reads (get/thread) only. */
+    requestId: string | null;
     command: string;
     /** The thread root's stored title, or null while the fallback derived from `command` stands. */
     title: string | null;
@@ -281,6 +296,11 @@ export interface Job {
      * What caused a `gate`, `publish` or `helper` failure — the half that says what to do next. Null beside any other kind, on success, and when the worker reported none.
      */
     failureCause: FailureCause | null;
+    /**
+     * A subtask's answer to whether the files it read changed while it ran (204): `yes`, also when they were changed
+     * back; `no`; or `unknown`, only for a check that failed. Absent for a run that is no subtask, and until one ended.
+     */
+    sourceChanged?: SourceChanged;
     /**
      * The verification gates this run has run or is running — the checks the job's checkout
      * declares in `.bellows.yaml` and the driver executes in the declared environment image.
@@ -441,6 +461,17 @@ export interface Job {
      */
     publication: PublicationState | null;
     /**
+     * The thread's pending waits for the answers of several requests (210), oldest first: what each waits for and how
+     * far it is. Carried on every member of the thread alike. Served by `get()` and `thread()`; every other read
+     * answers an empty array, as does a thread that waits for nothing.
+     */
+    waitingFor: JobWaitingFor[];
+    /**
+     * Whether any task was started below this thread (188): one `exists` through `job_orchestrator_idx`. Carried on every
+     * member alike, served by `get()` and `thread()`, false everywhere else. The task page holds the place of "Tasks below".
+     */
+    hasTasksBelow: boolean;
+    /**
      * The questions the agent asked during THIS run (050), oldest first. Served by
      * `get()` and `thread()`; the per-run lists answer an empty array.
      */
@@ -467,6 +498,8 @@ export interface Job {
     agent: JobAgent | null;
     /** The root of the task that started this thread through its task principal (188); `get()`/`thread()` only, else null. */
     orchestratorRootJobId: string | null;
+    /** The subagent the thread was started as (214); get()/thread() only, else null. */
+    subagent: JobSubagent | null;
 }
 
 /** The agent a task belongs to and how its thread started; the detail reads attach it from the thread root. */

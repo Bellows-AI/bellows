@@ -59,7 +59,7 @@ The render refuses to start without them, and names the missing value. With `sec
 | `ingress.enabled` | `false` | See [Ingress and TLS](#ingress-and-tls). |
 | `taskVolume.size` | `20Gi` | Size request of each thread's volume. |
 | `taskVolume.storageClass` | `''` | Empty is the cluster default. |
-| `taskVolume.accessMode` | `ReadWriteOncePod` | Use `ReadWriteOnce` if your provisioner lacks it (kind's local-path). |
+| `taskVolume.accessMode` | `ReadWriteOncePod` | Use `ReadWriteOnce` if your provisioner lacks it (kind's local-path). A subtask ([Subtasks](/guides/run-tasks#subtasks)) runs in a second pod on the task's volume, which `ReadWriteOncePod` does not allow: with the default, every subtask is refused with a message that names the mode. `ReadWriteOnce` allows it, for volumes created afterwards; volumes keep the mode they were created with. It is an option, not the default. After a hung node, a `ReadWriteOnce` volume can take about 16 minutes to come free. |
 | `taskVolume.ttlMs` | `'86400000'` | A thread's volumes are deleted this long after its last attempt, when nothing is pending. |
 | `driver.concurrency` | `'2'` | Tasks one driver runs at once. |
 | `driver.jobTimeoutMs` | `'28800000'` | Wall-clock cap on one run. |

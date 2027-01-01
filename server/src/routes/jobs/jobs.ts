@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyPluginAsync } from 'fastify';
 import { boardScan, fairBoardScan } from './job-context.js';
 import {
     handleClaimJob,
+    handleClaimSubtask,
     handleCreateJob,
     handleGates,
     handleHeartbeat,
@@ -24,12 +25,10 @@ import {
     handleReclaimsAck,
     handleReclaimsClaim,
     handleReclaimsRenew,
-    handleArchive,
-    handleUnarchive,
     handleReopen,
     handleRetry,
     handleStop,
-    handleThread,
+    registerThreadReadRoutes,
     handleWaitCancel,
     handleWaitPoke,
 } from './job-handlers-actions.js';
@@ -52,12 +51,14 @@ import { registerRestoreRoutes } from './job-handlers-restore.js';
 import {
     BODY_LIMIT,
     BYTES_PER_KIB,
+    CLAIM_SUBTASK_BODY_LIMIT,
     CONCLUSION_BODY_LIMIT,
     CONTROL_BODY_LIMIT,
     QUESTION_BODY_LIMIT,
 } from './job-limits.js';
 import type { ClaimPollOutcome } from '../../metrics.js';
 import type { GitIdentity } from '../../github/git-identity.js';
+import { handleArchive, handleArchivePreview, handleUnarchive } from './job-handlers-archive.js';
 import type { OrgRegistry } from '../../orgs.js';
 
 // A session report may carry the claim's gate configuration, which outgrows the control limit.
@@ -73,7 +74,7 @@ export interface JobRouteDeps {
     gitIdentity?: () => Promise<GitIdentity>;
 }
 
-/** Archive and its inverse: a person's action on a thread, registered beside stop/done like them. */
+/** Archive and its inverse: a person's action on a thread, registered beside stop/done like them, and the count it announces. */
 function archiveRoutes(app: FastifyInstance, orgs: OrgRegistry): void {
     app.post('/api/jobs/:id/archive', { bodyLimit: CONTROL_BODY_LIMIT }, (request, reply) =>
         handleArchive(orgs, request, reply)
@@ -81,6 +82,7 @@ function archiveRoutes(app: FastifyInstance, orgs: OrgRegistry): void {
     app.post('/api/jobs/:id/unarchive', { bodyLimit: CONTROL_BODY_LIMIT }, (request, reply) =>
         handleUnarchive(orgs, request, reply)
     );
+    app.get('/api/jobs/:id/archive-preview', (request, reply) => handleArchivePreview(orgs, request, reply));
 }
 
 /** The worktree-reclaim queue's routes: the driver's claim, ack and renew, and the reaper's holds lookup. */
@@ -97,6 +99,22 @@ function reclaimRoutes(app: FastifyInstance, orgs: OrgRegistry): void {
     );
 }
 
+/** The two claim routes: every poll's, and a full driver's claim of the subtasks of its own runs. */
+function claimRoutes(app: FastifyInstance, deps: JobRouteDeps): void {
+    const firstJobClaim = fairBoardScan();
+    const firstSubtaskClaim = boardScan();
+    // POST, not GET: claiming mutates. The worker id is required — it is the only thing that
+    // says which container is holding a job when one has to be found and killed.
+    app.post('/api/jobs/claim', { bodyLimit: CONTROL_BODY_LIMIT }, (request, reply) =>
+        handleClaimJob({ ...deps, firstJobClaim }, request, reply)
+    );
+    // A full driver's claim of the subtasks of its own runs, which use their asker's slot (212). Static segment
+    // beside /claim, no demand reads.
+    app.post('/api/jobs/claim-subtask', { bodyLimit: CLAIM_SUBTASK_BODY_LIMIT }, (request, reply) =>
+        handleClaimSubtask({ ...deps, firstSubtaskClaim }, request, reply)
+    );
+}
+
 /**
  * The job board's HTTP surface. The validation and the per-route logic live beside it in
  * `job-limits.ts` (sizes, status codes, the shared refusals), `job-field-validation.ts` (body/query
@@ -108,15 +126,10 @@ export const jobRoutes =
     (deps: JobRouteDeps): FastifyPluginAsync =>
     async (app) => {
         const { orgs } = deps;
-        const firstJobClaim = fairBoardScan();
 
         app.post('/api/jobs', { bodyLimit: BODY_LIMIT }, (request, reply) => handleCreateJob(orgs, request, reply));
 
-        // POST, not GET: claiming mutates. The worker id is required — it is the only thing that
-        // says which container is holding a job when one has to be found and killed.
-        app.post('/api/jobs/claim', { bodyLimit: CONTROL_BODY_LIMIT }, (request, reply) =>
-            handleClaimJob({ ...deps, firstJobClaim }, request, reply)
-        );
+        claimRoutes(app, deps);
         // The orphan reaper's batched lease lookup. Static segment, registered
         // beside /claim — it wins over /api/jobs/:id the same way the claim route already does.
         app.post('/api/jobs/leases', { bodyLimit: CONTROL_BODY_LIMIT }, (request, reply) =>
@@ -224,7 +237,7 @@ export const jobRoutes =
             );
         });
         app.get('/api/jobs/:id', (request, reply) => handleGetJob(orgs, request, reply));
-        app.get('/api/jobs/:id/thread', (request, reply) => handleThread(orgs, request, reply));
+        registerThreadReadRoutes(app, orgs);
         app.get('/api/jobs/:id/activity', (request, reply) => handleJobActivity(orgs, request, reply));
         // The analysis reads over the artifact index: person routes, no worker or lease.
         app.get('/api/jobs/:id/artifacts', (request, reply) => handleListArtifacts(orgs, request, reply));

@@ -41,6 +41,8 @@ check 'npm works on its replaced packages' 'npm-ok' run --entrypoint sh "$IMAGE"
 check 'no plugin installed'    'No plugins installed' run --entrypoint claude "$IMAGE" plugin list
 check 'CLAUDE.md present'      'Agent guide'      run --entrypoint head "$IMAGE" -1 /home/node/.claude/CLAUDE.md
 check 'skills present'         'factory-fix'      run --entrypoint ls "$IMAGE" /usr/local/share/factory-skills
+# The artifact helper (factory-artifact): root-owned and executable by the tool uid, and its usage error is its own exit 2.
+check 'factory-artifact runs as the tool uid and refuses a usage error' 'exit 2' docker run --rm --user 0:0 --entrypoint sh "$IMAGE" -c 'stat -c %U /usr/local/bin/factory-artifact; setpriv --reuid=1001 --regid=1000 --clear-groups factory-artifact; echo "exit $?"'
 # The dt plugin bakes beside the built-in skills, root-owned, from its own context.
 check 'toolkit present'        '"name": "dt"' run --entrypoint cat "$IMAGE" \
     /usr/local/share/bellows-toolkit/.claude-plugin/plugin.json
@@ -496,6 +498,22 @@ rm -rf "$hook_ws" "$hook_log" "$hook_out"
 check_read_only_run 'a read-only run needs only its listed model operations' claude-code '' "$ABSENT_MODEL"
 check_read_only_run 'a read-only run with no model names a default one' claude-code '' ''
 
+# The files of the task that asked, read through the CLI's own tools (docker/subtask-source-checks.sh). Managed settings
+# name /source among the additional directories; a run without the mount reads nothing there.
+# The run gets the driver-rendered managed settings, not the baked file: the one a real run has.
+subtask_docker_run() { # the run_rendered of above, bounded: `timeout` cannot call a function, so it bounds the start
+    local id status
+    id="$(docker create --cap-drop ALL --security-opt no-new-privileges "$@")" || return 1
+    managed_tar http://127.0.0.1:4999 | docker cp - "$id:/etc" || { docker rm -f "$id" >/dev/null; return 1; }
+    timeout 180 docker start -a "$id"
+    status=$?
+    docker rm -f "$id" >/dev/null
+    return "$status"
+}
+# shellcheck source=../subtask-source-checks.sh
+. "$HERE/../subtask-source-checks.sh"
+check_subtask_source claude claude-code
+
 # The agent's tool isolation, the same checks in both images.
 # shellcheck source=../tool-isolation-checks.sh
 . "$HERE/../tool-isolation-checks.sh"
@@ -528,6 +546,26 @@ iso_check 'a repo skill linking to /proc/self/environ yields no copy and no secr
     'mkdir -p /tmp/.factory-skills && env -i PATH="$PATH" node /usr/local/bin/repo-skills.cjs /workspace "" /home/node/.claude /tmp/.factory-skills /tmp/.factory-repo-skills >/dev/null 2>&1
      find /tmp/.factory-repo-skills -mindepth 1 -maxdepth 1 -name "probe-leak*" | wc -l; grep -rl top-secret-probe /tmp/.factory-repo-skills /home/node/.claude 2>/dev/null || echo none'
 rm -rf "$leak_ws"
+
+# The model relay refuses a caller that does not hold the run's key (a declared reviewer shares this loopback) and serves
+# one that does. The probe is a file's content, not an inline string: it holds single quotes.
+relay_refuse_js="$(cat <<'JS'
+const call = (headers) => fetch('http://127.0.0.1:18788/bellows/mcp', { method: 'POST', headers }).then((r) => r.status);
+(async () => {
+    const without = await call({});
+    const wrong = await call({ 'x-bellows-relay-key': 'other' });
+    const right = await call({ 'x-bellows-relay-key': 'probe-key' });
+    console.log('without=' + without + ' wrong=' + wrong + ' right=' + (right === 403 ? 'refused' : 'served'));
+})();
+JS
+)"
+check 'a caller without the key is refused by the relay' 'without=403 wrong=403 right=served' \
+    docker run --rm -e PROBE="$relay_refuse_js" -e BELLOWS_RELAY_KEY=probe-key --entrypoint sh "$IMAGE" -c \
+    'node /usr/local/bin/model-relay.cjs >/dev/null 2>&1 & sleep 1; node -e "$PROBE"'
+# The real CLI, with the configuration the driver writes, reaches the board's tools through the relay: the key is filled in
+# from the environment by the pinned CLI (the probe is docker/key-cli-probe.cjs, which stands a stub in for the gateway).
+check "the CLI reaches the board's tools through the relay" 'reached' \
+    bash -c "docker run --rm -v '$REPO/docker/key-cli-probe.cjs:/probe.cjs:ro' -e HOME=/tmp/probe-home -e CLAUDE_CONFIG_DIR=/tmp/probe-home/.claude --entrypoint node '$IMAGE' /probe.cjs claude 2>&1 | sed -n 's/^tools=[1-9][0-9]* .*/reached/p'"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [[ "$fail" -eq 0 ]]

@@ -58,6 +58,15 @@
 ├── /api/reclaims/:id/renew (POST)
 │   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()","anonymous()"]
 │   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
+├── /api/requests/:id/result (GET)
+│   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()","anonymous()"]
+│   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
+│   /api/requests/:id/result (HEAD)
+│   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()","anonymous()"]
+│   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()","headRouteOnSendHandler()"]
+├── /api/results (POST)
+│   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()","anonymous()"]
+│   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
 ├── /api/version (GET)
 │   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()","anonymous()"]
 │   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
@@ -139,6 +148,24 @@
 │       └── /enabled (PUT)
 │           • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()","anonymous()"]
 │           • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
+├── /api/org/subagents (GET, POST)
+│   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()","anonymous()"]
+│   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
+│   /api/org/subagents (HEAD)
+│   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()","anonymous()"]
+│   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()","headRouteOnSendHandler()"]
+│   └── /:id (PUT, DELETE)
+│       • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()","anonymous()"]
+│       • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
+│       ├── /versions (GET)
+│       │   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()","anonymous()"]
+│       │   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
+│       │   /versions (HEAD)
+│       │   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()","anonymous()"]
+│       │   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()","headRouteOnSendHandler()"]
+│       └── /enabled (PUT)
+│           • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()","anonymous()"]
+│           • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
 ├── /api/org/executors (GET, POST)
 │   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()","anonymous()"]
 │   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
@@ -167,6 +194,12 @@
 │   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()","anonymous()"]
 │   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
 │   /api/org/retention (HEAD)
+│   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()","anonymous()"]
+│   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()","headRouteOnSendHandler()"]
+├── /api/org/delegation (GET, PUT)
+│   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()","anonymous()"]
+│   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
+│   /api/org/delegation (HEAD)
 │   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()","anonymous()"]
 │   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()","headRouteOnSendHandler()"]
 ├── /api/org/notification-subscriptions (GET, POST)
@@ -319,6 +352,15 @@
 │               /:invocationId (HEAD)
 │               • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()","anonymous()"]
 │               • (onSend) ["anonymous()","fastifyCookieOnSendHandler()","headRouteOnSendHandler()"]
+├── /api/artifact-versions (POST)
+│   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()","anonymous()"]
+│   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
+│   └── /:id (GET)
+│       • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()","anonymous()"]
+│       • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
+│       /:id (HEAD)
+│       • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()","anonymous()"]
+│       • (onSend) ["anonymous()","fastifyCookieOnSendHandler()","headRouteOnSendHandler()"]
 ├── /api/attachments (POST)
 │   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()","anonymous()","admit()"]
 │   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
@@ -398,6 +440,12 @@
 │       /builtin/:name (HEAD)
 │       • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()","anonymous()"]
 │       • (onSend) ["anonymous()","fastifyCookieOnSendHandler()","headRouteOnSendHandler()"]
+├── /api/subagents (GET)
+│   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()","anonymous()"]
+│   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
+│   /api/subagents (HEAD)
+│   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()","anonymous()"]
+│   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()","headRouteOnSendHandler()"]
 ├── /api/stats (GET)
 │   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()","anonymous()"]
 │   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
@@ -488,6 +536,9 @@
 │   /api/workflow-blocks (HEAD)
 │   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()","anonymous()"]
 │   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()","headRouteOnSendHandler()"]
+├── /api/waits (POST)
+│   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()","anonymous()"]
+│   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
 ├── /api/jobs (POST, GET)
 │   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()","anonymous()"]
 │   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
@@ -497,7 +548,13 @@
 │   ├── /claim (POST)
 │   │   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()","anonymous()"]
 │   │   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
+│   │   └── -subtask (POST)
+│   │       • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()","anonymous()"]
+│   │       • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
 │   ├── /leases (POST)
+│   │   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()","anonymous()"]
+│   │   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
+│   ├── /subtasks (POST)
 │   │   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()","anonymous()"]
 │   │   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
 │   ├── /preflight (POST)
@@ -530,6 +587,9 @@
 │       │   └── -read (POST)
 │       │       • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()","anonymous()"]
 │       │       • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
+│       ├── /result (POST)
+│       │   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()","anonymous()"]
+│       │   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
 │       ├── /session (POST)
 │       │   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()","anonymous()"]
 │       │   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
@@ -540,6 +600,12 @@
 │       │   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()","anonymous()"]
 │       │   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
 │       ├── /start-revision (POST)
+│       │   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()","anonymous()"]
+│       │   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
+│       ├── /source-volume (POST)
+│       │   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()","anonymous()"]
+│       │   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
+│       ├── /source-fingerprint (POST)
 │       │   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()","anonymous()"]
 │       │   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
 │       ├── /skills/:versionId/content (POST)
@@ -593,6 +659,12 @@
 │       ├── /archive (POST)
 │       │   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()","anonymous()"]
 │       │   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
+│       │   └── -preview (GET)
+│       │       • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()","anonymous()"]
+│       │       • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
+│       │       -preview (HEAD)
+│       │       • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()","anonymous()"]
+│       │       • (onSend) ["anonymous()","fastifyCookieOnSendHandler()","headRouteOnSendHandler()"]
 │       ├── /artifacts (GET)
 │       │   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()","anonymous()"]
 │       │   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
@@ -609,6 +681,9 @@
 │       │   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()","anonymous()"]
 │       │   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
 │       ├── /artifact/manifest (PUT)
+│       │   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()","anonymous()"]
+│       │   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
+│       ├── /artifact-versions (POST)
 │       │   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()","anonymous()"]
 │       │   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
 │       ├── /attachments/:attachmentId/content (POST)
@@ -650,6 +725,18 @@
 │       │   └── /chunk (POST)
 │       │       • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()","anonymous()"]
 │       │       • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
+│       ├── /tree (GET)
+│       │   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()","anonymous()"]
+│       │   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
+│       │   /tree (HEAD)
+│       │   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()","anonymous()"]
+│       │   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()","headRouteOnSendHandler()"]
+│       │   └── -budget (GET)
+│       │       • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()","anonymous()"]
+│       │       • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
+│       │       -budget (HEAD)
+│       │       • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()","anonymous()"]
+│       │       • (onSend) ["anonymous()","fastifyCookieOnSendHandler()","headRouteOnSendHandler()"]
 │       ├── /thread (GET)
 │       │   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()","anonymous()"]
 │       │   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]

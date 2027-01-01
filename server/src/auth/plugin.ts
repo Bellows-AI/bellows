@@ -61,7 +61,7 @@ declare module 'fastify' {
 
 /** Routes the driver reaches, and no browser ever does. */
 const WORKER_ROUTES: readonly RegExp[] = [
-    /^\/api\/jobs\/claim$/,
+    /^\/api\/jobs\/claim(-subtask)?$/,
     // The orphan reaper's batched lease lookup: org-less like the claim, since the
     // shared secret names no org and the id list spans them.
     /^\/api\/jobs\/leases$/,
@@ -72,7 +72,7 @@ const WORKER_ROUTES: readonly RegExp[] = [
     // deleting the audit rows of jobs it never held would be the thread-read hole again.
     // to stop through the heartbeat it already holds, and a driver credential moving or deleting
     // the audit rows of jobs it never held would be the thread-read hole again.
-    /^\/api\/jobs\/[^/]+\/(heartbeat|session|suspend|interrupt|complete|conclusion|phase-checkpoints?|start-revision|gate-runs?|finish-passes(?:\/read)?|pr-operation|output|gates|question|requirements|review|review-read)$/,
+    /^\/api\/jobs\/[^/]+\/(heartbeat|session|suspend|interrupt|complete|conclusion|phase-checkpoints?|start-revision|source-volume|source-fingerprint|gate-runs?|finish-passes(?:\/read)?|pr-operation|output|gates|question|requirements|artifact-versions|result|review|review-read)$/,
     // Artifact uploads: the shared secret authenticates the driver, the claim sequence in the
     // request authorizes the attempt (job-handlers-artifacts.ts), and no lease is consulted.
     /^\/api\/jobs\/[^/]+\/artifact\/(chunk|manifest)$/,
@@ -520,7 +520,7 @@ async function refuseMcp(reply: FastifyReply, status: number, error: string, cha
  * Host check, in both modes and before any credential work. Then the credential: in github mode only an
  * audience-bound `mat_` (a cookie, `fat_` or `oat_` is refused, and no fall-through), under `none` the local caller.
  * A credential lookup that fails to answer throws, so the hook's `guard` makes it a 503, never a 401.
- * A repository-free task's gwt_ is resolved first, before the Origin and Host check: the gateway calls the board by its in-cluster name.
+ * A task's gwt_ is resolved first, before the Origin and Host check: the gateway calls the board by its in-cluster name.
  */
 async function enforceMcp(deps: McpAuthDeps, request: FastifyRequest, reply: FastifyReply): Promise<void> {
     const { config, oauth, resolveUser, taskCallerOf } = deps;

@@ -4,7 +4,7 @@ import type { AttachmentStore } from '../src/attachments/attachment-store.js';
 import type { OrgRegistry } from '../src/orgs.js';
 import type { JobActionStore } from '../src/db/jobs/job-store-action-types.js';
 import type { JobReadStore } from '../src/db/jobs/job-store-reads.js';
-import { OrchestrationLimitError } from '../src/db/jobs/job-store-orchestration.js';
+import { OrchestrationLimitError, ParentExpiringError } from '../src/db/jobs/job-store-orchestration.js';
 import { PlanLimitError } from '../src/db/plan-limits.js';
 import { orchestratorRootOf } from '../src/routes/jobs/job-handlers-worker.js';
 import type { Caller } from '../src/auth/store.js';
@@ -112,17 +112,45 @@ describe('POST /api/attachments past the plan', () => {
 
 /** A create the orchestration caps refuse answers 409 naming the cap; the parent root rides a task principal. */
 const HTTP_CONFLICT = 409;
+const BRANCH = { taskId: '0b9b1c1e-2f5a-4c8e-9d0a-1a2b3c4d5e6f', used: 7 };
 
 describe('POST /api/jobs past an orchestration cap', () => {
+    it('answers 404 as a missing task when the parent task is being deleted', async () => {
+        const auth = memoryAuthStore();
+        const member = auth.seedMember('test-org', 'octocat');
+        const jobs = jobStoreSlice<JobActionStore & JobReadStore>({
+            async create() {
+                throw new ParentExpiringError();
+            },
+        });
+        const config = testConfig({ auth: githubAuth() });
+        const app = await buildJobsApp({
+            config,
+            orgs: staticRegistry({ config, repos: staticRepoSource([{ owner: 'acme', name: 'web' }]), jobs }),
+            auth,
+        });
+        track(app);
+        const res = await app.inject({
+            method: 'POST',
+            url: '/api/jobs',
+            headers: { cookie: await signedIn(auth, member) },
+            payload: { repo: 'acme/web', command: 'x' },
+        });
+        expect(res.statusCode).toBe(404);
+        expect(res.json()).toMatchObject({ code: 'NOT_FOUND' });
+    });
+
     it.each([
         { limit: 'children', max: 10, code: 'ORCHESTRATION_CHILDREN' },
         { limit: 'depth', max: 1, code: 'ORCHESTRATION_DEPTH' },
+        { limit: 'descendants', max: 100, code: 'ORCHESTRATION_DESCENDANTS' },
+        { limit: 'tokens', max: 5000, code: 'ORCHESTRATION_TREE_TOKENS' },
     ] as const)('answers 409 naming the orchestration limit the store refused (%o)', async (c) => {
         const auth = memoryAuthStore();
         const member = auth.seedMember('test-org', 'octocat');
         const jobs = jobStoreSlice<JobActionStore & JobReadStore>({
             async create() {
-                throw new OrchestrationLimitError(c.limit, c.max);
+                throw new OrchestrationLimitError(c.limit, c.max, { used: c.max, branch: BRANCH });
             },
         });
         const config = testConfig({ auth: githubAuth() });
@@ -139,7 +167,7 @@ describe('POST /api/jobs past an orchestration cap', () => {
             payload: { repo: 'acme/web', command: 'x' },
         });
         expect(res.statusCode).toBe(HTTP_CONFLICT);
-        expect(res.json()).toMatchObject({ code: c.code, limit: c.limit, max: c.max });
+        expect(res.json()).toMatchObject({ code: c.code, limit: c.limit, max: c.max, used: c.max, branch: BRANCH });
         if (c.limit === 'children') expect(res.json().error).toMatch(/10 tasks/);
     });
 

@@ -1,9 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
 import type { JobAgent } from '../src/api/useJobs.js';
-import { archiveDialogBody, archiveDialogTitle } from '../src/components/TaskArchiveDialog.js';
+import { archiveDialogBody, archiveDialogTitle, archivePreviewSentence } from '../src/components/TaskArchiveDialog.js';
 import { taskTitleText } from '../src/task-title.js';
+import { needsAnotherPass, primaryAction, TaskHeader, taskClock } from '../src/panels/TaskHeader.js';
 import { job, question, renderHeader } from './tasks-fixtures.js';
 import { expectNoPlaceholder } from './fixtures.js';
 
@@ -211,6 +214,105 @@ describe('the task page header', () => {
         const LOOKBEHIND_CHARS = 300;
         const stop = html.slice(html.indexOf('Stopping…') - LOOKBEHIND_CHARS, html.indexOf('Stopping…'));
         expect(stop).toContain('disabled');
+    });
+});
+
+describe('the path up', () => {
+    const below = () => job({ orchestratorRootJobId: '22222222-2222-4222-8222-222222222222' });
+    const render = (above: { taskId: string; title: string }[] | undefined) =>
+        renderToStaticMarkup(
+            <MemoryRouter>
+                <TaskHeader jobs={[below()]} above={above} />
+            </MemoryRouter>
+        );
+
+    it('links every task above, top first; without the tree the parent’s link stays', () => {
+        const html = render([
+            { taskId: '33333333-3333-4333-8333-333333333333', title: 'Top task' },
+            { taskId: '22222222-2222-4222-8222-222222222222', title: 'Middle task' },
+        ]);
+        expect(html).toMatch(
+            /<nav class="task-path" aria-label="Started by">Started by <span><a [^>]*href="\/tasks\/3333[^"]*"[^>]*>Top task<\/a><\/span><span><span aria-hidden="true"> › <\/span><a [^>]*href="\/tasks\/2222[^"]*"[^>]*>Middle task<\/a><\/span><\/nav>/
+        );
+        // The way up is one line of its own, not part of the id line.
+        expect(html).not.toContain('Started by task');
+        // Guard: loading and failed reads keep today's link, so there is always a way up.
+        for (const without of [undefined, []]) {
+            const plain = render(without);
+            expect(plain).toContain('Started by task');
+            expect(plain).toContain('href="/tasks/22222222-2222-4222-8222-222222222222"');
+            expect(plain).not.toContain('aria-label="Started by"');
+        }
+    });
+});
+
+describe('a task that waits for tasks', () => {
+    const WAIT = {
+        waitId: 'w1',
+        requestId: 'r1',
+        answered: 0,
+        expected: 2,
+        mode: 'all' as const,
+        deadlineAt: '2026-09-01T13:00:00.000Z',
+    };
+    const waiting = () => job({ status: 'succeeded', waitingFor: [WAIT] });
+
+    it('offers Stop task as its primary, not Mark done, and says Waiting for tasks', () => {
+        const html = renderHeader({ jobs: [waiting()] });
+        expect(html).toContain('>Stop task<');
+        expect(html).toContain('chat-stop');
+        expect(html).toContain('Waiting for tasks');
+        expect(html).not.toContain('>Stop run<');
+        expect(html).not.toContain('>Mark done<');
+        expect(html).not.toContain('Ask for another pass');
+        expect(renderHeader({ jobs: [waiting()], stoppingId: waiting().id })).toContain('Stopping…');
+    });
+
+    it('needs no other pass, whatever its last run says', () => {
+        expect(needsAnotherPass({ ...job({ status: 'failed' }), waitingFor: [WAIT] })).toBe(false);
+        expect(primaryAction({ ...job({ status: 'failed' }), waitingFor: [WAIT] }, null, 'eligible')).toBe('stop');
+    });
+
+    it('shows how long it has waited, from the end of its last run, and nothing when that is not known', () => {
+        const ended = { ...waiting(), finishedAt: '2026-09-01T12:00:00.000Z', taskWallClockMs: 60_000 };
+        const at = new Date('2026-09-01T13:12:00.000Z');
+        expect(taskClock(ended, at)).toEqual({ text: '1.2h', title: 'Waiting since its last run ended' });
+        expect(taskClock({ ...ended, finishedAt: null }, at)).toBeNull();
+        const html = renderHeader({ jobs: [{ ...ended, finishedAt: null }] });
+        expect(html).toContain('Waiting for tasks');
+        expect(html).not.toContain('task-clock');
+        expect(html).not.toContain('<span aria-hidden="true"> · </span>');
+    });
+
+    // guards: pass before the change.
+    it('a task that does not wait keeps its wall clock, a dash where nothing was banked', () => {
+        expect(taskClock(job({ status: 'succeeded', taskWallClockMs: null }))).toEqual({
+            text: '—',
+            title: 'Wall clock',
+        });
+        expect(taskClock(job({ status: 'succeeded', taskWallClockMs: 1_800_000 }))?.text).toBe('30m');
+    });
+
+    it('a running task that already registered a wait says Running and keeps its running clock', () => {
+        const running = job({
+            status: 'running',
+            waitingFor: [WAIT],
+            startedAt: '2026-09-01T12:00:00.000Z',
+            finishedAt: null,
+            taskWallClockMs: null,
+        });
+        const now = new Date('2026-09-01T12:30:00.000Z');
+        expect(taskClock(running, now)).toEqual(taskClock({ ...running, waitingFor: [] }, now));
+        expect(taskClock(running, now)?.text).toBe('30m');
+        const html = renderHeader({ jobs: [running] });
+        expect(html).toContain('Running');
+        expect(html).not.toContain('Waiting for tasks');
+    });
+
+    it('an ended task with no wait keeps its own primary', () => {
+        expect(primaryAction(job({ status: 'succeeded', waitingFor: [] }), null, 'eligible')).toBe('mark-done');
+        expect(primaryAction(job({ status: 'succeeded' }), null, 'eligible')).toBe('mark-done');
+        expect(primaryAction({ ...waiting(), doneAt: '2026-09-01T13:00:00.000Z' }, null, 'eligible')).toBe('none');
     });
 });
 
@@ -591,6 +693,26 @@ describe('TaskArchiveDialog', () => {
         expect(body).not.toMatch(/delet|cannot be undone|stopped first/);
     });
 
+    it('says what comes back with it, and that no run starts again', () => {
+        const body = archiveDialogBody(false);
+        expect(body).toContain('with the tasks archived with it');
+        expect(body).toContain('no run starts again');
+    });
+
+    it('says how many tasks go with it: a number, none, and not known', () => {
+        expect(archivePreviewSentence({ below: 7, running: 2 })).toBe(
+            '7 tasks it started are archived too, 2 of them are running and will be stopped.'
+        );
+        expect(archivePreviewSentence({ below: 1, running: 0 })).toBe('1 task it started is archived too.');
+        expect(archivePreviewSentence({ below: 0, running: 0 })).toBe('No task it started is archived with it.');
+        // While it loads, and when the read failed, the tasks below still go and the number is said to be unknown.
+        for (const unread of ['loading', 'unknown'] as const) {
+            expect(archivePreviewSentence(unread)).toBe(
+                'The tasks it started are archived too, and their number is not known.'
+            );
+        }
+    });
+
     it('warns that a running task is stopped first, and only then', () => {
         expect(archiveDialogBody(true)).toContain('The running task is stopped first.');
         expect(archiveDialogBody(false)).not.toContain('stopped first');
@@ -649,5 +771,24 @@ describe('the task page header — the task that started this one', () => {
 
     it('shows no parent segment on a task a person started', () => {
         expect(text(renderHeader({ jobs: [job({ orchestratorRootJobId: null })] }))).not.toContain('Started by task');
+    });
+});
+
+describe('the task page header — the subagent', () => {
+    it('names the subagent a task works as', () => {
+        const subagent = {
+            name: 'reviewer',
+            source: 'repo',
+            path: '.opencode/agents/reviewer.md',
+            revision: '0f1e2d3c4b5a',
+            description: null,
+            model: null,
+        } as const;
+        const html = renderHeader({ jobs: [job({ subagent })] });
+        expect(html.replace(/<[^>]+>/g, '')).toContain('Subagent reviewer');
+        expect(html).toContain('title=".opencode/agents/reviewer.md at 0f1e2d3c"');
+        const ofOrganization = { ...subagent, source: 'org', path: null, revision: 'v3' } as const;
+        expect(renderHeader({ jobs: [job({ subagent: ofOrganization })] })).toContain('title="Organization, v3"');
+        expect(renderHeader({ jobs: [job({ subagent: null })] })).not.toContain('Subagent');
     });
 });

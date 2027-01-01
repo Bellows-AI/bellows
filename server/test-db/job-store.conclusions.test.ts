@@ -18,6 +18,7 @@ import { captureLogs } from '../test/helpers-log.js';
 import { jobSlices } from './job-slices.js';
 import { claimMethods } from '../src/db/jobs/job-store-claim.js';
 import { runControlMethods } from '../src/db/jobs/job-store-run-control.js';
+import { subtaskMethods } from '../src/db/jobs/job-store-subtasks.js';
 import { threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js';
 import { titleMethods } from '../src/db/jobs/job-store-title.js';
 import { workerMethods } from '../src/db/jobs/job-store-worker.js';
@@ -29,6 +30,7 @@ const jobStoreOf = (deps: CreateJobStoreDeps) =>
         conclusionMethods,
         reviewMethods,
         runControlMethods,
+        subtaskMethods,
         threadActionMethods,
         titleMethods,
         workerMethods
@@ -235,6 +237,25 @@ describe.skipIf(!enabled)('staged conclusions — database', () => {
 
         expect(await rowOf(root)).toMatchObject({ status: 'succeeded', cancel_requested_at: null });
         expect(await threadOf(root)).toHaveLength(1);
+    });
+
+    it('a staged conclusion is committed by the stop, and its wait is cancelled', async () => {
+        const root = await queueWorkflow();
+        const c = await claim();
+        await sql`
+            insert into task_wait (org_id, parent_root_job_id, parent_job_id, request_job_id, awaited, mode, deadline_at)
+            values (${ORG}, ${root}, ${root}, ${root}, array[gen_random_uuid()], 'all', now() + interval '1 hour')`;
+        await store.stageConclusion(root, c.leaseToken, succeeded, LEASE_SECONDS);
+        await expireLease(sql, root);
+
+        // The verdict ends the run that had registered the wait; the stop then finds a coordinator that only waits.
+        expect(await store.stop(root, null)).toEqual({ result: 'stopped' });
+
+        expect(await rowOf(root)).toMatchObject({ status: 'succeeded' });
+        const [wait] = await sql<{ state: string; cancel_reason: string | null }[]>`
+            select state, cancel_reason from task_wait where org_id = ${ORG} and parent_root_job_id = ${root}`;
+        expect(wait).toEqual({ state: 'cancelled', cancel_reason: 'stopped' });
+        expect(await sql`select 1 from task_stop where org_id = ${ORG} and root_job_id = ${root}`).toHaveLength(1);
     });
 
     it('commits the staged verdict on a Stop after the expiry, answering its status as the conflict', async () => {
@@ -603,5 +624,24 @@ describe.skipIf(!enabled)('a slow stage against the claim sweeps — database', 
         expect((await rowOf(id)).status).toBe('running');
         await store.claim(WORKER, LEASE_SECONDS);
         expect(await rowOf(id)).toMatchObject({ status: 'succeeded', output: 'did the work' });
+    });
+
+    it('keeps the answer of a subtask about its files when the board commits the staged conclusion (204)', async () => {
+        await mustCreate(store.create('change it', null, { repo: 'acme/web', executor: null }));
+        const caller = await claim();
+        const sub = await store.createSubtask('review it', null, {
+            repo: 'acme/web',
+            executor: null,
+            executorScope: 'user',
+            agentModel: null,
+            callerClaim: { jobId: caller.id, claimSeq: caller.claimSeq },
+        });
+        const run = await store.claim(WORKER, LEASE_SECONDS, { readOnlyRuns: true, subtasks: true });
+        await store.stageConclusion(sub.id, run!.leaseToken, { ...succeeded, sourceChanged: 'yes' }, LEASE_SECONDS);
+        await expireLease(sql, sub.id);
+        await store.claim(WORKER, LEASE_SECONDS, { readOnlyRuns: true, subtasks: true });
+
+        const [row] = await sql`select status, source_changed from job where org_id = ${ORG} and id = ${sub.id}`;
+        expect(row).toEqual({ status: 'succeeded', source_changed: 'yes' });
     });
 });

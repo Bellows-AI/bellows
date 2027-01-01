@@ -5,32 +5,13 @@ import {
     inboxFiltersFromSearch,
     inboxQueryString,
     type TaskNavigation,
-    type TaskSummary,
 } from '../src/api/useTasks.js';
+import { isTaskTreeListResponse } from '../src/api/task-trees.js';
+import { taskLine, taskTree, treeAnswer } from './fixtures.js';
 import { fetchDepthPages, MAX_REFRESH_DEPTH, refreshLanding } from '../src/api/taskPages.js';
 
-/** One running task row, as the task-summary read model serves it. */
-const summary = (id: string): TaskSummary => ({
-    id,
-    command: `task ${id}`,
-    title: null,
-    titleOrigin: null,
-    titleRevision: 0,
-    status: 'running',
-    cancelRequestedAt: null,
-    doneAt: null,
-    repo: null,
-    executor: null,
-    author: null,
-    activity: null,
-    summary: null,
-    waitReason: null,
-    waitingSince: null,
-    waitTerminalReason: null,
-    createdAt: '2026-09-02T12:00:00.000Z',
-    activityAt: '2026-09-02T12:10:00.000Z',
-    needsAnswer: false,
-});
+/** One running task row, as the tree read serves it. */
+const summary = (id: string) => taskTree({ id, command: `task ${id}` });
 
 /**
  * The inbox's URL is the filter state — linkable, Back/Forward-navigable — so what the URL can
@@ -121,9 +102,11 @@ describe('fetchDepthPages', () => {
         counts: { running: 1, review: 0, past: 0, archived: 0 },
         running: [],
         review: [],
+        open: null,
     };
     const page = (items: string[], cursor: string | null) => ({
         navigation,
+        asking: { total: 0, items: [] },
         page: { items: items.map(summary), nextCursor: cursor },
     });
 
@@ -216,5 +199,64 @@ describe('refreshLanding', () => {
         const landed = refreshLanding(prev, 4, { items: [summary('a')], nextCursor: null, pages: 2 });
         expect(landed.capped).toBe(false);
         expect(landed.items.map((task) => task.id)).toEqual(['a']);
+    });
+});
+
+describe('the tree read', () => {
+    it('every page asks for trees, the shared link does not', async () => {
+        const seen: string[] = [];
+        const fetchPage = async (url: string) => {
+            seen.push(url);
+            return url.includes('cursor=')
+                ? treeAnswer({ asking: null })
+                : treeAnswer({ page: { items: [], nextCursor: 'c1' } });
+        };
+        await fetchDepthPages(fetchPage, 'state=past&q=login', 2);
+        expect(seen).toEqual([
+            '/api/tasks?view=tree&state=past&q=login',
+            '/api/tasks?view=tree&state=past&q=login&cursor=c1',
+        ]);
+        await fetchDepthPages(fetchPage, '', 1);
+        expect(seen[2]).toBe('/api/tasks?view=tree');
+        // The link a person shares is the filters alone: a hand-written or old link never carries the view.
+        expect(inboxQueryString({ ...DEFAULT_FILTERS, state: 'past' })).toBe('state=past');
+    });
+
+    it('a first page without asking is no answer', async () => {
+        await expect(fetchDepthPages(async () => treeAnswer({ asking: null }), '', 1)).rejects.toThrow('unexpected');
+    });
+
+    it('a malformed answer is refused', () => {
+        const good = treeAnswer({
+            asking: { total: 1, items: [taskTree({ below: { lines: [taskLine()] } })] },
+            page: { items: [taskTree({ below: { lines: [taskLine()] } })], nextCursor: null },
+        });
+        expect(isTaskTreeListResponse(good)).toBe(true);
+        expect(isTaskTreeListResponse(treeAnswer({ asking: null }))).toBe(true);
+        const row = () => ({ ...taskTree({ below: { lines: [taskLine()] } }) }) as Record<string, unknown>;
+        const withRow = (over: Record<string, unknown>) => ({
+            ...good,
+            page: { items: [{ ...row(), ...over }], nextCursor: null },
+        });
+        const line = (over: Record<string, unknown>) => ({ ...taskLine(), ...over });
+        const bad = [
+            // an older replica's flat answer: a row without `below`, a navigation without `open`
+            {
+                navigation: { counts: good.navigation.counts, running: [], review: [] },
+                page: { items: [summary('a')], nextCursor: null },
+            },
+            withRow({ below: undefined }),
+            withRow({ below: { total: 1, finished: 0, asking: 0, lines: [line({ status: undefined })] } }),
+            withRow({ below: { total: '1', finished: 0, asking: 0, lines: [] } }),
+            withRow({ state: 'folded' }),
+            withRow({ treeActivityAt: undefined }),
+            { ...good, asking: undefined },
+            { ...good, asking: { total: 1, items: [{ id: 'x' }] } },
+            { ...good, navigation: { ...good.navigation, open: { tree: row(), line: { id: 'x' } } } },
+            null,
+            'nope',
+        ];
+        for (const answer of bad)
+            expect(isTaskTreeListResponse(answer), JSON.stringify(answer).slice(0, 80)).toBe(false);
     });
 });

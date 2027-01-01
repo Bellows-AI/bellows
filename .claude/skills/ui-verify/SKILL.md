@@ -36,7 +36,7 @@ are written next to them and open with
   tokens reads as dashes, never zeros).
 - `journeys.spec.ts`, `task-detail.spec.ts`, `task-question.spec.ts`, `task-connect*.spec.ts`,
   `composer.spec.ts`: task threads, actions, agent questions, the Connect block and the composer.
-- `workspace.spec.ts`, `skills.spec.ts`, `env.spec.ts`, `integrations.spec.ts`,
+- `workspace.spec.ts`, `skills.spec.ts`, `subagents.spec.ts`, `env.spec.ts`, `integrations.spec.ts`,
   `jira-connections.spec.ts`, `providers-executors.spec.ts`, `notification-subscriptions.spec.ts`,
   `attachment-*.spec.ts`: the settings and organization surfaces.
 - `auth.spec.ts`, `follow-up-auth.spec.ts`, `oauth-consent.spec.ts`, `mcp-connect.spec.ts`: the
@@ -50,6 +50,7 @@ are written next to them and open with
 
 A UI change passes only when each holds; the matrix is `e2e/state-matrix.spec.ts` and `e2e/org-states.spec.ts` (DOM assertions, no screenshots).
 
+- The ten checks of the `antislop` skill (`.claude/skills/antislop/SKILL.md`) hold on the screenshots, or the PR says why not.
 - Surface tier is deliberate: flat (`panel-flat`), soft (resting `panel`) or raised (dialogs, popovers, composer).
 - One primary call to action per view; the rest are `tertiary` or `icon-button`.
 - Mono (`.mono`) only for identifiers: SHAs, ids, tokens, branch names.

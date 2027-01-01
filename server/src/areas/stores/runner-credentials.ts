@@ -22,7 +22,7 @@ export {
 
 type Db = { sql: Sql; ready: Promise<unknown> };
 
-/** A repository-free task's gateway token on the MCP endpoint: the attempt on the cross-org pool, then its member. */
+/** A coordinator's or a repository task's gateway token on the MCP endpoint: the attempt on the cross-org pool, then its member. */
 export const createTaskCaller = (crossOrg: Db, store: Pick<AuthStore, 'memberCaller'>) =>
     createTaskCallerOf({ attemptOf: createAttemptOfGatewayToken(crossOrg), store });
 

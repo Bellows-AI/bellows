@@ -88,7 +88,7 @@ export function claudeManagedSettings(endpoint: string): string {
         // mode had every command outside this list denied (runner-plan.ts passes the flag too).
         permissions: {
             defaultMode: 'auto',
-            additionalDirectories: ['/task', '/tmp'],
+            additionalDirectories: ['/task', '/tmp', '/source'],
             allow: [
                 'Bash(sed -i *)',
                 'Bash(grep *)',
@@ -108,6 +108,7 @@ export function claudeManagedSettings(endpoint: string): string {
                 // The skills' gate-server, run-control and environment-image commands: fixed destinations, never a curl.
                 'Bash(factory-gate *)',
                 'Bash(factory-control *)',
+                'Bash(factory-artifact *)',
                 'Bash(factory-exec *)',
                 'Edit(//tmp/**)',
                 'Write(//tmp/**)',

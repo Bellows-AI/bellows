@@ -202,6 +202,14 @@ if [ -n "$MEMBER_ROOT" ] || [ -n "$SKILLS_VIEW_USED" ] || [ -n "$REPO_INSTRUCTIO
         };
         const root = process.env.MEMBER_ROOT;
         if (root) allow(root);
+        // A subtask reads the files of the task that asked for it at /source, works on scratch at /task and may read a
+        // protected checkout: the mounts are the control (read-only, whole), this only stops the CLI from refusing the
+        // read. Only where /source is mounted, so the rules of every other run stay as they were.
+        if (require("node:fs").existsSync("/source")) {
+            for (const dir of ["/source", "/task", "/factory/checkout"]) {
+                if (require("node:fs").existsSync(dir)) allow(dir);
+            }
+        }
         const skills = process.env.FACTORY_SKILLS_PATH;
         if (skills) {
             if (!c.skills || typeof c.skills !== "object" || Array.isArray(c.skills)) c.skills = {};
@@ -329,6 +337,11 @@ if [ -n "${FACTORY_CTL_OUT:-}" ] && [ -S "$FACTORY_CTL_OUT/control.sock" ]; then
     PROXY_PID=$!
     # The model relay (docs/gateway-model.md): the loopback endpoint the claim's provider config names, forwarding each
     # model call to the gateway with the attempt's current token. The CLI starts only once it accepts connections.
+    # Its key (docs/gateway-security.md): random per container, in the CLI's environment and nobody else's. The relay
+    # refuses every call without it, so another container sharing this loopback, a declared reviewer, cannot act as the
+    # task. No key, no service: the relay then refuses all.
+    BELLOWS_RELAY_KEY="$(node -e 'process.stdout.write(require("node:crypto").randomBytes(32).toString("hex"))' 2>/dev/null || true)"
+    export BELLOWS_RELAY_KEY
     node /usr/local/bin/model-relay.cjs >/dev/null 2>&1 &
     RELAY_PID=$!
     relay_up=''

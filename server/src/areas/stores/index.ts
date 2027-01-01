@@ -11,9 +11,10 @@ import { jobStores, prStores } from './jobs.js';
 import { orchestrationStores } from './orchestration.js';
 import { prFollowerStores } from './pr-follower.js';
 import { notificationStores } from './notifications.js';
-import { orgExportStores } from './org.js';
+import { orgDelegationStores, orgExportStores } from './org.js';
 import { providerSetupStores } from './provider-setup.js';
 import { skillStores } from './skills.js';
+import { subagentStores } from './subagents.js';
 import { workflowStores } from './workflows.js';
 import { createAgentStore } from '../../db/agents/agent-store.js';
 import { createAgentTriggerStore } from '../../db/agents/agent-trigger-store.js';
@@ -40,20 +41,29 @@ export function buildOrgStores(
     | 'agentReplies'
     | 'agentReplyComments'
     | 'orchestrationWakes'
+    | 'taskWaits'
+    | 'questionPass'
+    | 'requestResults'
+    | 'stopCascade'
+    | 'archiveCascade'
+    | 'askerCascade'
     | 'prs'
     | 'jobs'
     | 'modelRequired'
     | 'prFollower'
     | 'workflows'
+    | 'orgSubagents'
     | 'agents'
     | 'agentTriggers'
     | 'agentTriggerGitHub'
     | 'commerce'
+    | 'delegation'
 > {
     const { envVars } = envStores(ctx);
     const { userExecutors } = executorStores(ctx);
     const connections = connectionStores(ctx);
     const { prs } = prStores(ctx);
+    const delegation = orgDelegationStores(ctx);
     const { jobs, modelRequired } = jobStores(ctx, {
         envVars,
         userExecutors,
@@ -67,12 +77,13 @@ export function buildOrgStores(
         ...providerSetupStores(ctx),
         ...notificationStores(ctx),
         ...agentReplyStores(ctx),
-        ...orchestrationStores(ctx),
+        ...orchestrationStores(ctx, { jobs, delegation }),
         prs,
         jobs,
         modelRequired,
         ...prFollowerStores(ctx, { jobs, prs }),
         ...workflowStores(ctx),
+        ...subagentStores(ctx),
         agents: createAgentStore(ctx),
         agentTriggers: createAgentTriggerStore({ sql: ctx.sql, orgId: ctx.orgId, ready: ctx.ready }),
         agentTriggerGitHub:
@@ -80,6 +91,7 @@ export function buildOrgStores(
                 ? createCommentTriggerClient({ apiUrl: ctx.config.github.apiUrl, tokens: ctx.tokens })
                 : undefined,
         ...commerceStores(ctx),
+        delegation,
     };
 }
 

@@ -3,6 +3,7 @@ import { envFileBody } from '../claim.js';
 import type { DriverConfig } from '../config.js';
 import { containerName, envFilePath } from './docker.js';
 import { removeGroup } from './docker-group.js';
+import { resolveSourceVolume } from './docker-source-volume.js';
 import { assertTaskVolumeIsOurs } from './docker-task-volume.js';
 import {
     assertJobNotKilled,
@@ -12,6 +13,7 @@ import {
     type RunnerFiles,
 } from './docker-runner-support.js';
 import type { KillLedger } from '../kill-ledger.js';
+import type { Sleep } from '../poll.js';
 import type { RunOutcome, RunSession } from '../runner.js';
 
 /** What creating the runner container needs of the docker runner's dependencies. */
@@ -21,6 +23,9 @@ export interface CreateDeps {
     files: RunnerFiles;
     ledger: KillLedger;
     groups: Map<string, unknown>;
+    /** The pause and the limit of a subtask's source wait: the second look shares the first's (`resolveSourceVolume`). */
+    sleep?: Sleep;
+    sourceWaitMs?: number;
 }
 
 /**
@@ -62,6 +67,16 @@ export async function createRunner(
     // empty one: a gone volume goes with the group and the env file, thrown as an interruption.
     try {
         await assertTaskVolumeIsOurs(execDocker, job);
+        // The source again, right before the container that mounts it: one replaced since the group was made is refused.
+        await resolveSourceVolume(
+            {
+                config,
+                execDocker,
+                ...(deps.sleep ? { sleep: deps.sleep } : {}),
+                ...(deps.sourceWaitMs !== undefined ? { sourceWaitMs: deps.sourceWaitMs } : {}),
+            },
+            job
+        );
     } catch (e) {
         if (file) await files.rm(file).catch(() => undefined);
         await removeGroup(teardown, job);

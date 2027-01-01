@@ -6,6 +6,8 @@ import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
 import { createPrLifecycleStore } from '../src/db/pr-lifecycle-store.js';
 import { sweepRuntimeWakes } from '../src/db/workflows/workflow-blocks/runtime.js';
 import type { WorkflowDefinition } from '../src/db/workflows/workflow-schema.js';
+import { CallerClaimError } from '../src/db/jobs/caller-claim.js';
+import { linkBelow, stopFence, uncommittedStop } from './fixtures-stop.js';
 import { useTestDb } from './harness.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
 import { expireLease, mustCreate } from './fixtures-jobs.js';
@@ -13,6 +15,7 @@ import { jobSlices } from './job-slices.js';
 import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
 import { claimMethods } from '../src/db/jobs/job-store-claim.js';
 import { readMethods } from '../src/db/jobs/job-store-reads.js';
+import { insertWorkflowSuccessor } from '../src/db/jobs/job-store-rows.js';
 import { runControlMethods } from '../src/db/jobs/job-store-run-control.js';
 import { threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js';
 import { titleMethods } from '../src/db/jobs/job-store-title.js';
@@ -873,5 +876,379 @@ describe.skipIf(!enabled)('durable block waits — the chosen model', () => {
 
         expect(successor.command).toBe('check');
         expect(await store.get(successor.id)).toMatchObject(chosen);
+    });
+});
+
+describe.skipIf(!enabled)('durable block waits — below a stopped task', () => {
+    const waitOpen = async (root: string) => {
+        const wait = await prs.waitOf(root);
+        return { open: wait?.cancelledAt === null && wait.completedAt === null, reason: wait?.terminalReason ?? null };
+    };
+    /** A thread parked on its PR wait, a task started by `top`. */
+    async function parkedBelow(name: string, prNumber: number) {
+        const root = await publishAndTransition(name, prNumber);
+        const top = (await mustCreate(store.create('the top', null, { repo: null, executor: null }))).id;
+        await linkBelow(sql, ORG, root, top);
+        return { top, root };
+    }
+    const noContinuation = async (root: string) =>
+        (await sql`select 1 from job where org_id = ${ORG} and root_job_id = ${root} and workflow_node = 'review'`)
+            .length === 0;
+
+    it('does not wake a wait while the stop above is not committed, and cancels it once it is', async () => {
+        const { top, root } = await parkedBelow('stop-uncommitted', 31);
+        const stopping = await uncommittedStop(sql, ORG, top);
+
+        expect(await deliverAndSweep(root, randomUUID(), 31)).toEqual([]);
+        expect(await waitOpen(root)).toEqual({ open: true, reason: null });
+
+        await stopping.commit();
+        expect(await deliverAndSweep(root, randomUUID(), 31)).toEqual([]);
+        expect(await waitOpen(root)).toEqual({ open: false, reason: 'task stopped' });
+        expect(await noContinuation(root)).toBe(true);
+    });
+
+    it('cancels the wait of a covered run instead of waking it, before the cascade has reached it', async () => {
+        const { top, root } = await parkedBelow('stop-committed', 32);
+        await stopFence(sql, ORG, top);
+
+        expect(await deliverAndSweep(root, randomUUID(), 32)).toEqual([]);
+        expect(await waitOpen(root)).toEqual({ open: false, reason: 'task stopped' });
+        expect(await noContinuation(root)).toBe(true);
+    });
+
+    it('wakes a wait whose run started after the stop', async () => {
+        const { top, root } = await parkedBelow('stop-before-run', 33);
+        await stopFence(sql, ORG, top);
+        await sql`update job set created_at = now() + interval '1 minute' where org_id = ${ORG} and root_job_id = ${root}`;
+
+        expect(await deliverAndSweep(root, randomUUID(), 33)).toHaveLength(1);
+        expect((await waitOpen(root)).open).toBe(true);
+    });
+
+    it('walks no further past a node: a covered run leaves no successor and no wait', async () => {
+        const root = await queueWaitingThread('stop-successor');
+        const claim = (await store.claim(WORKER, 60)) as Claim;
+        expect(claim.id).toBe(root);
+        const top = (await mustCreate(store.create('the top', null, { repo: null, executor: null }))).id;
+        await linkBelow(sql, ORG, root, top);
+        const stopping = await uncommittedStop(sql, ORG, top);
+        const verdict = {
+            status: 'succeeded',
+            exitCode: 0,
+            output: 'published',
+            publication: {
+                repo: REPO,
+                prNumber: 34,
+                prUrl: `https://github.com/${REPO}/pull/34`,
+                headBranch: `factory/${root}`,
+                baseBranch: 'main',
+            },
+        } as const;
+
+        const busy = await store.complete(claim.id, claim.leaseToken, verdict).then(
+            () => null,
+            (e: unknown) => e
+        );
+        expect(busy).toBeInstanceOf(CallerClaimError);
+        expect((await sql`select status from job where org_id = ${ORG} and id = ${root}`)[0]).toEqual({
+            status: 'running',
+        });
+
+        await stopping.commit();
+        await store.complete(claim.id, claim.leaseToken, verdict);
+        expect(await roundRows(root)).toEqual([]);
+        expect(await prs.waitOf(root)).toBeNull();
+    });
+
+    it('reports one outcome when the verdict is tried again after a busy root above', async () => {
+        const settled: string[] = [];
+        const metered = jobStoreOf({
+            sql,
+            orgId: ORG,
+            prs,
+            // Every other observation is a no-op; only the settled outcomes are kept.
+            metrics: new Proxy(
+                { settled: (outcome: string) => void settled.push(outcome) },
+                { get: (target, key) => (target as Record<PropertyKey, unknown>)[key] ?? (() => undefined) }
+            ) as never,
+        });
+        const root = await queueWaitingThread('stop-tally');
+        const claim = (await metered.claim(WORKER, 60)) as Claim;
+        const top = (await mustCreate(store.create('the top', null, { repo: null, executor: null }))).id;
+        await linkBelow(sql, ORG, root, top);
+        const stopping = await uncommittedStop(sql, ORG, top);
+
+        const completing = metered.complete(claim.id, claim.leaseToken, {
+            status: 'succeeded',
+            exitCode: 0,
+            output: 'ok',
+        });
+        // The first try meets the busy root and rolls back; the stop lands before the last one.
+        await new Promise((resolve) => setTimeout(resolve, 80));
+        await stopping.commit();
+        await completing;
+
+        expect(settled).toEqual(['succeeded']);
+    });
+});
+
+describe.skipIf(!enabled)('the run that asked, through a woken PR wait (204)', () => {
+    const askerOf = async (id: string) =>
+        (
+            await sql<
+                { asked_by_job_id: string | null }[]
+            >`select asked_by_job_id from job where org_id = ${ORG} and id = ${id}`
+        )[0]!.asked_by_job_id;
+
+    it('a wake and a woken PR wait keep the asker', async () => {
+        const caller = await mustCreate(store.create('ask', null, { repo: REPO, executor: null }));
+        const callerClaim = (await store.claim(WORKER, 60)) as Claim;
+        expect(callerClaim.id).toBe(caller.id);
+        const root = await mustCreate(
+            store.create('start the thread', null, {
+                repo: REPO,
+                executor: null,
+                orchestratorRootJobId: caller.id,
+                callerClaim: { jobId: caller.id, claimSeq: callerClaim.claimSeq },
+                workflow: {
+                    id: randomUUID(),
+                    name: 'asked',
+                    node: waitingWorkflow.entry,
+                    snapshot: waitingWorkflow,
+                    params: {},
+                },
+            })
+        );
+        const entry = (await store.claim(WORKER, 60)) as Claim;
+        expect(entry.id).toBe(root.id);
+        await store.complete(entry.id, entry.leaseToken, {
+            status: 'succeeded',
+            exitCode: 0,
+            output: 'published',
+            publication: {
+                repo: REPO,
+                prNumber: 41,
+                prUrl: `https://github.com/${REPO}/pull/41`,
+                headBranch: `factory/${root.id}`,
+                baseBranch: 'main',
+            },
+        });
+        const woken = await deliverAndSweep(root.id, 'd-asker', 41);
+        expect(woken).toHaveLength(1);
+        expect(await askerOf(root.id)).toBe(caller.id);
+        expect(await askerOf(woken[0]!.id)).toBe(caller.id);
+    });
+
+    it('a successor of a run that is not found inserts nothing', async () => {
+        const before = (await sql`select count(*)::int as n from job where org_id = ${ORG}`)[0]!.n;
+        await expect(
+            sql.begin((tx) =>
+                insertWorkflowSuccessor(tx, {
+                    orgId: ORG,
+                    command: 'next',
+                    createdBy: null,
+                    repo: null,
+                    executor: null,
+                    executorScope: USER_SCOPE,
+                    parentJobId: randomUUID(),
+                    sessionId: null,
+                    rootJobId: randomUUID(),
+                    workflowId: null,
+                    workflowName: null,
+                    workflowNode: 'review',
+                })
+            )
+        ).rejects.toThrow('was not found');
+        expect((await sql`select count(*)::int as n from job where org_id = ${ORG}`)[0]!.n).toBe(before);
+    });
+});
+
+/** `sql` whose transactions throw when the pending-wait read runs: a read that fails, not an empty answer. */
+function failingWaitReads(real: Sql): Sql {
+    const guarded = (tx: unknown): unknown =>
+        new Proxy(tx as object, {
+            apply: (target, self, args: unknown[]) => {
+                const text = Array.isArray(args[0]) ? (args[0] as string[]).join('?') : '';
+                if (text.includes('from task_wait') && text.includes("state = 'pending'") && text.includes('exists')) {
+                    throw new Error('the pending wait read failed');
+                }
+                return Reflect.apply(target as never, self, args);
+            },
+            get: (target, key) => {
+                const value = Reflect.get(target, key) as unknown;
+                return typeof value === 'function' ? value.bind(target) : value;
+            },
+        });
+    return new Proxy(real as unknown as object, {
+        get: (target, key) => {
+            const value = Reflect.get(target, key) as unknown;
+            if (key !== 'begin') return typeof value === 'function' ? value.bind(target) : value;
+            return (...args: unknown[]) => {
+                const work = args.at(-1) as (tx: unknown) => unknown;
+                return (value as (...a: unknown[]) => unknown).call(target, ...args.slice(0, -1), (tx: unknown) =>
+                    work(guarded(tx))
+                );
+            };
+        },
+    }) as unknown as Sql;
+}
+
+describe.skipIf(!enabled)('a repository task that waits for the tasks it started', () => {
+    const waitFor = (root: string, parentJobId: string) => sql`
+        insert into task_wait (org_id, parent_root_job_id, parent_job_id, request_job_id, awaited, mode, deadline_at)
+        values (${ORG}, ${root}, ${parentJobId}, ${randomUUID()}, array[${randomUUID()}::uuid], 'all', now() + interval '1 day')`;
+    const published = (root: string, prNumber: number) =>
+        ({
+            status: 'succeeded',
+            exitCode: 0,
+            output: 'published',
+            publication: {
+                repo: REPO,
+                prNumber,
+                prUrl: `https://github.com/${REPO}/pull/${prNumber}`,
+                headBranch: `factory/${root}`,
+                baseBranch: 'main',
+            },
+        }) as const;
+
+    it('a workflow step that ended to wait for tasks inserts no next step; the run after the wait does, once', async () => {
+        const root = await queueWaitingThread('hold-for-tasks');
+        const claim = (await store.claim(WORKER, 60)) as Claim;
+        await store.session(claim.id, claim.leaseToken, 'sess-hold');
+        await waitFor(root, claim.id);
+        await store.complete(claim.id, claim.leaseToken, published(root, 61));
+        // The work is not finished: no next step, no parked round, no pull request wait.
+        expect(await store.claim(WORKER, 60)).toBeNull();
+        expect(await roundRows(root)).toEqual([]);
+        expect(await prs.waitOf(root)).toBeNull();
+
+        // The wait ends with a follow-up, as the board's continuation does; its verdict walks on from the halted node.
+        await sql`update task_wait set state = 'resolved', how = 'complete', settled_at = now() where org_id = ${ORG} and parent_root_job_id = ${root}`;
+        const followUp = await store.createFollowUp(root, 'the tasks are done', null);
+        expect(typeof followUp === 'object' && 'id' in followUp).toBe(true);
+        const next = (await store.claim(WORKER, 60)) as Claim;
+        expect(next.id).toBe((followUp as { id: string }).id);
+        await store.complete(next.id, next.leaseToken, published(root, 61));
+        expect(await roundRows(root)).toEqual([{ round: 1, woken_at: null, job_id: null }]);
+    });
+
+    it('a stop of a thread that only waits cancels its pull request wait, and a later review event starts nothing', async () => {
+        const stopped = await publishAndTransition('stop-only-waiting', 62);
+        const control = await publishAndTransition('stop-control', 63);
+        await waitFor(stopped, stopped);
+        // Control: a thread that is not stopped starts one run at a review event.
+        expect(await deliverAndSweep(control, randomUUID(), 63)).toHaveLength(1);
+
+        expect(await store.stop(stopped, null)).toMatchObject({ result: 'stopped' });
+        expect(await prs.waitOf(stopped)).toMatchObject({ terminalReason: 'task stopped' });
+        expect(
+            await sql`select 1 from task_wait where org_id = ${ORG} and parent_root_job_id = ${stopped} and state = 'pending'`
+        ).toHaveLength(0);
+        await prs.recordDelivery({
+            deliveryId: randomUUID(),
+            event: 'pull_request_review',
+            action: 'submitted',
+            repo: REPO,
+            prNumber: 62,
+        });
+        await sweepRuntimeWakes({ sql, orgId: ORG, prs });
+        expect(
+            await sql`select 1 from job where org_id = ${ORG} and root_job_id = ${stopped} and workflow_node = 'review'`
+        ).toHaveLength(0);
+    });
+
+    it('a wait read that fails rolls the verdict back: the run stays running and no step is added', async () => {
+        const root = await queueWaitingThread('hold-read-fails');
+        const claim = (await store.claim(WORKER, 60)) as Claim;
+        await waitFor(root, claim.id);
+        const failing = jobStoreOf({ sql: failingWaitReads(sql), orgId: ORG, prs });
+        const failed = await failing.complete(claim.id, claim.leaseToken, published(root, 64)).then(
+            () => null,
+            (e: unknown) => e
+        );
+        expect(failed).toBeInstanceOf(Error);
+        expect((await sql`select status from job where org_id = ${ORG} and id = ${claim.id}`)[0]).toEqual({
+            status: 'running',
+        });
+        expect(
+            await sql`select 1 from job where org_id = ${ORG} and root_job_id = ${root} and id <> ${claim.id}`
+        ).toHaveLength(0);
+        expect(await roundRows(root)).toEqual([]);
+        // Tried again with a working read, the verdict commits and the wait still holds the workflow.
+        await store.complete(claim.id, claim.leaseToken, published(root, 64));
+        expect(await roundRows(root)).toEqual([]);
+    });
+
+    it('a person’s follow-up that completes while the wait is pending holds the workflow', async () => {
+        const root = await queueWaitingThread('hold-person-follow-up');
+        const entry = (await store.claim(WORKER, 60)) as Claim;
+        await store.session(entry.id, entry.leaseToken, 'sess-person');
+        await store.complete(entry.id, entry.leaseToken, { status: 'succeeded', exitCode: 0, output: 'no pr' });
+        const followUp = (await store.createFollowUp(root, 'one more thing', null)) as { id: string };
+        const run = (await store.claim(WORKER, 60)) as Claim;
+        expect(run.id).toBe(followUp.id);
+        await waitFor(root, run.id);
+        await store.complete(run.id, run.leaseToken, published(root, 65));
+        expect(await roundRows(root)).toEqual([]);
+        expect(await prs.waitOf(root)).toBeNull();
+    });
+
+    describe('a parked review round while the task waits for its tasks', () => {
+        /** A thread parked on its review, whose person's follow-up started a task, waited and ended. */
+        async function parkedThenWaiting(name: string, prNumber: number) {
+            const root = await publishAndTransition(name, prNumber, ALICE.id);
+            const followUp = (await store.createFollowUp(root, 'start a task', ALICE.id)) as { id: string };
+            const run = (await store.claim(WORKER, 60)) as Claim;
+            expect(run.id).toBe(followUp.id);
+            await waitFor(root, run.id);
+            await store.complete(run.id, run.leaseToken, { status: 'succeeded', exitCode: 0, output: 'waiting' });
+            await prs.recordDelivery({
+                deliveryId: `d-${name}-1`,
+                event: 'pull_request_review',
+                action: 'submitted',
+                repo: REPO,
+                prNumber,
+            });
+            await prs.recordDelivery({
+                deliveryId: `d-${name}-2`,
+                event: 'issue_comment',
+                action: 'created',
+                repo: REPO,
+                prNumber,
+            });
+            return root;
+        }
+        const reviewRuns = (root: string) =>
+            sql`select id from job where org_id = ${ORG} and root_job_id = ${root} and workflow_node = 'review'`;
+
+        it('the sweep starts nothing and keeps the events; after the wait ends it wakes the round exactly once', async () => {
+            const root = await parkedThenWaiting('round-hold-sweep', 66);
+            await sweepRuntimeWakes({ sql, orgId: ORG, prs });
+            expect(await reviewRuns(root)).toHaveLength(0);
+            expect((await prs.waitOf(root))?.pending).toBe(2);
+            expect((await roundRows(root))[0]!.woken_at).toBeNull();
+
+            await sql`update task_wait set state = 'resolved', how = 'complete', settled_at = now() where org_id = ${ORG} and parent_root_job_id = ${root}`;
+            await sweepRuntimeWakes({ sql, orgId: ORG, prs });
+            const woken = await reviewRuns(root);
+            expect(woken).toHaveLength(1);
+            expect((await roundRows(root))[0]).toMatchObject({ job_id: woken[0]!.id });
+            expect(
+                await sql`select delivery_count from workflow_round where org_id = ${ORG} and root_job_id = ${root}`
+            ).toEqual([{ delivery_count: 2 }]);
+            await sweepRuntimeWakes({ sql, orgId: ORG, prs });
+            expect(await reviewRuns(root)).toHaveLength(1);
+        });
+
+        it('the manual check starts nothing, says the task waits for its tasks, and keeps the events', async () => {
+            const root = await parkedThenWaiting('round-hold-poke', 67);
+            expect(await store.pokeWait(root, ALICE.id)).toEqual({ result: 'ok', woken: false, waitingForTasks: true });
+            expect(await reviewRuns(root)).toHaveLength(0);
+            expect((await prs.waitOf(root))?.pending).toBe(2);
+            await sql`update task_wait set state = 'cancelled', cancel_reason = 'replaced', settled_at = now() where org_id = ${ORG} and parent_root_job_id = ${root}`;
+            expect(await store.pokeWait(root, ALICE.id)).toEqual({ result: 'ok', woken: true });
+            expect(await reviewRuns(root)).toHaveLength(1);
+        });
     });
 });

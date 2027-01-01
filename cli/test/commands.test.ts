@@ -567,15 +567,71 @@ describe('bellows job done', () => {
 });
 
 describe('bellows job archive and unarchive', () => {
+    /** A board that counts what an archive takes along and archives. */
+    const archiveBoard = (preview: () => Response = () => json({ below: 7, running: 2 })) => {
+        const { out, err, sent, io } = recordingBoard((call) =>
+            call.path.endsWith('/archive-preview') ? preview() : json({ id: 'job-1', archived: true })
+        );
+        return { out, err, calls: sent, io };
+    };
+
     it('archives the thread, with nothing to confirm: unarchive brings it back', async () => {
-        const { out, calls, io } = harness(ENV, () => json({ id: 'job-1', archived: true }));
+        const { out, calls, io } = archiveBoard();
 
         const code = await run(['job', 'archive', 'job-1'], io);
 
         expect(code).toBe(0);
-        expect(out.join('')).toBe('archived job-1\n');
-        expect(calls[0]!.url).toBe('http://board/api/jobs/job-1/archive');
-        expect(calls[0]!.method).toBe('POST');
+        expect(out.join('')).toBe(
+            '7 tasks it started are archived too, 2 of them are running and will be stopped.\narchived job-1\n'
+        );
+        expect(calls[1]!.url).toBe('http://board/api/jobs/job-1/archive');
+        expect(calls[1]!.method).toBe('POST');
+    });
+
+    it('the count is printed before the request', async () => {
+        const order: string[] = [];
+        const { io } = recordingBoard((call) => {
+            order.push(call.path.endsWith('/archive-preview') ? 'preview' : 'archive');
+            return call.path.endsWith('/archive-preview')
+                ? json({ below: 0, running: 0 })
+                : json({ id: 'job-1', archived: true });
+        });
+        const stdout = io.stdout;
+        io.stdout = (text) => {
+            order.push(`says: ${text.trim()}`);
+            stdout(text);
+        };
+
+        await run(['job', 'archive', 'job-1'], io);
+
+        expect(order).toEqual([
+            'preview',
+            'says: No task it started is archived with it.',
+            'archive',
+            'says: archived job-1',
+        ]);
+    });
+
+    it('says the count on stderr with --json, which keeps stdout to the envelope', async () => {
+        const { out, err, io } = archiveBoard(() => json({ below: 1, running: 1 }));
+
+        const code = await run(['job', 'archive', 'job-1', '--json'], io);
+
+        expect(code).toBe(0);
+        expect(err.join('')).toBe('1 task it started is archived too, 1 of them is running and will be stopped.\n');
+        expect(JSON.parse(out.join('')).data).toEqual({ id: 'job-1', archived: true });
+    });
+
+    it('an unread count is said and the archive goes on', async () => {
+        const { out, calls, io } = archiveBoard(() => json({ error: 'down', code: 'UNAVAILABLE' }, 503));
+
+        const code = await run(['job', 'archive', 'job-1'], io);
+
+        expect(code).toBe(0);
+        expect(out.join('')).toBe(
+            'The tasks it started are archived too, and their number is not known.\narchived job-1\n'
+        );
+        expect(calls.at(-1)!.url).toBe('http://board/api/jobs/job-1/archive');
     });
 
     it('unarchives the thread', async () => {
@@ -729,7 +785,6 @@ describe('--json on every outcome', () => {
         ['retry', ['job', 'retry', 'job-1', '--json'], { id: 'job-3', status: 'queued' }],
         ['stop', ['job', 'stop', 'job-1', '--json'], { id: 'job-1', status: 'stopped' }],
         ['done', ['job', 'done', 'job-1', '--json'], { id: 'job-1', status: 'succeeded', doneAt: null }],
-        ['archive', ['job', 'archive', 'job-1', '--json'], { id: 'job-1', archived: true }],
         ['unarchive', ['job', 'unarchive', 'job-1', '--json'], { id: 'job-1', archived: false }],
     ])('prints the %s payload inside the envelope', async (name, argv, payload) => {
         const { out, err, io } = harness(ENV, () => json(payload));

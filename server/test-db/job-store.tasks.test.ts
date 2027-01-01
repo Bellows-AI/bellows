@@ -147,6 +147,30 @@ describe.skipIf(!enabled)('listTasks', () => {
         expect(review.page.items[0]!.waitingSince).not.toBeNull();
     });
 
+    it('a waiting task is listed as running', async () => {
+        const root = await craft({ status: 'succeeded', command: 'waits for others', finishedMinutesAgo: 10 });
+        const waitFor = () =>
+            sql`
+                insert into task_wait (org_id, parent_root_job_id, parent_job_id, request_job_id, awaited, mode, deadline_at)
+                values (${ORG}, ${root}, ${root}, ${root}, array[${randomUUID()}::uuid], 'all', now() + interval '1 hour')`;
+        const counts = async () =>
+            (await store.listTasks({ state: 'attention', sort: 'newest', limit: 30 })).navigation.counts;
+        expect(await counts()).toEqual({ running: 0, review: 1, past: 0, archived: 0 });
+
+        await waitFor();
+        // The head is finished, but the task has not finished: it is running, whatever its last run says.
+        expect(await counts()).toEqual({ running: 1, review: 0, past: 0, archived: 0 });
+        const running = await store.listTasks({ state: 'running', sort: 'newest', limit: 30 });
+        expect(running.page.items[0]).toMatchObject({ id: root, status: 'succeeded', waitsForTasks: true });
+
+        await sql`
+            update task_wait set state = 'cancelled', cancel_reason = 'stopped', settled_at = now()
+            where org_id = ${ORG} and parent_root_job_id = ${root}`;
+        expect(await counts()).toEqual({ running: 0, review: 1, past: 0, archived: 0 });
+        const ended = await store.listTasks({ state: 'review', sort: 'newest', limit: 30 });
+        expect(ended.page.items[0]).toMatchObject({ id: root, waitsForTasks: false });
+    });
+
     it('buckets an open wait as past once the task is done, never running', async () => {
         const root = await craft({ status: 'queued', createdMinutesAgo: 30, doneMinutesAgo: 5 });
         await enterWait(root, { activeMinutesAgo: 10 });
@@ -563,7 +587,536 @@ describe.skipIf(!enabled)('listTasks: organization-wide summary', () => {
             'waitReason',
             'waitTerminalReason',
             'waitingSince',
+            // A pending wait for other tasks (210): the thread waits, whatever its last run's status says.
+            'waitsForTasks',
         ]);
         expect(JSON.stringify(page.items[0])).not.toContain('cpuPercent');
+    });
+});
+
+describe.skipIf(!enabled)('listTaskTrees', () => {
+    /** A task below `parent`: the link is set by SQL after `craft`, as a task caller's create would. */
+    const below = async (parent: string, shape: CraftShape = {}): Promise<string> => {
+        const id = await craft(shape);
+        await sql`update job set orchestrator_root_job_id = ${parent} where org_id = ${ORG} and id = ${id}`;
+        return id;
+    };
+    /** An open question of the task's running run, asked under its own lease. */
+    const ask = async (id: string): Promise<void> => {
+        const token = randomUUID();
+        await sql`update job set status = 'running', lease_token = ${token} where org_id = ${ORG} and id = ${id}`;
+        await sql`
+            insert into job_question (org_id, job_id, question_id, attempt, claim_seq, lease_token, questions, state)
+            values (${ORG}, ${id}, ${randomUUID()}, 1, 1, ${token}, ${sql.json([{ question: 'Which?' }])}, 'pending')`;
+    };
+    const closeQuestions = (id: string) =>
+        sql`update job_question set state = 'answered', answered_at = now() where org_id = ${ORG} and job_id = ${id}`;
+    const trees = (over: Partial<Parameters<JobSlices['listTaskTrees']>[0]> = {}) =>
+        store.listTaskTrees({ state: 'attention', sort: 'newest', limit: 30, ...over });
+    const lineIds = (row: { below: { lines: { id: string }[] } }) => row.below.lines.map((line) => line.id);
+    const done = { status: 'succeeded', doneMinutesAgo: 1 } as const;
+
+    it('a tree is one row: the top task as before, every task below at any depth, a parent before its child', async () => {
+        const top = await craft({ status: 'running', startedMinutesAgo: 1, createdMinutesAgo: 10, command: 'the top' });
+        const mid = await below(top, { status: 'running', startedMinutesAgo: 1, createdMinutesAgo: 9 });
+        const leaf = await below(mid, { status: 'running', startedMinutesAgo: 1, createdMinutesAgo: 8 });
+        const side = await below(top, { status: 'running', startedMinutesAgo: 1, createdMinutesAgo: 7 });
+        const { page } = await trees();
+        expect(page.items.map((row) => row.id)).toEqual([top]);
+        const row = page.items[0]!;
+        expect(row.command).toBe('the top');
+        expect(row.below.total).toBe(3);
+        expect(lineIds(row)).toEqual([mid, leaf, side]);
+        expect(row.below.lines.map((line) => line.parentTaskId)).toEqual([top, mid, top]);
+        expect(row.below.lines.every((line) => !('command' in line))).toBe(true);
+    });
+
+    it("without tasks below, state, order and counts equal the flat list's", async () => {
+        const shapes: CraftShape[] = [
+            { status: 'queued' },
+            { status: 'running', startedMinutesAgo: 1 },
+            { status: 'succeeded', finishedMinutesAgo: 1 },
+            { status: 'failed', finishedMinutesAgo: 1 },
+            { status: 'dead', finishedMinutesAgo: 1 },
+            { status: 'stopped', finishedMinutesAgo: 1 },
+            { status: 'succeeded', finishedMinutesAgo: 1, doneMinutesAgo: 1 },
+        ];
+        let minutes = 100;
+        for (const shape of shapes) {
+            minutes -= 10;
+            await craft({ ...shape, createdMinutesAgo: minutes });
+        }
+        const archived = await craft({ status: 'succeeded', finishedMinutesAgo: 1, createdMinutesAgo: 5 });
+        await sql`update job set archived_at = now() where org_id = ${ORG} and id = ${archived}`;
+        const waiting = await craft({ status: 'succeeded', finishedMinutesAgo: 1, createdMinutesAgo: 4 });
+        await enterWait(waiting);
+        const waitsTasks = await craft({ status: 'succeeded', finishedMinutesAgo: 1, createdMinutesAgo: 3 });
+        await sql`
+            insert into task_wait (org_id, parent_root_job_id, parent_job_id, request_job_id, awaited, mode, deadline_at)
+            values (${ORG}, ${waitsTasks}, ${waitsTasks}, ${waitsTasks}, ${[randomUUID()]}::uuid[], 'all', now() + interval '1 hour')`;
+        for (const state of ['attention', 'running', 'review', 'past', 'archived'] as const) {
+            for (const sort of ['newest', 'oldest'] as const) {
+                const flat = await store.listTasks({ state, sort, limit: 30 });
+                const tree = await trees({ state, sort });
+                expect(tree.page.items.map((row) => row.id)).toEqual(flat.page.items.map((item) => item.id));
+                expect(tree.page.items.every((row) => row.below.total === 0)).toBe(true);
+                expect(tree.navigation.counts).toEqual(flat.navigation.counts);
+                expect(tree.navigation.running.map((row) => row.id)).toEqual(flat.navigation.running.map((i) => i.id));
+                expect(tree.navigation.review.map((row) => row.id)).toEqual(flat.navigation.review.map((i) => i.id));
+            }
+        }
+    });
+
+    it('needs attention: the top not done, or a task below unfinished or failed; not a finished one that is not done', async () => {
+        const cases: { name: string; top: CraftShape; kid: CraftShape; state: string }[] = [
+            { name: 'top done, kid succeeded', top: done, kid: { status: 'succeeded' }, state: 'past' },
+            { name: 'top done, kid failed', top: done, kid: { status: 'failed' }, state: 'review' },
+            { name: 'top done, kid dead', top: done, kid: { status: 'dead' }, state: 'review' },
+            {
+                name: 'top done, kid failed and done',
+                top: done,
+                kid: { status: 'failed', doneMinutesAgo: 1 },
+                state: 'past',
+            },
+            { name: 'top done, kid stopped', top: done, kid: { status: 'stopped' }, state: 'past' },
+            { name: 'top done, kid queued', top: done, kid: { status: 'queued' }, state: 'running' },
+            {
+                name: 'top not done, kid succeeded',
+                top: { status: 'succeeded' },
+                kid: { status: 'succeeded' },
+                state: 'review',
+            },
+        ];
+        const ids = new Map<string, string>();
+        for (const c of cases) {
+            const top = await craft({ ...c.top, command: c.name, finishedMinutesAgo: 1 });
+            await below(top, { ...c.kid, finishedMinutesAgo: 1 });
+            ids.set(c.name, top);
+        }
+        const all = (
+            await Promise.all((['running', 'review', 'past'] as const).map((state) => trees({ state })))
+        ).flatMap((result, index) => result.page.items.map((row) => [row.command, row.state, index] as const));
+        for (const c of cases)
+            expect(all.filter(([command]) => command === c.name).map(([, s]) => s)).toEqual([c.state]);
+        const attention = await trees();
+        expect(attention.page.items.every((row) => row.state === 'running' || row.state === 'review')).toBe(true);
+        expect(attention.navigation.counts.running + attention.navigation.counts.review).toBe(
+            attention.page.items.length
+        );
+    });
+
+    it('archived: only a wholly archived tree; one archived below is finished; one brought back puts the tree back', async () => {
+        const top = await craft({ ...done, finishedMinutesAgo: 1 });
+        const kid = await below(top, { status: 'succeeded', finishedMinutesAgo: 1 });
+        const archive = (id: string, on: boolean) =>
+            sql`update job set archived_at = ${on ? sql`now()` : null} where org_id = ${ORG} and id = ${id}`;
+        await archive(kid, true);
+        expect((await trees({ state: 'past' })).page.items.map((row) => row.id)).toEqual([top]);
+        expect((await trees({ state: 'archived' })).page.items).toEqual([]);
+        const past = (await trees({ state: 'past' })).page.items[0]!;
+        expect(past.below.lines[0]).toMatchObject({ id: kid, finished: true });
+        await archive(top, true);
+        expect((await trees({ state: 'archived' })).page.items.map((row) => row.id)).toEqual([top]);
+        await archive(kid, false);
+        // Brought back by itself: the tree is not wholly archived, so it is in Past again, not in Archived.
+        expect((await trees({ state: 'past' })).page.items.map((row) => row.id)).toEqual([top]);
+        expect((await trees({ state: 'archived' })).page.items).toEqual([]);
+        expect((await trees({ state: 'past' })).page.items[0]).toMatchObject({ archivedAt: expect.any(String) });
+        expect(await trees({ state: 'attention' })).toMatchObject({ page: { items: [] } });
+    });
+
+    it('every task is in exactly one tree of one tab, and the counts equal what paging lists', async () => {
+        const all: string[] = [];
+        const kinds: CraftShape[] = [
+            { status: 'running', startedMinutesAgo: 1 },
+            { status: 'succeeded', finishedMinutesAgo: 1 },
+            { status: 'succeeded', finishedMinutesAgo: 1, doneMinutesAgo: 1 },
+            { status: 'failed', finishedMinutesAgo: 1 },
+        ];
+        for (let i = 0; i < 60; i++) {
+            const top = await craft({ ...kinds[i % 4]!, createdMinutesAgo: 600 - i });
+            all.push(top);
+            for (let k = 0; k < i % 3; k++) {
+                const kid = await below(top, { ...kinds[(i + k + 1) % 4]!, createdMinutesAgo: 590 - i + k });
+                all.push(kid);
+                if (i % 5 === 0) all.push(await below(kid, { ...kinds[(i + k + 2) % 4]!, createdMinutesAgo: 580 - i }));
+            }
+        }
+        for (const sort of ['newest', 'oldest'] as const) {
+            const seen: string[] = [];
+            const counts = (await trees({ sort })).navigation.counts;
+            for (const state of ['running', 'review', 'past', 'archived'] as const) {
+                const listed: string[] = [];
+                let cursor: string | undefined;
+                do {
+                    const result = await trees({ state, sort, limit: 3, cursor });
+                    for (const row of result.page.items) listed.push(row.id, ...lineIds(row));
+                    expect(result.page.items.length).toBeLessThanOrEqual(3);
+                    cursor = result.page.nextCursor ?? undefined;
+                } while (cursor !== undefined);
+                const topsListed = listed.filter((id) => all.includes(id)).length;
+                expect(topsListed).toBe(listed.length);
+                seen.push(...listed);
+                const tops = new Set((await trees({ state, sort, limit: 200 })).page.items.map((row) => row.id));
+                expect(tops.size).toBe(counts[state]);
+            }
+            expect(seen.sort()).toEqual([...all].sort());
+        }
+    });
+
+    it('the newest activity anywhere in the tree orders it, ties by id across a page', async () => {
+        const old = await craft({ status: 'running', startedMinutesAgo: 1, createdMinutesAgo: 100 });
+        const quiet = await craft({ status: 'running', startedMinutesAgo: 1, createdMinutesAgo: 50 });
+        await below(old, { status: 'running', startedMinutesAgo: 1, createdMinutesAgo: 1 });
+        const first = await trees();
+        expect(first.page.items.map((row) => row.id)).toEqual([old, quiet]);
+        expect(first.page.items[0]!.treeActivityAt > first.page.items[0]!.activityAt).toBe(true);
+        const stamp = new Date(Date.now() - 3_600_000).toISOString();
+        const tied = [
+            await craft({ status: 'running', at: { created: stamp, started: stamp } }),
+            await craft({ status: 'running', at: { created: stamp, started: stamp } }),
+            await craft({ status: 'running', at: { created: stamp, started: stamp } }),
+        ]
+            .sort()
+            .reverse();
+        const ids: string[] = [];
+        let cursor: string | undefined;
+        do {
+            const page = await trees({ limit: 1, cursor });
+            ids.push(...page.page.items.map((row) => row.id));
+            cursor = page.page.nextCursor ?? undefined;
+        } while (cursor !== undefined);
+        expect(ids.filter((id) => tied.includes(id))).toEqual(tied);
+        expect(new Set(ids).size).toBe(ids.length);
+    });
+
+    it('a question at any depth, on a tree of the last page, is in asking on the first page and still at its place in the pages', async () => {
+        const top = await craft({ status: 'running', startedMinutesAgo: 500, createdMinutesAgo: 500 });
+        const mid = await below(top, { status: 'running', startedMinutesAgo: 495, createdMinutesAgo: 495 });
+        const leaf = await below(mid, { status: 'running', startedMinutesAgo: 490, createdMinutesAgo: 490 });
+        await ask(leaf);
+        for (let i = 0; i < 5; i++)
+            await craft({ status: 'running', startedMinutesAgo: 1, createdMinutesAgo: 400 - i });
+        const first = await trees({ limit: 2 });
+        expect(first.asking?.total).toBe(1);
+        expect(first.asking?.items.map((row) => row.id)).toEqual([top]);
+        expect(first.asking?.items[0]).toMatchObject({ asks: true, below: { asking: 1 } });
+        expect(first.page.items.map((row) => row.id)).not.toContain(top);
+        const ids: string[] = [];
+        let cursor: string | undefined;
+        do {
+            const page = await trees({ limit: 2, cursor });
+            ids.push(...page.page.items.map((row) => row.id));
+            cursor = page.page.nextCursor ?? undefined;
+        } while (cursor !== undefined);
+        expect(ids).toContain(top);
+        expect(ids).toHaveLength(6);
+        const previews = await trees();
+        expect(previews.navigation.running[0]!.id).toBe(top);
+    });
+
+    it('a question that opens or closes between two pages skips and repeats no tree', async () => {
+        const tops: string[] = [];
+        for (let i = 0; i < 6; i++)
+            tops.push(await craft({ status: 'running', startedMinutesAgo: 1, createdMinutesAgo: 300 - i * 10 }));
+        const first = await trees({ limit: 2 });
+        const seen = first.page.items.map((row) => row.id);
+        await ask(tops[5]!);
+        await ask(tops[0]!);
+        const second = await trees({ limit: 2, cursor: first.page.nextCursor! });
+        seen.push(...second.page.items.map((row) => row.id));
+        await closeQuestions(tops[5]!);
+        let cursor = second.page.nextCursor ?? undefined;
+        while (cursor !== undefined) {
+            const page = await trees({ limit: 2, cursor });
+            seen.push(...page.page.items.map((row) => row.id));
+            cursor = page.page.nextCursor ?? undefined;
+        }
+        expect(seen.sort()).toEqual([...tops].sort());
+    });
+
+    it('asking obeys tab and filters, is null on a cursor page, and past its maximum total still counts all', async () => {
+        const askers: string[] = [];
+        for (let i = 0; i < 52; i++) {
+            const id = await craft({
+                status: 'running',
+                startedMinutesAgo: 1,
+                createdMinutesAgo: 200 - i,
+                repo: i === 0 ? 'acme/other' : 'acme/widgets',
+            });
+            await ask(id);
+            askers.push(id);
+        }
+        const first = await trees({ limit: 3 });
+        expect(first.asking?.total).toBe(52);
+        expect(first.asking?.items).toHaveLength(50);
+        expect(first.page.nextCursor).not.toBeNull();
+        expect((await trees({ limit: 3, cursor: first.page.nextCursor! })).asking).toBeNull();
+        expect((await trees({ state: 'past' })).asking).toEqual({ total: 0, items: [] });
+        const repo = await trees({ repo: 'acme/other' });
+        expect(repo.asking?.items.map((row) => row.id)).toEqual([askers[0]]);
+    });
+
+    it('search, repository and author find a task at any depth, all on the same task; the tree comes once', async () => {
+        const top = await craft({ status: 'running', startedMinutesAgo: 1, command: 'plain top', repo: 'acme/top' });
+        const kid = await below(top, {
+            status: 'running',
+            startedMinutesAgo: 1,
+            command: 'needle one',
+            repo: 'acme/kid',
+            author: OTHER_AUTHOR,
+        });
+        const leaf = await below(kid, {
+            status: 'running',
+            startedMinutesAgo: 1,
+            command: 'needle two',
+            repo: 'acme/top',
+        });
+        await craft({ status: 'running', startedMinutesAgo: 1, command: 'unrelated' });
+        const q = await trees({ q: 'NEEDLE' });
+        expect(q.page.items.map((row) => row.id)).toEqual([top]);
+        expect(lineIds(q.page.items[0]!)).toEqual(expect.arrayContaining([kid, leaf]));
+        expect((await trees({ repo: 'acme/kid' })).page.items.map((row) => row.id)).toEqual([top]);
+        expect((await trees({ author: 'tasks-other' })).page.items.map((row) => row.id)).toEqual([top]);
+        expect((await trees({ q: 'needle', repo: 'acme/top' })).page.items.map((row) => row.id)).toEqual([top]);
+        expect((await trees({ q: 'needle one', repo: 'acme/top' })).page.items).toEqual([]);
+        expect((await trees({ repo: 'acme/kid', author: 'tasks-cat' })).page.items).toEqual([]);
+        expect((await trees({ q: 'nothing' })).page.items).toEqual([]);
+    });
+
+    it('a match is a shown line though it is finished, with its parents; a repository the top task shares unfolds nothing', async () => {
+        const top = await craft({ ...done, finishedMinutesAgo: 1, command: 'top', repo: 'acme/a' });
+        const mid = await below(top, { status: 'succeeded', finishedMinutesAgo: 1, command: 'mid', repo: 'acme/a' });
+        const hit = await below(mid, { status: 'succeeded', finishedMinutesAgo: 1, command: 'needle', repo: 'acme/a' });
+        const other = await below(top, {
+            status: 'succeeded',
+            finishedMinutesAgo: 1,
+            command: 'other',
+            repo: 'acme/b',
+        });
+        const search = (await trees({ state: 'past', q: 'needle' })).page.items[0]!;
+        const lines = Object.fromEntries(search.below.lines.map((line) => [line.id, line.finished]));
+        expect(lines).toEqual({ [mid]: false, [hit]: false, [other]: true });
+        const repoShared = (await trees({ state: 'past', repo: 'acme/a' })).page.items[0]!;
+        expect(repoShared.below.lines.every((line) => line.finished)).toBe(true);
+        const repoBelow = (await trees({ state: 'past', repo: 'acme/b' })).page.items[0]!;
+        expect(Object.fromEntries(repoBelow.below.lines.map((line) => [line.id, line.finished]))).toEqual({
+            [mid]: true,
+            [hit]: true,
+            [other]: false,
+        });
+    });
+
+    it('of 120 tasks below 30 lines are sent: matches, questions and open branches first, parents always; the totals count all', async () => {
+        const top = await craft({ status: 'running', startedMinutesAgo: 1, createdMinutesAgo: 1000 });
+        const chain: string[] = [top];
+        const all: string[] = [];
+        for (let i = 0; i < 119; i++) {
+            const parent = i < 5 ? chain[chain.length - 1]! : chain[i % 5]!;
+            const id = await below(parent, { ...done, finishedMinutesAgo: 1, createdMinutesAgo: 900 - i });
+            if (i < 5) chain.push(id);
+            all.push(id);
+        }
+        const deep = await below(all[10]!, { status: 'running', startedMinutesAgo: 1, createdMinutesAgo: 1 });
+        await ask(deep);
+        const row = (await trees()).page.items[0]!;
+        expect(row.below).toMatchObject({ total: 120, asking: 1 });
+        expect(row.below.lines).toHaveLength(30);
+        expect(row.below.finished).toBe(118);
+        const listed = new Set([top, ...lineIds(row)]);
+        expect(listed.has(deep)).toBe(true);
+        for (const line of row.below.lines) expect(listed.has(line.parentTaskId)).toBe(true);
+        const order = lineIds(row);
+        for (const line of row.below.lines)
+            expect(order.indexOf(line.parentTaskId) < order.indexOf(line.id) || line.parentTaskId === top).toBe(true);
+    });
+
+    it('a finished task with open work below it is not behind finished', async () => {
+        const top = await craft({ status: 'running', startedMinutesAgo: 1 });
+        const doneKid = await below(top, { status: 'succeeded', finishedMinutesAgo: 1 });
+        const openLeaf = await below(doneKid, { status: 'running', startedMinutesAgo: 1 });
+        const finishedKid = await below(top, { status: 'succeeded', finishedMinutesAgo: 1 });
+        const row = (await trees()).page.items[0]!;
+        const finished = Object.fromEntries(row.below.lines.map((line) => [line.id, line.finished]));
+        expect(finished).toEqual({ [doneKid]: false, [openLeaf]: false, [finishedKid]: true });
+        expect(row.below.finished).toBe(1);
+    });
+
+    it("previews put a tree that asks first; open names the tree and the nested task, also from a later run's id, null for an unknown one", async () => {
+        const quiet = await craft({ status: 'running', startedMinutesAgo: 1, createdMinutesAgo: 1 });
+        const top = await craft({ status: 'running', startedMinutesAgo: 1, createdMinutesAgo: 50 });
+        const kid = await below(top, { status: 'running', startedMinutesAgo: 1, createdMinutesAgo: 49 });
+        await ask(kid);
+        const follow = await craft({ parent: kid, status: 'running', startedMinutesAgo: 1, createdMinutesAgo: 2 });
+        const result = await trees({ open: kid });
+        expect(result.navigation.running.map((row) => row.id)).toEqual([top, quiet]);
+        expect(result.navigation.open?.tree.id).toBe(top);
+        expect(result.navigation.open?.line?.id).toBe(kid);
+        expect((await trees({ open: follow })).navigation.open?.line?.id).toBe(kid);
+        const onTop = await trees({ open: top });
+        expect(onTop.navigation.open).toMatchObject({ tree: { id: top }, line: null });
+        expect((await trees({ open: randomUUID() })).navigation.open).toBeNull();
+        expect((await trees()).navigation.open).toBeNull();
+    });
+
+    it("a caller's tree starts at its own thread and names nothing above or beside it", async () => {
+        const above = await craft({ status: 'running', startedMinutesAgo: 1, command: 'above' });
+        const own = await below(above, { status: 'running', startedMinutesAgo: 1, command: 'own' });
+        const kid = await below(own, { status: 'running', startedMinutesAgo: 1, command: 'kid' });
+        await below(above, { status: 'running', startedMinutesAgo: 1, command: 'beside' });
+        const result = await trees({ within: own });
+        expect(result.page.items.map((row) => row.id)).toEqual([own]);
+        expect(lineIds(result.page.items[0]!)).toEqual([kid]);
+        expect(result.navigation.counts.running).toBe(1);
+        expect(JSON.stringify(result)).not.toContain('above');
+    });
+
+    it('a task whose parent is not listed stands as a row of its own', async () => {
+        const parent = await craft({ status: 'running', startedMinutesAgo: 1 });
+        const kid = await below(parent, { status: 'running', startedMinutesAgo: 1 });
+        await sql`update job set is_replay = true where org_id = ${ORG} and id = ${parent}`;
+        const { page } = await trees();
+        expect(page.items.map((row) => row.id)).toEqual([kid]);
+    });
+
+    it("another organization's task never appears, also when searched", async () => {
+        const foreign = await craftJob(
+            { sql, org: OTHER_ORG, author: AUTHOR },
+            { status: 'running', command: 'foreign needle' }
+        );
+        await craftJob({ sql, org: OTHER_ORG, author: AUTHOR }, { status: 'running', command: 'x', parent: foreign });
+        await craft({ status: 'running', startedMinutesAgo: 1, command: 'mine' });
+        const result = await trees({ q: 'needle' });
+        expect(result.page.items).toEqual([]);
+        expect(JSON.stringify(await trees())).not.toContain(foreign);
+    });
+
+    it('a failed second statement throws', async () => {
+        const top = await craft({ status: 'running', startedMinutesAgo: 1 });
+        await below(top, { status: 'running', startedMinutesAgo: 1 });
+        const failing = jobStoreOf({
+            sql: new Proxy(sql, {
+                get(target, prop, receiver) {
+                    if (prop !== 'begin') return Reflect.get(target, prop, receiver);
+                    return (options: string, run: (tx: Sql) => unknown) =>
+                        target.begin(options, (tx) => {
+                            let calls = 0;
+                            return run(
+                                new Proxy(tx as never, {
+                                    apply(fn, thisArg, args) {
+                                        if (++calls === 3) throw new Error('boom');
+                                        return Reflect.apply(fn, thisArg, args);
+                                    },
+                                })
+                            );
+                        });
+                },
+            }) as Sql,
+            orgId: ORG,
+        });
+        await expect(failing.listTaskTrees({ state: 'attention', sort: 'newest', limit: 30 })).rejects.toThrow('boom');
+    });
+
+    it('a filter on a task without a repository or an author never makes a line null', async () => {
+        const bare = await craft({
+            finishedMinutesAgo: 1,
+            ...done,
+            repo: null,
+            author: null,
+            command: 'bare top',
+        });
+        const hit = await below(bare, { status: 'succeeded', finishedMinutesAgo: 1, repo: 'acme/x', command: 'hit' });
+        const noRepo = await below(bare, { status: 'succeeded', finishedMinutesAgo: 1, repo: null, command: 'norepo' });
+        const withTop = await craft({ ...done, finishedMinutesAgo: 1, repo: 'acme/x', command: 'top with repo' });
+        const bareKid = await below(withTop, {
+            status: 'succeeded',
+            finishedMinutesAgo: 1,
+            repo: null,
+            author: null,
+            command: 'bare kid',
+        });
+        const byRepo = await trees({ state: 'past', repo: 'acme/x' });
+        const rows = Object.fromEntries(byRepo.page.items.map((row) => [row.id, row]));
+        expect(Object.keys(rows).sort()).toEqual([bare, withTop].sort());
+        const lines = (id: string) => rows[id]!.below.lines;
+        expect(lines(bare).find((l) => l.id === hit)!.finished).toBe(false);
+        expect(lines(bare).find((l) => l.id === noRepo)!.finished).toBe(true);
+        expect(rows[bare]!.below.finished).toBe(1);
+        expect(lines(withTop).find((l) => l.id === bareKid)!.finished).toBe(true);
+        expect(rows[withTop]!.below.finished).toBe(1);
+        const byAuthor = await trees({ state: 'past', author: 'tasks-cat' });
+        for (const row of byAuthor.page.items) {
+            expect(row.below.lines.every((l) => typeof l.finished === 'boolean')).toBe(true);
+            expect(row.below.finished).toBe(row.below.lines.filter((l) => l.finished).length);
+        }
+        const none = await trees({ state: 'past', author: 'tasks-other' });
+        expect(none.page.items).toEqual([]);
+    });
+
+    it('the 30-line cut holds when tasks have no repository or author', async () => {
+        const top = await craft({ status: 'running', startedMinutesAgo: 1, repo: 'acme/x' });
+        const ids: string[] = [];
+        for (let i = 0; i < 40; i++)
+            ids.push(
+                await below(top, {
+                    ...done,
+                    finishedMinutesAgo: 1,
+                    createdMinutesAgo: 100 - i,
+                    repo: i % 2 ? null : 'acme/x',
+                    author: i % 3 ? null : AUTHOR,
+                })
+            );
+        const row = (await trees({ repo: 'acme/x' })).page.items[0]!;
+        expect(row.below.total).toBe(40);
+        expect(row.below.lines).toHaveLength(30);
+        // the shown matches come first: every sent line of acme/x is open, the cut drops finished ones
+        const first = row.below.lines.filter((l) => !l.finished).map((l) => l.id);
+        expect(first.every((id) => ids.indexOf(id) % 2 === 0)).toBe(true);
+        expect(row.below.finished + row.below.lines.filter((l) => !l.finished).length).toBe(40);
+    });
+
+    it('a circle of links ends the read, repeats no line and loses no top task', async () => {
+        const a = await craft({ status: 'running', startedMinutesAgo: 1, command: 'circle a' });
+        const b = await below(a, { status: 'running', startedMinutesAgo: 1, command: 'circle b' });
+        await sql`update job set orchestrator_root_job_id = ${b} where org_id = ${ORG} and id = ${a}`;
+        const lone = await craft({ status: 'running', startedMinutesAgo: 1, command: 'lone' });
+        const { page } = await trees();
+        const ids = page.items.map((row) => row.id);
+        expect(ids).toContain(lone);
+        expect(new Set(ids).size).toBe(ids.length);
+        expect(ids.filter((id) => id === a || id === b).length).toBeGreaterThanOrEqual(1);
+        for (const row of page.items) {
+            const lineIds = row.below.lines.map((l) => l.id);
+            expect(new Set(lineIds).size).toBe(lineIds.length);
+        }
+    });
+
+    it('a tree deeper than the walk ends the read, repeats no line and loses no top task', async () => {
+        const top = await craft({ status: 'running', startedMinutesAgo: 1, command: 'deep top' });
+        let parent = top;
+        const chain: string[] = [];
+        for (let i = 0; i < 40; i++) {
+            parent = await below(parent, { status: 'running', startedMinutesAgo: 1, createdMinutesAgo: 90 - i });
+            chain.push(parent);
+        }
+        const lone = await craft({ status: 'running', startedMinutesAgo: 1, command: 'lone two' });
+        const { page } = await trees();
+        const ids = page.items.map((row) => row.id);
+        expect(ids).toContain(top);
+        expect(ids).toContain(lone);
+        const row = page.items.find((r) => r.id === top)!;
+        const lineIds = row.below.lines.map((l) => l.id);
+        expect(new Set(lineIds).size).toBe(lineIds.length);
+        expect(lineIds.length).toBeLessThanOrEqual(chain.length);
+        // every task is somewhere: a top task of its own, or a line of one
+        const seen = new Set([...ids, ...page.items.flatMap((r) => r.below.lines.map((l) => l.id))]);
+        expect(seen.has(top)).toBe(true);
+    });
+
+    it('the flat list still has one row per task (guard)', async () => {
+        const top = await craft({ status: 'running', startedMinutesAgo: 1 });
+        const kid = await below(top, { status: 'running', startedMinutesAgo: 1 });
+        const flat = await store.listTasks({ state: 'attention', sort: 'newest', limit: 30 });
+        expect(flat.page.items.map((item) => item.id).sort()).toEqual([top, kid].sort());
     });
 });

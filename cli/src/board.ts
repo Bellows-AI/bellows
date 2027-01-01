@@ -93,6 +93,15 @@ export interface BoardJobRecord {
     } | null;
     /** The questions this run's agent asked, oldest first; a list row or an older board has none. */
     questions?: readonly QuestionRecord[];
+    /** The thread's pending waits for the answers of several requests; none on a list row or an older board. */
+    waitingFor?: readonly {
+        waitId: string;
+        requestId: string;
+        answered: number;
+        expected: number;
+        mode: string;
+        deadlineAt: string;
+    }[];
 }
 
 /**
@@ -191,6 +200,7 @@ export interface QuestionRecord {
     answerable: boolean;
     answers: Record<string, string> | null;
     answeredBy: { login: string } | null;
+    answeredByTask?: { taskId: string | null } | null;
     askedAt: string;
     answeredAt: string | null;
 }
@@ -230,6 +240,14 @@ export interface JobReopened {
 export interface JobArchived {
     id: string;
     archived: boolean;
+}
+
+/** The 200 body of an archive preview: what an archive of the task takes along, counted before it is made. */
+export interface ArchivePreview {
+    /** The tasks below it, at any depth, that are not archived yet. */
+    below: number;
+    /** How many of them have an unfinished run, which the archive stops. */
+    running: number;
 }
 
 /**
@@ -359,6 +377,8 @@ export interface BoardClient extends OperatorRoutes, AgentRoutes, ReplayRoutes {
     stopJob(id: string): Promise<JobStopped>;
     reopenJob(id: string): Promise<JobReopened>;
     markDone(id: string): Promise<JobDone>;
+    /** How many tasks an archive of `id` takes along; the board's failed read is an error, never zero. */
+    archivePreview(id: string): Promise<ArchivePreview>;
     archiveJob(id: string): Promise<JobArchived>;
     unarchiveJob(id: string): Promise<JobArchived>;
     /**
@@ -672,6 +692,11 @@ export function createBoardClient({
             return (await request(at(`${jobPath(id)}/done`), { method: 'POST', headers: authHeaders() })) as JobDone;
         },
 
+        async archivePreview(id) {
+            return (await request(at(`${jobPath(id)}/archive-preview`), {
+                headers: authHeaders(),
+            })) as ArchivePreview;
+        },
         archiveJob: (id) => archiving(id, 'archive'),
         unarchiveJob: (id) => archiving(id, 'unarchive'),
 

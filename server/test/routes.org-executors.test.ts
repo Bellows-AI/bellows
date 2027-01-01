@@ -357,6 +357,45 @@ describe('organization executors: admin CRUD', () => {
         expect(over.json().code).toBe('TOO_MANY_EXECUTORS');
     });
 
+    it('shows an organization profile’s description to members and administrators', async () => {
+        const { instance, adminCookie, memberCookie } = await boot();
+        await instance.inject({
+            method: 'POST',
+            url: '/api/org/executors',
+            headers: { cookie: adminCookie },
+            payload: { ...CLAUDE_CODE, description: 'Good for reviews' },
+        });
+
+        const described = [expect.objectContaining({ name: 'team-runner', description: 'Good for reviews' })];
+        for (const cookie of [memberCookie, adminCookie]) {
+            const body = (
+                await instance.inject({ method: 'GET', url: '/api/org/executors', headers: { cookie } })
+            ).json();
+            expect(body.executors).toEqual(described);
+        }
+        const poll = (
+            await instance.inject({ method: 'GET', url: '/api/workspace', headers: { cookie: memberCookie } })
+        ).json();
+        expect(poll.orgExecutors).toEqual(described);
+    });
+
+    it('refuses an organization description that is too long or not text', async () => {
+        const { instance, adminCookie, executors } = await boot();
+        for (const description of ['x'.repeat(501), 7]) {
+            const response = await instance.inject({
+                method: 'POST',
+                url: '/api/org/executors',
+                headers: { cookie: adminCookie },
+                payload: { ...CLAUDE_CODE, description },
+            });
+
+            expect(response.statusCode).toBe(HTTP_BAD_REQUEST);
+            expect(response.json().code).toBe('BAD_BODY');
+            expect(response.json().error).toMatch(/^description/);
+        }
+        expect(executors.rows()).toEqual([]);
+    });
+
     it('validates the create body: type, name shape, config object, rounds', async () => {
         const { instance, adminCookie } = await boot();
         const refusals = [

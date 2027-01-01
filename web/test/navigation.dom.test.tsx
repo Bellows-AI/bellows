@@ -2,7 +2,8 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { mockedActivityOf, publishedThread } from '../../e2e/fixtures/threads.js';
-import type { TaskListResponse, TaskSummary } from '../src/api/useTasks.js';
+import type { TaskListResponse } from '../src/api/useTasks.js';
+import { taskLine, taskTree, treeAnswer } from './fixtures.js';
 import { renderApp } from './dom-app.js';
 import { inShell, OPEN_BOARD_SESSION, renderPage, stubFetch } from './dom.js';
 
@@ -68,29 +69,18 @@ const SECOND_PAGE = 15;
 /** Past the inbox's idle poll (30s with nothing running). */
 const PAST_IDLE_POLL_MS = 31_000;
 
-function summary(n: number): TaskSummary {
+function summary(n: number) {
     const stamp = new Date(Date.UTC(2026, 8, 1, 12, 0, 0) - n * 60_000).toISOString();
-    return {
+    return taskTree({
         id: `aaaaaaaa-0000-4000-8000-${String(n).padStart(12, '0')}`,
         command: `inbox task ${n}`,
-        title: null,
-        titleOrigin: null,
-        titleRevision: 0,
         status: 'succeeded',
-        cancelRequestedAt: null,
-        doneAt: null,
         repo: 'acme/widgets',
-        executor: null,
-        author: null,
-        activity: null,
-        summary: null,
-        waitReason: null,
-        waitingSince: null,
-        waitTerminalReason: null,
         createdAt: stamp,
         activityAt: stamp,
-        needsAnswer: false,
-    };
+        treeActivityAt: stamp,
+        state: 'past',
+    });
 }
 
 /** Two keyset pages; page two repeats page one's last row, the straddle the merge dedupes. */
@@ -100,13 +90,14 @@ function inboxPages(url: string): TaskListResponse | undefined {
         counts: { running: 0, review: 0, past: PAGE_SIZE + SECOND_PAGE, archived: 0 },
         running: [],
         review: [],
+        open: null,
     };
     if (url.includes('cursor=')) {
         const items = Array.from({ length: SECOND_PAGE + 1 }, (_, i) => summary(PAGE_SIZE + i));
-        return { navigation, page: { items, nextCursor: null } };
+        return { navigation, asking: null, page: { items, nextCursor: null } };
     }
     const items = Array.from({ length: PAGE_SIZE }, (_, i) => summary(i + 1));
-    return { navigation, page: { items, nextCursor: 'page-two' } };
+    return { navigation, asking: { total: 0, items: [] }, page: { items, nextCursor: 'page-two' } };
 }
 
 describe('the task inbox poll', () => {
@@ -144,6 +135,96 @@ describe('the task inbox poll', () => {
         const hrefs = [...container.querySelectorAll('.inbox-row a')].map((a) => a.getAttribute('href'));
         expect(new Set(hrefs).size, 'each loaded task renders once').toBe(hrefs.length);
     });
+});
+
+describe('the task poll names the open task page', () => {
+    it('opening a task sends open; going back shows the rows at once', async () => {
+        const user = userEvent.setup();
+        const calls = stubFetch((call) => {
+            if (call.url === '/api/auth/me') return OPEN_BOARD_SESSION;
+            if (/\/api\/jobs\/[^/]+\/(thread|activity)/.test(call.url)) return { jobs: publishedThread };
+            return inboxPages(call.url);
+        });
+        const { container, router } = renderApp('/tasks');
+        const rows = () => container.querySelectorAll('.inbox-row');
+        await waitFor(() => expect(rows()).toHaveLength(PAGE_SIZE));
+        const taskReads = () => calls.filter((call) => call.url.startsWith('/api/tasks?view=tree'));
+        expect(taskReads().every((call) => !call.url.includes('open='))).toBe(true);
+
+        const id = `aaaaaaaa-0000-4000-8000-${String(1).padStart(12, '0')}`;
+        await user.click(container.querySelector<HTMLAnchorElement>(`.inbox-row a[href="/tasks/${id}"]`)!);
+        await waitFor(() => expect(taskReads().some((call) => call.url.includes(`open=${id}`))).toBe(true));
+        // Leaving the inbox cleared nothing: the rows come back with no skeleton in between.
+        await act(() => router.navigate(-1));
+        expect(container.querySelector('.skeleton')).toBeNull();
+        expect(rows()).toHaveLength(PAGE_SIZE);
+    });
+});
+
+describe('the side navigation marks only the page that is open', () => {
+    const TOP = 'bbbbbbbb-0000-4000-8000-0000000000a1';
+    const NESTED = 'bbbbbbbb-0000-4000-8000-0000000000a2';
+    const OTHER = 'bbbbbbbb-0000-4000-8000-0000000000b1';
+    const top = taskTree({ id: TOP, command: 'the top task', state: 'running', below: { lines: [] } });
+    const other = taskTree({ id: OTHER, command: 'the other task', state: 'running' });
+    const line = taskLine({
+        id: NESTED,
+        parentTaskId: TOP,
+        title: 'the nested task',
+        status: 'running',
+        finished: false,
+    });
+    const withLine = { ...top, below: { total: 1, finished: 0, asking: 0, lines: [line] } };
+
+    function serve(mode: { read: 'ok' | 'hold' | 'fail' }) {
+        stubFetch((call) => {
+            if (call.url === '/api/auth/me') return OPEN_BOARD_SESSION;
+            if (/\/api\/jobs\/[^/]+\/thread/.test(call.url)) return { jobs: publishedThread };
+            if (/\/api\/jobs\/[^/]+\/activity/.test(call.url)) return mockedActivityOf(publishedThread);
+            if (!call.url.startsWith('/api/tasks')) return;
+            if (mode.read === 'hold') return new Promise(() => undefined);
+            if (mode.read === 'fail') return { status: 503, body: { error: 'down' } };
+            const open = new URL(call.url, 'http://x').searchParams.get('open');
+            const nested = open === NESTED;
+            return treeAnswer({
+                navigation: {
+                    counts: { running: 2, review: 0, past: 0, archived: 0 },
+                    running: [top, other],
+                    review: [],
+                    open: nested
+                        ? { tree: top, line }
+                        : open === null
+                          ? null
+                          : { tree: open === TOP ? top : other, line: null },
+                },
+                page: { items: [nested ? withLine : top, other], nextCursor: null },
+            });
+        });
+    }
+    const current = (container: HTMLElement) =>
+        [...container.querySelectorAll('.sidenav [aria-current="page"]')].map((el) => el.textContent);
+
+    for (const read of ['hold', 'fail'] as const) {
+        it(`drops the nested row when the page changes, before the next read lands (${read})`, async () => {
+            const mode: { read: 'ok' | 'hold' | 'fail' } = { read: 'ok' };
+            serve(mode);
+            const { container, router } = renderApp(`/tasks/${NESTED}`);
+            await waitFor(() => expect(container.querySelector('.sidenav-child')).not.toBeNull());
+            expect(current(container).some((text) => text?.includes('the nested task'))).toBe(true);
+            for (const target of ['/tasks', `/tasks/${TOP}`, `/tasks/${OTHER}`]) {
+                mode.read = 'ok';
+                await act(() => router.navigate(`/tasks/${NESTED}`));
+                await waitFor(() => expect(container.querySelector('.sidenav-child')).not.toBeNull());
+                mode.read = read;
+                await act(() => router.navigate(target));
+                expect(container.querySelector('.sidenav-child'), target).toBeNull();
+                expect(
+                    current(container).some((text) => text?.includes('the nested task')),
+                    target
+                ).toBe(false);
+            }
+        });
+    }
 });
 
 describe('the drawer and the desktop column', () => {

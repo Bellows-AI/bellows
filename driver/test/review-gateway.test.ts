@@ -54,6 +54,20 @@ describe('the review step gateway pair', () => {
         }
     });
 
+    it('a reviewer gets no bellows tools whatever its claim says, in either executor (guard)', () => {
+        const asked = { ...claude, boardTools: true } as unknown as ReviewClaim;
+        const step = reviewStepEnv({ config: config(GATEWAY) }, asked, SESSION);
+        expect(step?.argv).not.toContain('--mcp-config');
+        const open = {
+            ...asked,
+            executorType: 'opencode',
+            repo: 'example-org/example-repo',
+        } as unknown as ReviewClaim;
+        const oc = reviewStepEnv({ config: config(GATEWAY) }, open, { ...SESSION, resume: true });
+        expect(oc?.env.OPENCODE_CONFIG_CONTENT).toBeDefined();
+        expect(JSON.parse(oc!.env.OPENCODE_CONFIG_CONTENT!).mcp?.bellows).toBeUndefined();
+    });
+
     it('reserves both review gateway names against member env', () => {
         expect(RESERVED_ENV_NAMES).toEqual(
             expect.arrayContaining(['FACTORY_REVIEW_GATEWAY_URL', 'FACTORY_REVIEW_GATEWAY_TOKEN'])
@@ -108,6 +122,25 @@ describe('an OpenCode review step', () => {
         expect(parsed.provider.local).toEqual({ options: { baseURL: 'http://models.example.test/v1' } });
         expect(step?.env).not.toHaveProperty('FACTORY_REVIEW_GATEWAY_URL');
         expect(step?.env).not.toHaveProperty('FACTORY_REVIEW_GATEWAY_TOKEN');
+    });
+
+    it("a reviewer's routed provider carries no relay key, only the review's token, on the gateway route", () => {
+        const keyed = withConfig({
+            provider: {
+                gw: {
+                    options: {
+                        apiKey: 'gateway',
+                        baseURL: 'http://127.0.0.1:18788/openai/gw',
+                        headers: { 'x-bellows-relay-key': '{env:BELLOWS_RELAY_KEY}', 'x-other': 'kept' },
+                    },
+                },
+            },
+        });
+        const step = reviewStepEnv({ config: config(GATEWAY) }, keyed, null);
+        const options = JSON.parse(step?.env.OPENCODE_CONFIG_CONTENT as string).provider.gw.options;
+        expect(options.baseURL).toBe('http://gateway:8081/openai/gw');
+        expect(options.apiKey).toBe('gwt_review');
+        expect(options.headers).toEqual({ 'x-other': 'kept' });
     });
 
     it('refuses an OpenCode review routed through the relay when it has no gateway pair, before any step', async () => {

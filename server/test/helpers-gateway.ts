@@ -33,6 +33,8 @@ export const GATEWAY_TEST_ATTEMPT: GatewayAttempt = {
     isReplay: false,
     readOnlyRun: false,
     agent: false,
+    subtask: false,
+    delegation: true,
 };
 
 export interface RecordedRequest {

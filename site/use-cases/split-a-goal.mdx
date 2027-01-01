@@ -1,0 +1,59 @@
+---
+title: "Split a goal across tasks"
+description: "Example prompts for a task that starts other tasks: one goal in two repositories, a second opinion inside a task, and a goal with no steps."
+---
+
+These are examples. Bellows prescribes no process: a task decides what to start, what to wait for and what to ask, and these prompts show three ways to put that in words.
+
+## Before you start
+
+- [Task delegation](/guides/organization#task-delegation) is on for your organization. Without it, a task cannot start other full tasks.
+- The [executors](/guides/executors) your tasks will use are set up, and the repositories are available to your organization.
+- You know what the limits are: [Limits](/reference/limits) lists how deep and how wide a tree of tasks can be.
+
+## Where the task starts
+
+For the first and the third prompt, click **New task** and choose **No repository**. A task with no repository can start tasks in any repository you can use, and it can read the tasks it started and answer their questions.
+
+A task with a repository can start subtasks and other tasks in its own repository only. A create for another repository, or for none, is refused. Bellows merges nothing into the starting task. See [Tasks started by a task with a repository](/guides/run-tasks#tasks-started-by-a-task-with-a-repository).
+
+## One goal in two repositories
+
+```text Prompt
+The notes API in acme/notes-api needs a field called archivedAt on a note,
+and the web app in acme/notes-web must show it.
+
+Make the change in each repository as a task of its own, and wait for both.
+If one of them asks which name to use, answer it with what you know from
+this request and leave the rest to me. Tell me which pull requests belong
+together.
+```
+
+The coordinator starts one task in each repository, waits for both at once, and answers a question from either with `answer_question`. A question it cannot answer stays open for you on the task's page.
+
+## A second opinion inside a task
+
+```text Prompt
+Make the change described in the issue. When it works, start a subtask that
+reads your change and tries to break it: wrong inputs, missing cases, a
+test that passes for the wrong reason. Read its answer, fix what is real
+and say in the pull request what you left alone and why.
+```
+
+A subtask runs on the same repository, can read your files and cannot change them. It ends with the run that started it, so the prompt asks the task to wait for its answer. See [Subtasks](/guides/run-tasks#subtasks).
+
+## A goal with no steps
+
+```text Prompt
+At the end, a person who creates a note with a title over 200 characters
+gets a clear error in the web app, and the same limit is checked in the API.
+
+Do not touch the billing package or any generated file. Do not change an
+existing error code.
+```
+
+This prompt says what must be true at the end and what must not be touched, and nothing about who does what. Start it with **No repository** and the coordinator chooses the repositories and the order.
+
+<Note>
+  A prompt is only text. If the model does not start a subtask or wait for a task, try a clearer prompt.
+</Note>

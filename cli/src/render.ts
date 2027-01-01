@@ -7,6 +7,7 @@ import type {
     JobActivity,
     JobDone,
     JobEdited,
+    ArchivePreview,
     JobArchived,
     JobReopened,
     JobStopped,
@@ -67,6 +68,23 @@ export function renderEdited(edited: JobEdited): string {
     return `${edited.status} ${edited.id}`;
 }
 
+const plural = (count: number, one: string, many: string): string => (count === 1 ? one : many);
+
+/**
+ * What an archive takes along, said before it is made: the count of the tasks below the task, and how many of them
+ * are stopped. `null` is a count that could not be read: the archive goes on and the line says so.
+ */
+export function renderArchivePreview(preview: ArchivePreview | null): string {
+    if (preview === null) {
+        return 'The tasks it started are archived too, and their number is not known.';
+    }
+    const { below, running } = preview;
+    if (below === 0) return 'No task it started is archived with it.';
+    const head = `${below} ${plural(below, 'task it started is', 'tasks it started are')} archived too`;
+    if (running === 0) return `${head}.`;
+    return `${head}, ${running} of them ${plural(running, 'is', 'are')} running and will be stopped.`;
+}
+
 /** The answer to an archive or an unarchive: the task's id and where it now stands. */
 export function renderArchived(archived: JobArchived): string {
     return `${archived.archived ? 'archived' : 'unarchived'} ${archived.id}`;
@@ -123,6 +141,14 @@ function evidenceLines(job: BoardJobRecord): string[] {
     if (job.providerHold) lines.push(field('waiting:', job.providerHold.message));
     if (job.waitReason) lines.push(field('waiting:', `${job.waitReason} since ${job.waitingSince ?? DASH}`));
     if (job.waitTerminalReason) lines.push(field('wait ended:', job.waitTerminalReason));
+    for (const wait of job.waitingFor ?? []) {
+        lines.push(
+            field(
+                'waiting:',
+                `${wait.answered} of ${wait.expected} requests answered (${wait.mode}) until ${wait.deadlineAt}`
+            )
+        );
+    }
     for (const asked of job.questions ?? []) {
         for (const question of asked.questions) {
             const answer = asked.answers?.[question.question];
@@ -378,7 +404,7 @@ export function renderConnections(connections: readonly ConnectionView[]): strin
 /** One question call: id, state, asked time, then each prompt with its options and any recorded answer. */
 export function renderQuestion(question: QuestionRecord): string {
     const answeredNote = question.answeredAt
-        ? `  answered ${question.answeredAt} by ${question.answeredBy?.login ?? DASH}`
+        ? `  answered ${question.answeredAt} by ${question.answeredBy?.login ?? (question.answeredByTask ? `task ${question.answeredByTask.taskId ?? 'removed'}` : DASH)}`
         : '';
     const lines = [`${question.id}  ${question.status}  asked ${question.askedAt}${answeredNote}`];
     for (const [index, asked] of question.questions.entries()) {

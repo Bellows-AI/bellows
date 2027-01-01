@@ -44,6 +44,7 @@ function fixtures() {
         providerConnectionId: anthropic.id,
         runnerClass: 'builds',
         gateFixRounds: 5,
+        description: 'Good for reviews',
         config: { model: 'claude-sonnet-5-5', permissions: { allow: ['Bash(npm test:*)'] } },
     };
     const gpt = {
@@ -198,10 +199,37 @@ describe('Edit executor', () => {
             type: 'claude-code',
             config: { model: 'claude-sonnet-5-5', permissions: { allow: ['Bash(npm test:*)'] } },
             gateFixRounds: 5,
+            description: 'Good for reviews',
             runnerClass: 'builds',
             providerConnectionId: board.providerConnections[0]!.id,
         });
         await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    });
+
+    it('saves the description written in the dialog', async () => {
+        const board = fixtures();
+        const log = stubFetch(boardHandler(board, withProviderRoutes()));
+        const user = userEvent.setup();
+        renderProviderPage(PAGE);
+
+        const dialog = await openRowEdit(user, 'Anthropic', /Claude Code · Sonnet/);
+        const description = await within(dialog).findByLabelText('Description');
+        expect((description as HTMLInputElement).value).toBe('Good for reviews');
+        await user.clear(description);
+        await user.type(description, 'Fast and cheap');
+        await user.click(within(dialog).getByRole('button', { name: 'Save changes' }));
+
+        const id = board.orgExecutors[0]!.id;
+        await waitFor(() => expect(calls(log, 'PUT', `/api/org/executors/${id}`)).toHaveLength(1));
+        expect(calls(log, 'PUT', `/api/org/executors/${id}`)[0]?.body).toEqual({
+            name: 'Claude Code · Sonnet',
+            type: 'claude-code',
+            config: { model: 'claude-sonnet-5-5', permissions: { allow: ['Bash(npm test:*)'] } },
+            gateFixRounds: 5,
+            description: 'Fast and cheap',
+            runnerClass: 'builds',
+            providerConnectionId: board.providerConnections[0]!.id,
+        });
     });
 
     it('sends a personal executor through the whole-list PUT with its own gate repair and connection', async () => {

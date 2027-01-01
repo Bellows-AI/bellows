@@ -2,6 +2,7 @@ import type { BoardJob, FailureCause } from '../board/board.js';
 import type { DriverConfig } from '../config.js';
 import { containerScript as script } from '../container-scripts.js';
 import { FALLBACK_GIT_IDENTITY, type GitIdentity, gitIdentityEnv } from '../git-identity.js';
+import { MAILBOXES } from '../supervisor-contract.js';
 import { TASK_MOUNT, UUID } from '../task-volume.js';
 import { parseLastJsonLine } from '../json-parse.js';
 import { stepLost } from '../step-control.js';
@@ -356,7 +357,7 @@ export const GATE_IMAGE = /^[A-Za-z0-9_][A-Za-z0-9_./:-]*$/;
  * '.' and '..' are the traversal itself, and any other dot-name is the task volume's own (`.factory`,
  * the `.<name>.sync` the checkout is built in).
  */
-const repoSegmentOf = (job: Pick<BoardJob, 'repo'>): string | null => {
+export const repoSegmentOf = (job: Pick<BoardJob, 'repo'>): string | null => {
     const segment = job.repo?.split('/')[1];
     return segment && /^[A-Za-z0-9_-][A-Za-z0-9._-]*$/.test(segment) ? segment : null;
 };
@@ -374,11 +375,29 @@ export function checkoutKey(job: BoardJob): string | null {
     return segment && UUID.test(root) ? `${root}/${segment}` : null;
 }
 
-/** The checkout's directory inside the task volume — `/task/<repo segment>` — or null when the job has none. */
+/**
+ * Whether the run's checkout is a volume of its own that the agent cannot write: a subtask whose source has no
+ * repository (`sourceVolume.repo` null: a coordinator's) and that names one. The source's own claim of a repository
+ * task has its clone in scratch, which is the subtask's to change. One function decides, for both executors.
+ */
+export const hasProtectedCheckout = (job: Pick<BoardJob, 'repo' | 'sourceVolume'>): boolean =>
+    Boolean(job.repo) && job.sourceVolume?.repo === null;
+
+/**
+ * The checkout's directory — `/task/<repo segment>` in the task volume, `/factory/checkout/<repo segment>` in the
+ * protected volume of `hasProtectedCheckout` — or null when the job has none.
+ */
 export function checkoutDir(job: BoardJob): string | null {
     const segment = repoSegmentOf(job);
-    return segment && UUID.test(job.rootJobId ?? job.id) ? `${TASK_MOUNT}/${segment}` : null;
+    if (!segment || !UUID.test(job.rootJobId ?? job.id)) return null;
+    return `${hasProtectedCheckout(job) ? MAILBOXES.checkout.path : TASK_MOUNT}/${segment}`;
 }
+
+/**
+ * The checkout whose tree the thread saves and restores: `checkoutDir`, but null for a protected one, which is made
+ * again at the recorded commit in every group and never checkpointed. Its session is saved all the same.
+ */
+export const savedCheckout = (job: BoardJob): string | null => (hasProtectedCheckout(job) ? null : checkoutDir(job));
 
 /** Where the task's checkout is cloned from: `<cloneBase>/<owner>/<name>.git`, or null for a repo label with another shape. */
 export function remoteUrl(config: Pick<DriverConfig, 'cloneBase'>, job: BoardJob): string | null {
@@ -473,6 +492,13 @@ export interface PublishStep {
      * after a lost answer — is answered from the supervisor's ledger and never runs twice.
      */
     op?: string;
+    /** The step's own limit, which the supervisor enforces itself; absent, the publish steps' shared one. */
+    timeoutMs?: number;
+    /**
+     * A step whose caller gave up waiting is cancelled on the supervisor, not only no longer waited for: it would
+     * otherwise keep the supervisor's queue until its limit, and the next step would wait behind it.
+     */
+    cancelOnAbort?: true;
 }
 
 /**

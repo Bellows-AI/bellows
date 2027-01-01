@@ -153,6 +153,7 @@ interface QueuedStep {
     timeoutMs: number;
     parallel?: true;
     tokenless?: true;
+    cancellable?: true;
 }
 interface StepAnswer {
     exitCode: number | null;
@@ -306,7 +307,11 @@ async function startDriver({
             };
             driver.calls += 1;
             if (driver.silent) return request.socket.destroy();
-            if (/^\/(publish|review|export|connection|tools|gate\/finish)(\/|\?|$)/.test(request.url ?? '')) {
+            if (
+                /^\/(publish|review|export|connection|artifact|result|tools|gate\/finish)(\/|\?|$)/.test(
+                    request.url ?? ''
+                )
+            ) {
                 const entry = {
                     method: request.method ?? '',
                     url: request.url ?? '',
@@ -1644,6 +1649,69 @@ describe('the supervisor run: gate steps through the gate mailbox', () => {
         await supervised.done;
     });
 
+    describe('a cancel of a step that is no gate', () => {
+        const HOLD = 'setInterval(() => {}, 1000)';
+        const FAST = { SUPERVISOR_CONTROL_MS: '50' };
+
+        it('a cancelled scan ends at once, and the step queue is free for the next step', async () => {
+            const driver = await startDriver();
+            driver.autoFinish = false;
+            const supervised = run(driver, FAST);
+            driver.order(step('scan-1', 'probe', ['node', '-e', HOLD], { timeoutMs: 60_000, cancellable: true }));
+            await until('the scan to start', () =>
+                existsSync(join(supervised.box.own, MAILBOX_FILES.steps, 'scan-1.json'))
+            );
+            driver.cancel.push('scan-1');
+            await until('the scan to end', () => driver.answers.has('scan-1'), 3_000);
+            expect(driver.answers.get('scan-1')?.timedOut).toBe(false);
+            expect(driver.answers.get('scan-1')?.exitCode).not.toBe(0);
+            driver.order(step('probe-2', 'probe', ['node', '-e', 'console.log("next")']));
+            await until('the next step', () => driver.answers.has('probe-2'));
+            expect(driver.answers.get('probe-2')?.stdout.trim()).toBe('next');
+            supervised.agentExits(0);
+            driver.order(ORDER_FINISH);
+            await supervised.done;
+        });
+
+        it('a cancel that names a sync, or any step without the mark, changes nothing', async () => {
+            const driver = await startDriver();
+            driver.autoFinish = false;
+            const supervised = run(driver, FAST);
+            const slow = 'setTimeout(() => console.log("kept"), 700)';
+            driver.order(step('sync-1', 'sync', ['node', '-e', slow], { timeoutMs: 60_000 }));
+            driver.order(step('publish-1', 'publish', ['node', '-e', slow], { timeoutMs: 60_000 }));
+            driver.cancel.push('sync-1', 'publish-1');
+            await until('both answers', () => driver.answers.has('sync-1') && driver.answers.has('publish-1'), 5_000);
+            for (const id of ['sync-1', 'publish-1']) {
+                expect(driver.answers.get(id)).toMatchObject({ exitCode: 0, stdout: 'kept\n' });
+            }
+            supervised.agentExits(0);
+            driver.order(ORDER_FINISH);
+            await supervised.done;
+        });
+
+        it('a cancel that arrives first starts no scan, and one for an unknown id does nothing', async () => {
+            const driver = await startDriver();
+            driver.autoFinish = false;
+            const supervised = run(driver, FAST);
+            driver.cancel.push('scan-3', 'no-such-step');
+            await new Promise((resolve) => setTimeout(resolve, 400));
+            const marker = join(supervised.box.own, 'scan-ran');
+            const write = `require("node:fs").writeFileSync(${JSON.stringify(marker)}, "x")`;
+            driver.order(step('scan-3', 'probe', ['node', '-e', write], { cancellable: true }));
+            await until('the answer', () => driver.answers.has('scan-3'));
+            expect(driver.answers.get('scan-3')?.exitCode).not.toBe(0);
+            expect(existsSync(marker)).toBe(false);
+            // The unknown id harmed nothing: a step with another id runs.
+            driver.order(step('probe-4', 'probe', ['node', '-e', 'console.log("ran")'], { cancellable: true }));
+            await until('the other step', () => driver.answers.has('probe-4'));
+            expect(driver.answers.get('probe-4')).toMatchObject({ exitCode: 0, stdout: 'ran\n' });
+            supervised.agentExits(0);
+            driver.order(ORDER_FINISH);
+            await supervised.done;
+        });
+    });
+
     it('withdraws a cancelled gate the loop has not taken yet, without running it', async () => {
         const driver = await startDriver();
         const supervised = run(driver, GATED);
@@ -2690,6 +2758,8 @@ describe('the supervisor run: the agent and export relay (#829 S3c)', () => {
         ['POST', '/review', '{"profile":"a"}'],
         ['GET', '/review/key-1', undefined],
         ['POST', '/connection', '{"provider":"jira"}'],
+        ['POST', '/artifact', '{"key":"k1"}'],
+        ['POST', '/result', '{"schema":"result/v1","payload":{}}'],
         ['GET', '/tools', undefined],
         ['POST', '/tools/call', '{"tool":"gate:verify"}'],
         ['POST', '/gate/finish', '{}'],

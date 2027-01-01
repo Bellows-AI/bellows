@@ -102,6 +102,7 @@ const TYPED: Record<string, Check> = {
     taskGeneration: isNumber,
     agent: (value) => value === false,
     publish: isBoolean,
+    boardTools: isBoolean,
     lastGateReports: (value) => Array.isArray(value) && value.every(isLastGateReport),
     gates: orNull((value) => isRecord(value) && isString(value.image) && Array.isArray(value.gates)),
 };
@@ -122,6 +123,54 @@ function malformedByAccess(raw: Record<string, unknown>): string[] {
 /** The claim's access, a field of `BoardJob`: `read` is a run that holds nothing that can write outside its checkout. Absent is `write`. */
 export interface ClaimAccess {
     access?: 'write' | 'read';
+    /** Whether the run is given the board's MCP tools, as the board decided; absent from an older board (`boardToolsOf`). */
+    boardTools?: boolean;
+}
+
+/**
+ * The claim's source volume, fields of `BoardJob`: the thread whose volume a subtask reads at `/source`. Absent is a
+ * run that is no subtask. A field that is present and not an object with a non-empty string `rootJobId` is no source and says so
+ * (`sourceVolumeFault`): the run is handed back, never started without it.
+ */
+export interface ClaimSource {
+    /**
+     * `recorded` is the identity the board holds for the source, null while it holds none: the wire's own, compared with
+     * `identity` after the first resolve (`confirmSourceIdentity`). `volume` and `identity` are the driver's own: the name
+     * and identity the source's volume was resolved to, never read off the wire; so is `beside`, whether a live pod of the
+     * source's thread was confirmed (kubernetes: the subtask stands beside it).
+     */
+    sourceVolume?: {
+        rootJobId: string;
+        /** The source thread's repository, null when it has none (a coordinator's): the wire's own, never guessed. */
+        repo: string | null;
+        recorded?: string | null;
+        volume?: string;
+        identity?: string;
+        stale?: number[];
+        beside?: boolean;
+    };
+    sourceVolumeFault?: true;
+    /**
+     * The run that asked for this subtask, when the claim uses that run's slot (212). Present only as the board's non-empty
+     * string: anything else is absent, and an absent one counts in the driver's own slots, the side that never over-commits.
+     */
+    askerSlotOf?: string;
+}
+
+/** The claim's source, or its fault: `null` is present and malformed, like every other wrong shape. */
+function sourceVolumeOf(value: unknown): ClaimSource {
+    if (value === undefined) return {};
+    const wire = isRecord(value) && !Array.isArray(value) ? value : {};
+    const { rootJobId: root, identity, repo } = wire;
+    // Whether it is a uuid is the first setup step's to say (`sourceVolumeStep`): this file loads none of the task volume's code.
+    // A missing `identity` is malformed; null says the board holds none.
+    const named = typeof root === 'string' && root !== '';
+    const recorded = identity === null || (typeof identity === 'string' && identity !== '');
+    // Likewise `repo`: null says the source has none, so a missing or empty one is malformed, never "none".
+    const repoKnown = repo === null || (typeof repo === 'string' && repo !== '');
+    return named && recorded && repoKnown
+        ? { sourceVolume: { rootJobId: root.toLowerCase(), repo, recorded: identity } }
+        : { sourceVolumeFault: true };
 }
 
 /** A claim read off the wire: the job, or the names of the fields that make it malformed. */
@@ -142,7 +191,13 @@ export function parseClaim(raw: unknown): ParsedClaim {
 }
 
 /** A claim off the wire, read into the shape the loop works with: every optional field defaulted or dropped. */
-export function claimOf(wire: Omit<Partial<BoardJob>, 'startRevision'> & { startRevision?: string | null }): BoardJob {
+export function claimOf(
+    wire: Omit<Partial<BoardJob>, 'startRevision' | 'sourceVolume' | 'sourceVolumeFault' | 'askerSlotOf'> & {
+        startRevision?: string | null;
+        sourceVolume?: unknown;
+        askerSlotOf?: unknown;
+    }
+): BoardJob {
     // Destructured out rather than left in the base spread: an invalid (non-array) value
     // must not survive under exactOptionalPropertyTypes, which refuses assigning
     // `undefined` to this optional property directly — the conditional spread below is
@@ -158,6 +213,8 @@ export function claimOf(wire: Omit<Partial<BoardJob>, 'startRevision'> & { start
         orgKey,
         finishRounds,
         startRevision,
+        sourceVolume,
+        askerSlotOf,
         ...claimed
     } = wire;
     const plan = servicePlanOf(services);
@@ -173,6 +230,8 @@ export function claimOf(wire: Omit<Partial<BoardJob>, 'startRevision'> & { start
         ...(typeof orgKey === 'string' && orgKey.length > 0 ? { orgKey } : {}),
         // Null, which only a read-only claim may say, is no recorded commit.
         ...startRevisionOf(startRevision),
+        ...sourceVolumeOf(sourceVolume),
+        ...askerSlotFields(askerSlotOf),
         // The round cap: a non-negative integer or absent (unknown), never defaulted to 0.
         ...(typeof finishRounds === 'number' && Number.isSafeInteger(finishRounds) && finishRounds >= 0
             ? { finishRounds }
@@ -192,6 +251,9 @@ export function claimOf(wire: Omit<Partial<BoardJob>, 'startRevision'> & { start
         env: claimed.env ?? {},
     };
 }
+
+const askerSlotFields = (value: unknown): { askerSlotOf?: string } =>
+    typeof value === 'string' && value !== '' ? { askerSlotOf: value } : {};
 
 const startRevisionOf = (value: unknown): { startRevision?: string } =>
     typeof value === 'string' ? { startRevision: value } : {};

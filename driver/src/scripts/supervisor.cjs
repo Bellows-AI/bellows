@@ -113,7 +113,7 @@ const { pipeline, Transform } = require('node:stream');
 /** @typedef {{ body?: any, bytes?: Uint8Array, holdMs?: number, abort?: AbortSignal | null, onContact?: (() => void) | null }} CallOptions */
 /** @typedef {'gate' | 'review'} LaneKind */
 /** @typedef {'sync' | 'reclaim' | 'probe' | 'snapshot' | 'publish' | 'helper' | 'gate' | 'review' | 'restart' | 'go' | 'finish'} StepKind */
-/** @typedef {{ argv: string[], cwd?: string, env?: Record<string, string>, timeoutMs: number, parallel?: boolean, tokenless?: true, github?: true }} SpawnSpec */
+/** @typedef {{ argv: string[], cwd?: string, env?: Record<string, string>, timeoutMs: number, parallel?: boolean, tokenless?: true, github?: true, cancellable?: true }} SpawnSpec */
 /** @typedef {SpawnSpec & { id: string, invocation: string, kind: StepKind }} Step */
 /** @typedef {Step & { kind: LaneKind }} GateStep */
 /** @typedef {{ sections: Record<string, unknown>, resources: string }} GateReportFiles */
@@ -168,6 +168,8 @@ const { pipeline, Transform } = require('node:stream');
  * @property {number} finishRelays
  * @property {AbortController} pulling
  * @property {{ interrupt: () => void } | null} inflight
+ * @property {Set<string>} cancelledSteps
+ * @property {Map<string, () => void>} cancellables
  * @property {Record<string, Lane>} lanes
  * @property {Report | null} report
  * @property {boolean | null} reportAcked
@@ -288,6 +290,8 @@ const STEP_ID = /^[A-Za-z0-9_.:-]{1,160}$/;
 const STEP_OUTPUT_LIMIT = 1_048_576;
 /** The exit a step the supervisor refused (or could not start) answers with: `sh`'s "cannot execute". */
 const STEP_REFUSED_EXIT = 126;
+/** The cancels of steps not started that are remembered: the driver names an id until its answer settles it, so the set stays small. */
+const MAX_CANCELLED_STEPS = 64;
 /** A step writes the tree the tool uid shares through group 1000. */
 const STEP_UMASK = 0o002;
 const STEP_RESULT_ATTEMPTS = 5;
@@ -680,6 +684,9 @@ function newRun(settings, now, log) {
         // Aborted when the group stops taking steps; `inflight` interrupts the one still running.
         pulling: new AbortController(),
         inflight: null,
+        // The steps the driver cancelled, named on the control poll; and the running ones that carry the mark, each with its end.
+        cancelledSteps: new Set(),
+        cancellables: new Map(),
         // The gate and review steps, a lane each (`newLane`).
         lanes: { gate: newLane(), review: newLane() },
         // The report once minted, the `serving` the driver acknowledged it with, and its redelivery.
@@ -995,7 +1002,7 @@ function stepEnv(run, step) {
 
 /**
  * @param {Run} run
- * @param {SpawnSpec} step
+ * @param {SpawnSpec & { id?: string }} step
  * @returns {Promise<Outcome>}
  */
 function spawnStep(run, step) {
@@ -1041,6 +1048,10 @@ function spawnStep(run, step) {
             clearTimeout(timer);
             run.stop.signal.removeEventListener('abort', interrupt);
             run.inflight = null;
+            if (cancelId !== undefined) {
+                run.cancellables.delete(cancelId);
+                run.cancelledSteps.delete(cancelId);
+            }
             resolve({ result, interrupted });
         };
         const killGroup = () => {
@@ -1058,6 +1069,10 @@ function spawnStep(run, step) {
             interrupted = true;
             killGroup();
         };
+        // A step the driver marked `cancellable` (the source scan) ends with its process group when the driver cancels it: a
+        // cancel that came before the start never reaches here (`performStep`). No other step is ever ended this way.
+        const cancelId = step.cancellable === true ? step.id : undefined;
+        if (cancelId !== undefined) run.cancellables.set(cancelId, killGroup);
         run.inflight = { interrupt };
         // The external stop (tests; production passes none) reaches a child spawned after the one-shot
         // `run.inflight?.interrupt()` of the teardown, such as the checkpoint's.
@@ -1864,6 +1879,11 @@ async function performStep(run, step) {
         return stepResult(STEP_REFUSED_EXIT, '', `refusing to publish: the attempt ended ${run.machine.outcome}`);
     }
     if (step.argv.length === 0) return stepResult(STEP_REFUSED_EXIT, '', 'a command step needs a command');
+    // A cancel that came before the step started keeps it from starting; only a step the driver marked can be cancelled.
+    if (step.cancellable === true && run.cancelledSteps.has(step.id)) {
+        run.cancelledSteps.delete(step.id);
+        return stepResult(STEP_REFUSED_EXIT, '', 'the step was cancelled before it started');
+    }
     return runCall(run, entry, step);
 }
 
@@ -2215,7 +2235,21 @@ async function serveQuestions(run) {
  */
 function takeCancels(run, cancel) {
     for (const id of Array.isArray(cancel) ? cancel : []) {
-        if (typeof id === 'string') for (const lane of LANES) run.lanes[lane].cancels.add(id);
+        if (typeof id !== 'string') continue;
+        for (const lane of LANES) run.lanes[lane].cancels.add(id);
+        // A running step with the mark ends now; another is remembered, the oldest forgotten past `MAX_CANCELLED_STEPS`.
+        const running = run.cancellables.get(id);
+        if (running) {
+            running();
+            continue;
+        }
+        if (run.cancelledSteps.size >= MAX_CANCELLED_STEPS) {
+            for (const oldest of run.cancelledSteps) {
+                run.cancelledSteps.delete(oldest);
+                break;
+            }
+        }
+        run.cancelledSteps.add(id);
     }
 }
 
@@ -2226,7 +2260,10 @@ async function pollControl(run) {
     followBinding(run);
     const { settings } = run;
     // A gate in flight is polled at the mailbox pace: its cancel is the driver's, and it must not wait.
-    const pace = LANES.some((lane) => run.lanes[lane].inFlight > 0) ? settings.tickMs : settings.controlMs;
+    const pace =
+        LANES.some((lane) => run.lanes[lane].inFlight > 0) || run.cancellables.size > 0
+            ? settings.tickMs
+            : settings.controlMs;
     if (!run.binding.url || run.now() - run.lastControlAt < pace) return;
     run.lastControlAt = run.now();
     const answer = await ask(run, 'GET', '/control');
@@ -2570,6 +2607,10 @@ const RELAYS = {
             { method: 'POST', match: (p) => p === '/publish', cap: MIB },
             { method: 'POST', match: (p) => p === '/review', cap: MIB },
             { method: 'POST', match: (p) => p === '/connection', cap: KIB },
+            // A document for the board (`ARTIFACT_BODY_LIMIT` of driver/src/artifact-control.ts): 256 KiB, JSON-escaped.
+            { method: 'POST', match: (p) => p === '/artifact', cap: MIB },
+            // The typed result of the request the run answers (`/result`, a JSON payload of at most 64 KiB, escaped).
+            { method: 'POST', match: (p) => p === '/result', cap: MIB },
             // The run's tool manifest, a few hundred bytes.
             { method: 'GET', match: (p) => p === '/tools', cap: JSON_KIB * KIB },
             // `{tool, input}`; the answer carries the tool's output and is streamed back whole, never cut to a size.

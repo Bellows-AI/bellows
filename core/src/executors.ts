@@ -74,6 +74,9 @@ export const DEFAULT_GATE_FIX_ROUNDS = 3;
 /** The upper bound any stored `gate_fix_rounds` may take, matching the review-reconcile block's 1-10. */
 export const MAX_GATE_FIX_ROUNDS = 10;
 
+/** The longest description of an executor profile, in characters; `executor_profile_description_ck` holds it at the row too. */
+export const EXECUTOR_DESCRIPTION_LIMIT = 500;
+
 /**
  * The top-level config keys the board strips before a member's executor config reaches its runner
  * (issue 183): claude-code's baked hooks and plugin install, opencode's permission fence.

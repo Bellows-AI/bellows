@@ -9,7 +9,8 @@ import { createTaskCallerOf, type TaskCallerOf } from '../src/auth/task-caller.j
 import type { AttemptOfGatewayToken, GatewayAttempt } from '../src/db/attempt-of-gateway-token.js';
 import { LOCAL_ORG_ID } from '../src/identifiers.js';
 import { bellowsRoute } from '../src/gateway/routes/bellows.js';
-import { ORCHESTRATION_TOOL_NAMES, TOOLS } from '../src/mcp/registry.js';
+import { boardAccessOf } from '../src/db/board-access.js';
+import { ORCHESTRATION_TOOL_NAMES, TOOLS, toolsForCaller } from '../src/mcp/registry.js';
 import { registerAuthArea } from '../src/areas/auth.js';
 import { registerMcpArea } from '../src/areas/mcp.js';
 import { registerMiscArea } from '../src/areas/misc.js';
@@ -67,11 +68,12 @@ async function boot(
                 caller: {
                     ...member,
                     scopes: ['factory:read', 'factory:write'],
-                    task: { jobId: JOB, rootJobId: JOB, claimSeq: 1 },
+                    task: { jobId: JOB, rootJobId: JOB, claimSeq: 1, kind: 'coordinator', delegation: true },
                 },
             };
         }
-        if (token === 'gwt_REPO') return { ok: false, reason: 'forbidden', message: 'No board for this task' };
+        if (token === 'gwt_REPO')
+            return { ok: false, reason: 'forbidden', message: 'No board for this task', code: 'FORBIDDEN' };
         if (token === 'gwt_WAIT') return { ok: false, reason: 'pending' };
         return TASK_REPLY;
     };
@@ -142,7 +144,7 @@ describe('the task principal on the MCP endpoint', () => {
             new StreamableHTTPClientTransport(board.url, { requestInit: { headers: bearer('gwt_TASK') } })
         );
         const expected = TOOLS.filter((tool) => ORCHESTRATION_TOOL_NAMES.includes(tool.name)).map((tool) => tool.name);
-        expect(expected).toHaveLength(10);
+        expect(expected).toHaveLength(20);
         expect((await client.listTools()).tools.map((tool) => tool.name)).toEqual(expected);
         await client.close();
     });
@@ -187,7 +189,9 @@ const attempt = (over: Partial<GatewayAttempt>): Awaited<ReturnType<AttemptOfGat
     review: false,
     isReplay: false,
     readOnlyRun: false,
+    delegation: true,
     agent: false,
+    subtask: false,
     ...over,
 });
 
@@ -200,9 +204,12 @@ const RUNS: Record<string, Awaited<ReturnType<AttemptOfGatewayToken>>> = {
     replay_review: attempt({ review: true, isReplay: true }),
     agent: attempt({ agent: true }),
     read_only: attempt({ readOnlyRun: true }),
+    delegation_off: attempt({ delegation: false }),
     agent_replay: attempt({ agent: true, isReplay: true }),
     agent_with_repo: attempt({ agent: true, repo: 'acme/web', rootRepo: 'acme/web' }),
     task: attempt({ repo: 'acme/web', rootRepo: 'acme/web' }),
+    subtask: attempt({ repo: 'acme/web', rootRepo: 'acme/web', subtask: true, readOnlyRun: true }),
+    subtask_without_repo: attempt({ subtask: true, readOnlyRun: true }),
     ended: { ok: false, pending: false },
     moving: { ok: false, pending: true },
 };
@@ -211,8 +218,30 @@ const lookup: AttemptOfGatewayToken = async (token) => {
     if (!kind) throw new Error('the database is down');
     return RUNS[kind]!;
 };
-const READS = ['get_task', 'get_task_result', 'list_repos', 'list_tasks', 'preflight_task', 'wait_task'];
-const WRITES = ['create_task', 'follow_up_task', 'retry_task', 'stop_task'];
+const READS = [
+    'get_task',
+    'get_task_result',
+    'list_executors',
+    'list_questions',
+    'list_repos',
+    'list_subagents',
+    'list_tasks',
+    'preflight_task',
+    'read_artifact',
+    'read_result',
+    'wait_task',
+];
+const WRITES = [
+    'answer_question',
+    'await_children',
+    'create_task',
+    'follow_up_task',
+    'publish_artifact',
+    'retry_task',
+    'start_subtask',
+    'stop_task',
+    'submit_result',
+];
 
 describe('which run may use the board, through the gateway and the board', () => {
     const closers: (() => Promise<void>)[] = [];
@@ -238,6 +267,18 @@ describe('which run may use the board, through the gateway and the board', () =>
             closers.push(() => client.close());
             return client;
         };
+        const bodyOf = async (kind: string, door: keyof typeof doors) => {
+            const reply = await fetch(doors[door], {
+                method: 'POST',
+                headers: {
+                    'content-type': 'application/json',
+                    accept: 'application/json, text/event-stream',
+                    ...bearer(tokenOf(kind)),
+                },
+                body: JSON.stringify(initialize),
+            });
+            return (await reply.json()) as { code?: string; retryable?: boolean; error?: string };
+        };
         const statusOf = async (kind: string, door: keyof typeof doors) => {
             const reply = await fetch(doors[door], {
                 method: 'POST',
@@ -251,7 +292,7 @@ describe('which run may use the board, through the gateway and the board', () =>
             await reply.text();
             return reply.status;
         };
-        return { connect, statusOf };
+        return { connect, statusOf, bodyOf };
     }
     const namesOf = async (client: Client) => (await client.listTools()).tools.map((tool) => tool.name).sort();
 
@@ -264,7 +305,10 @@ describe('which run may use the board, through the gateway and the board', () =>
         ['agent_replay', HTTP_FORBIDDEN],
         ['agent_with_repo', HTTP_FORBIDDEN],
         ['read_only', HTTP_FORBIDDEN],
-        ['task', HTTP_FORBIDDEN],
+        ['delegation_off', HTTP_OK],
+        ['task', HTTP_OK],
+        ['subtask', HTTP_FORBIDDEN],
+        ['subtask_without_repo', HTTP_FORBIDDEN],
         ['ended', HTTP_UNAUTHORIZED],
         ['moving', HTTP_SERVICE_UNAVAILABLE],
         ['unreadable', HTTP_SERVICE_UNAVAILABLE],
@@ -272,6 +316,29 @@ describe('which run may use the board, through the gateway and the board', () =>
         const { statusOf } = await runner();
         expect([await statusOf(kind, 'gateway'), await statusOf(kind, 'board')]).toEqual([status, status]);
     });
+
+    it('puts the setting on the principal, and off admits a coordinator at both doors (judged at the calls)', async () => {
+        const store = memoryAuthStore();
+        const executionUserId = store.seedMember(ORG, 'octocat', 'member').user.id;
+        const check = await createTaskCallerOf({
+            attemptOf: async () => attempt({ delegation: false, executionUserId }),
+            store,
+        })(tokenOf('delegation_off'));
+        expect(check).toMatchObject({ ok: true, caller: { task: { kind: 'coordinator', delegation: false } } });
+        const on = await createTaskCallerOf({
+            attemptOf: async () => attempt({ executionUserId }),
+            store,
+        })(tokenOf('coordinator'));
+        expect(on).toMatchObject({ ok: true, caller: { task: { delegation: true } } });
+    });
+
+    it.each(['gateway', 'board'] as const)(
+        'answers a failed setting read UNAVAILABLE (503), never a refusal, at the %s',
+        async (door) => {
+            const { bodyOf } = await runner();
+            expect(await bodyOf('unreadable', door)).toMatchObject({ code: 'UNAVAILABLE' });
+        }
+    );
 
     it('offers a coordinator reads and writes, and a replay only reads', async () => {
         const { connect } = await runner();
@@ -281,7 +348,7 @@ describe('which run may use the board, through the gateway and the board', () =>
 
     it.each([
         ['replay', WRITES],
-        ['coordinator', ['edit_task', 'archive_task', 'invoke_agent', 'list_executors']],
+        ['coordinator', ['edit_task', 'archive_task', 'invoke_agent', 'list_agents']],
     ])('refuses a %s the tools it is not offered, called by name', async (kind, tools) => {
         const { connect } = await runner();
         const client = await connect(kind);
@@ -311,7 +378,7 @@ describe('which run may use the board, through the gateway and the board', () =>
 });
 
 describe('createTaskCallerOf', () => {
-    it('maps an attempt to a task caller, refusing repository-bound and unknown attempts', async () => {
+    it('maps an attempt to a task caller, refusing saved agents, reviews and unknown attempts', async () => {
         const store = memoryAuthStore();
         const member = store.seedMember(ORG, 'octocat', 'member');
         const resolve = createTaskCallerOf({
@@ -331,15 +398,124 @@ describe('createTaskCallerOf', () => {
             caller: {
                 ...member,
                 scopes: ['factory:read', 'factory:write'],
-                task: { jobId: JOB, rootJobId: 'root-1', claimSeq: 1 },
+                task: { jobId: JOB, rootJobId: 'root-1', claimSeq: 1, kind: 'coordinator', delegation: true },
             },
         });
-        expect(await resolve('bound')).toMatchObject({ ok: false, reason: 'forbidden' });
+        expect(await resolve('bound')).toMatchObject({ ok: true, caller: { task: { kind: 'task' } } });
         expect(await resolve('agent')).toMatchObject({ ok: false, reason: 'forbidden' });
         expect(await resolve('review')).toMatchObject({ ok: false, reason: 'forbidden' });
         expect(await resolve('replay')).toMatchObject({ ok: true, caller: { scopes: ['factory:read'] } });
         expect(await resolve('wait')).toEqual({ ok: false, reason: 'pending' });
         expect(await resolve('gone')).toEqual({ ok: false, reason: 'unknown' });
         expect(await resolve('stranger')).toEqual({ ok: false, reason: 'unknown' });
+    });
+});
+
+describe('a task that has a repository, and a subtask (204)', () => {
+    const task = attempt({ repo: 'acme/web', rootRepo: 'acme/web' });
+
+    it('refuses a subtask with and without a repository, with its own text, whichever check comes first', async () => {
+        for (const over of [{ rootRepo: 'acme/web' }, { rootRepo: null }]) {
+            for (const readOnlyRun of [true, false]) {
+                const access = boardAccessOf({
+                    ...(attempt({ subtask: true, readOnlyRun, ...over }) as GatewayAttempt),
+                });
+                expect(access).toMatchObject({ ok: false, code: 'FORBIDDEN' });
+            }
+        }
+        const sealed = boardAccessOf(attempt({ subtask: true, readOnlyRun: false }) as GatewayAttempt);
+        expect(sealed).toMatchObject({ message: 'A subtask may not call the board' });
+    });
+
+    it('admits a task that has a repository as one that starts tasks and subtasks, a subtask, an agent and a review stay refused', () => {
+        expect(boardAccessOf(task as GatewayAttempt)).toEqual({ ok: true, readOnly: false, role: 'task' });
+        expect(boardAccessOf(attempt({ subtask: true }) as GatewayAttempt)).toMatchObject({ ok: false });
+        expect(boardAccessOf(attempt({ agent: true, rootRepo: 'acme/web' }) as GatewayAttempt)).toMatchObject({
+            ok: false,
+        });
+        expect(boardAccessOf(attempt({ review: true, rootRepo: 'acme/web' }) as GatewayAttempt)).toMatchObject({
+            ok: false,
+        });
+    });
+
+    it('a coordinator and a repository task are offered the question tools, a replay only the list', async () => {
+        const member = memoryAuthStore().seedMember(ORG, 'octocat', 'member');
+        const asTask = (kind: 'coordinator' | 'task', scopes: ('factory:read' | 'factory:write')[]) => ({
+            ...member,
+            scopes,
+            task: { jobId: JOB, rootJobId: JOB, claimSeq: 1, kind, delegation: true },
+        });
+        const names = (caller: Parameters<typeof toolsForCaller>[0]) => toolsForCaller(caller).map((tool) => tool.name);
+        const both = ['list_questions', 'answer_question'];
+        for (const kind of ['coordinator', 'task'] as const) {
+            expect(names(asTask(kind, ['factory:read', 'factory:write']))).toEqual(expect.arrayContaining(both));
+        }
+        // A replay holds the read scope alone: it may see a question and answers none.
+        const replay = names(asTask('coordinator', ['factory:read']));
+        expect(replay).toContain('list_questions');
+        expect(replay).not.toContain('answer_question');
+    });
+
+    it('offers a running task executors and subagents, and never saved agents', () => {
+        const member = memoryAuthStore().seedMember(ORG, 'octocat', 'member');
+        const asTask = (kind: 'coordinator' | 'task', scopes: ('factory:read' | 'factory:write')[]) => ({
+            ...member,
+            scopes,
+            task: { jobId: JOB, rootJobId: JOB, claimSeq: 1, kind, delegation: true },
+        });
+        for (const caller of [
+            asTask('coordinator', ['factory:read', 'factory:write']),
+            asTask('task', ['factory:read', 'factory:write']),
+            asTask('coordinator', ['factory:read']),
+        ]) {
+            const names = toolsForCaller(caller).map((tool) => tool.name);
+            expect(names).toEqual(expect.arrayContaining(['list_executors', 'list_subagents']));
+            for (const agentTool of ['list_agents', 'invoke_agent']) expect(names).not.toContain(agentTool);
+        }
+    });
+
+    it('offers a task with a repository the same tools as a coordinator, and a person neither start_subtask nor await_children', () => {
+        const member = memoryAuthStore().seedMember(ORG, 'octocat', 'member');
+        const asTask = (kind: 'coordinator' | 'task') => ({
+            ...member,
+            scopes: ['factory:read', 'factory:write'] as const,
+            task: { jobId: JOB, rootJobId: JOB, claimSeq: 1, kind, delegation: true },
+        });
+        const names = (caller: Parameters<typeof toolsForCaller>[0]) => toolsForCaller(caller).map((tool) => tool.name);
+        expect(names(asTask('task'))).toEqual(expect.arrayContaining(['create_task', 'start_subtask']));
+        expect(names(asTask('task'))).toEqual(names(asTask('coordinator')));
+        expect(names(asTask('coordinator'))).toEqual(expect.arrayContaining(['create_task', 'start_subtask']));
+        expect(names(member)).not.toContain('start_subtask');
+        // A request is awaited by the task that asked for it: a person has no run.
+        expect(names(asTask('coordinator'))).toContain('await_children');
+        expect(names(asTask('task'))).toContain('await_children');
+        expect(names(member)).not.toContain('await_children');
+        // The whole list a task may use, written down once: a change to it is a decision.
+        expect(names(asTask('task')).sort()).toEqual([
+            'answer_question',
+            'await_children',
+            'create_task',
+            'follow_up_task',
+            'get_task',
+            'get_task_result',
+            'list_executors',
+            'list_questions',
+            'list_repos',
+            'list_subagents',
+            'list_tasks',
+            'preflight_task',
+            'publish_artifact',
+            'read_artifact',
+            'read_result',
+            'retry_task',
+            'start_subtask',
+            'stop_task',
+            'submit_result',
+            'wait_task',
+        ]);
+        // Every other tool a coordinator has, a task has: follow up, retry, stop, wait and read its result.
+        for (const name of ['follow_up_task', 'retry_task', 'stop_task', 'wait_task', 'get_task_result']) {
+            expect(names(asTask('task'))).toContain(name);
+        }
     });
 });

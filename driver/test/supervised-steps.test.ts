@@ -25,6 +25,7 @@ import {
     supervisedStepRunner,
 } from '../src/supervisor/supervised-steps.js';
 import { serviceRestartArgv } from '../src/container-scripts.js';
+import { SOURCE_SCAN_DEADLINE_MS, scanSourceTree } from '../src/source-scan.js';
 import {
     AGENT_CONTAINER,
     SUPERVISOR_CONTAINER,
@@ -619,6 +620,35 @@ describe('the supervised-step members both executors share', () => {
     });
 });
 
+describe('which supervised steps the supervisor may end on a cancel', () => {
+    const request = (cancelOnAbort: boolean) => {
+        const s = sink();
+        const run = supervisedStepRunner(s.host, job, { kind: 'probe' });
+        return run({
+            label: 'x',
+            entrypoint: 'node',
+            args: [],
+            env: false,
+            inRepo: false,
+            ...(cancelOnAbort ? { cancelOnAbort: true as const } : {}),
+        }).then(() => s.submitted[0]);
+    };
+
+    it('marks a step the caller may cancel, and no other', async () => {
+        expect(await request(true)).toMatchObject({ cancellable: true });
+        expect(await request(false)).not.toHaveProperty('cancellable');
+    });
+
+    it('never marks the startup sync or a publish step', async () => {
+        const s = sink();
+        await runSyncStep(s.host, job);
+        const publish = supervisedStepRunner(s.host, job, { kind: 'publish' });
+        await publish({ label: 'push', entrypoint: 'git', args: ['push'], env: true, inRepo: true });
+        expect(s.submitted.length).toBeGreaterThan(1);
+        for (const step of s.submitted) expect(step).not.toHaveProperty('cancellable');
+    });
+});
+
 describe('the services’ generations over the supervisor (issue #773 D9)', () => {
     /** A sink whose steps never answer: only the signal of the call ends one. */
     const hanging = () => {
@@ -934,5 +964,77 @@ describe('awaitFirstContact', () => {
                 },
             })
         ).rejects.toThrow('held');
+    });
+});
+
+describe('the source scan over the supervisor', () => {
+    /** A sink whose first step (the scan) hangs until its wait is given up; every later step answers at once. */
+    function hangingSink() {
+        const submitted: StepRequest[] = [];
+        const cancels: [string, string][] = [];
+        const impl: StepSink = {
+            submit: (_token, step, signal) => {
+                submitted.push(step);
+                if (submitted.length > 1) return Promise.resolve(ok('{"ok":true}'));
+                return new Promise((_, reject) => {
+                    signal?.addEventListener('abort', () => reject(new Error('the wait was given up')), { once: true });
+                });
+            },
+            awaitReport: () => Promise.reject(new Error('not used')),
+            agentEnded: () => undefined,
+            contacted: () => true,
+            release: () => undefined,
+            attach: () => undefined,
+            cancel: (token, id) => cancels.push([token, id]),
+        };
+        return { host: { config, sink: impl }, submitted, cancels };
+    }
+    const subtask = {
+        ...job,
+        sourceVolume: { rootJobId: '99999999-9999-4999-8999-999999999999', repo: job.repo },
+    } as BoardJob;
+
+    it('carries its own 120 s limit, so the supervisor ends the scan itself and not after the inherited 600 s', async () => {
+        const s = sink(() => ok('{"ok":true,"digest":"abc"}'));
+        const digest = await scanSourceTree(subtask, supervisedStepRunner(s.host, subtask, { kind: 'probe' }));
+        expect(digest).toBe('abc');
+        expect(s.submitted[0]?.timeoutMs).toBe(SOURCE_SCAN_DEADLINE_MS);
+    });
+
+    it("scans the source's checkout, and the whole volume for a coordinator's subtask on a repository", async () => {
+        const envOf = async (source: BoardJob) => {
+            const s = sink(() => ok('{"ok":true,"digest":"abc"}'));
+            await scanSourceTree(source, supervisedStepRunner(s.host, source, { kind: 'probe' }));
+            return s.submitted[0]?.env;
+        };
+        expect(job.repo).toBeTruthy();
+        const own = await envOf(subtask);
+        expect(own?.SOURCE_CHECKOUT).toBe(`/source/${job.repo?.split('/')[1]}`);
+        // The run names a repository, its source has none: the checkout it would look for is not there.
+        const coordinators = await envOf({ ...subtask, sourceVolume: { ...subtask.sourceVolume!, repo: null } });
+        expect(coordinators?.SOURCE_ROOT).toBe('/source');
+        expect(coordinators && 'SOURCE_CHECKOUT' in coordinators).toBe(false);
+    });
+
+    it('cancels a scan nobody waits for any more, not only stops waiting, and the next step starts at once', async () => {
+        const s = hangingSink();
+        const bound = AbortSignal.timeout(20);
+        const run = supervisedStepRunner(s.host, subtask, { kind: 'probe', signal: bound });
+        expect(await scanSourceTree(subtask, run)).toBeNull();
+        expect(s.cancels).toEqual([[CONTROL_TOKEN, s.submitted[0]!.id]]);
+        // The next step of the attempt is not held behind the scan.
+        await supervisedStepRunner(s.host, subtask, { kind: 'probe' })(
+            publishStep({ entrypoint: 'node', args: ['-e', '1'] })
+        );
+        expect(s.submitted).toHaveLength(2);
+    });
+
+    it('does not cancel a scan that answered', async () => {
+        const s = sink(() => ok('{"ok":true,"digest":"abc"}'));
+        await scanSourceTree(
+            subtask,
+            supervisedStepRunner(s.host, subtask, { kind: 'probe', signal: AbortSignal.timeout(5_000) })
+        );
+        expect(s.cancels).toEqual([]);
     });
 });

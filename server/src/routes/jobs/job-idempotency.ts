@@ -2,22 +2,35 @@ import { createHash } from 'node:crypto';
 import { ERROR_CODES } from '@factory-ai/core/contract';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { ConnectionRefusedError } from '../../db/connection-bindings.js';
+import { ArtifactGrantRefusedError } from '../../db/artifact-grant-store.js';
 import { AttachmentRefusedError } from '../../db/jobs/job-store-attachments.js';
 import { canonical, IdempotencyKeyReusedError } from '../../db/jobs/job-store-idempotency.js';
 import type { IdempotentOperation } from '../../db/jobs/job-store-idempotency.js';
 import { bad } from '../helpers.js';
 import { guard } from '../../error-handler.js';
-import { OrchestrationLimitError } from '../../db/jobs/job-store-orchestration.js';
+import {
+    OrchestrationLimitError,
+    ParentExpiringError,
+    SubtaskSourceGoneError,
+} from '../../db/jobs/job-store-orchestration.js';
 import { PlanLimitError } from '../../db/plan-limits.js';
 import { OrgInactiveError } from '../../db/org-status.js';
 import { sendPlanLimit } from '../plan-limit.js';
-import { HTTP_CONFLICT, HTTP_CREATED, HTTP_FORBIDDEN, HTTP_PAYLOAD_TOO_LARGE } from './job-limits.js';
+import { HTTP_CONFLICT, HTTP_CREATED, HTTP_FORBIDDEN, HTTP_PAYLOAD_TOO_LARGE, notFoundJob } from './job-limits.js';
 
 /**
  * The request side of durable mutation idempotency (docs/jobs.md): the key header,
  * its validation, the canonical request fingerprint, and the answer a replay gets. The store owns
  * the scope (org, caller, operation) and the retention.
  */
+
+/** The error code each orchestration limit is answered with. */
+const ORCHESTRATION_CODES: Record<OrchestrationLimitError['limit'], string> = {
+    depth: ERROR_CODES.ORCHESTRATION_DEPTH,
+    children: ERROR_CODES.ORCHESTRATION_CHILDREN,
+    descendants: ERROR_CODES.ORCHESTRATION_DESCENDANTS,
+    tokens: ERROR_CODES.ORCHESTRATION_TREE_TOKENS,
+};
 
 /** The request header a client names its logical attempt with. */
 export const IDEMPOTENCY_KEY_HEADER = 'idempotency-key';
@@ -66,9 +79,11 @@ export function createIdempotencyOf(request: FastifyRequest, reply: FastifyReply
         workflowParams,
         connections,
         attachments,
+        artifacts,
         baseBranch,
         title,
         model,
+        subagent,
     } = fields;
     return idempotencyOf(request, reply, 'create', {
         command,
@@ -80,9 +95,11 @@ export function createIdempotencyOf(request: FastifyRequest, reply: FastifyReply
         workflowParams,
         connections,
         attachments,
+        artifacts,
         baseBranch,
         title,
         model,
+        subagent,
     });
 }
 
@@ -103,7 +120,10 @@ export async function guardKeyed<T>(
             if (
                 error instanceof ConnectionRefusedError ||
                 error instanceof AttachmentRefusedError ||
+                error instanceof ArtifactGrantRefusedError ||
                 error instanceof OrchestrationLimitError ||
+                error instanceof ParentExpiringError ||
+                error instanceof SubtaskSourceGoneError ||
                 error instanceof PlanLimitError ||
                 error instanceof OrgInactiveError
             ) {
@@ -121,14 +141,28 @@ export async function guardKeyed<T>(
         await refuseAttachments(reply, result.value);
         return { ok: false };
     }
+    if (result.value instanceof ArtifactGrantRefusedError) {
+        await refuseArtifacts(reply, result.value);
+        return { ok: false };
+    }
     if (result.value instanceof OrchestrationLimitError) {
-        const { limit, max } = result.value;
+        const { limit, max, used, branch } = result.value;
         await reply.code(HTTP_CONFLICT).send({
             error: result.value.message,
-            code: limit === 'depth' ? ERROR_CODES.ORCHESTRATION_DEPTH : ERROR_CODES.ORCHESTRATION_CHILDREN,
+            code: ORCHESTRATION_CODES[limit],
             limit,
             max,
+            used,
+            ...(branch === undefined ? {} : { branch }),
         });
+        return { ok: false };
+    }
+    if (result.value instanceof SubtaskSourceGoneError) {
+        await reply.code(HTTP_CONFLICT).send({ error: result.value.message, code: ERROR_CODES.SUBTASK_SOURCE_GONE });
+        return { ok: false };
+    }
+    if (result.value instanceof ParentExpiringError) {
+        await notFoundJob(reply);
         return { ok: false };
     }
     if (result.value instanceof PlanLimitError) {
@@ -187,6 +221,29 @@ async function refuseAttachments(reply: FastifyReply, refusal: AttachmentRefused
         case 'too-many':
         case 'duplicate':
             return bad(reply, ERROR_CODES.BAD_ATTACHMENT, `attachments refused: ${refusal.reason}`);
+    }
+}
+
+/** The store refused the `artifacts` a create or follow-up named: the reply is sent. Nothing was written. */
+async function refuseArtifacts(reply: FastifyReply, refusal: ArtifactGrantRefusedError) {
+    switch (refusal.reason) {
+        case 'not-authorized':
+            return bad(
+                reply,
+                ERROR_CODES.ARTIFACT_VERSION_NOT_AUTHORIZED,
+                'An artifact version does not exist or you may not read it. Nothing was queued.',
+                HTTP_FORBIDDEN
+            );
+        case 'too-large':
+            return bad(
+                reply,
+                ERROR_CODES.ARTIFACT_VERSION_TOO_LARGE,
+                'The artifact versions together exceed the request limit',
+                HTTP_PAYLOAD_TOO_LARGE
+            );
+        case 'too-many':
+        case 'duplicate':
+            return bad(reply, ERROR_CODES.BAD_ARTIFACT_VERSION, `artifacts refused: ${refusal.reason}`);
     }
 }
 

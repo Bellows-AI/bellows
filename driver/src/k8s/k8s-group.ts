@@ -3,7 +3,9 @@ import { executorImage } from '../config.js';
 import { jobPath, jobPodsPath } from './k8s-auxspec.js';
 import { ledgerOf, RunnerKilled } from './k8s-kill.js';
 import { launch, prepare, readClaim, releaseClaimAfterGroupEnd } from './k8s-fence.js';
-import { markTaskVolumeUnschedulable } from './k8s-task-volume.js';
+import { confirmSourceIdentity } from '../source-identity.js';
+import { resolveSourceVolume } from './k8s-source-volume.js';
+import { markTaskVolumeUnschedulable, removeTaskVolumes } from './k8s-task-volume.js';
 import { jobsPath, runnerJobSpec, runnerName } from './k8s-podspec.js';
 import { isLease } from './k8s-shapes.js';
 import { asIdentified, asPod } from './k8s-pod-shapes.js';
@@ -156,13 +158,16 @@ async function awaitSupervisor(deps: K8sDeps, job: BoardJob, jobName: string): P
         last: PodStartState;
         unproven: string | null;
         affinity: string | null;
+        unscheduled: string | null;
         looping: string | null;
         pod: boolean;
-    } = { last: 'unread', pod: false, unproven: null, affinity: null, looping: null };
+    } = { last: 'unread', pod: false, unproven: null, affinity: null, unscheduled: null, looping: null };
     const contacted = await awaitFirstContact(stepHostOf(deps), job, {
         sleep: deps.sleep,
         signal: ledgerOf(deps).signal(job),
         probe: async ({ deadline, signal }) => {
+            // Only the latest probe's own read counts: an earlier Unschedulable never stands in for a read that failed.
+            seen.unscheduled = null;
             const pull = await readImagePullStatus(withSignal(boundedBy(deps, deadline), signal), jobName);
             const refused = startRefusalOf(image, pull, true);
             if (refused) throw refused;
@@ -182,6 +187,7 @@ async function awaitSupervisor(deps: K8sDeps, job: BoardJob, jobName: string): P
                 seen.last = pull.podState;
                 // The latest word only: a pod that got scheduled after all has nothing to say about its volume.
                 seen.affinity = pull.volumeAffinity;
+                seen.unscheduled = pull.unscheduled;
                 // A sidecar crash-looping (a docker class's dockerd) holds the start: the bound names it.
                 seen.looping = pull.crashLooping;
             }
@@ -189,6 +195,13 @@ async function awaitSupervisor(deps: K8sDeps, job: BoardJob, jobName: string): P
     });
     if (contacted) return;
     if (seen.unproven) throw new Error(seen.unproven);
+    // A subtask's pod no node could take within the bound: required beside its source, so no autoscaler helps. A clear
+    // result for the caller (`config`, ended as a failure), never an interruption that would only repeat.
+    if (job.sourceVolume && seen.unscheduled)
+        throw new StartupRefused(
+            `no_room: the subtask could not be placed beside its source within ${GROUP_UP_WAIT_MS}ms: ${seen.unscheduled}`,
+            'config'
+        );
     const looping = seen.looping ? `: ${seen.looping}` : '';
     const why = `the task supervisor of ${jobName} never came up within ${GROUP_UP_WAIT_MS}ms${looping}`;
     if (seen.affinity) {
@@ -230,7 +243,12 @@ export async function ensureGroup(
     // revive the attempt a kill already ended, before the fence, a Secret or the Job.
     if (ledgerOf(deps).was(job).stopped) throw new RunnerKilled(runnerName(job));
     const kill = anyOf(ledgerOf(deps).signal(job), signal);
+    // A subtask's source first, for its identity is what the run's own volume is made, or checked, against (`prepare`); and
+    // again after every wait, right before the Job that mounts it is made.
+    await resolveSourceVolume(deps, job, kill);
+    await confirmSourceIdentity(deps.sources, job, kill);
     await prepare(deps, job, kill);
+    await resolveSourceVolume(deps, job, kill);
     // A fresh supervisor answers the token from here: not one a kill already took away.
     attachSteps(stepHostOf(deps), job);
     const startedAt = new Date().toISOString();
@@ -239,6 +257,8 @@ export async function ensureGroup(
     groupsOf(deps).set(job.leaseToken, group);
     await awaitSupervisor(deps, job, runnerName(job));
     watchRunnerGroup(deps, job, group, job.leaseToken);
+    // The new group is up: the scratch of a replaced source is no longer needed. A delete that fails is left to the reaper.
+    await removeTaskVolumes(deps, job, job.sourceVolume?.stale ?? []).catch(() => undefined);
     return group;
 }
 

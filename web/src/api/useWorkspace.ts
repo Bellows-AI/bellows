@@ -75,6 +75,8 @@ export interface DefaultExecutor {
  */
 export interface WorkspaceExecutorFull extends WorkspaceExecutor {
     config: object;
+    /** What the executor is good for. Always sent: a body without it clears it. */
+    description: string;
 }
 
 /** A runner class the board declares (RUNNER_CLASSES): its name and whether it has a Docker daemon. */
@@ -122,6 +124,8 @@ export interface UseWorkspace {
             type: string;
             config: object;
             gateFixRounds: number;
+            /** What the executor is good for. Always sent: a body without it clears it. */
+            description: string;
             suspended?: boolean;
             /** Every entry names one; null only carries back a migration-suspended row by id, unchanged, which the board accepts. */
             providerConnectionId?: string | null;
@@ -172,6 +176,7 @@ const isExecutorFull = (row: unknown): row is WorkspaceExecutorFull =>
     typeof (row as WorkspaceExecutorFull).type === 'string' &&
     typeof (row as WorkspaceExecutorFull).createdAt === 'string' &&
     typeof (row as WorkspaceExecutorFull).gateFixRounds === 'number' &&
+    typeof (row as WorkspaceExecutorFull).description === 'string' &&
     typeof (row as WorkspaceExecutorFull).config === 'object' &&
     (row as WorkspaceExecutorFull).config !== null;
 

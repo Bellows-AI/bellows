@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
-import type { TaskNavigation, TaskSummary } from '../api/useTasks.js';
+import type { TaskTreeItem, TaskTreeLine } from '../api/task-trees.js';
+import type { TaskNavigation } from '../api/useTasks.js';
 import { PRODUCT_NAME } from '../brand.js';
 import { navCount, NAV_ITEMS } from '../nav-model.js';
-import { type SidenavPreview, sidenavPreview, taskDotClass } from '../task-tree.js';
+import { type SidenavPreview, sidenavPreview, taskDotClass, toneDotClass } from '../task-tree.js';
 import { taskTitleText } from '../task-title.js';
 import { NavItemLink, NewTaskLink, SettingsSectionItems } from './NavItems.js';
 
@@ -52,16 +53,28 @@ import { NavItemLink, NewTaskLink, SettingsSectionItems } from './NavItems.js';
  * than paying for one on every page.
  */
 
-/** One preview row: the dot that says the conversation's present tense, the title, the live summary. */
-function TaskRow({ task, onNavigate }: { task: TaskSummary; onNavigate?: (() => void) | undefined }) {
-    const dot = taskDotClass({
-        status: task.status,
-        cancelRequestedAt: task.cancelRequestedAt,
-        doneAt: task.doneAt,
-        waitReason: task.waitReason,
-        waitTerminalReason: task.waitTerminalReason,
-        needsAnswer: task.needsAnswer,
-    });
+/** One preview row: the dot that says the conversation's present tense, the title, the live summary. A tree that
+ * asks wears the question's dot, whichever of its tasks asks. */
+function TaskRow({
+    task,
+    child,
+    onNavigate,
+}: {
+    task: TaskTreeItem;
+    child: TaskTreeLine | null;
+    onNavigate?: (() => void) | undefined;
+}) {
+    const dot = task.asks
+        ? toneDotClass('answer')
+        : taskDotClass({
+              status: task.status,
+              cancelRequestedAt: task.cancelRequestedAt,
+              doneAt: task.doneAt,
+              waitReason: task.waitReason,
+              waitTerminalReason: task.waitTerminalReason,
+              needsAnswer: task.needsAnswer,
+              waitsForTasks: task.waitsForTasks === true,
+          });
     const name = taskTitleText(task);
     const live = task.status === 'running' && task.activity !== null && task.activity.trim() !== '';
     return (
@@ -77,7 +90,25 @@ function TaskRow({ task, onNavigate }: { task: TaskSummary; onNavigate?: (() => 
                 <span className="sidenav-task-author">{task.author?.login ?? 'unknown'}</span>
                 {live ? <span className="sidenav-task-summary">{task.activity}</span> : null}
             </NavLink>
+            {child === null ? null : <ChildRow line={child} onNavigate={onNavigate} />}
         </li>
+    );
+}
+
+/** The open nested task, directly below its top task: the one current page of the two. */
+function ChildRow({ line, onNavigate }: { line: TaskTreeLine; onNavigate?: (() => void) | undefined }) {
+    const dot = taskDotClass(line);
+    return (
+        <Link
+            to={`/tasks/${line.id}`}
+            title={line.title}
+            className="sidenav-task sidenav-child is-active"
+            aria-current="page"
+            onClick={onNavigate}
+        >
+            {dot !== '' ? <span className={`sidenav-dot ${dot}`} /> : null}
+            <span className="sidenav-task-title">{line.title}</span>
+        </Link>
     );
 }
 
@@ -96,12 +127,14 @@ function CountLine({ navigation }: { navigation: TaskNavigation }) {
 function TaskPreview({
     navigation,
     preview,
+    openTop,
     open,
     onToggle,
     onNavigate,
 }: {
     navigation: TaskNavigation;
     preview: SidenavPreview;
+    openTop: string | null;
     open: boolean;
     onToggle: (open: boolean) => void;
     onNavigate?: (() => void) | undefined;
@@ -115,7 +148,12 @@ function TaskPreview({
             <NewTaskLink onNavigate={onNavigate} />
             <ul className="sidenav-subitems">
                 {preview.rows.map((task) => (
-                    <TaskRow key={task.id} task={task} onNavigate={onNavigate} />
+                    <TaskRow
+                        key={task.id}
+                        task={task}
+                        child={task.id === openTop ? preview.child : null}
+                        onNavigate={onNavigate}
+                    />
                 ))}
             </ul>
             {preview.moreReview > 0 ? (
@@ -165,6 +203,7 @@ export function SideNav({
                             <TaskPreview
                                 navigation={navigation}
                                 preview={preview}
+                                openTop={preview.child === null ? null : (navigation.open?.tree.id ?? null)}
                                 open={previewOpen}
                                 onToggle={setPreviewOpen}
                                 onNavigate={onNavigate}

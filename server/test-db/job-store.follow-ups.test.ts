@@ -4,15 +4,16 @@ import type { Sql, TransactionSql } from 'postgres';
 import { createPrLifecycleStore } from '../src/db/pr-lifecycle-store.js';
 import { useTestDb } from './harness.js';
 import { randomGithubId, testOrg } from './fixtures-accounts.js';
-import { expireLease, mustCreate, spendInterruptionBudget } from './fixtures-jobs.js';
+import { expireLease, finishedChildOfLiveCoordinator, mustCreate, spendInterruptionBudget } from './fixtures-jobs.js';
 import { expectStillLocked, holdLock } from './fixtures-locks.js';
 import { jobSlices } from './job-slices.js';
 import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
 import { claimMethods } from '../src/db/jobs/job-store-claim.js';
+import { resultMethods } from '../src/db/jobs/job-store-results.js';
 import { readMethods } from '../src/db/jobs/job-store-reads.js';
 import { reclaimMethods } from '../src/db/jobs/job-store-reclaims.js';
 import { runControlMethods } from '../src/db/jobs/job-store-run-control.js';
-import { threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js';
+import { createFollowUpRow, threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js';
 import { titleMethods } from '../src/db/jobs/job-store-title.js';
 import { workerMethods } from '../src/db/jobs/job-store-worker.js';
 
@@ -20,6 +21,7 @@ const jobStoreOf = (deps: CreateJobStoreDeps) =>
     jobSlices(
         deps,
         claimMethods,
+        resultMethods,
         readMethods,
         reclaimMethods,
         runControlMethods,
@@ -133,6 +135,123 @@ describe.skipIf(!enabled)('follow-ups and done', () => {
             followUpTo: parent,
             sessionId: SESSION,
             doneAt: null,
+        });
+    });
+
+    describe('an accepted answer stands across claims (205)', () => {
+        const PAYLOAD = { summary: 'kept' };
+        const OK = { status: 'succeeded', exitCode: 0, output: 'ok' } as const;
+        /** A task asked for by another, claimed, that submitted under its claim (and reported a session when asked). */
+        const submitted = async (withSession: boolean) => {
+            const { id } = await mustCreate(store.create('check it', null, { repo: null, executor: null }));
+            await sql`update job set request_parent_root_job_id = ${randomUUID()} where id = ${id}`;
+            const first = await store.claim('w1', LEASE_SECONDS);
+            if (withSession) await store.session(id, first!.leaseToken, randomUUID());
+            expect(
+                await store.submitResultLeased(id, first!.leaseToken, { schema: 'result/v1', payload: PAYLOAD })
+            ).toMatchObject({ result: 'ok' });
+            return { id, first: first! };
+        };
+        const finalOf = async (id: string) =>
+            (
+                await sql<{ state: string; claim_seq: string; payload: { summary: string } | null }[]>`
+                select state, claim_seq::text, payload from request_result where request_job_id = ${id}`
+            )[0];
+        const submissionClaims = async (id: string) =>
+            (
+                await sql<
+                    { claim_seq: string }[]
+                >`select claim_seq::text from result_submission where job_id = ${id} order by claim_seq`
+            ).map((r) => r.claim_seq);
+        const later = { schema: 'result/v1', payload: { summary: 'newer' } };
+
+        it.each([
+            ['a takeover that resumes the reported session', true],
+            ['an adopted run that never reported a session', false],
+        ])('stands through %s, and a late write by the old claim is refused', async (_name, withSession) => {
+            const { id, first } = await submitted(withSession);
+            await expireLease(sql, id);
+            const second = await store.claim('w2', LEASE_SECONDS);
+            expect(second!.claimSeq).toBeGreaterThan(first.claimSeq);
+            // The old claim's late write is refused, and writes nothing.
+            expect(await store.submitResultLeased(id, first.leaseToken, later)).toEqual({ result: 'lost' });
+            expect(await submissionClaims(id)).toEqual([String(first.claimSeq)]);
+
+            await store.complete(id, second!.leaseToken, OK);
+            expect(await finalOf(id)).toMatchObject({ state: 'submitted', payload: PAYLOAD });
+            // The claim is the one of the submission: it says which attempt gave the answer.
+            expect((await finalOf(id))!.claim_seq).toBe(String(first.claimSeq));
+        });
+
+        it('stands through a hand-back that resumes the session, and a later submission replaces it', async () => {
+            const { id, first } = await submitted(true);
+            await store.interrupt(id, first.leaseToken, { reason: 'stop', release: true });
+            const second = await store.claim('w2', LEASE_SECONDS);
+            expect(second).toMatchObject({ id, resumeSessionId: expect.any(String) });
+            expect(await store.submitResultLeased(id, second!.leaseToken, later)).toMatchObject({ result: 'ok' });
+            await store.complete(id, second!.leaseToken, OK);
+            expect(await finalOf(id)).toMatchObject({ state: 'submitted', payload: later.payload });
+            expect((await finalOf(id))!.claim_seq).toBe(String(second!.claimSeq));
+        });
+
+        it('an accepted answer stands when the run starts over and submits nothing', async () => {
+            const { id, first } = await submitted(true);
+            await spendInterruptionBudget(sql, id);
+            await expireLease(sql, id);
+            const second = await store.claim('w2', LEASE_SECONDS);
+            expect(second).toMatchObject({ id, resumeSessionId: null });
+
+            await store.complete(id, second!.leaseToken, OK);
+            expect(await finalOf(id)).toMatchObject({ state: 'submitted', payload: PAYLOAD });
+            expect((await finalOf(id))!.claim_seq).toBe(String(first.claimSeq));
+        });
+
+        it('a new submission replaces it when the run starts over', async () => {
+            const { id } = await submitted(true);
+            await spendInterruptionBudget(sql, id);
+            await expireLease(sql, id);
+            const second = await store.claim('w2', LEASE_SECONDS);
+            expect(await store.submitResultLeased(id, second!.leaseToken, later)).toMatchObject({ result: 'ok' });
+            await store.complete(id, second!.leaseToken, OK);
+            expect(await finalOf(id)).toMatchObject({ state: 'submitted', payload: later.payload });
+            expect((await finalOf(id))!.claim_seq).toBe(String(second!.claimSeq));
+        });
+
+        it('a claim that knows nothing of submissions, as an older replica makes it, loses none', async () => {
+            const { id, first } = await submitted(true);
+            const [taken] = await sql<{ lease_token: string }[]>`
+                update job set claim_seq = claim_seq + 1, lease_token = gen_random_uuid(),
+                               lease_expires_at = now() + interval '5 minutes'
+                where id = ${id} returning lease_token`;
+            await store.complete(id, taken!.lease_token, OK);
+            expect(await finalOf(id)).toMatchObject({ state: 'submitted', payload: PAYLOAD });
+            expect((await finalOf(id))!.claim_seq).toBe(String(first.claimSeq));
+        });
+
+        it('a continuation of a request another task asked for is told how to hand an answer over, a person’s is not', async () => {
+            const asked = await mustCreate(store.create('check it', null, { repo: null, executor: null }));
+            await sql`update job set request_parent_root_job_id = ${randomUUID()} where id = ${asked.id}`;
+            const person = await mustCreate(store.create('check it too', null, { repo: null, executor: null }));
+            for (const id of [asked.id, person.id]) {
+                const claim = await store.claim('w1', LEASE_SECONDS);
+                expect(claim!.id).toBe(id);
+                expect(claim!.turnContext?.includes('asked for by another task')).toBe(id === asked.id);
+                await store.complete(id, claim!.leaseToken, OK);
+            }
+            for (const id of [asked.id, person.id]) {
+                const continued = await createFollowUpRow(sql, {
+                    orgId: ORG,
+                    parentId: id,
+                    command: 'woken',
+                    createdBy: null,
+                    continuation: true,
+                });
+                if (typeof continued === 'string') throw new Error(`continuation refused: ${continued}`);
+                const claim = await store.claim('w1', LEASE_SECONDS);
+                expect(claim!.id).toBe(continued.id);
+                expect(claim!.turnContext?.includes('asked for by another task')).toBe(id === asked.id);
+                await store.complete(continued.id, claim!.leaseToken, OK);
+            }
         });
     });
 
@@ -957,5 +1076,91 @@ describe.skipIf(!enabled)('follow-ups and done', () => {
             await held.release();
             await landed(await pending, id);
         });
+    });
+});
+
+describe.skipIf(!enabled)('a tree at its spend limit — follow-ups', () => {
+    const LIMIT = 1000;
+    const limited = () =>
+        jobStoreOf({ sql, orgId: ORG, orchestration: { maxDepth: 2, maxChildren: 10, maxTreeTokens: LIMIT } });
+    const followUp = (
+        s: JobSlices,
+        child: string,
+        claim: { jobId: string; claimSeq: number } | undefined,
+        key?: string
+    ) =>
+        s.createFollowUp(
+            child,
+            'more',
+            null,
+            key ? { operation: 'follow-up', key, fingerprint: 'f' } : undefined,
+            undefined,
+            false,
+            undefined,
+            null,
+            claim
+        );
+
+    it("a task's follow-up over the limit is refused, a person's is not", async () => {
+        const s = limited();
+        const { child, claim } = await finishedChildOfLiveCoordinator(sql, ORG, s, LIMIT);
+        await expect(followUp(s, child, claim)).rejects.toMatchObject({
+            name: 'OrchestrationLimitError',
+            limit: 'tokens',
+            max: LIMIT,
+        });
+        expect(await followUp(s, child, undefined)).toMatchObject({ id: expect.any(String) });
+    });
+
+    it('a follow-up under the limit goes through', async () => {
+        const s = limited();
+        const { child, claim } = await finishedChildOfLiveCoordinator(sql, ORG, s, LIMIT - 1);
+        expect(await followUp(s, child, claim)).toMatchObject({ id: expect.any(String) });
+    });
+
+    it('a repeat answers the first run', async () => {
+        const s = limited();
+        const { child, claim } = await finishedChildOfLiveCoordinator(sql, ORG, s, LIMIT - 1);
+        const first = (await followUp(s, child, claim, 'follow-key-1')) as { id: string };
+        await sql`update task_token_usage set tokens = ${LIMIT} where org_id = ${ORG}`;
+        expect(await followUp(s, child, claim, 'follow-key-1')).toMatchObject({ id: first.id, replayed: true });
+    });
+});
+
+describe.skipIf(!enabled)('the run that asked (204)', () => {
+    /** A finished task, and a running one that acts on it as a task caller. */
+    async function scene() {
+        const target = await store.create('target', null, { repo: null, executor: null });
+        const first = await store.claim('w1', LEASE_SECONDS);
+        await store.complete(first!.id, first!.leaseToken, { status: 'failed', exitCode: 1, output: 'no' });
+        const caller = await store.create('caller', null, { repo: null, executor: null });
+        const running = await store.claim('w2', LEASE_SECONDS);
+        if (running?.id !== caller.id) throw new Error('the caller was not claimed');
+        return { target: target.id, claim: { jobId: running.id, claimSeq: running.claimSeq } };
+    }
+    const askerOf = async (id: string) =>
+        (
+            await sql<
+                { asked_by_job_id: string | null }[]
+            >`select asked_by_job_id from job where org_id = ${ORG} and id = ${id}`
+        )[0]!.asked_by_job_id;
+
+    it('records the asker of a follow-up by a task, and none for a person’s', async () => {
+        const { target, claim } = await scene();
+        const byTask = await store.createFollowUp(
+            target,
+            'more',
+            null,
+            undefined,
+            undefined,
+            false,
+            undefined,
+            null,
+            claim
+        );
+        expect(await askerOf((byTask as { id: string }).id)).toBe(claim.jobId);
+        await sql`update job set status = 'stopped', finished_at = now() where org_id = ${ORG} and id = ${(byTask as { id: string }).id}`;
+        const byPerson = await store.createFollowUp(target, 'more', null);
+        expect(await askerOf((byPerson as { id: string }).id)).toBeNull();
     });
 });

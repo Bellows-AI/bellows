@@ -160,6 +160,16 @@
         "docker/claude-executor/repo-skills.cjs",
         "docker/claude-executor/stop-hook.cjs"
     ],
+    "driver/test/connection-ask.test.ts": [
+        "docker/executor-common/artifact-publish.cjs",
+        "docker/executor-common/attempt-pair.cjs",
+        "docker/executor-common/connection-ask.cjs",
+        "docker/executor-common/control-call.cjs",
+        "docker/executor-common/control-proxy.cjs",
+        "docker/executor-common/factory-finish.cjs",
+        "docker/executor-common/gateway-client.cjs",
+        "driver/test/fixtures/repo-files.ts"
+    ],
     "driver/test/docker-read-faults.test.ts": [
         ".claude/skills/",
         "driver/src/",
@@ -406,6 +416,10 @@
         "driver/test/fixtures/git-worktree-support.ts",
         "scripts/"
     ],
+    "driver/test/read-only-note.test.ts": [
+        "docker/",
+        "driver/test/fixtures/repo-files.ts"
+    ],
     "driver/test/reaper-export.test.ts": [
         ".claude/skills/",
         "driver/src/",
@@ -417,6 +431,7 @@
         "docker/claude-executor/entrypoint.sh",
         "docker/claude-executor/repo-skills.cjs",
         "docker/claude-executor/stop-hook.cjs",
+        "docker/executor-common/artifact-publish.cjs",
         "docker/executor-common/attempt-pair.cjs",
         "docker/executor-common/connection-ask.cjs",
         "docker/executor-common/control-call.cjs",
@@ -588,6 +603,11 @@
         ".claude/skills/",
         "driver/src/scripts/skill-install.cjs",
         "driver/test/fixtures/skill-tar.ts"
+    ],
+    "driver/test/scripts-source-scan.test.ts": [
+        "driver/src/scripts/",
+        "driver/test/fixtures/git-worktree-support.ts",
+        "driver/test/fixtures/scripts-support.ts"
     ],
     "driver/test/scripts-task-checkout-atomic.test.ts": [
         "driver/src/scripts/git-probe.cjs",
@@ -797,16 +817,23 @@
         "scripts/lanes/jobs/",
         "server/src/*",
         "server/src/db/*",
+        "server/src/db/jobs/caller-claim.ts",
         "server/src/db/jobs/job-store-orchestration.ts",
+        "server/src/db/jobs/task-archive-fence.ts",
+        "server/src/db/jobs/task-stop-fence.ts",
         "server/src/telemetry/client.ts",
         "server/src/telemetry/metric-map.ts",
         "server/test-db/token-reconciliation.test.ts"
     ],
     "server/test/test-jobs.phases.test.ts": [
         ".github/workflows/lanes-nightly.yml",
+        "driver/src/loop/loop-attempt.ts",
         "scripts/*",
         "scripts/lanes/",
         "scripts/lanes/jobs/",
-        "scripts/lanes/k8s/"
+        "scripts/lanes/k8s/",
+        "server/migrations/",
+        "server/src/routes/jobs/job-handlers-subtask.ts",
+        "server/src/routes/route-guards.ts"
     ]
 }

@@ -80,6 +80,30 @@ expect_refused 'the policy refuses a task volume mounted at any other subPath' "
 expr="$(probe_pod expr "    containers: [{name: c, image: alpine, $HARD_C, volumeMounts: [{name: task, mountPath: /w, subPathExpr: '\$(HOME)'}]}]
     volumes: [{name: task, persistentVolumeClaim: {claimName: $TASK_CLAIM}}]" | as_driver)"
 expect_refused 'the policy refuses a subPathExpr task volume mount' "$expr" 'only whole or at the reviewer home'
+# A subtask's source volume (a second task volume claim) and a coordinator's subtask's protected checkout (`ctl-checkout`): what
+# the driver builds is admitted, and the policy refuses what makes either writable.
+SOURCE_CLAIM=factory-task-99999999-9999-4999-8999-999999999999-1
+SOURCE_LABELS='factory.thread: 44444444-4444-4444-8444-444444444444, factory.source-thread: 99999999-9999-4999-8999-999999999999'
+SOURCE_VOLUMES="    volumes: [{name: task, persistentVolumeClaim: {claimName: $TASK_CLAIM}}, {name: source, persistentVolumeClaim: {claimName: $SOURCE_CLAIM, readOnly: true}}]"
+source_ok="$(probe_pod sourceok "    containers: [{name: agent, image: alpine, $HARD_C, volumeMounts: [{name: task, mountPath: /task}, {name: source, mountPath: /source, readOnly: true}]}]
+$SOURCE_VOLUMES" "$SOURCE_LABELS" | as_driver)"
+expect_contains 'the policy admits a subtask mounting its source read-only (control)' "$source_ok" 'created (server dry run)'
+source_rw="$(probe_pod sourcerw "    containers: [{name: agent, image: alpine, $HARD_C, volumeMounts: [{name: task, mountPath: /task}, {name: source, mountPath: /source}]}]
+$SOURCE_VOLUMES" "$SOURCE_LABELS" | as_driver)"
+expect_refused 'the policy refuses a subtask mounting its source writable' "$source_rw" 'mounts its source volume read-only'
+CHECKOUT_VOLUMES="    volumes: [{name: task, persistentVolumeClaim: {claimName: $TASK_CLAIM}}, {name: ctl-checkout, emptyDir: {}}]"
+checkout_ok="$(probe_pod checkoutok "    containers: [{name: agent, image: alpine, $HARD_C, volumeMounts: [{name: task, mountPath: /task}, {name: ctl-checkout, mountPath: /factory/checkout, readOnly: true}]}, {name: supervisor, image: alpine, $HARD_C, volumeMounts: [{name: task, mountPath: /task}, {name: ctl-checkout, mountPath: /factory/checkout}]}]
+$CHECKOUT_VOLUMES" | as_driver)"
+expect_contains 'the policy admits a protected checkout read-only in the agent and writable in the supervisor (control)' "$checkout_ok" 'created (server dry run)'
+checkout_rw="$(probe_pod checkoutrw "    containers: [{name: agent, image: alpine, $HARD_C, volumeMounts: [{name: task, mountPath: /task}, {name: ctl-checkout, mountPath: /factory/checkout}]}]
+$CHECKOUT_VOLUMES" | as_driver)"
+expect_refused 'the policy refuses a protected checkout mounted writable by the agent' "$checkout_rw" 'writable in the supervisor and read-only in the agent'
+checkout_other="$(probe_pod checkoutother "    containers: [{name: c, image: alpine, $HARD_C, volumeMounts: [{name: ctl-checkout, mountPath: /factory/checkout, readOnly: true}]}]
+$CHECKOUT_VOLUMES" | as_driver)"
+expect_refused 'the policy refuses a protected checkout mounted by any other container' "$checkout_other" 'writable in the supervisor and read-only in the agent'
+checkout_claim="$(probe_pod checkoutclaim "    containers: [{name: agent, image: alpine, $HARD_C, volumeMounts: [{name: ctl-checkout, mountPath: /factory/checkout, readOnly: true}]}]
+    volumes: [{name: ctl-checkout, persistentVolumeClaim: {claimName: $TASK_CLAIM}}]" | as_driver)"
+expect_refused 'the policy refuses a protected checkout that is not an emptyDir' "$checkout_claim" 'only as an emptyDir'
 task_claim() { # task_claim <name> <access mode> — the PersistentVolumeClaim the driver creates
     cat <<EOF
 apiVersion: v1

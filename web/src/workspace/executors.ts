@@ -61,6 +61,8 @@ export type ValidExecutor = {
     config: object;
     /** The default workflow's gate-repair round limit this executor launches tasks with. */
     gateFixRounds: number;
+    /** What the executor is good for. Always sent: a body without it clears it. */
+    description: string;
     /**
      * The runner class tasks on this executor run in, null for the deployment's default. Only an
      * organization profile names one; the org PUT is whole-entry, so every edit sends it back.
@@ -243,6 +245,8 @@ export type ExecutorRow = {
     type: string;
     config: object;
     gateFixRounds: number;
+    /** What the executor is good for. Always sent: a body without it clears it. */
+    description: string;
     /** An organization profile's runner class; personal rows carry none. */
     runnerClass?: string | null;
     /** Carried back unchanged so a whole-list save never resumes a suspended row (issue 440). */

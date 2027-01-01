@@ -5,6 +5,7 @@ import { useShell } from '../src/components/AppShell.js';
 import { type TaskNavigation, type UseTasks, useTasks } from '../src/api/useTasks.js';
 import { TaskInboxPage } from '../src/pages/TaskInboxPage.js';
 import { TasksLayout, useTasksPage } from '../src/pages/TasksLayout.js';
+import { taskTree } from './fixtures.js';
 
 /**
  * The tasks area nests TWO context providers: the shell publishes the shared task poll one level
@@ -17,6 +18,7 @@ import { TasksLayout, useTasksPage } from '../src/pages/TasksLayout.js';
 const fakeTasks = {
     navigation: null,
     items: null,
+    asking: null,
     nextCursor: null,
     initial: true,
     filters: { state: 'attention', q: null, repo: null, author: null, sort: 'newest' },
@@ -72,25 +74,17 @@ describe('tasks area wiring', () => {
             counts: { running: 1, review: 0, past: 0, archived: 0 },
             running: [],
             review: [],
+            open: null,
         };
         const published = {
             ...fakeTasks,
             navigation,
             items: [
-                {
+                taskTree({
                     id: '44444444-4444-4444-8444-444444444444',
                     command: 'the published row',
-                    status: 'running',
-                    cancelRequestedAt: null,
-                    doneAt: null,
                     repo: 'acme/widgets',
-                    executor: null,
-                    author: null,
-                    activity: null,
-                    summary: null,
-                    createdAt: '2026-09-02T12:00:00.000Z',
-                    activityAt: '2026-09-02T12:10:00.000Z',
-                },
+                }),
             ],
             nextCursor: null,
             initial: false,
@@ -136,5 +130,32 @@ describe('task actions wiring', () => {
         expect(init?.method).toBe('POST');
         expect(JSON.parse(init?.body as string)).toEqual({ answers: { 'Which database?': 'SQLite' } });
         expect(outcome.state).toBe('answered');
+    });
+
+    it('answeredByTask of the reply reaches the outcome', async () => {
+        let actions: UseTasks['actions'] | undefined;
+        function ActionsProbe() {
+            actions = useTasks(false).actions;
+            return null;
+        }
+        renderToStaticMarkup(
+            <MemoryRouter>
+                <ActionsProbe />
+            </MemoryRouter>
+        );
+        const taskId = crypto.randomUUID();
+        vi.stubGlobal(
+            'fetch',
+            vi.fn(async () =>
+                Response.json({
+                    answers: { 'Which database?': 'SQLite' },
+                    answeredBy: null,
+                    answeredByTask: { taskId },
+                    answeredAt: '2026-09-01T12:05:00.000Z',
+                })
+            )
+        );
+        const outcome = await actions!.answerQuestion(crypto.randomUUID(), 'toolu_01', { 'Which database?': 'SQLite' });
+        expect(outcome).toMatchObject({ state: 'answered', answeredBy: null, answeredByTask: { taskId } });
     });
 });

@@ -25,11 +25,73 @@ case "$*" in
     FACTORY_CONTROL_SOCKET="$FACTORY_CTL_OUT/control.sock" node /usr/local/bin/lane-read-only-probe.cjs || exit 1
     ;;
 esac
+# `factory-stub-subtask-coordinator`: a task with no repository starts a read-only subtask through the board's MCP tool, on the
+# run's own token (the relay adds it), and holds until the lane releases it (scripts/lane-subtask-probe.cjs). The subtask's
+# executor and repository ride the prompt as `factory-stub-subtask-executor=<name>` and `factory-stub-subtask-repo=<owner/name>`;
+# its prompt carries `factory-stub-subtask-reader` (and `factory-stub-subtask-checkout` when it works in a checkout), which
+# makes it the reader below.
+stub_word() { printf "%s" "$2" | sed -n "s/.*$1=\([^ ]*\).*/\1/p"; }
+case "$*" in
+*factory-stub-subtask-coordinator*)
+    subtask_executor="$(stub_word factory-stub-subtask-executor "$*")"
+    subtask_repo="$(stub_word factory-stub-subtask-repo "$*")"
+    # `factory-stub-subtask-reponame=<name>`: the caller is a task WITH a repository. It starts the subtask on its own repository
+    # (no executor, no repository named), whose files are its checkout, /source/<name>; it writes no file of its own.
+    caller_repo="$(stub_word factory-stub-subtask-reponame "$*")"
+    cd /task || exit 1
+    if [ -z "$caller_repo" ]; then echo v1 >/task/note.txt; fi
+    # The subtask's own prompt: a subtask that names a repository works in its read-only checkout, so its reader must look there.
+    subtask_prompt='look at the files factory-stub-subtask-reader factory-stub-patient'
+    if [ -n "$subtask_repo" ]; then subtask_prompt="$subtask_prompt factory-stub-subtask-checkout"; fi
+    if [ -n "$caller_repo" ]; then subtask_prompt="$subtask_prompt factory-stub-subtask-sourcedir=/source/$caller_repo"; fi
+    # `factory-stub-subtask-wait`: the caller waits for the subtask within its run and reads its result.
+    subtask_flags=''
+    if printf '%s' "$*" | grep -q factory-stub-subtask-wait; then subtask_flags=wait; fi
+    # `factory-stub-subtask-gated`: up, but nothing is started until /task/.lane-st-go-start exists.
+    # `factory-stub-subtask-sibling=<task id>,<repo>`: after the start, one read of that task and one create in that repository,
+    # and what the board answered, in /task/.lane-st-refused.
+    if printf '%s' "$*" | grep -q factory-stub-subtask-gated; then subtask_flags="$subtask_flags gated"; fi
+    subtask_sibling="$(stub_word factory-stub-subtask-sibling "$*")"
+    if [ -n "$subtask_sibling" ]; then subtask_flags="$subtask_flags refusals=$subtask_sibling"; fi
+    # The relay refuses a call without its key (the image entrypoint makes a random one); the probes read it from the environment.
+    BELLOWS_RELAY_KEY=lane-relay-key
+    export BELLOWS_RELAY_KEY
+    FACTORY_CONTROL_SOCKET="$FACTORY_CTL_OUT/control.sock" node /usr/local/bin/model-relay.cjs &
+    subtask_relay=$!
+    # The probe's call repeats within a bound while the relay comes up. The hold outlasts the lane's longest check, the loss
+    # of a subtask's pod and its replacement included: 900 s, as `factory-stub-patient` holds a wait.
+    if printf '%s' "$*" | grep -q factory-stub-subtask-two; then
+        # Two subtasks for a driver with one slot (the repository, when named, is not used): both run the same reader.
+        LANE_ST_HOLD_S=900 node /usr/local/bin/lane-subtask-probe.cjs coordinator-two - - "$subtask_prompt"
+    else
+        LANE_ST_HOLD_S=900 node /usr/local/bin/lane-subtask-probe.cjs coordinator \
+            "${subtask_executor:--}" "${subtask_repo:--}" "$subtask_prompt" $subtask_flags
+    fi
+    kill "$subtask_relay" 2>/dev/null
+    wait "$subtask_relay" 2>/dev/null || true
+    ;;
+esac
+# `factory-stub-subtask-reader`: the subtask. Reads the files it was given at /source (or its working directory, a read-only
+# checkout, with `factory-stub-subtask-checkout`), tries to write, rename and delete there, writes in its scratch, and holds
+# until /task/.lane-st-go exists; its reports are files in /task.
+case "$*" in
+*factory-stub-subtask-reader*)
+    subtask_dir=/source
+    case "$*" in *factory-stub-subtask-checkout*) subtask_dir="$WORKDIR" ;; esac
+    # A subtask of a task with a repository reads that task's checkout inside /source.
+    subtask_source="$(stub_word factory-stub-subtask-sourcedir "$*")"
+    if [ -n "$subtask_source" ]; then subtask_dir="$subtask_source"; fi
+    LANE_ST_HOLD_S=900 node /usr/local/bin/lane-subtask-probe.cjs reader "$subtask_dir"
+    ;;
+esac
 # `factory-stub-opencode-gateway`: an OpenCode agent's model call, through the real relay. The relay is the runner module the
 # OpenCode image starts (a process of its own, on 127.0.0.1:18788); the client posts to the provider block's baseURL the claim
 # wrote, retrying what a lost gateway looks like. A failed call fails the run; the relay is stopped on both paths.
 case "$*" in
 *factory-stub-opencode-gateway*)
+    # The relay refuses a call without its key (the image entrypoint makes a random one); the probes read it from the environment.
+    BELLOWS_RELAY_KEY=lane-relay-key
+    export BELLOWS_RELAY_KEY
     FACTORY_CONTROL_SOCKET="$FACTORY_CTL_OUT/control.sock" node /usr/local/bin/model-relay.cjs &
     relay_pid=$!
     echo "relay up in ${HOSTNAME:-stub}"
@@ -78,9 +140,37 @@ esac
 # skips its close-time gates, so a lane that counts gate runs needs an agent that leaves a change.
 case "$*" in
 *factory-stub-change*)
-    echo change >"$WORKDIR/lane-change"
+    # Once: a run that goes on in the same tree (a follow-up) finds the file as it was left and writes nothing.
+    [ -e "$WORKDIR/lane-change" ] || echo change >"$WORKDIR/lane-change"
     ;;
 esac
+# `factory-stub-goal-run` (or any run once /task/.lane-goal exists: the board's own follow-up carries no marker of ours):
+# a coordinator with a goal (scripts/lane-subtask-probe.cjs goal), on the run's own token. The repositories ride the first
+# prompt as `factory-stub-goal-repos=<lead repo>[,<other repo>]`. In a checkout it first prints where the tree stands:
+# `goal tree branch=<branch> head=<sha> change=<text of lane-change or absent> prs=<pull requests the gh stand-in holds>`.
+goal_dir="${LANE_ST_SCRATCH:-/task}"
+if printf '%s' "$*" | grep -q factory-stub-goal-run || [ -e "$goal_dir/.lane-goal" ]; then
+    stub_bin="${LANE_STUB_BIN:-/usr/local/bin}"
+    if git -c safe.directory='*' -C "$WORKDIR" rev-parse --git-dir >/dev/null 2>&1; then
+        goal_branch="$(git -c safe.directory='*' -C "$WORKDIR" symbolic-ref --short HEAD 2>/dev/null || echo detached)"
+        goal_head="$(git -c safe.directory='*' -C "$WORKDIR" rev-parse HEAD 2>/dev/null || echo unread)"
+        goal_change=absent
+        if [ -e "$WORKDIR/lane-change" ]; then goal_change="$(cat "$WORKDIR/lane-change")"; fi
+        goal_prs="$(grep -c . "${LANE_GH_STATE:-/task/.lane-gh}/lane-gh-prs" 2>/dev/null || true)"
+        echo "goal tree branch=$goal_branch head=$goal_head change=$goal_change prs=${goal_prs:-0}"
+    fi
+    goal_repos="$(stub_word factory-stub-goal-repos "$*")"
+    goal_lead="${goal_repos%%,*}"
+    goal_other=''
+    case "$goal_repos" in *,*) goal_other="${goal_repos#*,}" ;; esac
+    BELLOWS_RELAY_KEY=lane-relay-key
+    export BELLOWS_RELAY_KEY
+    FACTORY_CONTROL_SOCKET="$FACTORY_CTL_OUT/control.sock" node "$stub_bin/model-relay.cjs" &
+    goal_relay=$!
+    LANE_ST_HOLD_S=900 node "$stub_bin/lane-subtask-probe.cjs" goal "$goal_lead" $goal_other
+    kill "$goal_relay" 2>/dev/null
+    wait "$goal_relay" 2>/dev/null || true
+fi
 # `factory-stub-transcript-<n>`: the session file the
 # real CLI writes under the runner's transcript store (projects/<working dir with every non-alphanumeric
 # as '-'>/<session>.jsonl) topped up to <n> claude JSONL records, so a replacement run on the same volume
@@ -158,6 +248,29 @@ once();' "$1" "$2"
 # CLI's stop hook does.
 stoppable=''
 case "$*" in *factory-stub-stop*) stoppable=1 ;; esac
+# `factory-stub-pinned-head`: holds until /task/.lane-st-go-start exists (900 s at most, by the clock: a run that is never
+# released fails), then prints `pinned head <sha> change=<present|absent>` of the checkout, which no push to the origin
+# meanwhile can have moved. A checkout that cannot be read says `unread`, never `absent`.
+case "$*" in
+*factory-stub-pinned-head*)
+    pin_deadline=$(($(date +%s) + ${FACTORY_STUB_TIMEOUT_SECONDS:-900}))
+    while [ ! -e "${LANE_ST_SCRATCH:-/task}/.lane-st-go-start" ]; do
+        if [ "$(date +%s)" -ge "$pin_deadline" ]; then
+            echo 'stub pinned head was never released' >&2
+            exit 1
+        fi
+        sleep 0.2
+    done
+    if pin_head="$(git -c safe.directory='*' -C "$WORKDIR" rev-parse HEAD 2>/dev/null)"; then
+        pin_change=absent
+        if [ -e "$WORKDIR/lane-change" ]; then pin_change=present; fi
+    else
+        pin_head=unread
+        pin_change=unread
+    fi
+    echo "pinned head $pin_head change=$pin_change"
+    ;;
+esac
 # `factory-stub-ask-<seconds>`: after <seconds> of run budget, one question to the
 # supervisor through the agent's mailbox, as claude-bridge.cjs asks it, then the answer polled until
 # settled; the run goes on to any wait.

@@ -211,7 +211,16 @@ const ROUTE_TABLE: readonly (readonly [string, string])[] = [
     ['/settings/integrations/jira/00000000-0000-4000-8000-000000000001', 'open'],
     ['/api/stats', 'user'],
     ['/api/jobs', 'user'],
+    ['/api/jobs/subtasks', 'user'],
     ['/api/jobs/preflight', 'user'],
+    // Published artifact versions: a person's read of any version, and a task's own through its principal.
+    ['/api/artifact-versions', 'user'],
+    ['/api/results', 'user'],
+    // A coordinator registers a wait for several requests under its own claim; a person has no run to wait from, and the
+    // route refuses one. No worker route: the runner never waits on the board, its task does, through its principal.
+    ['/api/waits', 'user'],
+    ['/api/requests/:id/result', 'user'],
+    ['/api/artifact-versions/:id', 'user'],
     ['/api/jobs/:id', 'user'],
     // All three are person's actions on a finished task — a follow-up asks for adjustments,
     // retry re-runs the thread head's command fresh, done declares the task finished by
@@ -225,6 +234,10 @@ const ROUTE_TABLE: readonly (readonly [string, string])[] = [
     // The same owner declines a provider the thread asked for; the runner's own ask is a worker route.
     ['/api/jobs/:id/requirements/:provider/dismiss', 'user'],
     ['/api/jobs/:id/requirements', 'worker'],
+    // A runner hands a document over under its lease, through the driver.
+    ['/api/jobs/:id/artifact-versions', 'worker'],
+    // A runner submits the result of the request it answers under its lease, through the driver.
+    ['/api/jobs/:id/result', 'worker'],
     ['/api/jobs/:id/done', 'user'],
     // Reopen is done's inverse and a person's verdict the same way: a worker
     // token un-closing tasks it never held would move audit rows for no run it owns.
@@ -235,11 +248,15 @@ const ROUTE_TABLE: readonly (readonly [string, string])[] = [
     ['/api/jobs/:id/stop', 'user'],
     ['/api/jobs/:id/archive', 'user'],
     ['/api/jobs/:id/unarchive', 'user'],
+    // The count an archive announces is a person's read, like the archive it precedes.
+    ['/api/jobs/:id/archive-preview', 'user'],
     // Both control a thread parked on a durable PR wait — person's actions on
     // the wait a worker holds no lease on, so they fall through to 'user' like the above.
     ['/api/jobs/:id/wait/cancel', 'user'],
     ['/api/jobs/:id/wait/poke', 'user'],
     ['/api/jobs/claim', 'worker'],
+    // A full driver's claim of the subtasks of its own runs (212): as worker-only as the claim.
+    ['/api/jobs/claim-subtask', 'worker'],
     // The orphan reaper's batched lease lookup: org-less like the claim, and
     // read-only — a worker token answers facts, it never moves rows.
     ['/api/jobs/leases', 'worker'],
@@ -258,6 +275,8 @@ const ROUTE_TABLE: readonly (readonly [string, string])[] = [
     ['/api/jobs/:id/phase-checkpoint', 'worker'],
     ['/api/jobs/:id/phase-checkpoints', 'worker'],
     ['/api/jobs/:id/start-revision', 'worker'],
+    ['/api/jobs/:id/source-volume', 'worker'],
+    ['/api/jobs/:id/source-fingerprint', 'worker'],
     // The gate-run record: the driver's own writes and its one read, under the lease.
     ['/api/jobs/:id/gate-run', 'worker'],
     ['/api/jobs/:id/gate-runs', 'worker'],
@@ -299,6 +318,10 @@ const ROUTE_TABLE: readonly (readonly [string, string])[] = [
     // The driver's one use for it (the worktree-reclaim terminality) rides the
     // lease-guarded complete response as 'threadDone' instead.
     ['/api/jobs/:id/thread', 'user'],
+    // The budget of the tree a task belongs to: a person's read, answered to a task caller for its own share only.
+    ['/api/jobs/:id/tree-budget', 'user'],
+    // The tasks below a task, its waits, questions and tokens: a person's read, a task caller's path up ends at its own thread.
+    ['/api/jobs/:id/tree', 'user'],
     ['/api/replays', 'user'],
     ['/api/replays/:id', 'user'],
     ['/api/replays/:id/bundle', 'user'],
@@ -376,6 +399,7 @@ const ROUTE_TABLE: readonly (readonly [string, string])[] = [
     ['/api/repos/:owner/:name/skills', 'user'],
     ['/api/skills', 'user'],
     ['/api/skills/builtin/:name', 'user'],
+    ['/api/subagents', 'user'],
     ['/api/agents', 'user'],
     ['/api/agents/:id', 'user'],
     ['/api/agents/:id/connections', 'user'],
@@ -432,6 +456,10 @@ const ROUTE_TABLE: readonly (readonly [string, string])[] = [
         '/api/org/skills/:id/zip',
         '/api/org/skills/:id/enabled',
         '/api/org/skills/builtin/:name/enabled',
+        '/api/org/subagents',
+        '/api/org/subagents/:id',
+        '/api/org/subagents/:id/enabled',
+        '/api/org/subagents/:id/versions',
         '/api/workspace/skills',
         '/api/workspace/skills/:id',
         '/api/workspace/skills/:id/versions',
@@ -449,6 +477,7 @@ const ROUTE_TABLE: readonly (readonly [string, string])[] = [
         '/api/org/members/invitations',
         '/api/org/export',
         '/api/org/retention',
+        '/api/org/delegation',
         '/api/audit',
         '/api/operator/orgs',
         '/api/operator/orgs/:id',
@@ -1506,6 +1535,9 @@ describe('a bridged caller carries scopes the route class is checked against', (
             'POST /api/workspace/executors/names',
             'POST /api/org/skills',
             'DELETE /api/org/skills/:id',
+            'POST /api/org/subagents',
+            'PUT /api/org/subagents/:id',
+            'DELETE /api/org/subagents/:id',
             'POST /api/workspace/skills/:id/scope',
         ]) {
             expect(none).toContain(mustBeNone);
@@ -1594,5 +1626,40 @@ describe('a bridged caller carries scopes the route class is checked against', (
             payload: { command: 'echo hi', repo: 'acme/web' },
         });
         expect(response.statusCode).toBe(HTTP_CREATED);
+    });
+});
+
+describe('PUT /api/org/delegation: class none, role admin, as every other write under /api/org', () => {
+    const URL = '/api/org/delegation';
+    const REACHED = [HTTP_UNAUTHORIZED, HTTP_FORBIDDEN];
+
+    it("reaches the handler with an administrator's personal token and full-access API token", async () => {
+        const store = memoryAuthStore();
+        const admin = store.seedMember(ORG, 'octocat', 'admin');
+        const mat = 'mat_api-audience-delegation';
+        const server = await build(githubAuth(), store, undefined, {
+            oauth: oauthFor(admin, mat, API_RESOURCE, ['factory:full']),
+        });
+        const fat = store.seedAccessToken(ORG, 'personal', { userId: admin.user.id });
+        for (const token of [fat, mat]) {
+            const response = await inject(server, 'PUT', URL, { headers: { authorization: `Bearer ${token}` } });
+            expect(REACHED, token.slice(0, 4)).not.toContain(response.statusCode);
+        }
+    });
+
+    it("refuses a member's personal token, a token with fewer scopes and a task's token", async () => {
+        const store = memoryAuthStore();
+        const member = store.seedMember(ORG, 'member');
+        const fat = store.seedAccessToken(ORG, 'personal', { userId: member.user.id });
+        const server = await build(githubAuth(), store);
+        const asMember = await inject(server, 'PUT', URL, { headers: { authorization: `Bearer ${fat}` } });
+        expect(asMember.statusCode).toBe(HTTP_FORBIDDEN);
+        for (const scopes of [['factory:read'], ['factory:read', 'factory:write']] as const) {
+            const admin = { ...store.seedMember(ORG, `scoped-${scopes.length}`, 'admin'), scopes };
+            const scoped = await inject(server, 'PUT', URL, { Request: bridgedRequestClass(admin) });
+            expect(scoped.statusCode, scopes.join(' ')).toBe(HTTP_FORBIDDEN);
+        }
+        const task = await inject(server, 'PUT', URL, { headers: { authorization: `Bearer gwt_${'a'.repeat(43)}` } });
+        expect(task.statusCode).toBe(HTTP_UNAUTHORIZED);
     });
 });

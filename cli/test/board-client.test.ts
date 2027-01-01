@@ -173,6 +173,13 @@ describe('the board client', () => {
         expect(calls[0]!.method).toBe('POST');
     });
 
+    it('reads what an archive would take along', async () => {
+        const { calls, fetch } = recorder(() => json({ below: 3, running: 1 }));
+
+        expect(await client(fetch).archivePreview('job-1')).toEqual({ below: 3, running: 1 });
+        expect(`${calls[0]!.method} ${calls[0]!.url}`).toBe('GET http://board/api/jobs/job-1/archive-preview');
+    });
+
     it('posts the bodiless lifecycle actions and returns what each one answered', async () => {
         const { calls, fetch } = recorder(
             (index) =>

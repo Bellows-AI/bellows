@@ -32,6 +32,7 @@ Org and workspace skills: versioned `SKILL.md` bundles a task can select beside 
 | Other harnesses: `install.sh` copies the toolkit to `$DT_HOME` with the plugin root resolved, skills as `dt-<name>` into `~/.agents/skills` or OpenCode's, the agents as OpenCode subagents | `plugins/dev-toolkit/install.sh` | `core/test/dev-toolkit-install.test.ts` |
 | factory-pr-land skill: the Bellows wrapper; the agnostic loop it routes to is the dt plugin; the helper bakes at the toolkit root | `docker/skills/factory-pr-land/SKILL.md`, `plugins/dev-toolkit/skills/pr-land/` | `driver/test/pr-land-status-script.test.ts`, `core/test/dev-toolkit-plugin.test.ts`, `driver/test/skill-helper-paths.test.ts` |
 | factory-spec-fix skill: the Bellows wrapper; the agnostic spec executor it routes to is the dt plugin | `docker/skills/factory-spec-fix/SKILL.md`, `plugins/dev-toolkit/skills/spec-fix/` | `core/test/factory-fix-skill.test.ts`, `core/test/dev-toolkit-plugin.test.ts` |
+| Organization subagents: one agent file per row with every saved version, at most 100; every member reads, only an admin writes | `server/migrations/215_org_subagent.sql`, `server/src/db/org-subagent-store.ts`, `server/src/routes/org-subagents.ts` | `server/test-db/skill-store.test.ts`, `server/test/routes.subagents.test.ts` |
 
 ## Invariants
 

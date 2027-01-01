@@ -69,7 +69,7 @@ const defaultSnapshot = (options: { review?: boolean; merge?: boolean } = {}): W
 describe('resolveMasterPrompt: objective', () => {
     it('renders the objective mode with no per-turn values', () => {
         const prompt = resolveMasterPrompt(OBJECTIVE);
-        expect(MASTER_PROMPT_VERSION).toBe('factory-master-prompt/v8');
+        expect(MASTER_PROMPT_VERSION).toBe('factory-master-prompt/v9');
         expect(prompt).toBe(
             `Factory execution contract (${MASTER_PROMPT_VERSION})
 
@@ -600,5 +600,168 @@ describe('a read-only run', () => {
         };
         expect(claimPromptInput({ ...row, access: 'read' }, null, undefined).readOnly).toBe(true);
         expect('readOnly' in claimPromptInput({ ...row, access: 'write' }, null, undefined)).toBe(false);
+    });
+});
+
+describe('resolveTurnContext: a request another task asked for', () => {
+    const asked = { ...OBJECTIVE, askedByTask: true };
+
+    it('says how to hand an answer over, without requiring one', () => {
+        const text = resolveTurnContext(asked)!;
+        expect(text).toContain('asked for by another task');
+        expect(text).toContain('factory-artifact submit-result');
+        expect(text).toContain('submit_result');
+        expect(text).not.toMatch(/error|require|must/i);
+        expect(text).not.toContain('verdict');
+        expect(text.length).toBeLessThan(MASTER_PROMPT_LIMIT);
+    });
+
+    it('is absent for a request nobody asked for, and never touches the thread-invariant master prompt', () => {
+        expect(resolveTurnContext(OBJECTIVE)).not.toContain('submit_result');
+        expect(resolveMasterPrompt(asked)).toBe(resolveMasterPrompt(OBJECTIVE));
+    });
+
+    it('is left out of a replay, which is sealed and submits nothing', () => {
+        expect(resolveTurnContext({ ...asked, isReplay: true })).not.toContain('submit_result');
+    });
+
+    it('is read from the claimed row by claimPromptInput', () => {
+        const row = {
+            mode: OBJECTIVE.mode,
+            workflow_node: null,
+            workflow_name: null,
+            skills: [],
+            command: 'x',
+            repo: 'a/b',
+        };
+        expect(claimPromptInput({ ...row, asked_by_task: true }, null, undefined).askedByTask).toBe(true);
+        expect(claimPromptInput({ ...row, asked_by_task: false }, null, undefined)).not.toHaveProperty('askedByTask');
+    });
+});
+
+/** A subtask (204): a read-only run that reads the files of the task that started it, at /source. */
+describe('a subtask', () => {
+    const SUBTASK = { ...OBJECTIVE, readOnly: true };
+    const ofRepositoryTask = { ...SUBTASK, subtask: { sourceHasRepo: true, hasRepo: true } };
+    const ofCoordinator = { ...SUBTASK, repoless: true, subtask: { sourceHasRepo: false, hasRepo: false } };
+    const ofCoordinatorOnRepo = { ...SUBTASK, subtask: { sourceHasRepo: false, hasRepo: true } };
+    const textOf = (input: typeof SUBTASK) => resolveMasterPrompt(input) ?? '';
+
+    it('of a repository task is told where its files are, and that its own clone is not them', () => {
+        const prompt = textOf(ofRepositoryTask);
+        expect(prompt).toContain('This is a subtask');
+        expect(prompt).toContain('/source/<name>');
+        expect(prompt).toContain('read-only');
+        expect(prompt).toContain('may change while you read');
+        expect(prompt).toContain('looks cut off');
+        expect(prompt).toContain('copy');
+        expect(prompt).toContain('/task is scratch');
+        expect(prompt).toContain('earlier commit, not the work to check');
+        expect(prompt).not.toContain('read-only checkout');
+    });
+
+    it('of a coordinator without a repository finds the files in /source, with no clone and no checkout', () => {
+        const prompt = textOf(ofCoordinator);
+        expect(prompt).toContain('in /source');
+        expect(prompt).not.toContain('/source/<name>');
+        expect(prompt).not.toContain('earlier commit');
+        expect(prompt).not.toContain('read-only checkout');
+    });
+
+    it('of a coordinator that named a repository works in a read-only checkout', () => {
+        const prompt = textOf(ofCoordinatorOnRepo);
+        expect(prompt).toContain('working directory is a read-only checkout');
+        expect(prompt).not.toContain('earlier commit');
+        expect(prompt).not.toContain('/source/<name>');
+    });
+
+    it.each([
+        ['of a repository task', ofRepositoryTask],
+        ['of a coordinator', ofCoordinator],
+        ['of a coordinator on a repository', ofCoordinatorOnRepo],
+    ])(
+        '%s says that nothing leaves it, that it starts nothing and that its final message is the result',
+        (_, input) => {
+            const prompt = textOf(input);
+            expect(prompt).toContain('cannot start or steer tasks');
+            expect(prompt).toContain('final message is the result');
+            expect(prompt).toContain('FACTORY_BLOCKED');
+            for (const absent of ['You may push', 'factory-pr-land', 'factory-exec', 'declared gates']) {
+                expect([absent, prompt.includes(absent)]).toEqual([absent, false]);
+            }
+        }
+    );
+
+    it.each([
+        ['of a repository task', ofRepositoryTask],
+        ['of a coordinator', ofCoordinator],
+        ['of a coordinator on a repository', ofCoordinatorOnRepo],
+    ])('%s is told that read-only is about the files, not about its work', (_, input) => {
+        const prompt = textOf(input);
+        expect(prompt).toContain('Read-only is about those files, not about your work');
+        expect(prompt).toContain('as a diff in your final message, instead of refusing');
+    });
+
+    it.each([
+        ['of a repository task', ofRepositoryTask],
+        ['of a coordinator', ofCoordinator],
+        ['of a coordinator on a repository', ofCoordinatorOnRepo],
+    ])('the text %s stays below the limit', (_, input) => {
+        expect(textOf(input).length).toBeLessThanOrEqual(MASTER_PROMPT_LIMIT);
+        expect((resolveTurnContext(input) ?? '').length).toBeLessThanOrEqual(MASTER_PROMPT_LIMIT);
+    });
+
+    it('is the same text for every claim of its thread', () => {
+        expect(textOf({ ...ofRepositoryTask, command: 'a follow-up' })).toBe(textOf(ofRepositoryTask));
+    });
+
+    it('leaves a saved read-only agent’s text as it was', () => {
+        const prompt = textOf(SUBTASK);
+        expect(prompt).toContain('This is a read-only run');
+        expect(prompt).not.toContain('/source');
+        expect(prompt).not.toContain('subtask');
+    });
+
+    it('is what a claimed row with a source resolves to, from the source’s repository and its own', () => {
+        const row = {
+            mode: OBJECTIVE.mode,
+            workflow_node: null,
+            workflow_name: null,
+            skills: [],
+            command: 'x',
+            access: 'read' as const,
+            source_root_job_id: '99999999-9999-4999-8999-999999999999',
+            source_found: true,
+        };
+        expect(
+            claimPromptInput({ ...row, repo: 'acme/web', source_repo: 'acme/web' }, null, undefined).subtask
+        ).toEqual({
+            sourceHasRepo: true,
+            hasRepo: true,
+        });
+        expect(claimPromptInput({ ...row, repo: null, source_repo: null }, null, undefined).subtask).toEqual({
+            sourceHasRepo: false,
+            hasRepo: false,
+        });
+        expect(
+            'subtask' in
+                claimPromptInput({ ...row, source_root_job_id: null, repo: 'a/b', source_repo: null }, null, undefined)
+        ).toBe(false);
+    });
+
+    it('is never rendered for a source that was not found: no repository would be a guess', () => {
+        const row = {
+            mode: OBJECTIVE.mode,
+            workflow_node: null,
+            workflow_name: null,
+            skills: [],
+            command: 'x',
+            access: 'read' as const,
+            repo: null,
+            source_root_job_id: '99999999-9999-4999-8999-999999999999',
+            source_repo: null,
+            source_found: false,
+        };
+        expect(() => claimPromptInput(row, null, undefined)).toThrow(/source/);
     });
 });

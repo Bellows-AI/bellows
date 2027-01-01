@@ -46,3 +46,25 @@ describe('the pinned-skills lane’s built-in sentinels', () => {
         expect(sentinel(name)).not.toContain(',');
     });
 });
+
+describe('the antislop skill', () => {
+    const at = (path: string): string => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
+    const SKILL = '.claude/skills/antislop/SKILL.md';
+
+    it('is required wherever a UI change starts or is reviewed', () => {
+        for (const path of [
+            'AGENTS.md',
+            'docs/design-system.md',
+            '.claude/skills/ui-fix/SKILL.md',
+            '.claude/skills/ui-verify/SKILL.md',
+        ]) {
+            expect(at(path), path).toContain(SKILL);
+        }
+        expect(at('AGENTS.md')).toContain('**Every UI change follows the `antislop` skill**');
+    });
+
+    it('keeps its ten checks, numbered', () => {
+        const rows = at(SKILL).match(/^\| \d+ \| /gm) ?? [];
+        expect(rows).toEqual(Array.from({ length: 10 }, (_, i) => `| ${i + 1} | `));
+    });
+});

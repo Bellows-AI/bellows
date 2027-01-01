@@ -3,7 +3,6 @@
  * filter fragments and keyset cursor.
  */
 
-import type { Sql, Fragment } from 'postgres';
 import { bindingsOf, requirementsOf } from '../connection-bindings.js';
 import { attachmentsOfThread, effectiveAttachments, type ClaimAttachment } from './job-store-attachments.js';
 import { agentOfThread } from './job-store-thread-agent.js';
@@ -19,6 +18,13 @@ import {
     workspacePathFor,
 } from './job-store-rows.js';
 import type { Job, JobArtifactScope, SettleOutcome } from './job-store-job-types.js';
+import {
+    hasTasksBelowOf,
+    readStatusFragment,
+    requestWaitsFragment,
+    threadFactsOf,
+    waitingForOf,
+} from './job-store-thread-state.js';
 import type { JobStore } from './job-store-types.js';
 import type { JobStoreContext } from './job-store-context.js';
 import type { RestoreScopeResult } from '../restore-types.js';
@@ -27,9 +33,19 @@ import type { ActivityRecords } from '../../telemetry/run-activity.js';
 import { abortableSleep } from '../../abortable-sleep.js';
 import { questionsOfJobs } from './job-store-questions.js';
 import { type TaskCursor, decodeCursor, encodeCursor } from '../task-summary.js';
-import { terminalFragment, doneFragment } from './job-store-sql-fragments.js';
-import { subtreeRelation, subtreeRoots, type SubtreeRelation } from './job-store-orchestration.js';
-import type { ExecutorScope, TaskTitleOrigin, UserRef } from '@factory-ai/core/contract';
+import { terminalFragment, doneFragment, requestIdFragment } from './job-store-sql-fragments.js';
+import {
+    taskAuthorWhere,
+    taskCursorWhere,
+    taskQWhere,
+    taskRepoWhere,
+    taskSetFragment,
+    taskStateWhere,
+} from './job-store-task-set.js';
+import { subtreeRelation, treeBudgetOf, type TaskRelation } from './job-store-orchestration.js';
+import { listTaskTreesOf, type TaskTreeFilters, type TaskTreeListResponse } from './job-store-task-trees.js';
+import { treeOf, type TaskTree } from './job-store-tree.js';
+import type { ExecutorScope, JobSubagent, TaskTitleOrigin, UserRef } from '@factory-ai/core/contract';
 import type { JobStatus } from './job-store-job-types.js';
 
 /** The reads: a job, a thread, the task list, the settle wait, and the scopes artifacts and restore resolve against. */
@@ -85,7 +101,20 @@ export interface JobReadStore {
      * How `id` stands to the thread `callerRootId`: its own, started by it at any depth, or neither; null when the
      * organization has no such task. A read that fails throws — never `other`, never null.
      */
-    relationToTask(callerRootId: string, id: string): Promise<SubtreeRelation | null>;
+    relationToTask(callerRootId: string, id: string): Promise<TaskRelation | null>;
+
+    /**
+     * The budget of the tree task `id` belongs to (`GET /api/jobs/:id/tree-budget`), computed when read; for a task
+     * caller (`callerRootId`) its own thread's share. Null when the organization has no such task; a failed read throws.
+     */
+    treeBudget(id: string, callerRootId: string | null): ReturnType<typeof treeBudgetOf>;
+
+    /**
+     * The tasks below the one `id` belongs to, what they wait for, the open questions of the whole tree and its tokens
+     * (`GET /api/jobs/:id/tree`), in one snapshot. For a task caller (`callerRootId`) the path up ends at its own thread.
+     * Null when the organization has no such task; a failed read throws, never an empty tree.
+     */
+    tree(id: string, callerRootId: string | null): Promise<TaskTree | null>;
 
     /**
      * The settle long-poll: holds until the named job's THREAD settles — the chain
@@ -147,6 +176,8 @@ export interface JobReadStore {
      * the handed filters throws rather than answering a page of a different question.
      */
     listTasks(filters: TaskListFilters): Promise<TaskListResponse>;
+    /** The same list as trees: the tasks below a task inside its row (`GET /api/tasks?view=tree`). */
+    listTaskTrees(filters: TaskTreeFilters): Promise<TaskTreeListResponse>;
 }
 
 export async function threadOf(ctx: JobStoreContext, id: string): Promise<Job[] | null> {
@@ -166,14 +197,14 @@ export async function threadOf(ctx: JobStoreContext, id: string): Promise<Job[] 
     // order — the conversation still reads top to bottom. An absent id resolves nothing
     // and the read answers null.
     const rows = await sql<JobRow[]>`
-        select job.id, command, status, attempts, max_attempts, claimed_by, created_by,
+        select job.id, command, ${readStatusFragment(sql)} as status, ${requestIdFragment(sql, 'job')} as request_id, attempts, max_attempts, claimed_by, created_by,
                session_id, exit_code, output, gates, runtime, repo, executor, executor_scope, agent_model, run_model,
                parent_job_id, root_job_id, workflow_node, workflow_name, job.mode, done_at, job.archived_at, cancel_requested_at, job.created_at, started_at, finished_at,
                -- The task's overall wall clock, summed over the thread the WHERE already
                -- scoped: every member carries the total, so the view reads it off any of
                -- them. A sum over all-null banks is null — nothing measurable, never zero.
                sum(wall_clock_ms) over () as task_wall_clock_ms,
-               wall_clock_ms, agent_turns, setup_ms, interruptions, summary, failure_kind, failure_cause,
+               wall_clock_ms, agent_turns, setup_ms, interruptions, summary, failure_kind, failure_cause, source_changed,
                wl.wait_reason, wl.waiting_since, wl.wait_terminal_reason, ph.hold_reason, ph.hold_name,
                ${threadBaseBranchFragment(sql)} as base_branch,
                ${threadTitleColumnsFragment(sql)}
@@ -198,9 +229,14 @@ export async function threadOf(ctx: JobStoreContext, id: string): Promise<Job[] 
     );
     const integrations = await integrationsOf(ctx, first.root_job_id);
     const attachments = await attachmentsOfThread(sql, orgId, first.root_job_id);
+    const waitingFor = await waitingForOf(ctx, first.root_job_id);
+    const hasTasksBelow = await hasTasksBelowOf(ctx, first.root_job_id);
     return rows.map((row) => ({
         ...toJobRow(ctx, row),
         questions: questions.get(row.id) ?? [],
+        requestId: row.request_id ?? null,
+        waitingFor,
+        hasTasksBelow,
         attachments: attachments.get(row.id) ?? [],
         ...ownedBy(ctx.orgId, row.created_by, integrations),
     }));
@@ -208,7 +244,13 @@ export async function threadOf(ctx: JobStoreContext, id: string): Promise<Job[] 
 
 type ThreadIntegrations = Pick<
     Job,
-    'connections' | 'bindingRevision' | 'integrationRequirements' | 'executionUser' | 'agent' | 'orchestratorRootJobId'
+    | 'connections'
+    | 'bindingRevision'
+    | 'integrationRequirements'
+    | 'executionUser'
+    | 'agent'
+    | 'orchestratorRootJobId'
+    | 'subagent'
 > & {
     ownerId: string | null;
 };
@@ -244,11 +286,12 @@ async function integrationsOf(ctx: JobStoreContext, rootJobId: string): Promise<
             exec_name: string | null;
             exec_avatar_url: string | null;
             orchestrator_root_job_id: string | null;
+            subagent: JobSubagent | null;
         }[]
     >`
         select job.binding_revision, job.execution_user_id as owner_id, eu.id as exec_id, eu.github_login as exec_login,
                eu.display_name as exec_name, eu.avatar_url as exec_avatar_url,
-               job.orchestrator_root_job_id
+               job.orchestrator_root_job_id, job.subagent
         from job left join app_user eu on eu.id = job.execution_user_id
         where job.org_id = ${orgId} and job.id = ${rootJobId}
     `;
@@ -269,6 +312,7 @@ async function integrationsOf(ctx: JobStoreContext, rootJobId: string): Promise<
         executionUser: root ? userRef(root.exec_id, root.exec_login, root.exec_name, root.exec_avatar_url) : null,
         agent: await agentOfThread(sql, orgId, rootJobId),
         orchestratorRootJobId: root?.orchestrator_root_job_id ?? null,
+        subagent: root?.subagent ?? null,
         ownerId: root?.owner_id ?? null,
     };
 }
@@ -285,10 +329,10 @@ export async function getJob(ctx: JobStoreContext, id: string): Promise<Job | nu
         publicationColumns,
     } = ctx;
     const rows = await sql<JobRow[]>`
-        select job.id, command, status, attempts, max_attempts, claimed_by, created_by,
+        select job.id, command, ${readStatusFragment(sql)} as status, ${requestIdFragment(sql, 'job')} as request_id, attempts, max_attempts, claimed_by, created_by,
                session_id, exit_code, output, gates, runtime, repo, executor, executor_scope, agent_model, run_model,
                parent_job_id, root_job_id, workflow_node, workflow_name, job.mode, done_at, job.archived_at, cancel_requested_at, job.created_at, started_at, finished_at,
-               summary, wall_clock_ms, agent_turns, setup_ms, interruptions, failure_kind, failure_cause,
+               summary, wall_clock_ms, agent_turns, setup_ms, interruptions, failure_kind, failure_cause, source_changed,
                -- The thread's wait (036) and publication, served by the detail reads on
                -- the same thread-wide rule thread() follows — the per-run lists answer null.
                wl.wait_reason, wl.waiting_since, wl.wait_terminal_reason, ph.hold_reason, ph.hold_name,
@@ -309,6 +353,9 @@ export async function getJob(ctx: JobStoreContext, id: string): Promise<Job | nu
     return {
         ...toJobRow(ctx, row),
         questions: questions.get(row.id) ?? [],
+        requestId: row.request_id ?? null,
+        waitingFor: await waitingForOf(ctx, row.root_job_id),
+        hasTasksBelow: await hasTasksBelowOf(ctx, row.root_job_id),
         ...ownedBy(ctx.orgId, row.created_by, integrations),
     };
 }
@@ -336,13 +383,13 @@ export async function settleStateOf(ctx: JobStoreContext, id: string): Promise<S
         }[]
     >`
         select r.root_job_id, head.id as head_id, head.status as head_status,
-               ${terminalFragment(sql, 'head.status')} as terminal,
+               (${terminalFragment(sql, 'head.status')} and not ${requestWaitsFragment(sql, orgId, 'head')}) as terminal,
                wl.wait_reason,
                (wl.wait_reason is not null and wl.wait_terminal_reason is null) as parked,
                ql.question_id
         from (select root_job_id from job where org_id = ${orgId} and id = ${id}) r
         join lateral (
-            select h.id, h.status, h.lease_token, h.cancel_requested_at
+            select h.id, h.status, h.lease_token, h.cancel_requested_at, h.request_job_id
             from job h
             where h.org_id = ${orgId} and h.root_job_id = r.root_job_id
             order by h.created_at desc, h.id desc
@@ -429,93 +476,6 @@ export async function leasesOf(
         return { id: row.id, status: row.status, leaseToken: row.lease_token, ...(thread ? { thread } : {}) };
     });
 }
-
-/**
- * The thread facts of every ROOT id among `ids`, in the one round trip the lease lookup
- * already makes. The newest attempt is the thread's newest row at its current claim sequence; a stream
- * of it with chunks and no manifest, or a `partial` manifest, is an artifact still pending.
- */
-async function threadFactsOf(ctx: JobStoreContext, ids: readonly string[]): Promise<Map<string, JobThreadFacts>> {
-    const { sql, orgId } = ctx;
-    const rows = await sql<
-        {
-            id: string;
-            live: boolean;
-            claimed_id: string | null;
-            claimed_seq: string | null;
-            last_status: JobStatus | null;
-            last_finished_at: Date | null;
-            pending: boolean | null;
-            on_last: boolean | null;
-            checkpoint_truncated: boolean | null;
-            checkpoint_finalized_at: Date | null;
-            last_manifest_at: Date | null;
-        }[]
-    >`
-        select r.id, r.checkpoint_truncated, r.checkpoint_finalized_at,
-               exists (select 1 from job t where t.org_id = r.org_id and t.root_job_id = r.id
-                       and t.status in ('queued', 'running')) as live,
-               claimed.id::text as claimed_id, claimed.claim_seq as claimed_seq, last.status as last_status, last.finished_at as last_finished_at,
-               (select max(m.created_at) from artifact_manifest m
-                where m.org_id = r.org_id and m.job_id = last.id::text and m.claim_seq = last.claim_seq) as last_manifest_at,
-               (r.checkpoint_job_id = last.id::text and r.checkpoint_claim_seq = last.claim_seq) as on_last,
-               (exists (select 1 from artifact_chunk c
-                        where c.org_id = r.org_id and c.root_job_id = r.id::text
-                          and c.job_id = last.id::text and c.claim_seq = last.claim_seq
-                          and not exists (select 1 from artifact_manifest m
-                                          where m.org_id = c.org_id and m.member_id = c.member_id
-                                            and m.root_job_id = c.root_job_id and m.job_id = c.job_id
-                                            and m.claim_seq = c.claim_seq and m.executor = c.executor
-                                            and m.session_id = c.session_id and m.stream = c.stream))
-                or exists (select 1 from artifact_manifest m
-                           where m.org_id = r.org_id and m.root_job_id = r.id::text
-                             and m.job_id = last.id::text and m.claim_seq = last.claim_seq
-                             and m.state = 'partial')) as pending
-        from job r
-        left join lateral (
-            select t.id, t.status, t.finished_at, t.claim_seq from job t
-            where t.org_id = r.org_id and t.root_job_id = r.id
-            order by t.created_at desc, t.id desc limit 1
-        ) last on true
-        left join lateral (
-            select t.id, t.claim_seq from job t
-            where t.org_id = r.org_id and t.root_job_id = r.id and t.claim_seq >= 1
-            order by t.created_at desc, t.id desc limit 1
-        ) claimed on true
-        where r.org_id = ${orgId} and r.id = any(${[...ids]}::uuid[]) and r.root_job_id = r.id
-    `;
-    // The thread is idle from its newest finalize: the attempt, its checkpoint, or a manifest that landed late.
-    const latestOf = (row: (typeof rows)[number]): Date =>
-        new Date(
-            Math.max(
-                row.last_finished_at?.getTime() ?? 0,
-                row.checkpoint_finalized_at?.getTime() ?? 0,
-                row.last_manifest_at?.getTime() ?? 0
-            )
-        );
-    return new Map(
-        rows.map((row) => {
-            const finalized = row.last_status !== null && !LIVE_STATUSES.includes(row.last_status);
-            const pointed = row.checkpoint_finalized_at !== null;
-            let checkpoint: JobThreadFacts['checkpoint'] = 'none';
-            if (pointed && row.on_last === true) checkpoint = row.checkpoint_truncated ? 'truncated' : 'complete';
-            return [
-                row.id,
-                {
-                    live: row.live,
-                    lastFinalizedAt: finalized && row.last_finished_at ? latestOf(row).toISOString() : null,
-                    artifactsComplete: row.pending === false,
-                    checkpoint,
-                    checkpointFinalizedAt: row.checkpoint_finalized_at?.toISOString() ?? null,
-                    lastJobId: row.claimed_id,
-                    lastClaimSeq: row.claimed_seq === null ? null : Number(row.claimed_seq),
-                },
-            ];
-        })
-    );
-}
-
-const LIVE_STATUSES: readonly JobStatus[] = ['queued', 'running'];
 
 /**
  * The coordinates an artifact upload is filed under and the newest claim that may be named: read
@@ -775,71 +735,7 @@ export async function listTasksOf(ctx: JobStoreContext, filters: TaskListFilters
             page: TaskRow[] | null;
         }[]
     >`
-        with head as (
-            select distinct on (root_job_id)
-                   root_job_id, id, status, done_at, archived_at, cancel_requested_at,
-                   created_at, started_at, finished_at, summary, runtime
-            from job
-            -- A named-profile review is a thread of its own, linked to its caller: it is
-            -- the caller's evidence, not a task a member queued, so it is not a row of this list.
-            where org_id = ${orgId} and review_of is null and not is_replay
-              ${
-                  // A task caller's own thread and its subtree, in the query: the counts, the previews and the
-                  // page all read this set, so no total, cursor or page can name a task outside it.
-                  filters.within === undefined
-                      ? sql``
-                      : sql`and (root_job_id = ${filters.within}
-                                 or root_job_id in (${subtreeRoots(sql, orgId, filters.within)}))`
-}
-            order by root_job_id, created_at desc, id desc
-        ),
-        task as (
-            -- The root row joins back by PK from the head's root id (one index lookup per
-            -- thread) rather than scanning the org's runs and filtering id = root_job_id —
-            -- the EXPLAIN-measured difference between touching every run and touching one
-            -- row per thread.
-            select h.root_job_id as id, h.id as head_id, r.command, r.title, r.title_origin, r.title_revision, r.repo, r.executor, r.executor_scope, r.created_at,
-                   h.status, h.done_at, h.archived_at, h.cancel_requested_at, h.summary, h.runtime,
-                   -- The sort key is truncated to milliseconds, the precision an ISO
-                   -- stamp and a JS Date carry: the cursor's value round-trips EXACTLY,
-                   -- so the exclusive keyset predicate cannot re-admit a row that only
-                   -- differs from the boundary below the millisecond.
-                   date_trunc('milliseconds',
-                              greatest(h.created_at, h.started_at, h.finished_at, h.done_at)) as activity_at,
-                   -- An open wait (a wait row with no terminal reason yet) is terminal for
-                   -- bucketing the same way a settled status is: a thread parked on a human's
-                   -- review is never "running", whatever status the row itself carries while
-                   -- parked on it (206). A wait that has gone terminal carries no extra weight
-                   -- here — the status/done rule alone decides, same as a thread that never waited.
-                   (${terminalFragment(sql, 'h.status')}
-                       or (wl.wait_reason is not null and wl.wait_terminal_reason is null)) as terminal,
-                   cu.id as creator_id, cu.github_login as creator_login,
-                   cu.display_name as creator_name, cu.avatar_url as creator_avatar_url,
-                   wl.wait_reason, wl.waiting_since, wl.wait_terminal_reason,
-                   -- A member is wanted (050): any run of the thread holds a question the answer
-                   -- route would accept (the answerable condition), evaluated per thread.
-                   exists (
-                       select 1 from job_question q
-                       join job qj on qj.org_id = q.org_id and qj.id = q.job_id
-                       where q.org_id = ${orgId} and qj.root_job_id = h.root_job_id
-                         and q.state = 'pending' and qj.status = 'running'
-                         and qj.lease_token = q.lease_token and qj.cancel_requested_at is null
-                   ) as needs_answer
-            from head h
-            join job r on r.org_id = ${orgId} and r.id = h.root_job_id
-            left join app_user cu on cu.id = r.created_by
-            -- The thread's wait, when it has one (036): the OPEN wait first, else the most
-            -- recently active terminal one — one row, so a waiting thread reads waiting and
-            -- a finished wait reads what exhausted it.
-            left join lateral (
-                select w.reason as wait_reason, w.active_at as waiting_since,
-                       w.terminal_reason as wait_terminal_reason
-                from workflow_wait w
-                where w.org_id = ${orgId} and w.root_job_id = h.root_job_id
-                order by (w.completed_at is null and w.cancelled_at is null) desc, w.active_at desc
-                limit 1
-            ) wl on true
-        )
+        with ${taskSetFragment(sql, orgId, filters.within, undefined)}
         select
             (
                 select json_build_object(
@@ -902,36 +798,6 @@ export function resolveTaskCursor(filters: TaskListFilters): TaskCursor | null {
     const cursor = decodeCursor(filters.cursor, filters);
     if (cursor === null) throw new Error('invalid task cursor');
     return cursor;
-}
-
-export function taskStateWhere(sql: Sql, state: TaskListFilters['state']): Fragment {
-    return {
-        attention: sql`archived_at is null and not (terminal and ${doneFragment(sql)})`,
-        running: sql`archived_at is null and not terminal`,
-        review: sql`archived_at is null and terminal and done_at is null`,
-        past: sql`archived_at is null and terminal and ${doneFragment(sql)}`,
-        archived: sql`archived_at is not null`,
-    }[state];
-}
-
-/** The keyset predicate: direction flips with the sort, never an OFFSET. */
-export function taskCursorWhere(sql: Sql, cursor: TaskCursor | null, newest: boolean): Fragment {
-    if (cursor === null) return sql``;
-    return newest
-        ? sql`and (activity_at, id) < (${cursor.activityAt}::timestamptz, ${cursor.rootId}::uuid)`
-        : sql`and (activity_at, id) > (${cursor.activityAt}::timestamptz, ${cursor.rootId}::uuid)`;
-}
-
-export function taskQWhere(sql: Sql, q: string | undefined): Fragment {
-    return q === undefined ? sql`` : sql`and strpos(lower(command), lower(${q})) > 0`;
-}
-
-export function taskRepoWhere(sql: Sql, repo: string | undefined): Fragment {
-    return repo === undefined ? sql`` : sql`and repo = ${repo}`;
-}
-
-export function taskAuthorWhere(sql: Sql, author: string | undefined): Fragment {
-    return author === undefined ? sql`` : sql`and lower(creator_login) = lower(${author})`;
 }
 
 /**
@@ -1002,6 +868,8 @@ export interface TaskSummary {
     waitTerminalReason: string | null;
     /** True when any run of the thread has an `answerable` question (050): a member is wanted. */
     needsAnswer: boolean;
+    /** True while the thread has a pending wait for other tasks (210): it waits, whatever its last run's status says. */
+    waitsForTasks: boolean;
     /** The root's creation: when the conversation started. */
     createdAt: string;
     /** The head run's newest of created/started/finished/done — the task's sort key. */
@@ -1072,6 +940,14 @@ export function readMethods(ctx: JobStoreContext): Omit<JobReadStore, 'taskJobId
             return subtreeRelation(ctx.sql, ctx.orgId, callerRootId, id);
         },
 
+        async treeBudget(id, callerRootId) {
+            return treeBudgetOf(ctx.sql, ctx.orgId, { id, callerRootId, limits: ctx.orchestration });
+        },
+
+        async tree(id, callerRootId) {
+            return treeOf(ctx, id, callerRootId);
+        },
+
         async waitForSettle(id, timeoutMs, signal) {
             return waitForSettleOf(ctx, id, timeoutMs, signal);
         },
@@ -1082,6 +958,10 @@ export function readMethods(ctx: JobStoreContext): Omit<JobReadStore, 'taskJobId
 
         async listTasks(filters) {
             return listTasksOf(ctx, filters);
+        },
+
+        async listTaskTrees(filters) {
+            return listTaskTreesOf(ctx, filters);
         },
     };
 }

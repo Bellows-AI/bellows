@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { serveArtifact } from '../../src/artifact-control.js';
+import type { ArtifactVerdict } from '../../src/board/board-artifact.js';
 import type { BoardJob, HeartbeatVerdict } from '../../src/board/board.js';
 import { BoardHttpError } from '../../src/board/board-retry.js';
 import { ATTEMPTS_SPANNING_LEASE } from '../fixtures/lease-span.js';
@@ -306,6 +308,34 @@ describe('a cooperative stop (issue #442)', () => {
         ]);
         // Repeated stop beats are idempotent: one raise, scoped to this attempt's token.
         expect(stack.stopsRaised).toEqual(stack.controlOpened);
+        expect(runner.killed).toEqual([]);
+        expect(board.board.suspended).toEqual([job(1).id]);
+        expect(board.board.completed).toEqual([]);
+        expect(stack.controlClosed).toEqual(stack.controlOpened);
+    });
+
+    it('refuses an artifact publish made during the stop and still settles the stop', async () => {
+        const options: { cancelRequested?: boolean; artifactVerdict?: ArtifactVerdict } = {
+            artifactVerdict: { kind: 'stopping' },
+        };
+        const board = stubBoard([job(1)], options);
+        const { stack, gates } = stubGateStack({}, { control: true });
+        let answer: Awaited<ReturnType<typeof serveArtifact>> | undefined;
+        const runner = stubRunner(async () => {
+            options.cancelRequested = true;
+            await until(() => stack.stopsRaised.length > 0);
+            const [control] = [...stack.controls.values()];
+            answer = await serveArtifact(
+                control!.artifacting,
+                JSON.stringify({ key: 'k1', name: 'plan', mediaType: 'text/markdown', body: '#' })
+            );
+            return ok();
+        });
+
+        await driveControlled({ ...board, runner, gates });
+
+        expect(answer).toMatchObject({ status: 423 });
+        // The publish was refused; the lease was not taken for lost: the stop settles and the group is torn down.
         expect(runner.killed).toEqual([]);
         expect(board.board.suspended).toEqual([job(1).id]);
         expect(board.board.completed).toEqual([]);

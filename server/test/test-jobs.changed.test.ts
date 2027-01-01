@@ -298,9 +298,21 @@ describe('test-jobs --changed path-to-phase map', () => {
         ]);
     });
 
-    it('maps an MCP server or OAuth change to the mcp phase alone, ahead of the auth rules', () => {
-        expect(classify(['server/src/mcp/tools/task-wait.ts']).selected).toEqual(['mcp']);
+    it('maps an MCP tool to the subtasks and mcp phases, and an OAuth change to the mcp phase alone, ahead of the auth rules', () => {
+        // The subtasks phase calls the board's task tools: start_subtask, create_task, await_children, the question tools.
+        expect(classify(['server/src/mcp/tools/task-wait.ts']).selected).toEqual(['subtasks', 'mcp']);
         expect(classify(['server/src/auth/oauth-store.ts']).selected).toEqual(['mcp']);
+        expect(classify(['server/src/routes/oauth-metadata.ts']).selected).toEqual(['mcp']);
+    });
+
+    it('runs the subtasks phase for what its two cases call: the wait store, the model endpoint and the acceptance reads', () => {
+        for (const file of [
+            'server/src/db/task-wait-store.ts',
+            'scripts/fake-model-endpoint.mjs',
+            'scripts/acceptance-job.mjs',
+        ]) {
+            expect(classify([file]).selected, file).toContain('subtasks');
+        }
     });
 
     // Every request, the claim's included, passes the auth plugin, its worker and session checks and the auth store.

@@ -62,6 +62,7 @@
                         "pages": [
                             "use-cases/fix-jira-bug",
                             "use-cases/add-tests",
+                            "use-cases/split-a-goal",
                             "use-cases/upgrade-dependencies",
                             "use-cases/drive-from-claude-code"
                         ]

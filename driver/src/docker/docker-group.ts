@@ -2,6 +2,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { BoardJob } from '../board/board.js';
 import { executorImage, type DriverConfig } from '../config.js';
+import { hasProtectedCheckout } from '../publish/publish.js';
 import { jobClassOf } from '../runner-classes.js';
 import {
     GATE_GID,
@@ -21,7 +22,7 @@ import {
     supervisorScript,
 } from '../container-scripts.js';
 import { agentLaunchArgs, containerHardeningArgs, resourceArgs } from './docker.js';
-import { boardIdentity, taskMountArgs } from '../task-volume.js';
+import { boardIdentity, sourceMountArgs, taskMountArgs } from '../task-volume.js';
 import {
     bindingVolumeName,
     claimMarkName,
@@ -95,13 +96,10 @@ export const ctlVolumeArgs = (
     job: BoardJob,
     { reviewing = false }: { reviewing?: boolean } = {}
 ): string[][] =>
-    [...mailboxesOf(reviewing).map((box) => ctlVolumeName(job, box)), bindingVolumeName(job)].map((name) => [
-        'volume',
-        'create',
-        ...boardLabelArgs(boardIdentity(config)),
-        ...attemptLabelArgs(job),
-        name,
-    ]);
+    [
+        ...mailboxesOf(reviewing, hasProtectedCheckout(job)).map((box) => ctlVolumeName(job, box)),
+        bindingVolumeName(job),
+    ].map((name) => ['volume', 'create', ...boardLabelArgs(boardIdentity(config)), ...attemptLabelArgs(job), name]);
 
 /** The `docker volume create` argv of the attempt's claim marker; creating it again changes nothing. */
 export const claimMarkArgs = (config: DriverConfig, job: BoardJob): string[] => [
@@ -148,7 +146,11 @@ export function supervisorCreateArgs(
         // The task volume: the steps the supervisor runs (the sync, the probe, the
         // publish, the helpers) work on the task checkout.
         ...taskMountArgs(job),
-        ...mailboxesOf(group.reviewing === true).flatMap((box) => mailboxMountArgs(job, box, 'rw')),
+        // A subtask's source, read-only: the supervisor's scan of it (`source-scan.cjs`) runs where the agent cannot forge it.
+        ...(group.agentless ? [] : sourceMountArgs(job)),
+        ...mailboxesOf(group.reviewing === true, hasProtectedCheckout(job)).flatMap((box) =>
+            mailboxMountArgs(job, box, 'rw')
+        ),
         // The holder binding: the supervisor's alone, written by the driver over `docker exec`.
         '--mount',
         `type=volume,src=${bindingVolumeName(job)},target=${SUPERVISOR_BINDING.dir}`,

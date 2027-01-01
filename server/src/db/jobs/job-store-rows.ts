@@ -15,17 +15,21 @@ import {
     type UserRef,
 } from '@factory-ai/core/contract';
 import type { Sql, Fragment, TransactionSql } from 'postgres';
+import { isSourceChanged } from './source-changed.js';
 import type { JobStatus, GateReport, RuntimeVitals, Job, JobInterruption } from './job-store-job-types.js';
 import type { TaskSummary } from './job-store-reads.js';
 import type { JobStoreContext } from './job-store-context.js';
 import { requestIdFragment } from './job-store-sql-fragments.js';
 import { stagedUnderLease } from './job-store-staged.js';
+import { dropWakesOfRunsBefore } from '../task-wait-store.js';
 
 /** The row's interruptions (071); the per-run lists do not select them, and serve none. */
 const interruptionsOf = (row: JobRow): JobInterruption[] => row.interruptions ?? [];
 
 export interface JobRow {
     id: string;
+    /** The request the run belongs to; the detail reads (get/thread) only. */
+    request_id?: string;
     command: string;
     status: JobStatus;
     attempts: number;
@@ -60,6 +64,8 @@ export interface JobRow {
     /** The structured terminal reason (044); null is "not a failure", never "unknown". */
     failure_kind?: string | null;
     failure_cause?: string | null;
+    /** A subtask's answer to "did the files change" (204); absent from reads that do not select it, null for a run that answered none. */
+    source_changed?: string | null;
     /** Absent from the list() select — a list view shows no checks, and bounded is not free. */
     gates?: GateReport[] | null;
     /**
@@ -152,6 +158,7 @@ export interface TaskRow {
     waiting_since: Date | string | null;
     wait_terminal_reason: string | null;
     needs_answer: boolean;
+    waits_for_tasks: boolean;
     title: string | null;
     title_origin: TaskTitleOrigin | null;
     title_revision: number;
@@ -203,6 +210,10 @@ const failureOf = (row: JobRow): Pick<Job, 'failureKind' | 'failureCause'> => ({
     failureCause: (row.failure_cause as Job['failureCause']) ?? null,
 });
 
+/** A subtask's `sourceChanged`, present only once it answered; never a field of a run that is no subtask. */
+const sourceChangedOf = (row: JobRow): Pick<Job, 'sourceChanged'> =>
+    isSourceChanged(row.source_changed) ? { sourceChanged: row.source_changed } : {};
+
 const titleOf = (row: JobRow) => ({
     title: row.title ?? null,
     titleOrigin: row.title_origin ?? null,
@@ -235,6 +246,7 @@ const providerHoldOfRow = (row: JobRow) =>
 export function toJob(orgId: string, row: JobRow): Job {
     return {
         id: row.id,
+        requestId: null,
         command: row.command,
         ...titleOf(row),
         status: row.status,
@@ -253,6 +265,7 @@ export function toJob(orgId: string, row: JobRow): Job {
         output: row.output ?? null,
         summary: row.summary ?? null,
         ...failureOf(row),
+        ...sourceChangedOf(row),
         gates: row.gates ?? null,
         runtime: row.runtime ?? null,
         repo: row.repo,
@@ -296,6 +309,8 @@ export function toJob(orgId: string, row: JobRow): Job {
                   },
         // The detail reads (get/thread) attach the stored questions; every other read has none.
         questions: [],
+        waitingFor: [],
+        hasTasksBelow: false,
         attachments: [],
         connections: [],
         bindingRevision: 0,
@@ -304,6 +319,7 @@ export function toJob(orgId: string, row: JobRow): Job {
         actingFor: null,
         agent: null,
         orchestratorRootJobId: null,
+        subagent: null,
     };
 }
 
@@ -332,6 +348,7 @@ export function toTask(row: TaskRow): TaskSummary {
         waitingSince: stampOf(row.waiting_since),
         waitTerminalReason: row.wait_terminal_reason,
         needsAnswer: row.needs_answer,
+        waitsForTasks: row.waits_for_tasks,
         // Both are NOT NULL in the schema — created_at by the column, activity_at through
         // greatest() with created_at in it.
         createdAt: stampOf(row.created_at)!,
@@ -361,24 +378,32 @@ export interface WorkflowSuccessorInput {
 }
 
 export async function insertWorkflowSuccessor(tx: TransactionSql, input: WorkflowSuccessorInput): Promise<string> {
+    // Selected FROM the predecessor, not as scalar subqueries: a predecessor that is not found would read as null, and
+    // a null asker means "a person asked" (204). No row, no insert.
     const rows = await tx<{ id: string }[]>`
-        insert into job (org_id, command, created_by, repo, executor, executor_scope, agent_model, parent_job_id, session_id, root_job_id, workflow_id, workflow_name, workflow_node, mode, skill_pin, skill_hidden, agent_id, agent_snapshot, request_job_id)
+        insert into job (org_id, command, created_by, repo, executor, executor_scope, agent_model, parent_job_id, session_id, root_job_id, workflow_id, workflow_name, workflow_node, mode, skill_pin, skill_hidden, agent_id, agent_snapshot, request_job_id, asked_by_job_id)
         select ${input.orgId}, ${input.command}, ${input.createdBy}, ${input.repo},
                ${input.executor}, ${input.executorScope}, ${input.agentModel ?? null},
                ${input.parentJobId}, ${input.sessionId}, ${input.rootJobId},
                ${input.workflowId}, ${input.workflowName}, ${input.workflowNode}, ${WORKFLOW_MODE},
                -- The predecessor's pin: a successor continues the same run with the same skill versions.
-               coalesce((select p.skill_pin from job p where p.org_id = ${input.orgId} and p.id = ${input.parentJobId}), '[]'::jsonb),
+               p.skill_pin,
                -- And its visibility decision, for the same reason.
-               coalesce((select p.skill_hidden from job p where p.org_id = ${input.orgId} and p.id = ${input.parentJobId}), '[]'::jsonb),
+               p.skill_hidden,
                -- And its agent: the thread keeps the agent and the snapshot it started with.
-               (select p.agent_id from job p where p.org_id = ${input.orgId} and p.id = ${input.parentJobId}),
-               (select p.agent_snapshot from job p where p.org_id = ${input.orgId} and p.id = ${input.parentJobId}),
+               p.agent_id,
+               p.agent_snapshot,
                -- And its request: nobody asked again.
-               (select ${requestIdFragment(tx, 'p')} from job p where p.org_id = ${input.orgId} and p.id = ${input.parentJobId})
+               ${requestIdFragment(tx, 'p')},
+               -- And its asker: the run it continues was asked by the same one.
+               p.asked_by_job_id
+        from job p where p.org_id = ${input.orgId} and p.id = ${input.parentJobId}
         returning id
     `;
-    return rows[0]!.id;
+    if (rows[0] === undefined) throw new Error('the run a successor continues was not found: nothing was inserted');
+    // A step of a request that waits: the runs before it told the task above of something that goes on (210).
+    await dropWakesOfRunsBefore(tx, input.orgId, rows[0].id);
+    return rows[0].id;
 }
 
 /** Separates "no such job" from "the lease is not yours" once a guarded update matched nothing. */
@@ -388,16 +413,25 @@ export async function exists(sql: Sql | TransactionSql, orgId: string, id: strin
 }
 
 /** Locks the running row the lease names: its claim_seq, or why the lease holds nothing. */
-export async function lockRunningAttempt(
+export const lockRunningAttempt = (tx: TransactionSql, orgId: string, id: string, leaseToken: string) =>
+    lockRunning(tx, { orgId, id, leaseToken, wait: tx`` });
+
+/**
+ * `lockRunningAttempt` that only tries: a row in use throws its raw `55P03` for `beginRetrying`, for a caller that already
+ * holds the thread's root. A verdict takes the attempt and then waits for the root, so waiting for the attempt while
+ * holding the root would deadlock with it (204).
+ */
+export const tryLockRunningAttempt = (tx: TransactionSql, orgId: string, id: string, leaseToken: string) =>
+    lockRunning(tx, { orgId, id, leaseToken, wait: tx`nowait` });
+
+async function lockRunning(
     tx: TransactionSql,
-    orgId: string,
-    id: string,
-    leaseToken: string
+    { orgId, id, leaseToken, wait }: { orgId: string; id: string; leaseToken: string; wait: Fragment }
 ): Promise<{ claim_seq: string; root_job_id: string } | { result: 'lost' | 'missing' }> {
     const [row] = await tx<{ claim_seq: string; root_job_id: string }[]>`
         select claim_seq, root_job_id from job
         where org_id = ${orgId} and id = ${id} and status = 'running' and lease_token = ${leaseToken}
-        for update
+        for update ${wait}
     `;
     if (!row) return { result: (await exists(tx, orgId, id)) ? 'lost' : 'missing' };
     return row;
@@ -588,6 +622,6 @@ export function taskPreviewColumnsFragment(sql: Sql): Fragment {
     return sql`
         id, head_id, command, repo, executor, executor_scope, created_at, status, done_at, archived_at, cancel_requested_at,
         summary, runtime, activity_at, creator_id, creator_login, creator_name, creator_avatar_url,
-        wait_reason, waiting_since, wait_terminal_reason, needs_answer, title, title_origin, title_revision
+        wait_reason, waiting_since, wait_terminal_reason, needs_answer, waits_for_tasks, title, title_origin, title_revision
     `;
 }

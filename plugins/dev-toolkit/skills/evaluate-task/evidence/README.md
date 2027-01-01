@@ -63,7 +63,7 @@ empty or malformed `gh` answer exits 1 with the reason and prints nothing. Code:
 
 - A fact the source does not carry is `{"state":"unmeasured","reason":…}`, never 0.
 - Every fact has `evidence` pointers: `run:<id>`, `run:<id>/gate:<name>#<i>`, `line:<n>`.
-- Actor is `human`, `automation`, `agent`, `system` or `unknown`; a null board answerer is still `human`.
+- Actor is `human`, `automation`, `agent`, `system` or `unknown`; a null board answerer with no `answeredByTask` is still `human`; an answer by a task is `agent`.
 - `enrichment` (`pr`, `commits`) is optional input beside the investigate JSON; `investigate` does not print it, `enrich.mjs` writes it.
 - `runs[].createdAt` is when the run was created; `runs[].startedAt` is the start of its **latest claim**. A drain, a lost pod or an expired lease claims the run again and moves `startedAt` to the resume time, up to hours later, so `startedAt` never says when the run began or bounds its work. A commit is placed by `[createdAt, finishedAt]`; in two windows it goes to the later run.
 - `newCommit` is unmeasured without `enrichment.commits` or when the run lacks a creation or finish stamp; with commits known and none in the window it is measured `false`. `outsideRunCommits` is unmeasured when any run lacks a window.
@@ -71,7 +71,7 @@ empty or malformed `gh` answer exits 1 with the reason and prints nothing. Code:
 - A timeout is the executor's `timedOut` flag, else the output sentence `the gate exceeded its <n>ms deadline` (evidence `…/output`); a gate with neither stamps nor that sentence has `timedOut` unmeasured, never false.
 - An unstamped timed-out gate has `durationMs` unmeasured and `durationLowerBoundMs` = its deadline. `cost.gateMs` is unmeasured if any gate that ran is; `gateMsLowerBound` sums durations and bounds, `uncovered` counts ran gates it misses.
 - A `reused` or `pending` gate did not run: no gate time, never counted as uncovered.
-- `answeredBy` is `human` with basis `recorded` (a user object, never copied) or `no answerer recorded` (null).
+- `answeredBy` is `human` with basis `recorded` (a user object, never copied) or `no answerer recorded` (null: no user and no task recorded), or `agent` with basis `recorded` when `answeredByTask` names the task above that answered.
 - `stopReason` is never forced: a run that fits no class is `unknown`. Order of precedence: person stop, infrastructure, gate failure, unanswered question, success.
 - `trace` is unmeasured for a board task (investigate carries no tool calls); a local trace with no edit or test call is measured and empty. A test file is a path under `test/`, `tests/` or `__tests__/`, `*.test.*`, `*.spec.*`, `test_*` or `*_test.*`; a doc is `.md`, `.mdx`, `.txt`, `.rst`.
 - `cost.usd` is unmeasured if any message's model is missing from the price table (or has no model), never a partial sum or 0. `variant` and `cost.usd` are optional in the schema; a consumer reads an absent one as unmeasured.

@@ -43,6 +43,7 @@ function opened() {
                 },
                 attachCheckpoint: () => {},
                 attachConnection: () => {},
+                attachArtifact: () => {},
                 attachGateRun: () => {},
                 attachTools: () => {},
                 attachFinish: () => {},

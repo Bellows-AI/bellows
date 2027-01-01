@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import type { TaskTitleOrigin } from '@factory-ai/core/contract';
 import { type AnswerOutcome, postAnswer } from './answer-question.js';
+import type { TaskTreeItem, TaskTreeLine, TaskTreeRow } from './task-trees.js';
 import { refetchOnVisible } from './usePoll.js';
 import { fetchDepthPages, landRebuild, loadMoreTasksPage, TaskAuthExpired, fetchTaskPage } from './taskPages.js';
 import {
@@ -37,6 +38,8 @@ export interface TaskSummary {
     status: JobStatus;
     cancelRequestedAt: string | null;
     doneAt: string | null;
+    /** When the task was archived, if it was: a top task archived by itself under a live tree says so. */
+    archivedAt?: string | null;
     repo: string | null;
     executor: string | null;
     author: AuthorRef | null;
@@ -52,20 +55,29 @@ export interface TaskSummary {
     activityAt: string;
     /** Whether any run of the thread holds a question a member can still answer. */
     needsAnswer: boolean;
+    /** Whether the thread has a pending wait for other tasks (210); absent, as from an older board, is false. */
+    waitsForTasks?: boolean;
 }
 
 export interface TaskNavigation {
+    /** Whole trees: a task below a task is counted with its top task. */
     counts: { running: number; review: number; past: number; archived: number };
-    /** Up to 3 running tasks, newest first — the sidenav's preview. */
-    running: TaskSummary[];
-    /** Up to 5 review tasks, newest first. */
-    review: TaskSummary[];
+    /** Up to 3 running trees, one that asks first, then newest — the sidenav's preview. */
+    running: TaskTreeItem[];
+    /** Up to 5 review trees, in the same order. */
+    review: TaskTreeItem[];
+    /** The tree of the open task page and, when that task is nested in it, its line. */
+    open: { tree: TaskTreeItem; line: TaskTreeLine | null } | null;
+    /** Client side: the task page `open` was asked for. An answer's open task counts only while that page is the current one. */
+    askedOpen?: string | null;
 }
 
 export interface TaskListResponse {
     /** Organization-wide and filter-independent; the page below obeys the filters. */
     navigation: TaskNavigation;
-    page: { items: TaskSummary[]; nextCursor: string | null };
+    /** Every tree with an open question that passes state and filters: first page only, null on a cursor page. */
+    asking: { total: number; items: TaskTreeRow[] } | null;
+    page: { items: TaskTreeRow[]; nextCursor: string | null };
 }
 
 /** The inbox filters, normalized. This is URL state, nothing else — no localStorage, no defaults
@@ -119,8 +131,8 @@ export function inboxFiltersFromSearch(search: string): InboxFilters {
 }
 
 /**
- * The query string a filter set polls with — the defaults omitted, so the default inbox asks for
- * exactly `GET /api/tasks` and a link that shares a view carries only what makes it that view.
+ * The query string a filter set polls with — the defaults omitted, so a link that shares a view
+ * carries only what makes it that view. The poll adds `view=tree` itself (`taskPages.ts`); a shared link never does.
  */
 export function inboxQueryString(filters: InboxFilters): string {
     const params = new URLSearchParams();
@@ -137,7 +149,9 @@ export interface UseTasks {
     /** Organization-wide; kept through a filter change until the new response lands. */
     navigation: TaskNavigation | null;
     /** The loaded pages: the first page plus every Load-more append. Null until one lands. */
-    items: TaskSummary[] | null;
+    items: TaskTreeRow[] | null;
+    /** The trees that ask, from the newest first-page read: they stand under "Needs answer"; null until one lands. */
+    asking: { total: number; items: TaskTreeRow[] } | null;
     nextCursor: string | null;
     /** The first page is in flight with nothing to show yet — the skeletons state. */
     initial: boolean;
@@ -172,9 +186,44 @@ export interface UseTasks {
 /** The first-page failure: the retained refresh error with nothing beside it. Exported pure so
  * the offline suite pins the depth test — a failed refresh WITH rows keeps the rows beside the
  * banner; without them it IS the page's inline error, and the skeleton state never swallows it. */
-export function firstPageError(items: TaskSummary[] | null, refreshError: string | null): string | null {
+export function firstPageError(items: TaskTreeRow[] | null, refreshError: string | null): string | null {
     return items === null ? refreshError : null;
 }
+
+const TASK_PAGE_PATH = /^\/tasks\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:\/|$)/i;
+
+/** The task a `/tasks/<id>` page shows, or null anywhere else (the composer's `/tasks/new` included). */
+export const openTaskId = (pathname: string): string | null => TASK_PAGE_PATH.exec(pathname)?.[1] ?? null;
+
+/**
+ * The poll's mutable state: its timer and controllers, the keyset depth every refresh rebuilds, the latest `enabled`, and
+ * what the current question asks (the filters, and the open task page kept apart from the query: a change of the query
+ * clears the rows, going back from a task must not).
+ */
+function usePollRefs(enabled: boolean, query: string, open: string | null) {
+    const enabledRef = useRef(enabled);
+    enabledRef.current = enabled;
+    const askRef = useRef({ query, open });
+    askRef.current = { query, open };
+    return {
+        timer: useRef<number | null>(null),
+        controller: useRef<AbortController | null>(null),
+        moreController: useRef<AbortController | null>(null),
+        depthRef: useRef(1),
+        enabledRef,
+        askRef,
+    };
+}
+
+/** A navigation answer remembers the task page it was asked for (`open`), so a later page never reads it as its own. */
+const answeredFor =
+    (set: (navigation: TaskNavigation) => void, asked: string | null) =>
+    (answer: TaskNavigation): void =>
+        set({ ...answer, askedOpen: asked });
+
+/** The poll's query with the open task page named, which the tree read answers the navigation's tree for. */
+const withOpen = (query: string, open: string | null): string =>
+    open === null ? query : `${query === '' ? '' : `${query}&`}open=${open}`;
 
 const VISIBLE_MOVING_POLL_MS = 3_000;
 const VISIBLE_IDLE_POLL_MS = 30_000;
@@ -212,7 +261,8 @@ interface PollLifecycleContext {
     stopChain: () => void;
     start: () => void;
     setNavigation: (navigation: TaskNavigation | null) => void;
-    setItems: (items: TaskSummary[] | null) => void;
+    setItems: (items: TaskTreeRow[] | null) => void;
+    setAsking: (asking: TaskListResponse['asking']) => void;
     setNextCursor: (cursor: string | null) => void;
     setRefreshError: (error: string | null) => void;
     setLoadMoreError: (error: string | null) => void;
@@ -236,6 +286,7 @@ function runOrgPollLifecycle(enabled: boolean, ctx: PollLifecycleContext): (() =
         // wait for the next visit.
         ctx.setNavigation(null);
         ctx.setItems(null);
+        ctx.setAsking(null);
         ctx.setNextCursor(null);
         ctx.setRefreshError(null);
         ctx.setLoadMoreError(null);
@@ -244,6 +295,7 @@ function runOrgPollLifecycle(enabled: boolean, ctx: PollLifecycleContext): (() =
         return undefined;
     }
     ctx.setItems(null);
+    ctx.setAsking(null);
     ctx.setNextCursor(null);
     ctx.setRefreshError(null);
     ctx.setLoadMoreError(null);
@@ -260,7 +312,8 @@ function runOrgPollLifecycle(enabled: boolean, ctx: PollLifecycleContext): (() =
 /** What the org poll owns — everything `useTasks` publishes except the URL-derived filters. */
 interface OrgTaskPoll {
     navigation: TaskNavigation | null;
-    items: TaskSummary[] | null;
+    items: TaskTreeRow[] | null;
+    asking: TaskListResponse['asking'];
     nextCursor: string | null;
     loadingMore: boolean;
     refreshing: boolean;
@@ -278,26 +331,17 @@ interface OrgTaskPoll {
  * `query`) is a new page — the loaded rows and cursor reset and the in-flight request is aborted,
  * while the org-wide navigation is kept until the new response lands.
  */
-function useOrgTaskPoll(enabled: boolean, query: string): OrgTaskPoll {
+function useOrgTaskPoll(enabled: boolean, query: string, openId: string | null): OrgTaskPoll {
     const [navigation, setNavigation] = useState<TaskNavigation | null>(null);
-    const [items, setItems] = useState<TaskSummary[] | null>(null);
+    const [items, setItems] = useState<TaskTreeRow[] | null>(null);
+    const [asking, setAsking] = useState<TaskListResponse['asking']>(null);
     const [nextCursor, setNextCursor] = useState<string | null>(null);
     const [loadingMore, setLoadingMore] = useState(false);
     const [refreshing, setRefreshing] = useState(false);
     const [refreshError, setRefreshError] = useState<string | null>(null);
     const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
 
-    const timer = useRef<number | null>(null);
-    const controller = useRef<AbortController | null>(null);
-    const moreController = useRef<AbortController | null>(null);
-    /** How many keyset pages the member has loaded — the depth every refresh must rebuild. */
-    const depthRef = useRef(1);
-    /** Bound at the latest render, so the callbacks below re-arm the current chain. */
-    const enabledRef = useRef(enabled);
-    enabledRef.current = enabled;
-    /** The query the CURRENT question polls with, kept beside the chain. */
-    const queryRef = useRef(query);
-    queryRef.current = query;
+    const { timer, controller, moreController, depthRef, enabledRef, askRef } = usePollRefs(enabled, query, openId);
 
     const stopChain = () => {
         if (timer.current !== null) window.clearTimeout(timer.current);
@@ -306,19 +350,24 @@ function useOrgTaskPoll(enabled: boolean, query: string): OrgTaskPoll {
 
     const poll = useCallback(async (signal: AbortSignal) => {
         if (signal.aborted) return;
-        // The query the chain was armed with — read off the ref at tick time, not closure time,
-        // so a re-armed chain always asks the CURRENT question.
+        // Read off the refs at tick time, so a re-armed chain asks the CURRENT question.
         setRefreshing(true);
+        const asked = askRef.current.open;
         try {
             const rebuilt = await fetchDepthPages(
                 (url) => fetchTaskPage(url, signal),
-                queryRef.current,
+                withOpen(askRef.current.query, askRef.current.open),
                 depthRef.current
             );
             // The chain can complete after the area was left or the filters moved; landing it
             // would paint one question's answer onto another.
             if (signal.aborted) return;
-            landRebuild(rebuilt, depthRef, { setNavigation, setItems, setNextCursor });
+            landRebuild(rebuilt, depthRef, {
+                setNavigation: answeredFor(setNavigation, asked),
+                setItems,
+                setAsking,
+                setNextCursor,
+            });
             setRefreshError(null);
             setLoadMoreError(null);
             setRefreshing(false);
@@ -342,8 +391,7 @@ function useOrgTaskPoll(enabled: boolean, query: string): OrgTaskPoll {
     const start = useCallback(() => {
         if (!enabledRef.current) return;
         controller.current?.abort();
-        // Retire an in-flight Load more with it: its own finally skips on abort, so the flag
-        // would stay raised and hold the button disabled under the fresh chain.
+        // Retire an in-flight Load more with it, or its raised flag holds the button disabled.
         moreController.current?.abort();
         setLoadingMore(false);
         stopChain();
@@ -362,6 +410,7 @@ function useOrgTaskPoll(enabled: boolean, query: string): OrgTaskPoll {
                 start,
                 setNavigation,
                 setItems,
+                setAsking,
                 setNextCursor,
                 setRefreshError,
                 setLoadMoreError,
@@ -371,14 +420,7 @@ function useOrgTaskPoll(enabled: boolean, query: string): OrgTaskPoll {
         [start, enabled, query]
     );
 
-    // A tab coming back to the front asks now instead of waiting out a hidden-pace tick (up to a minute).
-    useEffect(() => {
-        const onVisibilityChange = () => {
-            if (refetchOnVisible(enabledRef.current, document.hidden, timer.current !== null)) start();
-        };
-        document.addEventListener('visibilitychange', onVisibilityChange);
-        return () => document.removeEventListener('visibilitychange', onVisibilityChange);
-    }, [start]);
+    useAskOnVisible(enabledRef, timer, start);
 
     const loadMore = useCallback(() => {
         const cursor = nextCursor;
@@ -388,8 +430,9 @@ function useOrgTaskPoll(enabled: boolean, query: string): OrgTaskPoll {
         moreController.current = own;
         setLoadingMore(true);
         setLoadMoreError(null);
-        void loadMoreTasksPage(queryRef.current, cursor, own.signal, {
-            setNavigation,
+        const asked = askRef.current.open;
+        void loadMoreTasksPage(withOpen(askRef.current.query, asked), cursor, own.signal, {
+            setNavigation: answeredFor(setNavigation, asked),
             setItems,
             setNextCursor,
             setLoadMoreError,
@@ -401,9 +444,12 @@ function useOrgTaskPoll(enabled: boolean, query: string): OrgTaskPoll {
         });
     }, [nextCursor, loadingMore]);
 
+    useRearmOnOpen(openId, start);
+
     return {
         navigation,
         items,
+        asking,
         nextCursor,
         loadingMore,
         refreshing,
@@ -414,6 +460,27 @@ function useOrgTaskPoll(enabled: boolean, query: string): OrgTaskPoll {
         // The poll's own re-arm, exposed for the mutations: an action changes the org's state.
         refresh: start,
     };
+}
+
+/** A tab coming back to the front asks now instead of waiting out a hidden-pace tick (up to a minute). */
+function useAskOnVisible(enabledRef: { current: boolean }, timer: { current: number | null }, start: () => void): void {
+    useEffect(() => {
+        const onVisibilityChange = () => {
+            if (refetchOnVisible(enabledRef.current, document.hidden, timer.current !== null)) start();
+        };
+        document.addEventListener('visibilitychange', onVisibilityChange);
+        return () => document.removeEventListener('visibilitychange', onVisibilityChange);
+    }, [enabledRef, timer, start]);
+}
+
+/** Another task page opens: ask again at once, over the rows already shown (no skeleton, nothing cleared). */
+function useRearmOnOpen(openId: string | null, start: () => void): void {
+    const openedBefore = useRef(openId);
+    useEffect(() => {
+        if (openedBefore.current === openId) return;
+        openedBefore.current = openId;
+        start();
+    }, [openId, start]);
 }
 
 /** The task mutations, moved whole from useJobs: every one re-arms the first page on success, so
@@ -479,7 +546,7 @@ export function useTasks(enabled: boolean): UseTasks {
     );
     const query = inboxQueryString(filters);
 
-    const poll = useOrgTaskPoll(enabled, query);
+    const poll = useOrgTaskPoll(enabled, query, openTaskId(location.pathname));
     const actions = useTaskActions(poll.refresh);
 
     // The first-page failure is the retained refresh error with nothing to show beside it — one
@@ -489,6 +556,7 @@ export function useTasks(enabled: boolean): UseTasks {
     return {
         navigation: poll.navigation,
         items: poll.items,
+        asking: poll.asking,
         nextCursor: poll.nextCursor,
         // The skeletons state: a first page in flight with nothing to show yet — including a
         // filter change, whose previous rows are deliberately gone.

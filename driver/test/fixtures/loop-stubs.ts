@@ -2,6 +2,7 @@
  * The claim loop's stub board, runner and gate stack, shared by `loop/` and the phase-boundary
  * fault harness (`loop-phase-faults.test.ts`): every call is recorded, every answer scripted.
  */
+import type { SourceFingerprintAnswer, SourceRecord } from '../../src/board/board-source.js';
 import type { StartConfirmation } from '../../src/board/board-start-revision.js';
 import type {
     ArtifactManifest,
@@ -21,6 +22,8 @@ import type { FinishPassWrite, GateRunRecord, GateRunWrite, RecordedPass } from 
 import type { PrOperationWrite } from '../../src/board/board-pr-operations.js';
 import type { CheckpointPhase, PhaseCheckpoint } from '../../src/board/board-phase-checkpoints.js';
 import { type DriverConfig, loadDriverConfig } from '../../src/config.js';
+import type { ArtifactRelay } from '../../src/artifact-control.js';
+import type { ArtifactInput, ArtifactVerdict, ResultInput, ResultVerdict } from '../../src/board/board-artifact.js';
 import type { ConnectionRelay } from '../../src/connection-control.js';
 import type { CheckpointRelay, ExportRelay } from '../../src/export-control.js';
 import type { ReviewControl } from '../../src/supervisor/supervised-steps.js';
@@ -53,6 +56,8 @@ import type {
 } from '../../src/runner.js';
 import { failureExcerpt } from '../../src/gates/gate-excerpt.js';
 import { ARTIFACT_LIMIT, REPORT_BYTE_LIMIT, tailKept } from '../../src/runner.js';
+import type { SourceWatch } from '../../src/runner.js';
+import type { KillRecord } from '../../src/termination.js';
 import type { StepResult, SupervisorBinding } from '../../src/supervisor-contract.js';
 
 export const USER = '44444444-4444-4444-8444-444444444444';
@@ -100,6 +105,11 @@ export interface BoardStub extends Board {
     }[];
     /** The run claim sequence of every phase checkpoint read the loop made, with the job's lease token. */
     phaseCheckpointReads: { id: string; leaseToken: string; runClaimSeq: number }[];
+    /** The asker ids of every subtask poll a full driver made, in call order. */
+    subtaskPolls: string[][];
+    /** Every source identity the loop reported, and every source digest it stored, in call order. */
+    sourceIdentities: { id: string; identity: string }[];
+    sourceFingerprints: { id: string; fingerprint: string }[];
     /** Every start commit the loop wrote, in write order. */
     startRevisionsWritten: { id: string; leaseToken: string; head: string; base: string }[];
     /** Every gate-run row the loop wrote, in write order. */
@@ -127,6 +137,10 @@ export interface BoardStub extends Board {
     interrupted: ({ id: string } & Interruption)[];
     /** Every runtime connection ask the loop relayed to the board, in order. */
     connectionAsks: { id: string; provider: string; target?: string }[];
+    /** Every artifact publish the loop relayed to the board, in order. */
+    artifactPublishes: ({ id: string } & ArtifactInput)[];
+    /** Every result submission the loop relayed to the board, in order. */
+    resultSubmissions: ({ id: string } & ResultInput)[];
     beats: number;
     gatesReported: { id: string; results: Parameters<Board['gates']>[1] }[];
     reclaimGrants: Reclaim[];
@@ -166,6 +180,10 @@ export function stubBoard(
         progressLease?: LeaseState;
         failProgress?: boolean;
         idleBeforeStop?: number;
+        /** What the subtask route hands out, one per poll; an Error entry throws (a board without the route). */
+        subtasks?: (BoardJob | Error)[];
+        /** Runs inside every subtask poll, before it answers: a slow board. */
+        onSubtaskPoll?: () => void;
         failClaims?: number;
         failSession?: boolean;
         reclaimId?: string | null;
@@ -188,6 +206,10 @@ export function stubBoard(
         interruptVerdict?: LeaseState | 'exhausted';
         /** The board's answer to a runtime connection ask; `waiting` when absent. */
         connectionVerdict?: RequirementVerdict | (() => Promise<RequirementVerdict>);
+        /** The board's answer to an artifact publish; a published version when absent. */
+        artifactVerdict?: ArtifactVerdict | (() => Promise<ArtifactVerdict>);
+        /** The board's answer to a result submission; submitted when absent. */
+        resultVerdict?: ResultVerdict | (() => Promise<ResultVerdict>);
         /** Every heartbeat answers `requirementWait: true`: an adopter of an attempt that asked. */
         requirementWait?: boolean;
         /** The board's answer to a phase checkpoint read; null (unreadable) when absent. */
@@ -197,6 +219,10 @@ export function stubBoard(
         /** The board's answer to a start-commit write; `ok` when absent. */
         startRevisionWrite?: 'ok' | 'lost' | 'rejected';
         /** The board's answer to each confirmation of a read-only start commit; the asked commit stored when absent. */
+        /** The board's answer to a source identity report; `recorded` when absent. */
+        sourceRecord?: SourceRecord | ((call: number) => SourceRecord);
+        /** The board's answer to a source digest; the first one stored for the job when absent. */
+        sourceFingerprint?: SourceFingerprintAnswer;
         startConfirmation?: (call: number, signal?: AbortSignal) => StartConfirmation | Promise<StartConfirmation>;
         /** The board's answer to a gate-run read; null (unreadable) when absent. */
         gateRuns?: GateRunRecord[] | null | ((signal?: AbortSignal) => Promise<GateRunRecord[] | null>);
@@ -222,6 +248,7 @@ export function stubBoard(
     let failures = options.failClaims ?? 0;
     const queue = [...jobs];
     const reclaimQueue = options.reclaims ? [...options.reclaims] : [];
+    const subtasks = options.subtasks ? [...options.subtasks] : [];
     let ackFailures = options.failAckReclaimTimes ?? 0;
 
     let artifactCalls = 0;
@@ -234,6 +261,8 @@ export function stubBoard(
         phaseCheckpointsWritten: [],
         phaseCheckpointReads: [],
         startRevisionsWritten: [],
+        sourceIdentities: [],
+        sourceFingerprints: [],
         gateRunsWritten: [],
         gateRunReads: [],
         finishPassesWritten: [],
@@ -247,8 +276,11 @@ export function stubBoard(
         suspended: [],
         interrupted: [],
         connectionAsks: [],
+        artifactPublishes: [],
+        resultSubmissions: [],
         beats: 0,
         gatesReported: [],
+        subtaskPolls: [],
         reclaimGrants: [],
         reclaimAcks: [],
         reclaimAckTokens: [],
@@ -308,6 +340,19 @@ export function stubBoard(
             const verdict = options.connectionVerdict ?? 'waiting';
             return typeof verdict === 'function' ? verdict() : verdict;
         },
+        async publishArtifact(claimed, input) {
+            board.artifactPublishes.push({ id: claimed.id, ...input });
+            const verdict = options.artifactVerdict ?? {
+                kind: 'published',
+                version: { id: 'v-1', name: input.name, version: 1 },
+            };
+            return typeof verdict === 'function' ? verdict() : verdict;
+        },
+        async submitResult(claimed, input) {
+            board.resultSubmissions.push({ id: claimed.id, ...input });
+            const verdict = options.resultVerdict ?? { kind: 'submitted' };
+            return typeof verdict === 'function' ? verdict() : verdict;
+        },
         async interrupt(claimed, interruption) {
             board.interrupted.push({ id: claimed.id, ...interruption });
             return options.interruptVerdict ?? 'held';
@@ -346,6 +391,13 @@ export function stubBoard(
             };
             return verdict;
         },
+        async claimSubtask(_worker, askers) {
+            board.subtaskPolls.push([...askers]);
+            options.onSubtaskPoll?.();
+            const next = subtasks.shift();
+            if (next instanceof Error) throw next;
+            return next ?? null;
+        },
         async claimReclaim(_worker) {
             const next = reclaimQueue.shift();
             if (next) board.reclaimGrants.push(next);
@@ -383,6 +435,16 @@ export function stubBoard(
         async startRevision(claimed, revisions) {
             board.startRevisionsWritten.push({ id: claimed.id, leaseToken: claimed.leaseToken, ...revisions });
             return options.startRevisionWrite ?? 'ok';
+        },
+        async recordSourceVolume(claimed, identity) {
+            board.sourceIdentities.push({ id: claimed.id, identity });
+            const answer = options.sourceRecord ?? { state: 'recorded' };
+            return typeof answer === 'function' ? answer(board.sourceIdentities.length) : answer;
+        },
+        async sourceFingerprint(claimed, fingerprint) {
+            const first = board.sourceFingerprints.find((held) => held.id === claimed.id);
+            board.sourceFingerprints.push({ id: claimed.id, fingerprint });
+            return options.sourceFingerprint ?? { state: 'stored', fingerprint: first?.fingerprint ?? fingerprint };
         },
         async confirmStartRevision(claimed, revisions, signal) {
             board.startRevisionsWritten.push({ id: claimed.id, leaseToken: claimed.leaseToken, ...revisions });
@@ -507,6 +569,12 @@ export function stubRunner(
             session: RunSession | null,
             control: ReviewControl
         ) => Promise<StepResult>;
+        /** What the runner reads of the source a subtask reads; every call is recorded in `sourceLooks`. Absent: `same`. */
+        sourceMoved?: (job: BoardJob, signal: AbortSignal) => Promise<SourceWatch>;
+        /** The digest of a subtask's source, scan by scan; every call is recorded in `scans`. Absent: a failed scan (null). */
+        scanSource?: (job: BoardJob, signal?: AbortSignal) => Promise<string | null>;
+        /** The durable record of why the driver ends a run: absent writes it; a function may throw, a write that fails. */
+        recordKill?: (job: BoardJob, kill: KillRecord) => Promise<void>;
         /** A finished runner of an earlier claim to adopt; absent finds none. */
         adopt?: (job: BoardJob, signal?: AbortSignal) => Promise<AdoptedRun | LiveRun | null>;
     } = {}
@@ -537,6 +605,12 @@ export function stubRunner(
     rebound: { group: BoardJob; binding: SupervisorBinding }[];
     /** Every attempt the loop abandoned to the next holder. */
     abandoned: BoardJob[];
+    /** Every look the loop took at a subtask's source. */
+    sourceLooks: BoardJob[];
+    /** Every scan of a subtask's source the loop asked for. */
+    scans: BoardJob[];
+    /** The kill reasons the loop asked to be recorded, in order, written or not. */
+    killRecords: KillRecord[];
 } {
     const { sample = null, publish = null, sync = null, syncError = null, reclaim = null } = options;
     const reclaimQueue = options.reclaimSequence ? [...options.reclaimSequence] : [];
@@ -636,7 +710,21 @@ export function stubRunner(
         adopt: options.adopt ?? (async () => null),
         // A runner with no supervisor to stop through: the stop is the hard kill.
         stopAgent: (stoppedJob: BoardJob) => runner.kill(stoppedJob),
-        async recordKill() {},
+        scans: [] as BoardJob[],
+        async scanSource(scanned: BoardJob, signal?: AbortSignal): Promise<string | null> {
+            runner.scans.push(scanned);
+            return options.scanSource ? options.scanSource(scanned, signal) : null;
+        },
+        sourceLooks: [] as BoardJob[],
+        async sourceMoved(looked: BoardJob, signal: AbortSignal): Promise<SourceWatch> {
+            runner.sourceLooks.push(looked);
+            return options.sourceMoved ? options.sourceMoved(looked, signal) : 'same';
+        },
+        killRecords: [] as KillRecord[],
+        async recordKill(recorded: BoardJob, kill: KillRecord) {
+            runner.killRecords.push(kill);
+            await options.recordKill?.(recorded, kill);
+        },
         async finish(finishedJob: BoardJob) {
             runner.finished.push(finishedJob.id);
         },
@@ -920,6 +1008,10 @@ export function stubGateStack(
             attachConnection: (token: string, connection: ConnectionRelay) => {
                 const control = stack.controls.get(token);
                 if (control) control.connecting.relay = connection;
+            },
+            attachArtifact: (token: string, artifact: ArtifactRelay) => {
+                const control = stack.controls.get(token);
+                if (control) control.artifacting.relay = artifact;
             },
             attachGateRun: () => {},
             attachTools: () => {},

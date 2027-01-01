@@ -31,6 +31,7 @@ Replace every `VERSION` with one release: the executor images default to local n
 
 ## Invariants
 
+- **Size the host for twice `DRIVER_CONCURRENCY` agents.** A full driver still starts the first read-only subtask of each task it holds, on that task's slot (`docs/subtasks.md`). Nothing refuses a container for lack of memory: each has its own limit, and the check is the operator's.
 - **Publish no port.** `GATE_LISTEN_HOST=0.0.0.0` binds inside the driver container; with no `-p`, only the runner network reaches the gate server, which runs shell commands and whose bind is its access control (`driver/src/config.ts`).
 - **One deployment per VM.** The driver holds the host docker socket, which is root on the VM ([security.md](security.md)): nothing else runs there, and no inbound rule exists beyond the operator's shell access.
 - **IMDSv2 required, `httpPutResponseHopLimit: 1`**, so no runner container reaches the instance role; the role grants nothing a task needs. Pinned by `driver/test/docker-vm-docs.test.ts`.

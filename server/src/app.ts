@@ -79,7 +79,7 @@ export interface AppDeps {
     orgOfLease?: ((jobId: string, leaseToken: string) => Promise<string | null>) | undefined;
     /** The OTLP routes' runner-credential verifier (job id + ingest token), threaded through to the auth hook. */
     orgOfIngest?: ((jobId: string, ingestToken: string) => Promise<string | null>) | undefined;
-    /** Resolves a repository-free task's gwt_ on the MCP endpoint (auth/task-caller.ts). */
+    /** Resolves a task's gwt_ on the MCP endpoint (auth/task-caller.ts). */
     taskCallerOf?: TaskCallerOf | undefined;
     /**
      * The worker routes' org resolvers, threaded through to the auth hook beside `orgOfLease`:
