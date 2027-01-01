@@ -1199,7 +1199,7 @@ test.describe('the conversation scrolls on its own above a docked composer', () 
                 ...first!,
                 summary: `${'word '.repeat(78)}word…`,
                 finalMessage: `${'word '.repeat(100)}end.\n\nSecond paragraph.`,
-            },
+            } as typeof first & { finalMessage: string },
             ...rest,
         ]);
         await page.goto(`/tasks/${followUpThread[0]!.id}`);
