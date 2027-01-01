@@ -23,6 +23,7 @@ import {
     sessionAuthor,
 } from './fixtures/threads.js';
 import { FORBIDDEN, watchConsole } from './page-health.js';
+import { noHorizontalOverflow } from './viewport.js';
 
 const SHOTS = 'artifacts/ui';
 
@@ -607,7 +608,7 @@ test.describe('the task detail page', () => {
         const conversation = page.locator('.task-conversation');
         // The questions' own status line is there too, empty, once the tree is read.
         await expect(conversation.getByRole('status').filter({ hasText: /./ })).toHaveText('Running checks');
-        await expect(conversation.locator('.run-checking .run-spinner')).toBeVisible();
+        await expect(conversation.locator('.run-pulse .run-dots')).toBeVisible();
         // The gates are the right column's: no gate name in the turn.
         await expect(conversation.getByText('prettier')).toHaveCount(0);
         const verification = page.locator('.task-verification');
@@ -623,26 +624,22 @@ test.describe('the task detail page', () => {
         expect(problems).toEqual([]);
     });
 
-    test('a running run shows its activity and a bounded live output', async ({ page }) => {
+    test('a running run shows its activity and opens its output in place', async ({ page }) => {
         await routeThread(page, runningThread);
         const problems = watchConsole(page);
         await page.goto(`/tasks/${runningThread[0]!.id}`);
         await expect(page.getByText('Agent activity', { exact: true })).toHaveCount(0);
-        await expect(page.locator('.task-conversation').getByText('→ Bash npm test')).toBeVisible();
-        await expect(page.locator('.task-conversation pre')).toContainText('step 81 running');
+        const conversation = page.locator('.task-conversation');
+        await expect(conversation.getByText('→ Bash npm test')).toBeVisible();
+        await expect(conversation.getByText('step 81 running')).toHaveCount(0);
 
-        // The well is genuinely keyboard scrollable: the focusable element IS the scroller, so
-        // arrows move the log and not the page. The fixture's output is tall enough to clip.
-        const output = page.locator('.task-conversation pre.chat-output');
-        await output.evaluate((el) => {
-            el.scrollTop = el.scrollHeight;
-        });
-        const before = await output.evaluate((el) => el.scrollTop);
-        expect(before).toBeGreaterThan(0);
-        await output.focus();
-        await page.keyboard.press('ArrowUp');
-        // The scroll animates, so poll rather than read on the keypress's heels.
-        await expect.poll(() => output.evaluate((el) => el.scrollTop), { timeout: 2_000 }).toBeLessThan(before);
+        await conversation.getByRole('button', { name: 'Show more' }).click();
+        await expect(conversation.getByText('step 81 running')).toBeVisible();
+        await expect(conversation.locator('pre')).toHaveCount(0);
+        await page.screenshot({ path: `${SHOTS}/task-detail-live-open.png`, fullPage: true });
+
+        await conversation.getByRole('button', { name: 'Show less' }).click();
+        await expect(conversation.getByText('step 81 running')).toHaveCount(0);
         expect(problems).toEqual([]);
     });
 
@@ -1173,14 +1170,14 @@ test.describe('the conversation scrolls on its own above a docked composer', () 
             );
         await routeThread(page, running(''));
         await page.goto('/tasks/aaaaaaaa-0000-4000-8000-000000263000');
-        await expect(page.locator('.task-conversation pre.chat-output').last()).toContainText('step 81 running');
+        await expect(page.locator('.task-conversation')).toContainText('→ Bash npm test');
         await toBottom(page);
         await page.screenshot({ path: `${SHOTS}/task-detail-docked-running-1440-bottom.png` });
 
         await page.evaluate(() => {
             document.querySelector('.task-conversation')!.scrollTop = 300;
         });
-        // The next poll streams more output into the capped well: the thread's own height does
+        // The next poll streams more output into the folded live run: the thread's own height does
         // not move, and the reader stays put with Jump to latest on offer.
         await routeThread(page, running('\nstep 82 running\nstep 83 running'));
         const jump = page.getByRole('button', { name: 'Jump to latest' });
@@ -1194,24 +1191,23 @@ test.describe('the conversation scrolls on its own above a docked composer', () 
         expect(after.lastBottom).toBeLessThanOrEqual(after.composerTop! + 1);
     });
 
-    test('the live raw-output well does not follow new output once its reader scrolled up', async ({ page }) => {
+    test('a finished answer opens in place', async ({ page }) => {
         await page.setViewportSize({ width: 1440, height: 900 });
-        const withOutput = (lines: number) => [
+        const [first, ...rest] = followUpThread;
+        await routeThread(page, [
             {
-                ...runningThread[0]!,
-                output: Array.from({ length: lines }, (_, i) => `step ${i + 1} ok`).join('\n'),
+                ...first!,
+                summary: `${'word '.repeat(78)}word…`,
+                finalMessage: `${'word '.repeat(100)}end.\n\nSecond paragraph.`,
             },
-        ];
-        await routeThread(page, withOutput(80));
-        await page.goto(`/tasks/${runningThread[0]!.id}`);
-        const well = page.locator('.task-conversation pre.chat-output');
-        await expect(well).toContainText('step 80 ok');
-        await well.evaluate((el) => {
-            el.scrollTop = 40;
-        });
-        await routeThread(page, withOutput(120));
-        await expect(well).toContainText('step 120 ok', { timeout: 10_000 });
-        expect(await well.evaluate((el) => el.scrollTop)).toBe(40);
+            ...rest,
+        ]);
+        await page.goto(`/tasks/${followUpThread[0]!.id}`);
+        const run = page.getByRole('article', { name: 'Run 1' });
+        await run.getByRole('button', { name: 'Show more' }).click();
+        await expect(run.getByText('Second paragraph.')).toBeVisible();
+        await noHorizontalOverflow(page);
+        await page.screenshot({ path: `${SHOTS}/task-detail-answer-open.png`, fullPage: true });
     });
 
     test('a phone keeps the composer visible under the conversation', async ({ page }) => {
