@@ -411,13 +411,13 @@ export function TaskDetail({
         return (
             <>
                 {header}
-                <section className="panel">
-                    {error !== null ? (
+                {error !== null ? (
+                    <section className="panel">
                         <ThreadError message={error} onRetry={onRetry} />
-                    ) : (
-                        <Skeleton shape="card" size="form" label="Loading the task…" />
-                    )}
-                </section>
+                    </section>
+                ) : (
+                    <Skeleton shape="card" size="form" label="Loading the task…" />
+                )}
             </>
         );
     }

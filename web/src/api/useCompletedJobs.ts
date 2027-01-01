@@ -22,6 +22,7 @@ const HIDDEN_POLL_DELAY_MS = 60_000;
  */
 export function useCompletedJobs(): { jobs: Job[] | null; error: string | null } {
     const polled = usePoll<{ jobs: Job[] }>(`/api/jobs?status=terminal&limit=${LIST_LIMIT}`, {
+        remember: true,
         // Every outcome re-arms: a failed tick keeps the last good rows and tries again; hidden tabs poll slower.
         refetchOnVisible: true,
         next: (_outcome, hidden) => (hidden ? HIDDEN_POLL_DELAY_MS : VISIBLE_POLL_DELAY_MS),

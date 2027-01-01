@@ -17,7 +17,7 @@ import { useArchivePreview } from '../api/useArchivePreview.js';
 import { TaskArchiveDialog } from '../components/TaskArchiveDialog.js';
 import { TaskRenameDialog } from '../components/TaskRenameDialog.js';
 import { TaskControls, TaskHeader } from '../panels/TaskHeader.js';
-import { taskTitleText } from '../task-title.js';
+import { listedTitle, taskTitleText } from '../task-title.js';
 import { TaskDetail } from '../panels/TaskDetail.js';
 import { QuestionsBelow } from '../panels/QuestionsBelow.js';
 import { TasksBelow, TaskWaits } from '../panels/TasksBelow.js';
@@ -377,7 +377,7 @@ export function TaskDetailPage() {
                 key={id ?? 'none'}
                 header={
                     <>
-                        <TaskHeader jobs={detail.jobs} above={tree.data?.above} />
+                        <TaskHeader jobs={detail.jobs} above={tree.data?.above} knownTitle={listedTitle(tasks, id)} />
                         <TaskBudgetNote jobs={detail.jobs} />
                         <TaskDeletionNote jobs={detail.jobs} />
                     </>

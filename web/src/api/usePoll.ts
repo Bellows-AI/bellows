@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { forget, recall, remember } from './remembered.js';
 import { request, type RequestOptions, type RequestResult } from './request.js';
 
 /** What one tick of the chain answered, as far as the next tick's delay is concerned. */
@@ -26,6 +27,8 @@ export interface PollOptions<T> {
     refetchOnVisible?: boolean;
     /** A changed URL keeps what is on screen until the new answer lands, instead of clearing it. */
     keepOnUrlChange?: boolean;
+    /** The next visit to this URL starts from its last answer (`remembered.ts`) instead of nothing. */
+    remember?: boolean;
     /** A changed value restarts the chain without a URL change (the stats poll's `live`). */
     restartKey?: unknown;
 }
@@ -47,15 +50,20 @@ interface Held<T> {
     partial: T | null;
     error: string | null;
     pending: boolean;
+    /** `data` is an earlier visit's answer that this chain has not confirmed yet. */
+    recalled: boolean;
 }
 
-const blank = <T>(url: string | null): Held<T> => ({
-    url,
-    data: null,
-    partial: null,
-    error: null,
-    pending: url !== null,
-});
+/** Where a chain starts: nothing, or the last answer of a URL whose caller remembers it. */
+function blank<T>(url: string | null, remembers: boolean): Held<T> {
+    const data = remembers && url !== null ? recall<T>(url) : null;
+    return { url, data, partial: null, error: null, pending: url !== null, recalled: data !== null };
+}
+
+const HTTP_STATUS_FORBIDDEN = 403;
+const HTTP_STATUS_NOT_FOUND = 404;
+/** The board says there is nothing here for this reader, which an outage never says. */
+const REFUSED = new Set([HTTP_STATUS_FORBIDDEN, HTTP_STATUS_NOT_FOUND]);
 
 type Settled<T> = RequestResult<T>;
 
@@ -69,10 +77,16 @@ function landed<T>(
     if (!result.ok) {
         return result.unauthenticated
             ? { ...previous, pending: false }
-            : { ...previous, error: result.error, pending: false };
+            : {
+                  ...previous,
+                  // A remembered answer the board now refuses is dropped; one this page read itself stays.
+                  data: previous.recalled && REFUSED.has(result.status ?? 0) ? null : previous.data,
+                  error: result.error,
+                  pending: false,
+              };
     }
     if (isPartial?.(result.status)) return { ...previous, partial: result.value, pending: true };
-    return { url, data: result.value, partial: null, error: null, pending: false };
+    return { url, data: result.value, partial: null, error: null, pending: false, recalled: false };
 }
 
 /**
@@ -80,9 +94,15 @@ function landed<T>(
  * answer goes (unless the caller keeps what is on screen); a restart on the SAME URL (`refresh`, a
  * `restartKey`) keeps everything: an answer the page holds is still the best view until the new one lands.
  */
-function started<T>(previous: Held<T>, url: string, keep: boolean): Held<T> {
-    if (previous.url !== url) return keep ? { ...previous, url, pending: true } : blank<T>(url);
+function started<T>(previous: Held<T>, url: string, keep: boolean, remembers: boolean): Held<T> {
+    if (previous.url !== url) return keep ? { ...previous, url, pending: true } : blank<T>(url, remembers);
     return keep ? { ...previous, pending: true } : previous;
+}
+
+/** A settled answer is what the next visit starts from; a refusal means there is none. */
+function keepAnswer<T>(url: string, result: Settled<T>, isPartial: PollOptions<T>['isPartial']): void {
+    if (result.ok && !isPartial?.(result.status)) remember(url, result.value);
+    else if (!result.ok && REFUSED.has(result.status ?? 0)) forget(url);
 }
 
 /** The request a tick sends: the poll's shape check and wording, under its own abort signal. */
@@ -121,7 +141,7 @@ export function refetchOnVisible(on: boolean, hidden: boolean, armed: boolean): 
  * never shown under this one's heading, not even for the one render before the new chain starts.
  */
 export function usePoll<T>(url: string | null, options: PollOptions<T>): UsePoll<T> {
-    const [held, setHeld] = useState<Held<T>>(() => blank<T>(url));
+    const [held, setHeld] = useState<Held<T>>(() => blank<T>(url, options.remember === true));
     const [nonce, setNonce] = useState(0);
     const refresh = useCallback(() => setNonce((n) => n + 1), []);
     // The latest options, read by a tick that is already running; the chain itself restarts only on
@@ -130,13 +150,14 @@ export function usePoll<T>(url: string | null, options: PollOptions<T>): UsePoll
 
     useEffect(() => {
         if (url === null) {
-            setHeld(blank<T>(null));
+            setHeld(blank<T>(null, false));
             return;
         }
         const controller = new AbortController();
         const { signal } = controller;
         let timer: number | null = null;
-        setHeld((previous) => started(previous, url, latest.current.keepOnUrlChange === true));
+        const { keepOnUrlChange, remember: remembers } = latest.current;
+        setHeld((previous) => started(previous, url, keepOnUrlChange === true, remembers === true));
 
         const arm = (outcome: PollOutcome<T>) => {
             const delay = latest.current.next(outcome, document.hidden);
@@ -151,6 +172,7 @@ export function usePoll<T>(url: string | null, options: PollOptions<T>): UsePoll
             const { isPartial } = latest.current;
             const result = await request<T>(url, requestOptionsOf(latest.current, signal));
             if (signal.aborted) return;
+            if (remembers) keepAnswer(url, result, isPartial);
             setHeld((previous) => landed(previous, url, result, isPartial));
             // The gate takes over a lost session, which ends the chain: a banner would never clear.
             if (!result.ok && result.unauthenticated) return;
@@ -173,24 +195,19 @@ export function usePoll<T>(url: string | null, options: PollOptions<T>): UsePoll
         // `latest` is a ref; the chain restarts on exactly these.
     }, [url, nonce, options.restartKey]);
 
-    return viewOf(held, url, options.keepOnUrlChange === true, refresh);
+    return viewOf(held, url, options, refresh);
 }
 
 /**
  * What the hook shows: the held answer when it is this URL's. For the one render of a changed URL,
  * before its chain has started, never the old URL's answer (unless the caller keeps what is on screen).
  */
-function viewOf<T>(held: Held<T>, url: string | null, keep: boolean, refresh: () => void): UsePoll<T> {
+function viewOf<T>(held: Held<T>, url: string | null, options: PollOptions<T>, refresh: () => void): UsePoll<T> {
     if (held.url === url) {
         return { data: held.data, partial: held.partial, error: held.error, loading: held.pending, refresh };
     }
-    return {
-        data: keep ? held.data : null,
-        partial: keep ? held.partial : null,
-        error: keep ? held.error : null,
-        loading: url !== null,
-        refresh,
-    };
+    const shown = options.keepOnUrlChange === true ? held : blank<T>(url, options.remember === true);
+    return { data: shown.data, partial: shown.partial, error: shown.error, loading: url !== null, refresh };
 }
 
 function useLatest<V>(value: V): { current: V } {

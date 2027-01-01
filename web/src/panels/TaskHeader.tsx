@@ -279,14 +279,18 @@ const SHORT_ID_LENGTH = 8;
 export function TaskHeader({
     jobs,
     above = NOTHING_ABOVE,
+    knownTitle = null,
 }: {
     /** The task's whole chain, oldest first — null until the thread poll lands. */ jobs: Job[] | null;
     /** The tasks above this one, top first, from the tree read; empty while it is loading, failed or this is a top task. */
     above?: readonly { taskId: string; title: string }[] | undefined;
+    /** The name the task list already shows for this task, for the time the thread takes to land. */
+    knownTitle?: string | null;
 }) {
     if (jobs === null || jobs.length === 0) {
-        // No task yet, so there is nothing to name — the detail poll has not landed.
-        return <PageHeader title="Tasks" />;
+        // The detail poll has not landed: the list's name for the task, or nothing to name.
+        if (knownTitle === null) return <PageHeader title="Tasks" />;
+        return <PageHeader title={knownTitle} titleClassName="task-heading" titleTooltip={knownTitle} />;
     }
     const rootTask = jobs[0]!;
     const displayName = taskTitleText(rootTask);

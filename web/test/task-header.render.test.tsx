@@ -37,6 +37,12 @@ describe('the task page header', () => {
         expect(html).not.toContain('More task actions');
     });
 
+    it('wears the name the list already shows while the thread is loading', () => {
+        const html = renderHeader({ jobs: null, knownTitle: 'Upgrade Node' });
+        expect(html).toMatch(/<h1[^>]*>Upgrade Node<\/h1>/);
+        expect(html).not.toContain('>Tasks<');
+    });
+
     it('says a rejected key as Provider key rejected, linking to the providers page', () => {
         const held = {
             status: 'queued' as const,

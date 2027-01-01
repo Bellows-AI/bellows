@@ -3,6 +3,7 @@ import { useLocation } from 'react-router-dom';
 import type { TaskTitleOrigin } from '@factory-ai/core/contract';
 import { type AnswerOutcome, postAnswer } from './answer-question.js';
 import type { TaskTreeItem, TaskTreeLine, TaskTreeRow } from './task-trees.js';
+import { recall, remember } from './remembered.js';
 import { refetchOnVisible } from './usePoll.js';
 import { fetchDepthPages, landRebuild, loadMoreTasksPage, TaskAuthExpired, fetchTaskPage } from './taskPages.js';
 import {
@@ -221,6 +222,9 @@ const answeredFor =
     (answer: TaskNavigation): void =>
         set({ ...answer, askedOpen: asked });
 
+/** Where the last answer of one list query is remembered, for the next visit (`remembered.ts`). */
+const listKey = (query: string): string => `tasks?${query}`;
+
 /** The poll's query with the open task page named, which the tree read answers the navigation's tree for. */
 const withOpen = (query: string, open: string | null): string =>
     open === null ? query : `${query === '' ? '' : `${query}&`}open=${open}`;
@@ -273,17 +277,18 @@ interface PollLifecycleContext {
 /**
  * Arms or disarms the org poll for one `(enabled, query)` pair — the poll's mount/filter-change
  * effect body, pulled out so `useOrgTaskPoll` stays short. Leaving the tasks area tears the chain
- * down and blanks every state; a filter change is a new PAGE, not a new board — the loaded rows
- * and cursor reset, the in-flight request is aborted, and the org-wide navigation is kept until
- * the fresh response lands, so the counts and preview must not flicker because the view narrowed.
+ * down and blanks every state; a filter change is a new PAGE, not a new board — the in-flight
+ * request is aborted, the rows and cursor start from that query's last answer or from nothing, and
+ * the org-wide navigation is kept until the fresh response lands, so the counts and preview must
+ * not flicker because the view narrowed.
  */
-function runOrgPollLifecycle(enabled: boolean, ctx: PollLifecycleContext): (() => void) | undefined {
+function runOrgPollLifecycle(enabled: boolean, query: string, ctx: PollLifecycleContext): (() => void) | undefined {
     ctx.controller.current?.abort();
     ctx.moreController.current?.abort();
     ctx.stopChain();
     if (!enabled) {
-        // Leaving the tasks area stops the question: no chain, no timer, no stale answer held in
-        // wait for the next visit.
+        // Leaving the tasks area stops the question: no chain and no timer. The next visit starts
+        // from the remembered answer and asks at once.
         ctx.setNavigation(null);
         ctx.setItems(null);
         ctx.setAsking(null);
@@ -294,13 +299,15 @@ function runOrgPollLifecycle(enabled: boolean, ctx: PollLifecycleContext): (() =
         ctx.setLoadingMore(false);
         return undefined;
     }
-    ctx.setItems(null);
-    ctx.setAsking(null);
-    ctx.setNextCursor(null);
+    const held = recall<Awaited<ReturnType<typeof fetchDepthPages>>>(listKey(query));
+    if (held !== null) ctx.setNavigation(held.navigation);
+    ctx.setItems(held?.items ?? null);
+    ctx.setAsking(held?.asking ?? null);
+    ctx.setNextCursor(held?.nextCursor ?? null);
     ctx.setRefreshError(null);
     ctx.setLoadMoreError(null);
     ctx.setLoadingMore(false);
-    ctx.depthRef.current = 1;
+    ctx.depthRef.current = held?.pages ?? 1;
     ctx.start();
     return () => {
         ctx.controller.current?.abort();
@@ -352,7 +359,7 @@ function useOrgTaskPoll(enabled: boolean, query: string, openId: string | null):
         if (signal.aborted) return;
         // Read off the refs at tick time, so a re-armed chain asks the CURRENT question.
         setRefreshing(true);
-        const asked = askRef.current.open;
+        const { open: asked, query: askedQuery } = askRef.current;
         try {
             const rebuilt = await fetchDepthPages(
                 (url) => fetchTaskPage(url, signal),
@@ -362,6 +369,7 @@ function useOrgTaskPoll(enabled: boolean, query: string, openId: string | null):
             // The chain can complete after the area was left or the filters moved; landing it
             // would paint one question's answer onto another.
             if (signal.aborted) return;
+            remember(listKey(askedQuery), { ...rebuilt, navigation: { ...rebuilt.navigation, askedOpen: asked } });
             landRebuild(rebuilt, depthRef, {
                 setNavigation: answeredFor(setNavigation, asked),
                 setItems,
@@ -402,7 +410,7 @@ function useOrgTaskPoll(enabled: boolean, query: string, openId: string | null):
 
     useEffect(
         () =>
-            runOrgPollLifecycle(enabled, {
+            runOrgPollLifecycle(enabled, query, {
                 controller,
                 moreController,
                 depthRef,

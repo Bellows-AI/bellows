@@ -250,6 +250,7 @@ export const renderDetail = ({
 
 export interface HeaderArgs {
     jobs?: Job[] | null;
+    knownTitle?: string | null;
     stoppingId?: string | null;
     doneId?: string | null;
     viewer?: FollowUpViewer;
@@ -257,13 +258,14 @@ export interface HeaderArgs {
 
 export const renderHeader = ({
     jobs = [job()],
+    knownTitle = null,
     stoppingId = null,
     doneId = null,
     viewer = ANONYMOUS_VIEWER,
 }: HeaderArgs = {}) =>
     renderToStaticMarkup(
         <MemoryRouter>
-            <TaskHeader jobs={jobs} />
+            <TaskHeader jobs={jobs} knownTitle={knownTitle} />
             {jobs !== null && jobs.length > 0 ? (
                 <TaskControls
                     jobs={jobs}
