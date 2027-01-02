@@ -1,9 +1,10 @@
+import { readFileSync } from 'node:fs';
 import { setImmediate as realSetImmediate } from 'node:timers';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import root from '../../vitest.config.ts';
-import db from '../../vitest.db.config.ts';
 
 const SETUP = './vitest.yield.ts';
+/** The projects of `vitest.config.ts`: the package ones (one `extends` in a `.map`), `spawn` and `dom`. */
+const PROJECTS = { packages: 1, spawn: 1, dom: 1 };
 
 // A vitest worker that runs synchronous tests back to back never reads the main process's answers to its
 // `onTaskUpdate` calls, and past 60 s they all time out with every test passed (`vitest.yield.ts`).
@@ -43,15 +44,14 @@ describe('the event-loop yield between tests', () => {
         });
     });
 
+    // Read as text: importing the configs would put them under the test tsconfig.
     it('is loaded by every project of the root config and by the db config', () => {
-        const projects = (root.test?.projects ?? []) as { extends?: boolean; test?: { setupFiles?: unknown } }[];
-        expect(root.test?.setupFiles).toContain(SETUP);
-        expect(projects.length).toBeGreaterThan(0);
-        for (const project of projects) {
-            // A project inherits the root's setup files only while it extends the root and sets none of its own.
-            expect(project.extends).toBe(true);
-            expect(project.test?.setupFiles).toBeUndefined();
-        }
-        expect(db.test?.setupFiles).toContain(SETUP);
+        const read = (name: string) => readFileSync(new URL(`../../${name}`, import.meta.url), 'utf8');
+        const root = read('vitest.config.ts');
+        expect(root).toContain(`'${SETUP}'`);
+        expect(read('vitest.db.config.ts')).toContain(`'${SETUP}'`);
+        // A project inherits the root's setup files only while it extends the root and sets none of its own.
+        expect(root.match(/setupFiles/g)).toHaveLength(1);
+        expect(root.match(/extends: true/g)).toHaveLength(Object.keys(PROJECTS).length);
     });
 });
