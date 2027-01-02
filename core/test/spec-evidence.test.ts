@@ -47,8 +47,8 @@ const { blockersOf, checksFor, collect, main, readModel, readSolver, refresh } =
         file: string,
         seconds: number,
         command?: string[]
-    ) => Result[];
-    main: (args: string[], print: (line: string) => void) => number;
+    ) => Promise<Result[]>;
+    main: (args: string[], print: (line: string) => void) => Promise<number>;
     readModel: (contract: Contract, suite: Suite, reports: Model[]) => Result[];
     readSolver: (contract: Contract, answer: { findings: Finding[]; unknown: string[] }) => Result[];
     refresh: (evidence: Evidence, contract: Contract, inputs: Record<string, string>) => Evidence;
@@ -81,11 +81,8 @@ const edited = (from: string, to: string, text = TEXT) => {
 const approved = (text: string) => text.replace(/^approval: .*$/m, `approval: ${hashOf(parsed(text))}`);
 
 const run = async (args: string[]) => {
-    // Each check is a blocking child process, and vitest awaits tests without an event-loop turn: a suite of these past
-    // 60 s answers none of the runner's calls, which then fail a run whose tests all passed. One turn per run.
-    await new Promise((resolve) => setImmediate(resolve));
     const lines: string[] = [];
-    const code = main(args, (line) => lines.push(line));
+    const code = await main(args, (line) => lines.push(line));
     return { code, text: lines.join('\n') };
 };
 /** The contract in a directory with its own check but no state model, so a run takes seconds. */
@@ -285,7 +282,7 @@ describe('what the tools said', () => {
             const draft = join(file, '..', 'draft.yaml');
             writeFileSync(draft, TEXT);
             const model = checksFor(CONTRACT, draft)['state model'];
-            const results = collect(['state model', model as object], CONTRACT, draft, 60);
+            const results = await collect(['state model', model as object], CONTRACT, draft, 60);
             expect(new Set(results.map((r) => r.outcome))).toEqual(new Set(['failed']));
         },
         RUN_MS
@@ -312,10 +309,25 @@ describe('a rule reworded under its old id', () => {
 describe('a check in its own process', () => {
     const outcomes = async (seconds: number, script: string) => {
         const table = checksFor(CONTRACT, VOLUME)['decision table'];
-        const results = collect(['decision table', table as object], CONTRACT, VOLUME, seconds, ['-e', script]);
+        const results = await collect(['decision table', table as object], CONTRACT, VOLUME, seconds, ['-e', script]);
         expect(results.map(({ requirement }) => requirement).sort()).toEqual(['table', ...RULES].sort());
         return [...new Set(results.map(({ outcome }) => outcome))];
     };
+
+    // A check runs a minute on a slow machine, and a test runner's worker answers none of its calls while this
+    // process is blocked: past 60 s they all fail, with every test passed (`vitest.yield.ts`).
+    it('leaves this process free to run its own timers while the check runs', async () => {
+        let turns = 0;
+        const ticker = setInterval(() => {
+            turns += 1;
+        }, 20);
+        try {
+            expect(await outcomes(30, 'setTimeout(() => console.log("[]"), 500)')).toEqual(['failed']);
+        } finally {
+            clearInterval(ticker);
+        }
+        expect(turns).toBeGreaterThan(5);
+    });
 
     it('is a timeout when it does not end, whatever it printed', async () => {
         expect(await outcomes(1, 'console.log("[]"); for (;;);')).toEqual(['timeout']);
