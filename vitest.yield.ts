@@ -11,8 +11,11 @@ import { afterEach } from 'vitest';
  * `setImmediate` after each test reads the answers and keeps the window to a single test.
  *
  * The real `setImmediate`, imported from `node:timers`: fake timers replace the global one and would never fire it.
- * Limit: one synchronous test that itself blocks the worker for more than 60 s still fails; no hook can help, as the
- * loop is not running. Every project and the db config load this (`vitest.config.ts`, `vitest.db.config.ts`;
+ * Two causes, one fix each. This file covers a run of short synchronous tests. It cannot cover a single test that
+ * blocks the worker for 60 s on its own, as no hook runs while the loop is stopped: that test must wait for its work
+ * without blocking (an async child process, a search that yields between steps). The one found, a call of
+ * `spec-evidence.mjs` `main` running its checks through `spawnSync` (about 36 s on a fast machine, 62 s in one CI
+ * run), now awaits them; a new slow synchronous test brings the error back. Every project and the db config load this (`vitest.config.ts`, `vitest.db.config.ts`;
  * `core/test/vitest-yield.test.ts`).
  */
 afterEach(() => new Promise<void>((resolve) => realSetImmediate(resolve)));

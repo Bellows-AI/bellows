@@ -17,7 +17,7 @@
 //   default { '<check>': { tool, inputs: [<files beside it>], rules: (rule) => boolean, run: (contract, file) => results } }
 // with a result { requirement, outcome, bounds?, detail? } for each rule that `rules` accepts.
 // Exit: 0 ready, or advisory; 1 blocked (--enforce); 2 usage or an invalid contract.
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve } from 'node:path';
@@ -185,21 +185,64 @@ export function checksFor(contract, file, timeoutS = TIMEOUT_S) {
     ]);
 }
 
+const MAX_OUTPUT = 64 * 1024 * 1024;
+
+/**
+ * Runs a node child without blocking this process: a check can take a minute, and a caller that shares an event loop
+ * with its own timers and message channels (a test runner's worker) must get turns back while it waits. Answers what
+ * `spawnSync` does: the status (null when killed or when the output passed MAX_OUTPUT), both streams, and whether
+ * the timeout killed it.
+ */
+function runNode(command, timeoutS) {
+    return new Promise((done) => {
+        const child = spawn(process.execPath, command, { stdio: ['ignore', 'pipe', 'pipe'] });
+        const out = { stdout: '', stderr: '' };
+        let size = 0;
+        let timedOut = false;
+        let overflowed = false;
+        const timer = setTimeout(() => {
+            timedOut = true;
+            child.kill('SIGKILL');
+        }, timeoutS * 1000);
+        for (const name of ['stdout', 'stderr']) {
+            child[name].setEncoding('utf8');
+            child[name].on('data', (chunk) => {
+                size += chunk.length;
+                if (size > MAX_OUTPUT && !overflowed) {
+                    overflowed = true;
+                    child.kill('SIGKILL');
+                }
+                out[name] += chunk;
+            });
+        }
+        const finish = (status) => {
+            clearTimeout(timer);
+            done({ status: overflowed ? null : status, timedOut, ...out });
+        };
+        child.on('error', (error) => {
+            out.stderr += `${error.message}\n`;
+            finish(null);
+        });
+        child.on('close', finish);
+    });
+}
+
 /** Runs one check in a process of its own, because a search cannot be interrupted from inside. */
-export function collect([name, { npm, tool, rules }], contract, file, timeoutS, command = [SELF, '--check', name, file]) {
+export async function collect(
+    [name, { npm, tool, rules }],
+    contract,
+    file,
+    timeoutS,
+    command = [SELF, '--check', name, file]
+) {
     const by = { check: name, tool: npm ? `${npm} ${versionOf(npm)}` : tool };
     const all = [
         ...(name === 'decision table' ? [TABLE] : []),
         ...contract.guarantees.filter(rules).map(({ id }) => id),
     ];
-    const { status, stdout, stderr, error } = spawnSync(process.execPath, command, {
-        encoding: 'utf8',
-        timeout: timeoutS * 1000,
-        killSignal: 'SIGKILL',
-        maxBuffer: 64 * 1024 * 1024,
-    });
+    const { status, stdout, stderr, timedOut } = await runNode(command, timeoutS);
     const every = (outcome, detail) => all.map((requirement) => ({ ...by, requirement, outcome, detail }));
-    if (error && 'code' in error && error.code === 'ETIMEDOUT') return every('timeout', `no answer in ${timeoutS} s`);
+    if (timedOut) return every('timeout', `no answer in ${timeoutS} s`);
     let results;
     try {
         results = JSON.parse(stdout);
@@ -240,8 +283,14 @@ function inputsOf(file, checks) {
     ]);
 }
 
-/** Fresh evidence for a valid contract. */
-function gather(contract, file, timeoutS, checks) {
+async function collectAll(checks, contract, file, timeoutS) {
+    const results = [];
+    for (const check of checks) results.push(...(await collect(check, contract, file, timeoutS)));
+    return results;
+}
+
+/** Fresh evidence for a valid contract. The checks run one after another, so a run loads the machine as before. */
+async function gather(contract, file, timeoutS, checks) {
     const root = rootOf(file);
     const git = (...args) => spawnSync('git', args, { cwd: root, encoding: 'utf8' });
     const head = git('rev-parse', 'HEAD');
@@ -256,7 +305,7 @@ function gather(contract, file, timeoutS, checks) {
         },
         commit: head.status === 0 ? `${head.stdout.trim()}${dirty}` : null,
         inputs: inputsOf(file, checks),
-        results: Object.entries(checks).flatMap((check) => collect(check, contract, file, timeoutS)),
+        results: await collectAll(Object.entries(checks), contract, file, timeoutS),
     };
 }
 
@@ -389,7 +438,7 @@ function readEvidence(file) {
 }
 
 /** The command: prints through `print` and answers the exit code. */
-export function main(args, print = console.log) {
+export async function main(args, print = console.log) {
     const options = optionsOf(args);
     if (options === null) {
         print(USAGE);
@@ -437,7 +486,7 @@ export function main(args, print = console.log) {
         }
         evidence = refresh(saved, contract, inputsOf(file, checks));
     } else {
-        evidence = gather(contract, file, seconds, checks);
+        evidence = await gather(contract, file, seconds, checks);
         // The checks read the files again, so an edit under way would be credited to what was read first.
         if (readFileSync(file, 'utf8') !== text) {
             print(`${file}: changed while the checks ran`);
@@ -481,5 +530,5 @@ if (process.argv[1] && realpathSync(process.argv[1]) === SELF) {
         }
         // What a check of the repository's own left open must not keep this alive.
         process.stdout.write('', () => process.exit());
-    } else process.exitCode = main(process.argv.slice(2));
+    } else process.exitCode = await main(process.argv.slice(2));
 }
