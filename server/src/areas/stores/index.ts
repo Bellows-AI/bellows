@@ -1,5 +1,6 @@
 import type { OrgRuntime } from '../../orgs.js';
 import { agentReplyStores } from './agent-replies.js';
+import { pullRequestWriteStores } from './pull-requests.js';
 import { artifactStores } from './artifacts.js';
 import { attachmentStores } from './attachments.js';
 import { commerceStores } from './commerce.js';
@@ -39,6 +40,7 @@ export function buildOrgStores(
     | 'notificationOutbox'
     | 'agentReplies'
     | 'agentReplyComments'
+    | 'pullRequestWrites'
     | 'orchestrationWakes'
     | 'taskWaits'
     | 'questionPass'
@@ -75,6 +77,7 @@ export function buildOrgStores(
         ...providerSetupStores(ctx),
         ...notificationStores(ctx),
         ...agentReplyStores(ctx),
+        ...pullRequestWriteStores(ctx),
         ...orchestrationStores(ctx, { jobs, delegation }),
         prs,
         jobs,

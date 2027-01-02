@@ -11,6 +11,7 @@ The gateway routes that carry GitHub traffic (git over HTTPS and the GitHub API)
 | gh in a gate | `driver/src/scripts/gate-github.sh`, `driver/src/scripts/supervisor.cjs`, `docker/executor-common/gh-wrapper.sh` | `driver/test/scripts-gate-github.test.ts`, `driver/test/supervisor-gate-token.test.ts` |
 | The git route and its path layout | `server/src/gateway/routes/git.ts` › `gitRoute` | `server/test/gateway.git.test.ts` |
 | The GitHub API route: REST under `/repos/<own repo>/`, GraphQL `POST`, `GET /meta`, with the repository-narrowed token | `server/src/gateway/routes/github.ts` › `githubRoute` | `server/test/gateway.github-route.test.ts` |
+| `publish_pull_request`: the board opens the task branch's PR, or rewrites the open one, with the App token; classified errors; the runner pre-approves only this tool (`mcp__bellows__publish_pull_request`) | `server/src/github/pull-request-write.ts`, `server/src/routes/jobs/pull-request-publish.ts`, `docker/claude-executor/managed-settings.json`, `driver/src/telemetry-config.ts` | `server/test/routes.pull-request-publish.test.ts`, `driver/test/executor-images.test.ts`, `driver/test/publish-reconcile.test.ts` |
 | The mint and its cache | `server/src/gateway/github-mint.ts` | `server/test/gateway.github-mint.test.ts` |
 | The push policy and the body guard | `server/src/gateway/git-pkt.ts`, `server/src/gateway/gateway-proxy.ts` | `server/test/gateway.git-refs.test.ts` |
 | The Basic challenge on a 401 | `server/src/gateway/gateway-app.ts` | `server/test/gateway.pipeline.test.ts` |
@@ -32,3 +33,5 @@ The gateway routes that carry GitHub traffic (git over HTTPS and the GitHub API)
 - **A review, a replay and a read-only run only read the GitHub API**: GET and HEAD are served; every other method and all of GraphQL are refused before a token is minted. `server/test/gateway.github-route.test.ts`
 - Stated limit: any branch of the own repository is pushable, force and default branch included; branch protection is GitHub's — `server/src/gateway/git-pkt.ts`.
 - **The lanes' git reaches GitHub only through the gateway**: the lane origin logs a minted credential only for a request the gateway forwarded. `server/test/test-jobs.harness.test.ts`
+- **`publish_pull_request` names no target**: repository and base come from the thread root's record, the head is `factory/<root task id>`, an unknown field is refused, and a GitHub answer is never relayed, only its classified kind.
+- **An unconfirmed lookup creates nothing**: a failed, timed-out or malformed search for an open PR is an error; a create whose answer is lost looks the branch up again and never opens a second. The end-of-run publish reuses that PR and leaves its title and body alone.

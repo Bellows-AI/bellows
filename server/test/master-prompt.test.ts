@@ -16,7 +16,7 @@ const OBJECTIVE: MasterPromptClaimInput = {
 describe('resolveMasterPrompt: a task turn', () => {
     it('renders the contract with no per-turn values', () => {
         const prompt = resolveMasterPrompt(OBJECTIVE);
-        expect(MASTER_PROMPT_VERSION).toBe('factory-master-prompt/v10');
+        expect(MASTER_PROMPT_VERSION).toBe('factory-master-prompt/v11');
         expect(prompt).toBe(
             `Factory execution contract (${MASTER_PROMPT_VERSION})
 
@@ -28,6 +28,7 @@ Rules for this turn
 - Factory decides what happens next from this turn's verdict and final output.
 - Factory runs the declared gates and a publish after your turn, and reuses any pull request you opened; do not emulate the other capabilities this turn's Factory turn context lists.
 - You may push the task branch and open or update a pull request. Before every push, run the declared gates that cover your change, filtered to your tests when the gate accepts a filter, and fix a red one before you push. An unavailable gate (factory-gate reports no gates, or an environment failure) is reported, not a blocker. Never say a gate passed that did not.
+- When this task has the publish_pull_request tool, open or update the pull request with it first, after git push: pass your title and body. After one classifier denial of a \`gh\` publish command, do not run it again: use the tool, or end the turn and leave the pull request to the end-of-run publish.
 - Do not merge or close a pull request, or enable auto-merge.
 - You may wait for CI checks and reviews on the pull request you published, fix what they find and push again, and reply to each review comment you addressed saying what changed.
 - After you push and open or update a pull request, load the factory-pr-land skill and follow it to wait for CI and review before you finish.

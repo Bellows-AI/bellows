@@ -6,6 +6,7 @@ import { registerTitleRoute } from '../routes/jobs/job-handlers-title.js';
 import { preflightRoutes } from '../routes/jobs/job-preflight.js';
 import { jobRoutes } from '../routes/jobs/jobs.js';
 import { replayRoutes } from '../routes/jobs/replays.js';
+import { pullRequestPublishRoutes } from '../routes/jobs/pull-request-publish.js';
 import { requestResultRoutes } from '../routes/jobs/request-results.js';
 import { taskWaitRoutes } from '../routes/jobs/task-waits.js';
 
@@ -35,6 +36,7 @@ export async function registerJobsArea(
     await app.register(replayRoutes(orgs));
     await app.register(artifactVersionRoutes({ orgs }));
     await app.register(requestResultRoutes({ orgs }));
+    await app.register(pullRequestPublishRoutes({ orgs }));
     await app.register(taskWaitRoutes({ orgs }));
     await app.register(preflightRoutes(orgs));
     await app.register(

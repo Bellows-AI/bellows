@@ -2,6 +2,7 @@ import type { Sql } from 'postgres';
 import { orgSql } from './db/org-sql.js';
 import type { AgentReplyStore } from './agent-replies/reply-store.js';
 import type { IssueCommentClient } from './github/issue-comment.js';
+import type { PullRequestClient } from './github/pull-request-write.js';
 import type { CommentTriggerGitHub } from './github/trigger-client.js';
 import type { ArtifactStore } from './db/artifact-store.js';
 import type { SkillStore } from './db/skill-store.js';
@@ -131,6 +132,8 @@ export interface OrgRuntime {
     agentReplies?: AgentReplyStore | undefined;
     /** The issue-comment client over the org's installation; absent offline or uninstalled. */
     agentReplyComments?: IssueCommentClient | undefined;
+    /** The pull-request write client over the org's installation (`publish_pull_request`); absent offline or uninstalled. */
+    pullRequestWrites?: PullRequestClient | undefined;
     /** The org's orchestration wakes (189); present with the other stores. */
     orchestrationWakes?: OrchestrationWakeStore | undefined;
     /** The durable waits of coordinators (210); present with the other stores. */

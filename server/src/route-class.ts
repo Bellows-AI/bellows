@@ -171,6 +171,7 @@ export const ROUTE_CLASSES: readonly (readonly [
     ['POST', '/api/agents/:id/tokens', 'none', ADMIN_ROLE],
     ['POST', '/api/agents/:id/tokens/:tokenId/revoke', 'none', ADMIN_ROLE],
     ['POST', '/api/artifact-versions', 'write', MEMBER_ROLE],
+    ['POST', '/api/pull-requests', 'write', MEMBER_ROLE],
     ['POST', '/api/results', 'write', MEMBER_ROLE],
     ['POST', '/api/waits', 'write', MEMBER_ROLE],
     ['POST', '/api/attachments', 'write', MEMBER_ROLE],

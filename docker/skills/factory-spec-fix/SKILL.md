@@ -53,9 +53,9 @@ The core's steps stand, with these pieces swapped in:
 - **Step 5's deadline**: a gate that exceeds its deadline or reports an environment failure
   (timeout, killed, could not run) → stop (the core's Step 8) after the first time. A rerun hits
   the same deadline, and working around the deadline is a shortcut.
-- **Step 7's pull request**: push the task branch and open (or update) the pull request with
-  `git push` and `gh pr create`, or ask the driver to publish (`factory-control publish`; the
-  **factory-github** skill has the `gh` details) — either lands on the same pull request, with the core's `## Review` section in its body. Run the
+- **Step 7's pull request**: push the task branch with `git push`, then open (or update) the pull request with
+  `publish_pull_request` when the task has it (see the **factory-github** skill), else with `gh pr create`, or ask the driver to publish (`factory-control publish`; the
+  **factory-github** skill has the `gh` details) — either lands on the same pull request, with the core's `## Review` section in its body. After one classifier denial of a `gh` publish command, do not run it again: use the tool, or end the turn and leave the pull request to the end-of-run publish. Run the
   declared gates that cover the change before you push and fix a red one; report any gate that was
   unavailable. On a follow-up run with review feedback, the **factory-pr-land** skill covers the
   loop under the core's Step 7 rules: owned files only, failing test first, Step 5 and Step 6

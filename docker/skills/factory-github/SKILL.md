@@ -27,6 +27,14 @@ before you push, and say in the pull request which did not run (an unavailable g
 not a blocker). Commit on the task branch, push it, and open the pull request with `gh pr create`
 (`gh pr edit` updates it). Never state in a title or description that a gate passed unless it did.
 
+When the task has the Bellows tool `publish_pull_request`, use it first: push the branch with `git push`,
+then call it with `title`, `body` (put the `## Review` and `## Antislop` sections there) and an
+optional `draft` (default false). It opens the pull request of the task branch against the task's
+base, or replaces the title and body of the one already open and never opens a second; `draft`
+applies only when it opens one. It answers `number`, `url` and `created` or `updated`. The
+repository and the branches are the task's own and cannot be named. `gh pr create` stays the
+alternative. After one classifier denial of a `gh` publish command, do not run it again: use the tool, or end the turn and leave the pull request to the end-of-run publish.
+
 Or ask the driver to do the push and the pull request:
 
 ```bash

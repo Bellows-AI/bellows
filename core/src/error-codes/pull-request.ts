@@ -1,0 +1,9 @@
+/** Error codes of `publish_pull_request` (docs/gateway-github.md); composed into ERROR_CODES by ../error-codes.ts. */
+export const PULL_REQUEST_ERROR_CODES = {
+    BAD_PULL_REQUEST: 'BAD_PULL_REQUEST',
+    PR_BRANCH_NOT_PUSHED: 'PR_BRANCH_NOT_PUSHED',
+    PR_NOTHING_TO_COMPARE: 'PR_NOTHING_TO_COMPARE',
+    PR_PERMISSION_MISSING: 'PR_PERMISSION_MISSING',
+    PR_RATE_LIMITED: 'PR_RATE_LIMITED',
+    PR_GITHUB_UNAVAILABLE: 'PR_GITHUB_UNAVAILABLE',
+} as const;

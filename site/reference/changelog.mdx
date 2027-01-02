@@ -8,6 +8,7 @@ User-facing changes only. Self-hosting upgrade notes live in the release notes o
 <Update label="Unreleased">
   **New**
   - **Read-only agents.** Set an agent to read-only and its tasks can look but publish nothing: no push, pull request, connection or environment variable. See [Read-only agents](/guides/agents#read-only-agents). Self-hosted: upgrade every driver first, those on separate hosts included. Until then the tasks of a read-only agent stay queued.
+  - **Open the pull request with a tool.** A task with a repository can call `publish_pull_request` with its own title and description, so the pull request keeps what the task wrote even when the agent's `gh` command is refused. See [MCP tools](/mcp/tools).
 
   **Changed**
   - **Bellows Cloud is invite-only.** To create a new account, [leave your email](https://bellows.cloud/#contact) and we send you a sign-up link. Existing accounts, and colleagues in an organization already on Bellows, sign in as before.

@@ -57,6 +57,7 @@ export function staticRegistry(
         agentTriggers?: OrgRuntime['agentTriggers'];
         agentTriggerGitHub?: OrgRuntime['agentTriggerGitHub'];
         agentReplyComments?: OrgRuntime['agentReplyComments'];
+        pullRequestWrites?: OrgRuntime['pullRequestWrites'];
         prs?: OrgRuntime['prs'];
         envVars?: OrgRuntime['envVars'];
         /** Present when the org's board reads branches through an installation. */
@@ -95,6 +96,7 @@ export function staticRegistry(
         agentTriggers: parts.agentTriggers,
         agentTriggerGitHub: parts.agentTriggerGitHub,
         agentReplyComments: parts.agentReplyComments,
+        pullRequestWrites: parts.pullRequestWrites,
         prs: parts.prs,
         envVars: parts.envVars,
         modelRequired: modelKeyRequired(config.deploymentMode),

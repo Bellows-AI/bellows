@@ -110,6 +110,8 @@ export function claudeManagedSettings(endpoint: string): string {
                 'Bash(factory-control *)',
                 'Bash(factory-artifact *)',
                 'Bash(factory-exec *)',
+                // The one Bellows tool that opens the task's own pull request; never a wildcard over the board's tools.
+                'mcp__bellows__publish_pull_request',
                 'Edit(//tmp/**)',
                 'Write(//tmp/**)',
             ],

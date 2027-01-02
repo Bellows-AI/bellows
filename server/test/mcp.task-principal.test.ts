@@ -143,7 +143,10 @@ describe('the task principal on the MCP endpoint', () => {
         await client.connect(
             new StreamableHTTPClientTransport(board.url, { requestInit: { headers: bearer('gwt_TASK') } })
         );
-        const expected = TOOLS.filter((tool) => ORCHESTRATION_TOOL_NAMES.includes(tool.name)).map((tool) => tool.name);
+        // A coordinator has no branch, so no pull request of its own to publish.
+        const expected = TOOLS.filter(
+            (tool) => ORCHESTRATION_TOOL_NAMES.includes(tool.name) && tool.name !== 'publish_pull_request'
+        ).map((tool) => tool.name);
         expect(expected).toHaveLength(20);
         expect((await client.listTools()).tools.map((tool) => tool.name)).toEqual(expected);
         await client.close();
@@ -474,7 +477,7 @@ describe('a task that has a repository, and a subtask (204)', () => {
         }
     });
 
-    it('offers a task with a repository the same tools as a coordinator, and a person neither start_subtask nor await_children', () => {
+    it('offers a task with a repository the tools of a coordinator and publish_pull_request, and a person neither start_subtask nor await_children', () => {
         const member = memoryAuthStore().seedMember(ORG, 'octocat', 'member');
         const asTask = (kind: 'coordinator' | 'task') => ({
             ...member,
@@ -483,7 +486,9 @@ describe('a task that has a repository, and a subtask (204)', () => {
         });
         const names = (caller: Parameters<typeof toolsForCaller>[0]) => toolsForCaller(caller).map((tool) => tool.name);
         expect(names(asTask('task'))).toEqual(expect.arrayContaining(['create_task', 'start_subtask']));
-        expect(names(asTask('task'))).toEqual(names(asTask('coordinator')));
+        expect(names(asTask('task'))).toEqual([...names(asTask('coordinator')), 'publish_pull_request'].sort());
+        expect(names(asTask('coordinator'))).not.toContain('publish_pull_request');
+        expect(names(member)).not.toContain('publish_pull_request');
         expect(names(asTask('coordinator'))).toEqual(expect.arrayContaining(['create_task', 'start_subtask']));
         expect(names(member)).not.toContain('start_subtask');
         // A request is awaited by the task that asked for it: a person has no run.
@@ -505,6 +510,7 @@ describe('a task that has a repository, and a subtask (204)', () => {
             'list_tasks',
             'preflight_task',
             'publish_artifact',
+            'publish_pull_request',
             'read_artifact',
             'read_result',
             'retry_task',

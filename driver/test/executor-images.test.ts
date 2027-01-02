@@ -1058,6 +1058,7 @@ describe('the claude-executor managed settings', () => {
                 'Bash(factory-control *)',
                 'Bash(factory-artifact *)',
                 'Bash(factory-exec *)',
+                'mcp__bellows__publish_pull_request',
                 'Edit(//tmp/**)',
                 'Write(//tmp/**)',
             ],
@@ -1511,6 +1512,35 @@ describe('the executor PR boundary', () => {
         expect(text).toMatch(/is\s+the\s+one\s+the\s+driver\s+reuses/);
         // The one command that moves HEAD onto a PR stays named only as denied policy.
         expect(text).not.toMatch(/^\s*gh pr checkout\b/m);
+    });
+
+    // BEL-1042: the board's publish_pull_request tool is the first choice, so a classifier verdict on a `gh` command cannot strand the PR.
+    it('pre-approves exactly publish_pull_request among the board’s tools, and blocks none in opencode', () => {
+        const allow = (
+            JSON.parse(read('docker/claude-executor/managed-settings.json')) as { permissions: { allow: string[] } }
+        ).permissions.allow;
+        expect(allow.filter((rule) => rule.startsWith('mcp__'))).toEqual(['mcp__bellows__publish_pull_request']);
+        expect(allow.some((rule) => /^Bash\(gh\b/.test(rule))).toBe(false);
+        const opencode = JSON.parse(read('docker/opencode-executor/opencode-home/opencode.json')) as {
+            permission: Record<string, unknown>;
+        };
+        expect(opencode.permission['*']).toBe('allow');
+        expect(JSON.stringify(opencode.permission)).not.toMatch(/bellows|publish_pull_request/);
+    });
+
+    it('names publish_pull_request the first choice, gh the alternative, and one denial the end of gh', () => {
+        for (const file of [
+            GITHUB_SKILL,
+            'docker/skills/factory-fix/SKILL.md',
+            'docker/skills/factory-spec-fix/SKILL.md',
+            'docker/opencode-executor/opencode-home/AGENTS.md',
+        ]) {
+            const text = read(file).replace(/\s+/g, ' ');
+            expect(text, file).toContain('publish_pull_request');
+            expect(text, file).toContain('After one classifier denial of a `gh` publish command, do not run it again');
+            expect(text, file).toContain('leave the pull request to the end-of-run publish');
+        }
+        expect(read(GITHUB_SKILL).replace(/\s+/g, ' ')).toContain('`gh pr create` stays the alternative');
     });
 
     it('the factory-pr-land skill waits and fixes but never merges, closes or bypasses (issue #729)', () => {
