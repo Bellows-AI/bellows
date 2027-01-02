@@ -66,6 +66,11 @@
     /* Issue 441: a selection over a transparent-text field must stay see-through so the glyphs
        painted beneath it read; --accent-wash is opaque in the light theme. */
     --selection-wash: color-mix(in oklab, var(--accent) 30%, transparent);
+    /* The one tint a hovered row wears. */
+    --row-hover: color-mix(in oklab, var(--surface-strong) 60%, transparent);
+    /* The fill of a focused text control, valid and invalid. */
+    --field-focus: color-mix(in oklab, var(--accent) 7%, var(--surface-sunken));
+    --field-focus-bad: color-mix(in oklab, var(--lamp-stop) 8%, var(--surface-sunken));
     --shadow-float: color-mix(in oklab, black 40%, transparent);
 
     /* Provider marks (ProviderMark): each brand's own color, lightened where it would fall under 3:1 on the
@@ -99,7 +104,6 @@
     --panel-line: transparent; /* the soft tier's frame: none at rest, the task rail restates --line */
     --nav-active-weight: 400;
     --pill-radius: var(--radius-md);
-    --focus-halo: 0 0 0 3px color-mix(in oklab, var(--accent) 18%, transparent); /* the composer card's focus */
 }
 
 /* ---------- Semantic tokens: light ---------- */
@@ -157,6 +161,9 @@
     --lamp-glow: color-mix(in oklab, currentColor 26%, transparent);
     --accent-wash: color-mix(in oklab, var(--accent) 8%, var(--surface-raised));
     --selection-wash: color-mix(in oklab, var(--accent) 30%, transparent);
+    --row-hover: color-mix(in oklab, var(--surface-strong) 60%, transparent);
+    --field-focus: var(--accent-wash);
+    --field-focus-bad: var(--bad-wash);
     --shadow-float: color-mix(in oklab, var(--ink) 14%, transparent);
 
     --brand-jira: oklch(0.480 0.201 260);
@@ -186,7 +193,6 @@
     --panel-line: var(--line);
     --nav-active-weight: 600;
     --pill-radius: 999px;
-    --focus-halo: 0 0 0 3px color-mix(in oklab, var(--accent) 18%, transparent);
 }
 
 /* ---------- Expose semantic tokens as utilities ----------

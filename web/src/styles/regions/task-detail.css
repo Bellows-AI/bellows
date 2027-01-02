@@ -1088,11 +1088,6 @@
         padding: var(--space-2) 0;
     }
 
-    .tasks-below-row:hover .tasks-below-title {
-        color: var(--ink);
-        text-decoration: underline;
-    }
-
     .tasks-below-place {
         padding: 0;
     }
@@ -1109,7 +1104,7 @@
         min-width: 0;
     }
 
-    /* A title is the row's text, not a link colour: "Needs answer" is the one blue link of a row. Underlined on hover and focus. */
+    /* A title is the row's text, not a link colour: "Needs answer" is the one blue link of a row. Underlined on focus; hover is the row's tint. */
     .tasks-below-title {
         color: var(--ink);
         flex: 1 1 auto;
@@ -1121,7 +1116,6 @@
         white-space: nowrap;
     }
 
-    .tasks-below-title:hover,
     .tasks-below-title:focus-visible {
         text-decoration: underline;
     }

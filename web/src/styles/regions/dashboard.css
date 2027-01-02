@@ -133,15 +133,6 @@
         margin-right: auto;
     }
 
-    /* The rendered-data summary: one mono line in the status line's voice, describing the
-       payload. It is a polite live region — changes are heard, keystrokes are not. */
-    .analytics-summary {
-        color: var(--ink-muted);
-        flex-basis: 100%;
-        font-size: var(--text-xs);
-        margin: 0;
-    }
-
     /* Freshness: relative copy, with the precise stamp hidden in plain sight — revealed on
        hover and on keyboard focus (the wrapper is focusable), never title-only. */
     .updated-at {
@@ -153,6 +144,16 @@
         gap: var(--space-2);
         margin-left: auto;
         position: relative;
+    }
+
+    .updated-at[data-busy] > .icon {
+        animation: refresh-spin 0.9s linear infinite;
+    }
+
+    @keyframes refresh-spin {
+        to {
+            transform: rotate(360deg);
+        }
     }
 
     .updated-at-full {

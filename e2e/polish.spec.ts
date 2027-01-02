@@ -67,6 +67,9 @@ type Composite = readonly [label: string, text: string, layers: readonly string[
  * header's status pill), and a hovered table row (sunken). */
 const SITTING_ON = ['--surface-raised', '--surface-soft', '--surface', '--surface-sunken'] as const;
 
+/** The text colours a list row prints, each measured over the hover tint. */
+const ROW_INKS = ['--ink-muted', '--accent', '--lamp-run', '--lamp-wait', '--lamp-stop', '--lamp-done'] as const;
+
 /** Every wash-backed text pair the primitives render (redesign plan §1.1). The opaque matrix
  * above cannot measure these: its canvas paints each token opaque, so a 16% wash would read as
  * the full lamp color. The button rows are opaque fills, measured here beside their variants. */
@@ -79,6 +82,10 @@ const COMPOSITE_PAIRS: readonly Composite[] = [
         [`pill-accent on ${surface}`, '--accent', [surface, '--accent-wash']],
         // The task status text (`.task-status`): muted label, and the two emphasized ones on bare surfaces.
         [`task-status on ${surface}`, '--ink-muted', [surface]],
+        // A hovered row's tint under everything a row prints; a row never sits on the sunken tier.
+        ...(surface === '--surface-sunken' ? [] : ROW_INKS).map(
+            (ink): Composite => [`${ink} on a hovered row on ${surface}`, ink, [surface, '--row-hover']]
+        ),
         [`task-status failed on ${surface}`, '--lamp-stop', [surface]],
         [`task-status answer on ${surface}`, '--accent', [surface]],
         [`inbox-chip on ${surface}`, '--ink', [surface, '--accent-wash']],
@@ -224,6 +231,23 @@ async function assertRing(target: Locator, label: string) {
     expect(ring.color, `${label} outline color resolves`).not.toBe('transparent');
 }
 
+/** A text control's focus: its frame takes the focus fill and no line is drawn. The outline stays, transparent,
+ * because forced colors repaint it as the system highlight. */
+async function assertFieldFocus(target: Locator, frame: Locator, label: string) {
+    await target.focus();
+    const fill = await target.evaluate((el) => {
+        const probe = document.createElement('div');
+        probe.style.backgroundColor = 'var(--field-focus)';
+        el.ownerDocument.body.appendChild(probe);
+        const color = getComputedStyle(probe).backgroundColor;
+        probe.remove();
+        return color;
+    });
+    await expect(frame, `${label} fill`).toHaveCSS('background-color', fill);
+    await expect(target, `${label} outline`).toHaveCSS('outline-color', 'rgba(0, 0, 0, 0)');
+    await expect(target, `${label} outline style`).toHaveCSS('outline-style', 'solid');
+}
+
 /**
  * The inbox toolbar's controls, by their accessible names rather than by a literal id: the search
  * field's aria-label, and the repository trigger whose name carries its current value.
@@ -281,7 +305,7 @@ test.describe('polish (issue 189)', () => {
             await assertRing(page.locator('#range-select'), 'range dropdown trigger');
             await page.goto('/tasks');
             await setTheme(page, theme);
-            await assertRing(inboxSearch(page), 'inbox search input');
+            await assertFieldFocus(inboxSearch(page), page.locator('.inbox-search'), 'inbox search input');
             await assertRing(inboxRepo(page), 'inbox repository trigger');
             await assertRing(page.locator('.inbox-tab').first(), 'inbox tab');
         });

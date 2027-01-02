@@ -56,6 +56,8 @@ export interface UseStats {
     data: StatsPayload | null;
     /** True only before anything has ever rendered. */
     loading: boolean;
+    /** True from a changed query until that request settles; false after a failure, and a background retry never sets it. */
+    reading: boolean;
     progress: FetchState | null;
     error: string | null;
 }
@@ -127,6 +129,7 @@ export function useStats(query: string, live: boolean): UseStats {
     return {
         data: polled.data as StatsPayload | null,
         loading: polled.loading && polled.data === null,
+        reading: polled.loading,
         progress: (polled.partial as { fetch: FetchState } | null)?.fetch ?? null,
         error: polled.error,
     };

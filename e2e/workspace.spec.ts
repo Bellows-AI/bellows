@@ -106,6 +106,14 @@ test('the workspace page carries no checkout state; the repositories page lists 
             /IBM Plex Mono|monospace/
         );
     }
+    // The name starts on its column header's text edge, and a hovered row paints no second box behind it.
+    const name = firstRow.locator('.row-link-target');
+    const textEdge = (node: Element) =>
+        node.getBoundingClientRect().left + parseFloat(getComputedStyle(node).paddingLeft);
+    const header = await tracked.locator('thead th').first().evaluate(textEdge);
+    expect(Math.abs((await name.evaluate(textEdge)) - header)).toBeLessThanOrEqual(1);
+    await name.hover();
+    await expect(name).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
     await page.screenshot({ path: `${SHOTS}/settings-repos-tracked.png`, fullPage: true });
 });
 

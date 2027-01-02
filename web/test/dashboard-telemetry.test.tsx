@@ -136,6 +136,8 @@ interface RenderOpts {
     session?: Session | null;
     error?: string | null;
     progress?: FetchState | null;
+    /** Whether the request for the requested selection is running; defaults to true. */
+    reading?: boolean;
 }
 
 /** The shell context with the dashboard's range/scope wiring handed over. */
@@ -153,6 +155,7 @@ function ShellStub({ data, opts = {} }: { data: StatsPayload | null; opts?: Rend
                 sessionError: null,
                 progress: opts.progress ?? null,
                 error: opts.error ?? null,
+                reading: opts.reading ?? true,
                 tasks: fakeTasks,
             }}
         />
@@ -196,7 +199,7 @@ describe('page header', () => {
 describe('analytics toolbar', () => {
     /** The toolbar panel's own markup, up to the rendered-data summary that follows it. */
     const toolbar = (html: string) =>
-        html.slice(html.indexOf('class="analytics-toolbar"'), html.indexOf('class="analytics-summary"'));
+        html.slice(html.indexOf('class="analytics-toolbar"'), html.indexOf('class="analytics-summary '));
 
     it('labels Range and Scope and shows repository coverage as plain text with a dot', () => {
         const html = toolbar(render(READY, { session: GITHUB_SESSION }));
@@ -233,7 +236,8 @@ describe('analytics toolbar', () => {
         const html = render(READY, { range: SETTLED });
         // The panel closes before the live region opens, and a settled selection says nothing.
         expect(toolbar(html).endsWith('</div><p ')).toBe(true);
-        expect(html).toContain('<p class="analytics-summary" aria-live="polite"></p>');
+        expect(html).toContain('<p class="analytics-summary visually-hidden" aria-live="polite"></p>');
+        expect(html).not.toContain('data-busy');
     });
 
     it('renders no Scope in open mode: one option is not a choice', () => {
@@ -266,7 +270,27 @@ describe('pending-change announcement', () => {
     it('names what it is updating to, in the polite live region, on a pending change', () => {
         // The requested range (30 days) differs from what rendered (Aug 14–21).
         const html = render(READY, { range: { preset: 'month', from: '', to: '' } });
-        expect(html).toMatch(/<p class="analytics-summary" aria-live="polite">Updating to [^<]+<\/p>/);
+        expect(html).toMatch(/<p class="analytics-summary visually-hidden" aria-live="polite">Updating to [^<]+<\/p>/);
+        // Seen, not read: the refresh glyph turns in place, so nothing on the page moves.
+        expect(html).toMatch(/class="updated-at" data-busy="true"/);
+    });
+
+    it('spins the glyph while the request runs, also when an older error is still held', () => {
+        const range = { preset: 'month', from: '', to: '' } as const;
+        expect(render(READY, { range, reading: true })).toMatch(/class="updated-at" data-busy="true"/);
+        expect(render(READY, { range, reading: true, error: 'connection refused' })).toMatch(
+            /class="updated-at" data-busy="true"/
+        );
+    });
+
+    it('stops the glyph when no request runs after a failed change, and leaves the live region as it is', () => {
+        const html = render(READY, {
+            range: { preset: 'month', from: '', to: '' },
+            error: 'connection refused',
+            reading: false,
+        });
+        expect(html).not.toContain('data-busy');
+        expect(html).toMatch(/<p class="analytics-summary visually-hidden" aria-live="polite">Updating to [^<]+<\/p>/);
     });
 });
 

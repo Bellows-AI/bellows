@@ -37,6 +37,8 @@ export interface ShellContext {
     sessionError: string | null;
     progress: FetchState | null;
     error: string | null;
+    /** Whether the stats request for the current range is running. */
+    reading: boolean;
     /** The one task-overview poll, shared by the tasks pages the way the stats poll is. */
     tasks: UseTasks;
 }
@@ -74,7 +76,7 @@ export function AppShell() {
     const { pathname } = useLocation();
     // Live on the dashboard: arriving there refetches, and the figures keep refreshing while it
     // stays open. Elsewhere the chain stops after a completed read.
-    const { data, progress, error } = useStats(query, pathname === '/');
+    const { data, progress, error, reading } = useStats(query, pathname === '/');
 
     // The task overview is the same decision as the stats poll above — one instance, above the
     // Outlet — with one difference: it is gated to the tasks area. The sidenav's own comment
@@ -107,6 +109,7 @@ export function AppShell() {
         sessionError,
         progress,
         error,
+        reading,
         tasks,
     };
 

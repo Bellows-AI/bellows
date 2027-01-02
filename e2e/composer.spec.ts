@@ -238,36 +238,41 @@ test.describe('the guided task composer', () => {
     });
 
     for (const width of [1440, 390] as const) {
-        test(`at ${width} wide, focusing the prompt brightens its border without moving any box`, async ({ page }) => {
+        test(`at ${width} wide, focusing the prompt drops its card's border without moving any box`, async ({
+            page,
+        }) => {
             await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
             await page.goto('/tasks/new');
             const prompt = page.getByLabel('What should the agent do?');
             await expect(prompt).toBeVisible();
             const surface = page.locator('.chat-input');
+            const card = page.locator('.chat-input-box');
             const read = (target: typeof surface) =>
                 target.evaluate((el) => {
                     const box = el.getBoundingClientRect();
                     const style = getComputedStyle(el);
                     return {
                         box: [box.x, box.y, box.width, box.height],
-                        borderColor: style.borderColor,
+                        background: style.backgroundColor,
                         borderWidth: style.borderWidth,
                         outlineStyle: style.outlineStyle,
                     };
                 });
 
             await page.screenshot({ path: `${SHOTS}/composer-compact-idle-${width}.png` });
-            const idle = { surface: await read(surface), prompt: await read(prompt) };
+            const idle = { surface: await read(surface), prompt: await read(prompt), card: await read(card) };
             await prompt.focus();
-            const focused = { surface: await read(surface), prompt: await read(prompt) };
+            // The border fades out over 200ms; the card keeps its box and its ground.
+            await expect(card).toHaveCSS('border-top-color', 'rgba(0, 0, 0, 0)');
+            const focused = { surface: await read(surface), prompt: await read(prompt), card: await read(card) };
             await page.screenshot({ path: `${SHOTS}/composer-compact-focused-${width}.png` });
 
             expect(focused.surface.box).toEqual(idle.surface.box);
             expect(focused.prompt.box).toEqual(idle.prompt.box);
             expect(focused.prompt.borderWidth).toBe(idle.prompt.borderWidth);
-            // The cue is the field's own border, a step brighter; a 1px outline drawn on that
-            // border keeps a ring on the focused element for the keyboard matrix.
-            expect(focused.prompt.borderColor).not.toBe(idle.prompt.borderColor);
+            expect(focused.card.box).toEqual(idle.card.box);
+            expect(focused.card.background).toBe(idle.card.background);
+            // A transparent 1px outline stays on the focused element, for forced colors and the keyboard matrix.
             expect(focused.prompt.outlineStyle).toBe('solid');
             expect(idle.prompt.outlineStyle).toBe('none');
             expect(focused.surface.outlineStyle).toBe('none');

@@ -4,12 +4,24 @@
 @media (prefers-reduced-motion: reduce) {
     /* The lamp and the dots of a live run are the ambient motion, and this stills them at full
        strength — running and stopping stay live through their text, the dot shape and the static
-       halo, and a live run through its hidden status. No transition exists to quiet: every state
-       change on the page is already instantaneous. */
+       halo, and a live run through its hidden status. The refresh glyph stands still while a new
+       range loads, and a focused text control changes at once: those fades are the only transitions. */
     .sidenav-dot-running,
     .sidenav-dot-stopping,
-    .run-dots > i {
+    .run-dots > i,
+    .updated-at[data-busy] > .icon {
         animation: none;
+    }
+
+    input,
+    textarea,
+    select,
+    .select-trigger.in-form,
+    .search-field > .icon,
+    .inbox-search,
+    .json-editor,
+    .chat-input-box {
+        transition: none;
     }
 }
 

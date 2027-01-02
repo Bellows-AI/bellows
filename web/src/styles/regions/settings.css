@@ -282,12 +282,17 @@
         overflow: hidden;
     }
 
-    .json-editor:focus-within {
-        border-color: var(--accent);
-    }
-
     .json-editor:has([aria-invalid='true']) {
         border-color: var(--lamp-stop);
+    }
+
+    .json-editor:focus-within {
+        background: var(--field-focus);
+        border-color: transparent;
+    }
+
+    .json-editor:focus-within:has([aria-invalid='true']) {
+        background: var(--field-focus-bad);
     }
 
     /* The painted layers never show scrollbars, but the textarea's take room where the platform
@@ -349,9 +354,10 @@
         width: 100%;
     }
 
-    /* The global ring would draw inside the clipped frame; the frame's own accent edge is the
-       editor's focus indicator, as it is for every .field. */
+    /* The frame's fill is the editor's focus indicator, as it is for every .field; the outline is
+       transparent for forced colors, and inset because the frame clips. */
     .json-editor-input:focus-visible {
+        outline: 2px solid transparent;
         outline-offset: -2px;
     }
 
@@ -413,7 +419,8 @@
     .repo-branch {
         align-items: center;
         display: inline-flex;
-        gap: 6px;
+        gap: var(--space-2);
+        vertical-align: middle;
     }
 
     .repo-name {
@@ -427,10 +434,10 @@
         flex: none;
     }
 
-    .repo-table button {
-        align-items: center;
-        display: inline-flex;
-        gap: var(--space-1);
+    .repo-name + .muted {
+        font-size: var(--text-sm);
+        margin-left: var(--space-3);
+        vertical-align: middle;
     }
 
     /* The repository table (issue 223): fixed, sized columns so Repository and Branch
@@ -637,6 +644,8 @@
     }
 
     table.data td > button.row-link-target {
+        border: 0;
+        box-shadow: none;
         min-height: 0;
         padding-inline: 0;
         text-align: left;
@@ -1119,14 +1128,6 @@
 
     .env-field input {
         width: 100%;
-    }
-
-    .env-row-editing .env-value-input {
-        border-color: var(--accent);
-    }
-
-    .env-row-editing input[aria-invalid='true'] {
-        border-color: var(--lamp-stop);
     }
 
     .env-hint {

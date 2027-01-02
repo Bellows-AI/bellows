@@ -76,7 +76,7 @@
 
     /* The quiet toolbar: the composer's borderless controls (`.composer-context .select-trigger`).
        The negative margin pulls the search's own padding outside the column, so its icon sits on
-       the heading's edge and the hover wash bleeds outward. */
+       the heading's edge and the focus fill bleeds outward. */
     .inbox-toolbar {
         align-items: center;
         display: flex;
@@ -98,9 +98,8 @@
         padding: var(--space-1) 10px;
     }
 
-    .inbox-search:hover,
     .inbox-search:focus-within {
-        background: var(--accent-wash);
+        background: var(--field-focus);
     }
 
     .inbox-search input {
@@ -112,6 +111,10 @@
         font-size: var(--text-base);
         min-width: 0;
         padding: 0;
+    }
+
+    .inbox-search input:focus-visible {
+        outline: 2px solid transparent;
     }
 
     .inbox-search input::placeholder {
@@ -181,10 +184,6 @@
         font-size: var(--text-sm);
         margin-bottom: var(--space-1);
         padding: var(--space-1) var(--space-2);
-    }
-
-    .inbox-author-field:focus {
-        border-color: var(--accent);
     }
 
     .inbox-chips {
