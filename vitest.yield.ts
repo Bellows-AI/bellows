@@ -15,7 +15,7 @@ import { afterEach } from 'vitest';
  * blocks the worker for 60 s on its own, as no hook runs while the loop is stopped: that test must wait for its work
  * without blocking (an async child process, a search that yields between steps). The one found, a call of
  * `spec-evidence.mjs` `main` running its checks through `spawnSync` (about 36 s on a fast machine, 62 s in one CI
- * run), now awaits them; a new slow synchronous test brings the error back. Every project and the db config load this (`vitest.config.ts`, `vitest.db.config.ts`;
- * `core/test/vitest-yield.test.ts`).
+ * run), now awaits them; a new slow synchronous test brings the error back. Every project and the db config load
+ * this (`vitest.config.ts`, `vitest.db.config.ts`; `core/test/vitest-yield.test.ts`).
  */
 afterEach(() => new Promise<void>((resolve) => realSetImmediate(resolve)));
