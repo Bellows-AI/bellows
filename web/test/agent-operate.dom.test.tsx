@@ -285,6 +285,8 @@ describe('the agent operate pages — tabs', () => {
             answers({ '/api/agents/a1/invocations?limit=20': { invocations: [], next_before: null } })
         );
         const nav = await screen.findByRole('navigation', { name: 'Agent sections' });
+        // Admin-only, so it joins the strip when the session answers, which can be after the agent does.
+        await within(nav).findByRole('link', { name: 'Tokens' });
         const links = within(nav).getAllByRole('link');
         expect(links.map((link) => link.textContent)).toEqual([
             'Configuration',
