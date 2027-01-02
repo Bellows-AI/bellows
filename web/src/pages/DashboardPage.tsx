@@ -86,7 +86,7 @@ const CLOCK_TICK_MS = 60_000;
  */
 
 export function DashboardPage() {
-    const { data, range, setRange, scope, setScope, session, progress, error } = useShell();
+    const { data, range, setRange, scope, setScope, session, progress, error, reading } = useShell();
     // The board's own completed runs — a poll beside the stats one, not part of the stats
     // payload: this is jobs data, and the dashboard renders it even while telemetry is down.
     const completed = useCompletedJobs();
@@ -116,7 +116,7 @@ export function DashboardPage() {
                     data={data}
                     now={now}
                     pendingChange={pending}
-                    busy={pending !== null && error === null}
+                    busy={pending !== null && reading}
                 />
             </div>
             <StatusBanner

@@ -136,6 +136,8 @@ interface RenderOpts {
     session?: Session | null;
     error?: string | null;
     progress?: FetchState | null;
+    /** Whether the request for the requested selection is running; defaults to true. */
+    reading?: boolean;
 }
 
 /** The shell context with the dashboard's range/scope wiring handed over. */
@@ -153,6 +155,7 @@ function ShellStub({ data, opts = {} }: { data: StatsPayload | null; opts?: Rend
                 sessionError: null,
                 progress: opts.progress ?? null,
                 error: opts.error ?? null,
+                reading: opts.reading ?? true,
                 tasks: fakeTasks,
             }}
         />
@@ -272,8 +275,20 @@ describe('pending-change announcement', () => {
         expect(html).toMatch(/class="updated-at" data-busy="true"/);
     });
 
-    it('stops the refresh glyph when the change failed, and leaves the live region as it is', () => {
-        const html = render(READY, { range: { preset: 'month', from: '', to: '' }, error: 'connection refused' });
+    it('spins the glyph while the request runs, also when an older error is still held', () => {
+        const range = { preset: 'month', from: '', to: '' } as const;
+        expect(render(READY, { range, reading: true })).toMatch(/class="updated-at" data-busy="true"/);
+        expect(render(READY, { range, reading: true, error: 'connection refused' })).toMatch(
+            /class="updated-at" data-busy="true"/
+        );
+    });
+
+    it('stops the glyph when no request runs after a failed change, and leaves the live region as it is', () => {
+        const html = render(READY, {
+            range: { preset: 'month', from: '', to: '' },
+            error: 'connection refused',
+            reading: false,
+        });
         expect(html).not.toContain('data-busy');
         expect(html).toMatch(/<p class="analytics-summary visually-hidden" aria-live="polite">Updating to [^<]+<\/p>/);
     });
