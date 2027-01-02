@@ -270,8 +270,9 @@ describe('POST /api/pull-requests: a create whose answer is lost', () => {
             })
         );
         const res = await b.publish(TEXT);
-        expect(res.statusCode).toBe(HTTP_OK);
-        expect(res.json()).toMatchObject({ number: 11 });
+        // The create landed: this call opened it, so it says created.
+        expect(res.statusCode).toBe(HTTP_CREATED);
+        expect(res.json()).toMatchObject({ number: 11, action: 'created' });
         expect(b.calls.filter(isCreate)).toHaveLength(1);
     });
 
@@ -285,8 +286,9 @@ describe('POST /api/pull-requests: a create whose answer is lost', () => {
                 })
             )
         );
-        expect((await b.publish(TEXT)).json()).toMatchObject({ number: 11 });
+        expect((await b.publish(TEXT)).json()).toMatchObject({ number: 11, action: 'updated' });
         expect(b.calls.filter(isCreate)).toHaveLength(1);
+        expect(b.calls.find((call) => call.method === 'PATCH')?.url).toMatch(/\/pulls\/12$/);
     });
 
     it('answers an error, not a second create, when the second lookup finds nothing or fails', async () => {

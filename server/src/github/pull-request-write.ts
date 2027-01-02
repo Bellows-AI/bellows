@@ -64,7 +64,8 @@ export interface PublishedPullRequest {
     action: PrPublishAction;
 }
 
-const REQUEST_TIMEOUT_MS = 20_000;
+/** Five sequential calls at most (list, default branch, create, list, update) stay inside the MCP tool's 55 s deadline. */
+const REQUEST_TIMEOUT_MS = 10_000;
 const LIST_PAGE_SIZE = 100;
 const DETAIL_LIMIT = 600;
 const HTTP_UNAUTHORIZED = 401;
@@ -220,9 +221,12 @@ export async function publishPullRequest(
 ): Promise<PublishedPullRequest> {
     const { repo, branch } = target;
     const { title, body, draft } = text;
-    const rewrite = async (pull: OpenPullRequest): Promise<PublishedPullRequest> => {
+    const rewrite = async (
+        pull: OpenPullRequest,
+        action: PrPublishAction = 'updated'
+    ): Promise<PublishedPullRequest> => {
         const updated = await client.update(repo, pull.number, { title, body }, signal);
-        return { number: updated.number, url: updated.url, action: 'updated' };
+        return { number: updated.number, url: updated.url, action };
     };
     const open = pickOpen(await client.listOpen(repo, branch, signal), target.base);
     if (open) return rewrite(open);
@@ -238,6 +242,7 @@ export async function publishPullRequest(
             throw e;
         const found = pickOpen(await client.listOpen(repo, branch, signal), base);
         if (!found) throw e;
-        return rewrite(found);
+        // A create whose answer was lost landed: the pull request is the one this call opened.
+        return rewrite(found, e.kind === 'already_exists' ? 'updated' : 'created');
     }
 }

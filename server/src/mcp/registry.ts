@@ -146,7 +146,7 @@ export const ORCHESTRATION_TOOL_NAMES: readonly string[] = [
     'retry_task',
     'stop_task',
     'publish_artifact',
-    'publish_pull_request',
+    publishPullRequest.name,
     'read_artifact',
     'read_result',
     'submit_result',
@@ -155,10 +155,10 @@ export const ORCHESTRATION_TOOL_NAMES: readonly string[] = [
 ];
 
 /** What only a running task is offered: a person has no volume for a subtask to read. */
-const TASK_ONLY_TOOLS: readonly string[] = ['start_subtask', 'await_children', 'publish_pull_request'];
+const TASK_ONLY_TOOLS: readonly string[] = ['start_subtask', 'await_children', publishPullRequest.name];
 
 /** What only a running repository task is offered: a coordinator has no branch of its own. */
-const REPOSITORY_TASK_TOOLS: readonly string[] = ['publish_pull_request'];
+const REPOSITORY_TASK_TOOLS: readonly string[] = [publishPullRequest.name];
 
 /**
  * The tools one caller is offered: a task principal only the orchestration tools its scopes allow, so a replay reads; a
