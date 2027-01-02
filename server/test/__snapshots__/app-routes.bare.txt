@@ -532,6 +532,24 @@
 │           └── /:triggerId (PUT, DELETE)
 │               • (onRequest) ["anonymous()"]
 │               • (onSend) ["anonymous()"]
+├── /api/pull-requests (POST)
+│   • (onRequest) ["anonymous()"]
+│   • (onSend) ["anonymous()"]
+├── /api/provider-connections (GET, POST)
+│   • (onRequest) ["anonymous()"]
+│   • (onSend) ["anonymous()"]
+│   /api/provider-connections (HEAD)
+│   • (onRequest) ["anonymous()"]
+│   • (onSend) ["anonymous()","headRouteOnSendHandler()"]
+│   ├── /setup (POST)
+│   │   • (onRequest) ["anonymous()"]
+│   │   • (onSend) ["anonymous()"]
+│   └── /:id (PUT, DELETE)
+│       • (onRequest) ["anonymous()"]
+│       • (onSend) ["anonymous()"]
+│       └── /deactivation (POST, DELETE)
+│           • (onRequest) ["anonymous()"]
+│           • (onSend) ["anonymous()"]
 ├── /api/tasks (GET)
 │   • (onRequest) ["anonymous()"]
 │   • (onSend) ["anonymous()"]
@@ -571,33 +589,18 @@
 │   /api/integrations/catalog (HEAD)
 │   • (onRequest) ["anonymous()"]
 │   • (onSend) ["anonymous()","headRouteOnSendHandler()"]
-├── /api/connections (GET)
-│   • (onRequest) ["anonymous()"]
-│   • (onSend) ["anonymous()"]
-│   /api/connections (HEAD)
-│   • (onRequest) ["anonymous()"]
-│   • (onSend) ["anonymous()","headRouteOnSendHandler()"]
-│   ├── /organization (POST)
-│   │   • (onRequest) ["anonymous()"]
-│   │   • (onSend) ["anonymous()"]
-│   │   └── /:id (PUT)
-│   │       • (onRequest) ["anonymous()"]
-│   │       • (onSend) ["anonymous()"]
-│   └── /:id (DELETE)
-│       • (onRequest) ["anonymous()"]
-│       • (onSend) ["anonymous()"]
-└── /api/provider-connections (GET, POST)
+└── /api/connections (GET)
     • (onRequest) ["anonymous()"]
     • (onSend) ["anonymous()"]
-    /api/provider-connections (HEAD)
+    /api/connections (HEAD)
     • (onRequest) ["anonymous()"]
     • (onSend) ["anonymous()","headRouteOnSendHandler()"]
-    ├── /setup (POST)
+    ├── /organization (POST)
     │   • (onRequest) ["anonymous()"]
     │   • (onSend) ["anonymous()"]
-    └── /:id (PUT, DELETE)
+    │   └── /:id (PUT)
+    │       • (onRequest) ["anonymous()"]
+    │       • (onSend) ["anonymous()"]
+    └── /:id (DELETE)
         • (onRequest) ["anonymous()"]
         • (onSend) ["anonymous()"]
-        └── /deactivation (POST, DELETE)
-            • (onRequest) ["anonymous()"]
-            • (onSend) ["anonymous()"]

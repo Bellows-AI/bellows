@@ -212,6 +212,27 @@ describe('publication reconciliation after an uncertain response', () => {
         expect(w.state.prCreates).toBe(0);
     });
 
+    // `publish_pull_request`: the agent's own title and body are the pull request's; the publish only finds it.
+    it('reuses a pull request the agent opened and never rewrites its title or body', async () => {
+        const w = world();
+        w.state.prs.push(PR_URL);
+        const steps: PublishStep[] = [];
+        const recording = async (step: PublishStep) => {
+            steps.push(step);
+            return w.run(step);
+        };
+
+        const result = await publishCheckout(JOB, undefined, recording);
+
+        expect(result).toMatchObject({ ok: true, published: true, prUrl: PR_URL });
+        expect(w.state.prCreates).toBe(0);
+        const labels = steps.map((step) => step.label);
+        expect(labels).not.toContain('gh pr create');
+        expect(labels).not.toContain('pr summary');
+        const flags = steps.flatMap((step) => step.args);
+        for (const flag of ['--title', '--body', '--body-file', '-t', '-b', '-F']) expect(flags).not.toContain(flag);
+    });
+
     it('a third publish of an opened operation reuses the PR and repeats nothing', async () => {
         const w = world();
         await publish(w);

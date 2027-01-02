@@ -46,6 +46,7 @@
             "Bash(factory-control *)",
             "Bash(factory-artifact *)",
             "Bash(factory-exec *)",
+            "mcp__bellows__publish_pull_request",
             "Edit(//tmp/**)",
             "Write(//tmp/**)"
         ]

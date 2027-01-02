@@ -66,14 +66,16 @@ The practice's generic steps map onto this board like this:
   request's base.
 - **No HEAVY and no CLEANUP here.** The practice's overlay rules about `sh HEAVY` do not apply;
   this run gets the image to itself and runs its commands directly.
-- **5.13's pull request**: push the task branch and open (or update) the pull request yourself
-  with `git push` and `gh pr create`, or ask the driver to publish (`factory-control publish`) —
-  a pull request you opened on the task branch is the one it reuses, never a duplicate.
+- **5.13's pull request**: push the task branch, then open (or update) the pull request with the
+  Bellows tool `publish_pull_request` when the task has it, else yourself with `gh pr create`, or
+  ask the driver to publish (`factory-control publish`) — a pull request you opened on the task
+  branch is the one it reuses, never a duplicate. After one classifier denial of a `gh` publish command, do not run it again: use the tool, or end the turn and leave the pull request to the end-of-run publish.
 
 ## Step 5.13 — Publish the pull request
 
-Push the task branch and open (or update) the pull request yourself with `git push` and `gh pr
-create`, or ask the driver to do it (see the factory-github skill) —
+Push the task branch with `git push` and open (or update) the pull request with `publish_pull_request`
+when the task has it (see the factory-github skill), else yourself with `gh pr
+create`, or ask the driver to do it —
 either lands on the same pull request. Run the declared gates that cover your change first and fix a red one before you push;
 report any that were unavailable. The pull request body carries the practice's `## Review` section.
 Finish with the work committed on the task

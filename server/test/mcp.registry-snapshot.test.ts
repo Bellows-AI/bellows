@@ -69,6 +69,7 @@ const EXPECTED: string[] = [
     'mark_task_done | factory:write | FFFF | 8d0cb9539b48 | 442cebec6897',
     'preflight_task | factory:read | TFTF | ba132642f57c | a869faf709e9',
     'publish_artifact | factory:write | FFFF | f6e2c2fca8ec | dcad1756a5b2',
+    'publish_pull_request | factory:write | FFFF | 936e562a6ee3 | dcfd40b9186f',
     'read_artifact | factory:read | TFTF | 0bc142418384 | ce09eaf4875a',
     'read_job_log | factory:read | TFTF | 00a2dd52cc96 | 5f0391c1a14d',
     'read_result | factory:read | TFTF | e7f0beec6ba2 | e21d54f6adb5',

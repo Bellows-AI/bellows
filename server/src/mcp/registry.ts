@@ -15,6 +15,7 @@ import { listExecutors, listRepos } from './tools/discovery.js';
 import { listJobStreams, readJobLog } from './tools/logs.js';
 import { preflightTask } from './tools/preflight.js';
 import { investigateJob, jobActivity, listQuestions } from './tools/runs.js';
+import { publishPullRequest } from './tools/pull-requests.js';
 import { readResult, submitResult } from './tools/results.js';
 import { listSkills } from './tools/skills.js';
 import { listSubagents } from './tools/subagents.js';
@@ -50,6 +51,7 @@ export const TOOLS: readonly Tool[] = [
     createAttachmentUpload,
     publishArtifact,
     readArtifact,
+    publishPullRequest,
     readResult,
     submitResult,
     listAgents,
@@ -127,7 +129,7 @@ const openOutput = <S extends z.ZodType>(schema: S): S => {
     } as unknown as S;
 };
 
-/** The tools a task principal sees: discover repos, executors and subagents (never saved agents), start, read, wait on, follow up, retry and stop tasks, list and answer the questions of the tasks below it, publish and read artifact versions, and submit the result of their own request (docs/mcp.md). */
+/** The tools a task principal sees: discover repos, executors and subagents (never saved agents), start, read, wait on, follow up, retry and stop tasks, list and answer the questions of the tasks below it, publish and read artifact versions, submit the result of their own request, and a repository task opens its pull request (docs/mcp.md). */
 export const ORCHESTRATION_TOOL_NAMES: readonly string[] = [
     'list_repos',
     'list_executors',
@@ -144,6 +146,7 @@ export const ORCHESTRATION_TOOL_NAMES: readonly string[] = [
     'retry_task',
     'stop_task',
     'publish_artifact',
+    publishPullRequest.name,
     'read_artifact',
     'read_result',
     'submit_result',
@@ -152,7 +155,10 @@ export const ORCHESTRATION_TOOL_NAMES: readonly string[] = [
 ];
 
 /** What only a running task is offered: a person has no volume for a subtask to read. */
-const TASK_ONLY_TOOLS: readonly string[] = ['start_subtask', 'await_children'];
+const TASK_ONLY_TOOLS: readonly string[] = ['start_subtask', 'await_children', publishPullRequest.name];
+
+/** What only a running repository task is offered: a coordinator has no branch of its own. */
+const REPOSITORY_TASK_TOOLS: readonly string[] = [publishPullRequest.name];
 
 /**
  * The tools one caller is offered: a task principal only the orchestration tools its scopes allow, so a replay reads; a
@@ -163,6 +169,7 @@ export const toolsForCaller = (caller: Caller | null): readonly Tool[] =>
         ? TOOLS.filter(
               (tool) =>
                   ORCHESTRATION_TOOL_NAMES.includes(tool.name) &&
+                  (caller?.task?.kind === 'task' || !REPOSITORY_TASK_TOOLS.includes(tool.name)) &&
                   requiredScopes(tool).every((scope) => holds(caller, scope))
           )
         : TOOLS.filter((tool) => !TASK_ONLY_TOOLS.includes(tool.name));

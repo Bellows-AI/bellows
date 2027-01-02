@@ -13,13 +13,22 @@ export type BridgedCaller = Caller & { scopes: readonly Scope[] };
  * (header, query, body) can create one. The symbol is not exported.
  */
 const BOUND = Symbol('factory.bridge.caller');
+const CANCELLED = Symbol('factory.bridge.cancelled');
 
-/** A request class that binds `caller` to every request injected through it. */
-export const bridgedRequestClass = (caller: BridgedCaller): typeof IncomingMessage => {
+/**
+ * A request class that binds `caller` to every request injected through it, and the signal that aborts when the call is
+ * cancelled or runs out of time: an injected request gets no `close` for that, so a route that must stop reads it here.
+ */
+export const bridgedRequestClass = (caller: BridgedCaller, cancelled?: AbortSignal): typeof IncomingMessage => {
     class Bridged extends IncomingMessage {}
     Object.defineProperty(Bridged.prototype, BOUND, { value: caller, enumerable: false });
+    if (cancelled) Object.defineProperty(Bridged.prototype, CANCELLED, { value: cancelled, enumerable: false });
     return Bridged;
 };
+
+/** The signal of a bridged call's cancellation; undefined for a network request and a call that carries none. */
+export const cancelledSignalOf = (raw: IncomingMessage): AbortSignal | undefined =>
+    (raw as IncomingMessage & { [CANCELLED]?: AbortSignal })[CANCELLED];
 
 /** The bound caller of a raw request, or null for every request that arrived over the network. */
 export const boundCallerOf = (raw: IncomingMessage): Caller | null =>

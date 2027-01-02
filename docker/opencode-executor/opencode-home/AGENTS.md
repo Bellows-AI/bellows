@@ -20,7 +20,8 @@ stop to ask; unanswered questions go in the final report (§5).
   when the gate accepts a filter, and fix a red one before you push. An unavailable gate is
   reported, not a blocker.
 - Finish means: the work committed on the task branch and the tree clean. You may push the branch
-  and open or update the pull request yourself (`gh pr create`); the board's own end-of-run
+  and open or update the pull request yourself: with the Bellows tool `publish_pull_request` when
+  the task has it, else `gh pr create`. After one classifier denial of a `gh` publish command, do not run it again: use the tool, or end the turn and leave the pull request to the end-of-run publish. The board's own end-of-run
   publish reuses that same pull request. Never say a gate passed that did not.
 
 ## 1. Think before coding
