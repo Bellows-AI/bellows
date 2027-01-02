@@ -271,6 +271,12 @@ describe('pending-change announcement', () => {
         // Seen, not read: the refresh glyph turns in place, so nothing on the page moves.
         expect(html).toMatch(/class="updated-at" data-busy="true"/);
     });
+
+    it('stops the refresh glyph when the change failed, and leaves the live region as it is', () => {
+        const html = render(READY, { range: { preset: 'month', from: '', to: '' }, error: 'connection refused' });
+        expect(html).not.toContain('data-busy');
+        expect(html).toMatch(/<p class="analytics-summary visually-hidden" aria-live="polite">Updating to [^<]+<\/p>/);
+    });
 });
 
 describe('last updated', () => {

@@ -116,6 +116,7 @@ export function DashboardPage() {
                     data={data}
                     now={now}
                     pendingChange={pending}
+                    busy={pending !== null && error === null}
                 />
             </div>
             <StatusBanner

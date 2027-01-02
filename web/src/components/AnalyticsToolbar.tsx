@@ -43,6 +43,7 @@ export function AnalyticsToolbar({
     data,
     now,
     pendingChange,
+    busy,
 }: {
     range: RangeSelection;
     onRangeChange: (next: RangeSelection) => void;
@@ -57,6 +58,8 @@ export function AnalyticsToolbar({
     now: Date;
     /** "Updating to …" while the requested selection is ahead of the rendered one, else null. */
     pendingChange: string | null;
+    /** Whether the new selection is still loading: false once the read has failed. */
+    busy: boolean;
 }) {
     return (
         <>
@@ -76,7 +79,7 @@ export function AnalyticsToolbar({
                         '—'
                     )}
                 </p>
-                <Freshness data={data} now={now} busy={pendingChange !== null} />
+                <Freshness data={data} now={now} busy={busy} />
             </div>
             {/* Mounted from the start and empty until a change is pending: some screen readers
                 ignore content inserted into a live region that did not already exist, and the
