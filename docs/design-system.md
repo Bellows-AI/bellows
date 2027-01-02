@@ -46,7 +46,7 @@ never utilities, and every color it renders resolves through a token.
 - `--on-*` is foreground-on-a-fill: a new text-bearing fill needs one in the same change.
 - Decorative by contract and below 3:1 on purpose: `--chart-grid` and the `--line`/`--line-strong` hairlines. Meaning never rides on tint alone.
 - Decision-bearing text never renders under 12px. The one exception is `.tick` at 11px.
-- Two ambient animations exist — the breathing run/stop lamp and the dots of a live run — and there are no CSS transitions. Under `prefers-reduced-motion` both stand still at full strength, so no state rides on movement.
+- Ambient animations: the breathing run/stop lamp, the dots of a live run, and the dashboard's refresh glyph while a new range loads. The only CSS transitions are a text control's focus fade (200ms) and the chat card's lift (260ms). Under `prefers-reduced-motion` all of them stand still, so no state rides on movement. A focused text control has no border and no ring, by decision: the cue is the caret and the `--field-focus` fill (`--field-focus-bad` when invalid), weakest on a select. Its outline stays transparent, never `none`, for forced colors. Buttons, links and switches keep the 2px accent ring.
 - Fonts are self-hosted: the CSP is `font-src 'self'` and `verify:ui` runs offline, so a remote font link falls back silently exactly where faces are checked.
 - The icon set is frozen (`ICON_NAMES`, pinned by `icon.test.tsx`); a lane that needs a glyph asks for a foundation change. Sizes: nav 20, inline and action 16, banner 24.
 - One primary call to action per view (`button.primary`); every other action is `tertiary` or `icon-button`. `e2e/specimen/main.tsx`.
@@ -63,7 +63,7 @@ New and changed UI follows these rules, checked with the `antislop` skill (`.cla
 - At most one sentence describes a page, and a section has none; explanations live in `site/`. The consequence of an irreversible action or an access change always stays — `web/src/components/PageHeader.tsx`, `web/src/components/ConfirmDialog.tsx`.
 - A problem is said on the row it affects, with the link or action that fixes it — `web/src/panels/BuiltinSkillsSection.tsx`.
 - Plain words only: no internal vocabulary, no hash or id a person cannot act on — `web/src/task-tree.ts`.
-- A row with a detail view opens it from anywhere in the row, through one real link or button stretched over it; its other controls keep their own clicks — `.row-link`, `.row-link-target` in `web/src/styles/primitives.css`; a row without a detail page wears neither.
+- A row with a detail view opens it from anywhere in the row, through one real link or button stretched over it; its other controls keep their own clicks; hover is the one `--row-hover` tint — `.row-link`, `.row-link-target` in `web/src/styles/primitives.css`; a row without a detail page wears neither.
 - Loading holds the shape of what it replaces, so nothing moves when it lands; a first read is a `Skeleton`, drawn only once it has lasted 0.3s, and a page opened again starts from its last answer (`web/src/api/remembered.ts`); an error or an empty list is a `StateNote`, never a skeleton — `web/src/components/Skeleton.tsx`, `web/src/components/StateNote.tsx`.
 - A dialog never opens on top of another dialog; the providers page holds one dialog state — `web/src/components/ConfirmDialog.tsx`, `e2e/polish.spec.ts` ("a dialog never opens over another").
 

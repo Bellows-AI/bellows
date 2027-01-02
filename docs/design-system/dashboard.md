@@ -16,7 +16,7 @@ Telemetry and charts. `web/src/styles/regions/dashboard.css`; shared system:
   comparison or cost appears here.
 - Recent tasks is the board, not telemetry: range and scope do not filter it.
 - The repository count is said once, in the toolbar. Scope renders only where a second option exists, and the
-  polite live region (`analytics-summary`) stays mounted but speaks only "Updating to …" while a change is pending.
+  polite live region (`analytics-summary`, visually hidden) speaks "Updating to …" while a change is pending; on screen only the refresh glyph turns.
 - Share bars, the acceptance meter and the sparkline are `aria-hidden` decoration beside a figure;
   the partial-bucket hatch is grayscale-safe.
 
