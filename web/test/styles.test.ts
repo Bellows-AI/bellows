@@ -537,6 +537,13 @@ describe('the stylesheet — sizing and motion (#189)', () => {
         expect(css.slice(...blocks[0]!)).toMatch(/\.run-dots > i[\s\S]*animation:\s*none/);
     });
 
+    it('stills the refresh glyph and the focus transitions under prefers-reduced-motion', () => {
+        const platform = stripComments(readFileSync(join(webSrc, 'styles/platform.css'), 'utf8'));
+        const reduced = platform.slice(0, platform.indexOf('@media (forced-colors: active)'));
+        expect(reduced).toMatch(/\.updated-at\[data-busy\] > \.icon\s*\{\s*animation:\s*none/);
+        expect(reduced).toMatch(/\.chat-input-box\s*\{\s*transition:\s*none/);
+    });
+
     it('survives forced-colors: active (#189)', () => {
         // The system repaint recolors every token surface; what would silently vanish is the
         // accent focus ring, so it is pinned to the system highlight color.
@@ -825,7 +832,7 @@ describe('the stylesheet — sizing and motion (#189)', () => {
         expect(body('.composer-context .select-trigger')).not.toMatch(/border|background/);
     });
 
-    it('focus on the chat input lights the card with the accent and never resizes it (not the RED, see the e2e)', () => {
+    it('focus on the chat input lifts the card, drops its border and never resizes it', () => {
         const css = stripComments(readFileSync(join(webSrc, 'styles/regions/composer.css'), 'utf8'));
         const focusRules = rules(css).filter(
             ([prelude]) => /:focus(-within|-visible)?\b/.test(prelude) && /chat-input/.test(prelude)
@@ -835,8 +842,9 @@ describe('the stylesheet — sizing and motion (#189)', () => {
             // Only the colour moves: no width, padding or size change, so the box never jumps.
             expect(declarations).not.toMatch(/border(-width)?:|padding|margin|width|height/);
         }
-        expect(focusRules.some(([, d]) => /border-color:\s*var\(--accent\)/.test(d))).toBe(true);
-        expect(focusRules.some(([, d]) => /box-shadow:\s*var\(--focus-halo\)/.test(d))).toBe(true);
+        expect(focusRules.some(([, d]) => /border-color:\s*transparent/.test(d))).toBe(true);
+        expect(focusRules.some(([, d]) => /box-shadow:\s*0 6px 20px var\(--shadow-float\)/.test(d))).toBe(true);
+        expect(focusRules.some(([, d]) => /background/.test(d))).toBe(false);
     });
 
     it('task detail: the conversation is the one scroll region, the composer docks under it', () => {
@@ -858,9 +866,9 @@ describe('the stylesheet — sizing and motion (#189)', () => {
         // No composer restyles the shared input: no rule reaches into it from either page.
         const perComposer = rules(css).filter(([p]) => /\.(task-compose|task-follow-up)\b[^,{]*\.chat-input/.test(p));
         expect(perComposer).toEqual([]);
-        // Focus keeps a visible ring on the field itself, drawn on the border, never `outline: none`.
+        // The field keeps an outline, transparent until forced colors repaint it, never `outline: none`.
         const focus = rules(css).find(([p]) => /\.chat-input-field:focus-visible/.test(p));
-        expect(focus?.[1]).toMatch(/outline:\s*1px solid var\(--accent\)/);
+        expect(focus?.[1]).toMatch(/outline:\s*1px solid transparent/);
         expect(focus?.[1]).toMatch(/outline-offset:\s*-1px/);
         expect(focus?.[1]).not.toMatch(/outline:\s*none/);
     });
@@ -909,9 +917,41 @@ describe('the stylesheet — sizing and motion (#189)', () => {
         expect(html).not.toMatch(/(src|href)="(https?:)?\/\//);
     });
 
-    it('never transitions, so a theme flip cannot pass through an intermediate palette', () => {
+    it('transitions only the text controls and the chat card, so a theme flip moves nothing else', () => {
         const css = stripComments(shippedCss());
-        expect(css.match(/transition\s*:[^;{}]*/gi) ?? []).toEqual([]);
+        const moving = rules(css)
+            .filter(([, body]) => /transition\s*:/.test(body) && !/transition:\s*none/.test(body))
+            .map(([prelude, body]) => [
+                prelude.replace(/\s+/g, ' ').trim(),
+                body
+                    .match(/transition:\s*([^;]*);/)![1]!
+                    .replace(/\s+/g, ' ')
+                    .trim(),
+            ]);
+        expect(moving).toEqual([
+            ['.search-field > .icon', 'color 200ms ease-out'],
+            [
+                ":is(input, textarea, select):not( [type='checkbox'], [type='radio'], [type='file'], .json-editor-input, .chat-input-field, .inbox-search input ), .select-trigger.in-form, .json-editor, .inbox-search",
+                'border-color 200ms ease-out, background-color 200ms ease-out',
+            ],
+            ['.chat-input-box', 'border-color 200ms ease-out, box-shadow 260ms ease-out'],
+        ]);
+    });
+
+    it('a focused text control drops its frame for the focus fill, and hover leaves it alone', () => {
+        const all = rules(stripComments(shippedCss()));
+        const body = (pattern: RegExp) => all.find(([prelude]) => pattern.test(prelude))?.[1] ?? '';
+        for (const focus of [/^:is[\s\S]*\):focus$/, /\.select-trigger\.in-form:focus/]) {
+            expect(body(focus)).toMatch(/background:\s*var\(--field-focus\)/);
+            expect(body(focus)).toMatch(/border-color:\s*transparent/);
+            // Transparent, never `none`: forced colors repaint it as the system highlight.
+            expect(body(focus)).toMatch(/outline:\s*2px solid transparent/);
+        }
+        expect(body(/\[aria-invalid='true'\]:focus$/)).toMatch(/background:\s*var\(--field-focus-bad\)/);
+        expect(body(/^\.json-editor:focus-within$/)).toMatch(/background:\s*var\(--field-focus\)/);
+        expect(body(/^\.inbox-search:focus-within$/)).toMatch(/background:\s*var\(--field-focus\)/);
+        const hovered = all.filter(([prelude]) => /\.(field|in-form|inbox-search):hover/.test(prelude));
+        expect(hovered.map(([prelude]) => prelude)).toEqual([]);
     });
 
     it('sets mono on no generic table cell or status line', () => {

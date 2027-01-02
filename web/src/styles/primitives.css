@@ -337,7 +337,7 @@
     }
 
     /* The one text-field skin (inputs, selects and textareas alike): sunken, framed by the
-       strong hairline, the accent edge while focused — the global ring still draws on top. */
+       strong hairline. Hover changes nothing; focus is the shared text-control rule below. */
     .field {
         background: var(--surface-sunken);
         border: 1px solid var(--line-strong);
@@ -352,14 +352,6 @@
         color: var(--ink-muted);
     }
 
-    .field:hover {
-        border-color: var(--ink-muted);
-    }
-
-    .field:focus {
-        border-color: var(--accent);
-    }
-
     .field:disabled {
         background: var(--surface);
         border-color: var(--line-strong);
@@ -371,7 +363,7 @@
     }
 
     /* A text field with a leading glyph: the icon sits inside the input's left padding and never
-       takes the pointer. The input keeps its own focus ring. */
+       takes the pointer. It turns accent while the input has focus. */
     .search-field {
         display: inline-flex;
         position: relative;
@@ -384,6 +376,11 @@
         position: absolute;
         top: 50%;
         transform: translateY(-50%);
+        transition: color 200ms ease-out;
+    }
+
+    .search-field:focus-within > .icon {
+        color: var(--accent);
     }
 
     .search-field > .field {
@@ -400,6 +397,49 @@
     :where(a, button, input, select, textarea, summary, .updated-at):focus-visible {
         outline: 2px solid var(--accent);
         outline-offset: 2px;
+    }
+
+    /* A focused text control has no line around it: its frame fades out and the focus fill fades in, in place of the
+       ring above. The outline is transparent rather than `none` so forced colors still draw one. The three excluded
+       classes are bare fields whose wrapper carries the frame. */
+    :is(input, textarea, select):not(
+            [type='checkbox'],
+            [type='radio'],
+            [type='file'],
+            .json-editor-input,
+            .chat-input-field,
+            .inbox-search input
+        ):focus {
+        background: var(--field-focus);
+        border-color: transparent;
+        outline: 2px solid transparent;
+    }
+
+    :is(input, textarea, select):not(
+            [type='checkbox'],
+            [type='radio'],
+            [type='file'],
+            .json-editor-input,
+            .chat-input-field,
+            .inbox-search input
+        )[aria-invalid='true']:focus {
+        background: var(--field-focus-bad);
+    }
+
+    :is(input, textarea, select):not(
+            [type='checkbox'],
+            [type='radio'],
+            [type='file'],
+            .json-editor-input,
+            .chat-input-field,
+            .inbox-search input
+        ),
+    .select-trigger.in-form,
+    .json-editor,
+    .inbox-search {
+        transition:
+            border-color 200ms ease-out,
+            background-color 200ms ease-out;
     }
 
     /* The shared quiet-trigger skin (issue 224): the account menu, the organization and
@@ -460,15 +500,11 @@
         width: 100%;
     }
 
-    .select-trigger.in-form:hover {
-        background: var(--surface-sunken);
-        border-color: var(--ink-muted);
-    }
-
-    .select-trigger.in-form:focus-visible,
+    .select-trigger.in-form:focus,
     .select-trigger.in-form[data-open] {
-        background: var(--surface-sunken);
-        border-color: var(--accent);
+        background: var(--field-focus);
+        border-color: transparent;
+        outline: 2px solid transparent;
     }
 
     .select-trigger.in-form:disabled {

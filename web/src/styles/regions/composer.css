@@ -69,6 +69,9 @@
         box-shadow: var(--shadow-soft);
         min-height: 48px;
         position: relative;
+        transition:
+            border-color 200ms ease-out,
+            box-shadow 260ms ease-out;
     }
 
     .chat-input-field {
@@ -123,17 +126,16 @@
         width: 32px;
     }
 
-    /* Focus: the accent border and a 3px accent halo on the card. The 1px outline sits exactly on
-       the border (offset -1px), so the keyboard matrix still finds a ring on the focused field
-       while the box is what lights up. */
+    /* Focus: the card's border fades out and it lifts on a soft shadow; its ground never changes. The
+       field's 1px outline is transparent, so forced colors and the keyboard matrix still find one. */
     .chat-input-box:focus-within {
-        border-color: var(--accent);
-        box-shadow: var(--focus-halo);
+        border-color: transparent;
+        box-shadow: 0 6px 20px var(--shadow-float);
     }
 
     .chat-input-field:focus,
     .chat-input-field:focus-visible {
-        outline: 1px solid var(--accent);
+        outline: 1px solid transparent;
         outline-offset: -1px;
     }
 

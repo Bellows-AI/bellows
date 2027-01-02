@@ -224,6 +224,23 @@ async function assertRing(target: Locator, label: string) {
     expect(ring.color, `${label} outline color resolves`).not.toBe('transparent');
 }
 
+/** A text control's focus: its frame takes the focus fill and no line is drawn. The outline stays, transparent,
+ * because forced colors repaint it as the system highlight. */
+async function assertFieldFocus(target: Locator, frame: Locator, label: string) {
+    await target.focus();
+    const fill = await target.evaluate((el) => {
+        const probe = document.createElement('div');
+        probe.style.backgroundColor = 'var(--field-focus)';
+        el.ownerDocument.body.appendChild(probe);
+        const color = getComputedStyle(probe).backgroundColor;
+        probe.remove();
+        return color;
+    });
+    await expect(frame, `${label} fill`).toHaveCSS('background-color', fill);
+    await expect(target, `${label} outline`).toHaveCSS('outline-color', 'rgba(0, 0, 0, 0)');
+    await expect(target, `${label} outline style`).toHaveCSS('outline-style', 'solid');
+}
+
 /**
  * The inbox toolbar's controls, by their accessible names rather than by a literal id: the search
  * field's aria-label, and the repository trigger whose name carries its current value.
@@ -281,7 +298,7 @@ test.describe('polish (issue 189)', () => {
             await assertRing(page.locator('#range-select'), 'range dropdown trigger');
             await page.goto('/tasks');
             await setTheme(page, theme);
-            await assertRing(inboxSearch(page), 'inbox search input');
+            await assertFieldFocus(inboxSearch(page), page.locator('.inbox-search'), 'inbox search input');
             await assertRing(inboxRepo(page), 'inbox repository trigger');
             await assertRing(page.locator('.inbox-tab').first(), 'inbox tab');
         });

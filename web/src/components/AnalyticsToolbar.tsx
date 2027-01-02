@@ -11,11 +11,11 @@ import { relativeTime, timestamp } from '../format.js';
  * telemetry store's inner timestamp — with the precise stamp revealed on hover and keyboard focus.
  * The refresh glyph stands for the automatic poll; it is decorative, never a control.
  */
-function Freshness({ data, now }: { data: StatsPayload | null; now: Date }) {
+function Freshness({ data, now, busy }: { data: StatsPayload | null; now: Date; busy: boolean }) {
     if (!data) return <span className="updated-at">Not updated yet</span>;
     return (
         // biome-ignore lint/a11y/noNoninteractiveTabindex: this focusable wrapper is the keyboard path to the revealed timestamp — the stamp must reach keyboard focus, and there is no interactive element to host it on
-        <span tabIndex={0} className="updated-at" title={timestamp(data.meta.fetchedAt)}>
+        <span tabIndex={0} className="updated-at" data-busy={busy || undefined} title={timestamp(data.meta.fetchedAt)}>
             <Icon name="refresh" />
             Updated {relativeTime(data.meta.fetchedAt, now)}
             <time className="updated-at-full" dateTime={data.meta.fetchedAt}>
@@ -76,12 +76,12 @@ export function AnalyticsToolbar({
                         '—'
                     )}
                 </p>
-                <Freshness data={data} now={now} />
+                <Freshness data={data} now={now} busy={pendingChange !== null} />
             </div>
             {/* Mounted from the start and empty until a change is pending: some screen readers
                 ignore content inserted into a live region that did not already exist, and the
                 "Updating to …" transition is exactly what must be announced. */}
-            <p className="analytics-summary" aria-live="polite">
+            <p className="analytics-summary visually-hidden" aria-live="polite">
                 {pendingChange ?? ''}
             </p>
         </>
