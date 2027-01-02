@@ -77,7 +77,7 @@ export function createBridge(app: Pick<FastifyInstance, 'inject'>, now: () => nu
                     .inject({
                         method: request.method,
                         url: request.url,
-                        Request: bridgedRequestClass(bridgedCallerOf(caller)),
+                        Request: bridgedRequestClass(bridgedCallerOf(caller), stop.signal),
                         signal: stop.signal,
                         ...(request.body === undefined ? {} : { payload: request.body as object }),
                         ...(request.idempotencyKey === undefined

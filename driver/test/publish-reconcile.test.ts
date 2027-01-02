@@ -212,7 +212,7 @@ describe('publication reconciliation after an uncertain response', () => {
         expect(w.state.prCreates).toBe(0);
     });
 
-    // `publish_pull_request` (BEL-1042): the agent's own title and body are the pull request's; the publish only finds it.
+    // `publish_pull_request`: the agent's own title and body are the pull request's; the publish only finds it.
     it('reuses a pull request the agent opened and never rewrites its title or body', async () => {
         const w = world();
         w.state.prs.push(PR_URL);

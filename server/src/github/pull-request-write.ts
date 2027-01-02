@@ -221,25 +221,36 @@ export async function publishPullRequest(
 ): Promise<PublishedPullRequest> {
     const { repo, branch } = target;
     const { title, body, draft } = text;
+    // A cancelled call writes nothing more. What a write already sent is unknown: the same "nothing confirmed" as a lost answer.
+    const live = (): void => {
+        if (signal?.aborted) throw new GitHubPullRequestError('the call was cancelled', 'lost');
+    };
     const rewrite = async (
         pull: OpenPullRequest,
         action: PrPublishAction = 'updated'
     ): Promise<PublishedPullRequest> => {
+        live();
         const updated = await client.update(repo, pull.number, { title, body }, signal);
         return { number: updated.number, url: updated.url, action };
     };
+    live();
     const open = pickOpen(await client.listOpen(repo, branch, signal), target.base);
     if (open) return rewrite(open);
+    live();
     const base = target.base ?? (await client.defaultBranch(repo, signal));
+    live();
     try {
         const created = await client.create(repo, { title, body, head: branch, base, draft }, signal);
         return { number: created.number, url: created.url, action: 'created' };
     } catch (e) {
+        // A cancelled call is not a lost answer: it looks nothing up again.
+        if (signal?.aborted) throw e;
         if (
             !(e instanceof GitHubPullRequestError) ||
             (e.kind !== 'lost' && e.kind !== 'unavailable' && e.kind !== 'already_exists')
         )
             throw e;
+        live();
         const found = pickOpen(await client.listOpen(repo, branch, signal), base);
         if (!found) throw e;
         // A create whose answer was lost landed: the pull request is the one this call opened.

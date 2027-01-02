@@ -83,7 +83,7 @@ describe.skipIf(!enabled)('ordinary task — database', () => {
         await queueObjective();
         const claimed = await claim();
         expect('publish' in claimed && claimed.publish !== undefined).toBe(false);
-        expect(claimed.masterPrompt).toContain('factory-master-prompt/v10');
+        expect(claimed.masterPrompt).toContain('factory-master-prompt/v11');
         expect(claimed.masterPrompt).not.toMatch(/workflow|Mode:/);
     });
 

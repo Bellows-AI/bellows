@@ -1514,7 +1514,7 @@ describe('the executor PR boundary', () => {
         expect(text).not.toMatch(/^\s*gh pr checkout\b/m);
     });
 
-    // BEL-1042: the board's publish_pull_request tool is the first choice, so a classifier verdict on a `gh` command cannot strand the PR.
+    // the board's publish_pull_request tool is the first choice, so a classifier verdict on a `gh` command cannot strand the PR.
     it('pre-approves exactly publish_pull_request among the board’s tools, and blocks none in opencode', () => {
         const allow = (
             JSON.parse(read('docker/claude-executor/managed-settings.json')) as { permissions: { allow: string[] } }

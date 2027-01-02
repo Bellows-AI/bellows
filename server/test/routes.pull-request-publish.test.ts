@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { MAX_PR_BODY_CHARS, MAX_PR_TITLE_CHARS } from '@factory-ai/core/contract';
 import { bridgedRequestClass } from '../src/bridge-binding.js';
+import { createBridge } from '../src/mcp/bridge.js';
 import { createPullRequestClient } from '../src/github/pull-request-write.js';
 import { buildJobsApp } from './harness-area.js';
 import { memoryAuthStore } from './helpers-auth-store-credentials.js';
@@ -67,7 +68,18 @@ async function boot(wire: Wire, scenario: Scenario = {}) {
         };
         calls.push(call);
         expect((init.headers as Record<string, string>).authorization).toBe(`Bearer ${SECRET_TOKEN}`);
-        return wire(call);
+        const answer = Promise.resolve(wire(call));
+        const { signal } = init;
+        if (!signal) return answer;
+        // A real fetch rejects once its signal aborts, whatever GitHub later answers.
+        return Promise.race([
+            answer,
+            new Promise<never>((_, reject) => {
+                const fail = () => reject(new DOMException('aborted', 'AbortError'));
+                if (signal.aborted) fail();
+                else signal.addEventListener('abort', fail, { once: true });
+            }),
+        ]);
     }) as unknown as typeof fetch;
     const jobs = jobStoreSlice({
         async subtaskDefaultsOf(runId: string) {
@@ -386,5 +398,62 @@ describe('POST /api/pull-requests: classified GitHub errors', () => {
                 : json(HTTP_FORBIDDEN, { message: 'Resource not accessible by integration' })
         );
         expect((await b.publish(TEXT)).json()).toMatchObject({ code: 'PR_PERMISSION_MISSING' });
+    });
+});
+
+describe('POST /api/pull-requests: a call that is cancelled writes nothing more', () => {
+    /** The bridge is how a task calls the route: cancel the call while GitHub's answer to one request is held. */
+    async function cancelledDuring(holding: (call: Call) => boolean, open: unknown[][]) {
+        const lists = [...open];
+        const held: { call: Call; release: () => void }[] = [];
+        const b = await boot((call) => {
+            if (holding(call)) {
+                return new Promise<Response>((resolve) => {
+                    held.push({
+                        call,
+                        release: () =>
+                            resolve(isList(call) ? json(HTTP_OK, lists.shift() ?? []) : json(HTTP_CREATED, pull(20))),
+                    });
+                });
+            }
+            if (isList(call)) return json(HTTP_OK, lists.shift() ?? []);
+            return isCreate(call) ? json(HTTP_CREATED, pull(20)) : json(HTTP_OK, pull(20));
+        });
+        const abort = new AbortController();
+        const caller = {
+            ...b.member,
+            scopes: ['factory:read', 'factory:write'],
+            task: { jobId: RUN, rootJobId: ROOT, claimSeq: 1, kind: 'task' as const, delegation: true },
+        };
+        const answer = createBridge(b.app).call(
+            caller as never,
+            { method: 'POST', url: '/api/pull-requests', body: TEXT },
+            { signal: abort.signal, deadlineAt: Date.now() + 60_000 }
+        );
+        await vi.waitFor(() => expect(held).toHaveLength(1), { timeout: 5000 });
+        abort.abort();
+        expect(await answer).toMatchObject({ kind: 'inconclusive' });
+        // Let the route see the cancellation, then let GitHub answer the held request.
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        held[0]?.release();
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        return b;
+    }
+
+    it('creates no pull request when the call is cancelled during the open-pull-request lookup', async () => {
+        const b = await cancelledDuring(isList, [[]]);
+        expect(writes(b.calls)).toEqual([]);
+    });
+
+    it('rewrites no pull request when the call is cancelled during the lookup that found one', async () => {
+        const b = await cancelledDuring(isList, [[pull(5)]]);
+        expect(writes(b.calls)).toEqual([]);
+    });
+
+    it('sends no second lookup, and no rewrite, when the call is cancelled during a create', async () => {
+        const b = await cancelledDuring(isCreate, [[], [pull(21)]]);
+        expect(b.calls.filter(isCreate)).toHaveLength(1);
+        expect(b.calls.filter(isList)).toHaveLength(1);
+        expect(b.calls.filter((call) => call.method === 'PATCH')).toEqual([]);
     });
 });

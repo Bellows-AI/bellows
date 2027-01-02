@@ -1,6 +1,7 @@
 import { ERROR_CODES, MAX_PR_BODY_CHARS, MAX_PR_TITLE_CHARS, type PrPublishAction } from '@factory-ai/core/contract';
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import { callerOf, orgOf } from '../../auth/plugin.js';
+import { cancelledSignalOf } from '../../bridge-binding.js';
 import { guard } from '../../error-handler.js';
 import { GitHubPullRequestError, publishPullRequest, type PrErrorKind } from '../../github/pull-request-write.js';
 import type { OrgRegistry } from '../../orgs.js';
@@ -109,6 +110,15 @@ function parseInput(fields: Record<string, unknown>): { title: string; body: str
 const actionStatus = (action: PrPublishAction): number => (action === 'created' ? HTTP_CREATED : HTTP_OK);
 
 async function handlePublish(orgs: OrgRegistry, request: FastifyRequest, reply: FastifyReply) {
+    // Before the first await: a call cancelled while the board reads or GitHub answers must not write afterwards. A network
+    // client leaving closes the reply; a bridged call (how a task calls) carries its own cancellation.
+    const abort = new AbortController();
+    const cancelled = cancelledSignalOf(request.raw);
+    cancelled?.addEventListener('abort', () => abort.abort(), { once: true });
+    if (cancelled?.aborted) abort.abort();
+    reply.raw.once('close', () => {
+        if (!reply.raw.writableFinished) abort.abort();
+    });
     const task = callerOf(request)?.task;
     if (!task || task.kind !== 'task') return bad(reply, ERROR_CODES.FORBIDDEN, FORBIDDEN_MESSAGE, HTTP_FORBIDDEN);
     const input = parseInput(body(request.body));
@@ -141,7 +151,7 @@ async function handlePublish(orgs: OrgRegistry, request: FastifyRequest, reply: 
         base: own.value.baseBranch,
     };
     try {
-        const published = await publishPullRequest(github, target, input);
+        const published = await publishPullRequest(github, target, input, abort.signal);
         return reply.code(actionStatus(published.action)).send(published);
     } catch (e) {
         if (!(e instanceof GitHubPullRequestError)) throw e;
