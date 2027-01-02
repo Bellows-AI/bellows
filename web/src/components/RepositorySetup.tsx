@@ -88,7 +88,6 @@ function RepositoryRow({
                 <button
                     type="button"
                     className="tertiary row-link-target repo-name"
-                    title={key}
                     aria-current={configured === key}
                     onClick={() => onConfigure(key)}
                 >

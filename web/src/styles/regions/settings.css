@@ -419,7 +419,8 @@
     .repo-branch {
         align-items: center;
         display: inline-flex;
-        gap: 6px;
+        gap: var(--space-2);
+        vertical-align: middle;
     }
 
     .repo-name {
@@ -433,10 +434,10 @@
         flex: none;
     }
 
-    .repo-table button {
-        align-items: center;
-        display: inline-flex;
-        gap: var(--space-1);
+    .repo-name + .muted {
+        font-size: var(--text-sm);
+        margin-left: var(--space-3);
+        vertical-align: middle;
     }
 
     /* The repository table (issue 223): fixed, sized columns so Repository and Branch
@@ -643,6 +644,8 @@
     }
 
     table.data td > button.row-link-target {
+        border: 0;
+        box-shadow: none;
         min-height: 0;
         padding-inline: 0;
         text-align: left;

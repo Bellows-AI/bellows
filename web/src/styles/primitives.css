@@ -713,13 +713,14 @@
 
     /* A row with a detail page opens it from anywhere in the row: one real link, `.row-link-target`,
         whose `::after` stretches over the row. Controls inside keep their own clicks, above the
-        stretched area, and the link draws the global focus ring. Never an `onClick` on the row. */
+        stretched area. Hover is one tint over the row, never a second box behind the name, and the focus ring
+        frames the row. Never an `onClick` on the row. */
     .row-link {
         position: relative;
     }
 
     .row-link:hover {
-        background: var(--surface-raised);
+        background: var(--row-hover);
     }
 
     .row-link-target::after {
@@ -728,8 +729,20 @@
         position: absolute;
     }
 
-    .row-link:hover .row-link-target {
-        color: var(--accent);
+    .row-link-target:focus-visible {
+        outline: 2px solid transparent;
+    }
+
+    .row-link-target:focus-visible::after {
+        outline: 2px solid var(--accent);
+        outline-offset: -2px;
+    }
+
+    button.row-link-target,
+    button.row-link-target:hover:not(:disabled),
+    button.row-link-target:active:not(:disabled) {
+        background: transparent;
+        box-shadow: none;
     }
 
     .row-link button:not(.row-link-target),

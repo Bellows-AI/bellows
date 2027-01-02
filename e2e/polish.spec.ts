@@ -67,6 +67,9 @@ type Composite = readonly [label: string, text: string, layers: readonly string[
  * header's status pill), and a hovered table row (sunken). */
 const SITTING_ON = ['--surface-raised', '--surface-soft', '--surface', '--surface-sunken'] as const;
 
+/** The text colours a list row prints, each measured over the hover tint. */
+const ROW_INKS = ['--ink-muted', '--accent', '--lamp-run', '--lamp-wait', '--lamp-stop', '--lamp-done'] as const;
+
 /** Every wash-backed text pair the primitives render (redesign plan §1.1). The opaque matrix
  * above cannot measure these: its canvas paints each token opaque, so a 16% wash would read as
  * the full lamp color. The button rows are opaque fills, measured here beside their variants. */
@@ -79,6 +82,10 @@ const COMPOSITE_PAIRS: readonly Composite[] = [
         [`pill-accent on ${surface}`, '--accent', [surface, '--accent-wash']],
         // The task status text (`.task-status`): muted label, and the two emphasized ones on bare surfaces.
         [`task-status on ${surface}`, '--ink-muted', [surface]],
+        // A hovered row's tint under everything a row prints; a row never sits on the sunken tier.
+        ...(surface === '--surface-sunken' ? [] : ROW_INKS).map(
+            (ink): Composite => [`${ink} on a hovered row on ${surface}`, ink, [surface, '--row-hover']]
+        ),
         [`task-status failed on ${surface}`, '--lamp-stop', [surface]],
         [`task-status answer on ${surface}`, '--accent', [surface]],
         [`inbox-chip on ${surface}`, '--ink', [surface, '--accent-wash']],

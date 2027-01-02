@@ -66,6 +66,8 @@
     /* Issue 441: a selection over a transparent-text field must stay see-through so the glyphs
        painted beneath it read; --accent-wash is opaque in the light theme. */
     --selection-wash: color-mix(in oklab, var(--accent) 30%, transparent);
+    /* The one tint a hovered row wears. */
+    --row-hover: color-mix(in oklab, var(--surface-strong) 60%, transparent);
     /* The fill of a focused text control, valid and invalid. */
     --field-focus: color-mix(in oklab, var(--accent) 7%, var(--surface-sunken));
     --field-focus-bad: color-mix(in oklab, var(--lamp-stop) 8%, var(--surface-sunken));
@@ -159,6 +161,7 @@
     --lamp-glow: color-mix(in oklab, currentColor 26%, transparent);
     --accent-wash: color-mix(in oklab, var(--accent) 8%, var(--surface-raised));
     --selection-wash: color-mix(in oklab, var(--accent) 30%, transparent);
+    --row-hover: color-mix(in oklab, var(--surface-strong) 60%, transparent);
     --field-focus: var(--accent-wash);
     --field-focus-bad: var(--bad-wash);
     --shadow-float: color-mix(in oklab, var(--ink) 14%, transparent);

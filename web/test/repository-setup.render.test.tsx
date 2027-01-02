@@ -147,6 +147,8 @@ describe('RepositorySetupList', () => {
         });
         expect(html).toContain('class="muted">Private<');
         expect(html).toContain('aria-current="true"');
+        // The name is on screen in full, so no tooltip repeats it.
+        expect(html).not.toContain('title="acme/web"');
     });
 
     it('hides an unreported default branch: no placeholder, no Not available', () => {

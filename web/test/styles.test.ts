@@ -954,6 +954,20 @@ describe('the stylesheet — sizing and motion (#189)', () => {
         expect(hovered.map(([prelude]) => prelude)).toEqual([]);
     });
 
+    it('a hovered row wears one tint: no pill behind the name, no accent text', () => {
+        const all = rules(stripComments(readFileSync(join(webSrc, 'styles/primitives.css'), 'utf8')));
+        const body = (selector: string) => all.find(([prelude]) => prelude === selector)?.[1] ?? '';
+        expect(body('.row-link:hover')).toMatch(/background:\s*var\(--row-hover\)/);
+        expect(all.some(([prelude]) => prelude === '.row-link:hover .row-link-target')).toBe(false);
+        const button = all.find(([prelude]) => prelude.startsWith('button.row-link-target'));
+        expect(button?.[0]).toContain('button.row-link-target:hover:not(:disabled)');
+        expect(button?.[0]).toContain('button.row-link-target:active:not(:disabled)');
+        expect(button?.[1]).toMatch(/background:\s*transparent/);
+        // The ring frames the row; the element keeps a transparent outline for forced colors.
+        expect(body('.row-link-target:focus-visible')).toMatch(/outline:\s*2px solid transparent/);
+        expect(body('.row-link-target:focus-visible::after')).toMatch(/outline:\s*2px solid var\(--accent\)/);
+    });
+
     it('sets mono on no generic table cell or status line', () => {
         const css = stripComments(shippedCss());
         const offenders = rules(css)
